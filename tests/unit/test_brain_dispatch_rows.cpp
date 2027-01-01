@@ -24,6 +24,7 @@ extern int clearMoves;
 extern int priorityWrites;
 extern Team* warriorTeam;
 extern uint32_t timeMs;
+extern int armor;
 }  // namespace brainrows
 
 namespace {
@@ -166,12 +167,23 @@ void applyOne(Row& r, const json& exp) {
     if (r.name == "settargetpriority-intent") CHECK(brainrows::priorityWrites == 1);
 }
 
-// Every body of the file, in order, on one unit; `passes` with the brain clock at the given times.
-void applySequence(Row& r, const json& exp, const std::vector<uint32_t>& times, std::string& trace) {
+// Every body of the file, in order, on one unit; `passes` with the brain clock at the given times. A row with "passes" names
+// its own: each sets the clock ("time"), unit variables ("set"), the unit's state ("state") and the armor the fake read gives.
+void applySequence(Row& r, const json& exp, const std::vector<uint32_t>& times, std::string& trace, const json& passes) {
     Pilot pilot;
+    const size_t count = passes.is_array() && !passes.empty() ? passes.size() : times.size();
     trace = captureStderr([&] {
-        for (const uint32_t t : times) {
-            brainrows::timeMs = t;
+        for (size_t i = 0; i < count; ++i) {
+            if (passes.is_array() && !passes.empty()) {
+                const json& p = passes[i];
+                brainrows::timeMs = p.value("time", 0u);
+                brainrows::armor = p.value("armor", 100);
+                if (p.contains("state")) std::snprintf(pilot.runtime.currentState, sizeof pilot.runtime.currentState, "%s", p["state"].get<std::string>().c_str());
+                if (p.contains("set"))
+                    for (const auto& [key, value] : p["set"].items()) pilot.runtime.varStore.set(key.c_str(), value.get<std::string>().c_str(), VarScope::Unit);
+            } else {
+                brainrows::timeMs = times[i];
+            }
             for (const SpecialIndexEntry& e : r.index) {
                 executeSpecialBody_Apply(e.body, &pilot, 1, &pilot.runtime.varStore, &r.index, e.key.c_str());
                 if (pilot.runtime.pendingIntentCount > 0) commitBrainIntents(&pilot, &pilot.runtime);
@@ -179,6 +191,15 @@ void applySequence(Row& r, const json& exp, const std::vector<uint32_t>& times, 
         }
     });
     if (exp.contains("expected_count")) CHECK_MESSAGE(static_cast<int>(brainrows::orders.size()) == exp["expected_count"].get<int>(), r.name);
+    if (exp.contains("expected_codes")) {   // the orders in the order they were given
+        const std::pair<const char*, TacticalOrderCode> names[] = {
+            {"GUARD", TACTICAL_ORDER_GUARD}, {"WITHDRAW", TACTICAL_ORDER_WITHDRAW}, {"EJECT", TACTICAL_ORDER_EJECT}, {"POWERDOWN", TACTICAL_ORDER_POWERDOWN}};
+        std::vector<std::string> gave;
+        for (const brainrows::Order& o : brainrows::orders)
+            for (const auto& [name, code] : names)
+                if (o.code == code) gave.emplace_back(name);
+        CHECK_MESSAGE(json(gave) == exp["expected_codes"], r.name << ": gave " << json(gave).dump());
+    }
 }
 }  // namespace
 
@@ -199,7 +220,7 @@ TEST_CASE("brain dispatch rows: every manifest row gives the orders it names") {
         const json exp = fixture.value("apply_expectation", json::object());
         std::vector<std::string> missing;
         if (fsm || flow) {
-            applySequence(r, exp, flow ? std::vector<uint32_t>{0, 1000, 6000} : std::vector<uint32_t>{0}, trace);
+            applySequence(r, exp, flow ? std::vector<uint32_t>{0, 1000, 6000} : std::vector<uint32_t>{0}, trace, fixture.value("passes", json::array()));
             if (fsm) CHECK_MESSAGE(brainrows::orders.size() == 1, r.name << ": the open CoreGuard gives one order");
         }
         CHECK_MESSAGE(contains(trace, fixture.value("expected_trace_substrings", json::array()), missing), r.name << ": trace lacks " << (missing.empty() ? "" : missing[0]) << "\n" << trace);

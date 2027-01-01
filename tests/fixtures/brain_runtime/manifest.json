@@ -672,12 +672,12 @@
       "gates_required": [],
       "strict": true,
       "expected_trace_substrings": [
-        "specials.fit(8): IF is not supported yet"
+        "specials.fit(8): unknown line"
       ],
       "apply_expectation": {
         "expected_order_code": "NONE",
         "expected_count": 0,
-        "notes": "strict file: the Special with an IF line does not run; the message names the line of the IF."
+        "notes": "strict file: the Special with a line it does not understand does not run; the message names that line."
       }
     },
     {
@@ -693,8 +693,82 @@
       "apply_expectation": {
         "expected_order_code": "TACTICAL_ORDER_GUARD",
         "expected_count": 1,
-        "notes": "lenient file: the DO line runs as before, one warning for the dropped IF and ENDIF lines."
+        "notes": "lenient file: the DO line runs as before, one warning for the two dropped lines."
       }
+    },
+    {
+      "name": "if-else-rearms",
+      "file": "mc2_01_if_else_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "0"}}, {"set": {"a": "1"}}, {"set": {"a": "0"}}, {"set": {"a": "1"}}],
+      "apply_expectation": {"expected_count": 4, "expected_codes": ["WITHDRAW", "GUARD", "WITHDRAW", "GUARD"], "notes": "order 1988: one order per change of a; the mark of the branch that was left is taken back."}
+    },
+    {
+      "name": "if-nested-leaf",
+      "file": "mc2_01_if_nested_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "1", "b": "0"}}, {}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: only the matching leaf fires, and not again on the second pass."}
+    },
+    {
+      "name": "if-else-if-chain",
+      "file": "mc2_01_if_chain_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "2"}}, {}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: exactly one branch of an ELSE IF chain."}
+    },
+    {
+      "name": "if-block-errors",
+      "file": "mc2_01_if_errors_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "expected_trace_substrings": [
+        "errors_specials.fit(9): IF without an ENDIF",
+        "errors_specials.fit(19): ENDIF without an IF",
+        "errors_specials.fit(35): IF is nested deeper than 8 levels"
+      ],
+      "apply_expectation": {"expected_order_code": "NONE", "expected_count": 0, "notes": "order 1988: each unbalanced or too deep block makes its Special unusable; the message names the line."}
+    },
+    {
+      "name": "let-and-compare",
+      "file": "mc2_01_let_compare_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}],
+      "apply_expectation": {"expected_count": 2, "expected_codes": ["GUARD", "EJECT"], "notes": "order 1988: n > 3 true, n > 10 false; the word compares as text."}
+    },
+    {
+      "name": "state-sections",
+      "file": "mc2_01_state_sections_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"state": "b"}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: the second InState line is evaluated although the first closed the gate."}
+    },
+    {
+      "name": "withdraw-on-low-armor",
+      "file": "mc2_01_low_armor_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"armor": 100}, {"armor": 50}, {"armor": 20}, {"armor": 10}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: d18 6.4 with a bridge read; one withdraw when the armor falls below 30."}
     },
     {
       "name": "strict-rejection-survives-resolution",

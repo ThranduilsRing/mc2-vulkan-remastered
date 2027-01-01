@@ -1,0 +1,14 @@
+FITini
+
+; order 1988: two state sections; the unit is in state b, so section b runs.
+
+TechSpecial {
+    key = "state_sections"
+    type = "MissionSpecial"
+    Body {
+        Unit.InState "a"
+        DO OPORD.CoreGuard
+        Unit.InState "b"
+        DO Unit.Retreat
+    }
+}

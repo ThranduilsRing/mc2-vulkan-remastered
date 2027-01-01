@@ -1,0 +1,19 @@
+FITini
+
+; order 1988: ELSE IF chain of three; a=2 gives exactly one order (Retreat).
+
+TechSpecial {
+    key = "if_chain"
+    type = "MissionSpecial"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+        ELSE IF Var [a] == 2
+        DO Unit.Retreat
+        ELSE IF Var [a] == 3
+        DO Unit.Eject
+        ELSE
+        DO Brain.CorePower false
+        ENDIF
+    }
+}

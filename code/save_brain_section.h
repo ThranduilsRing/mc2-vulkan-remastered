@@ -21,7 +21,7 @@ void serializeBrainQueue(Archive& archive, BrainQueueValue& queue);
 // Empty result: nothing to persist (no section is written).
 Bytes saveBrainSection();
 // False leaves the live state untouched: the whole section is parsed into staging before any warrior changes.
-inline constexpr std::uint32_t brainSectionVersion = 2;
+inline constexpr std::uint32_t brainSectionVersion = 3;
 bool restoreBrainSection(std::span<const std::uint8_t> payload, std::uint32_t version = brainSectionVersion);
 // TBR1: the TechBrain option's per-unit state and focus board (techbrain_layer.cpp). Empty when no unit has thought yet.
 inline constexpr std::uint32_t techBrainSectionVersion = 1;

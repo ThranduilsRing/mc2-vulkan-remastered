@@ -8,7 +8,10 @@
 #include "team.h"
 #include "terrain.h"
 #include "warrior.h"
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace brainrows {
@@ -18,6 +21,7 @@ int clearMoves = 0;
 int priorityWrites = 0;
 Team* warriorTeam = nullptr;
 uint32_t timeMs = 0;
+int armor = 100;
 }  // namespace brainrows
 
 void MechWarrior::setGeneralTacOrder(TacticalOrder order) {
@@ -56,14 +60,40 @@ std::uint32_t g_generation = 1;
 bool networkMatch() { return false; }
 }  // namespace mc2::brainpolicy
 
-// The bridge has no interpreter here: every bridge word is unknown, as before the bridge existed.
+// The bridge has no interpreter here: a bridge word is unknown, as before the bridge existed, except two reads that the
+// 1988 rows use (`getid` is 7, `getarmorpts` is brainrows::armor, set by the pass).
 namespace techscript {
+namespace {
+const BridgeRow kFakeRows[] = {
+    {"getarmorpts", "i", 'i', BridgeClass::Read, 0, 0, {0, 0, 0}},
+    {"getid", "", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
+};
+}  // namespace
 std::span<const BridgeRow> bridgeRows() { return {}; }
-const BridgeRow* bridgeFind(const char*) { return nullptr; }
+const BridgeRow* bridgeFind(const char* word) {
+    std::string name(word ? word : "");
+    name.resize(std::min(name.size(), name.find_first_of(" \t")));
+    name = name.substr(name.rfind('.') == std::string::npos ? 0 : name.rfind('.') + 1);
+    for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const BridgeRow& row : kFakeRows)
+        if (name == row.name) return &row;
+    return nullptr;
+}
 std::string bridgeNearest(const char*) { return {}; }
 uint32_t bridgeEntries() { return 0; }
-Outcome bridgePrepare(const char*, const BridgeCaller&, BridgeCall&, std::string& why) { why = "no bridge here"; return Outcome::Refused; }
-BridgeResult bridgeRun(const BridgeCall&, MechWarrior*) { return {}; }
+Outcome bridgePrepare(const char* line, const BridgeCaller&, BridgeCall& call, std::string& why) {
+    const BridgeRow* row = bridgeFind(line);
+    if (!row) { why = "no bridge here"; return Outcome::Refused; }
+    call = {};
+    call.row = static_cast<uint16_t>(row - kFakeRows);
+    return Outcome::RunNow;
+}
+BridgeResult bridgeRun(const BridgeCall& call, MechWarrior*) {
+    BridgeResult r;
+    r.type = 'i';
+    r.integer = call.row == 0 ? brainrows::armor : 7;
+    return r;
+}
 void bridgeReport(const char* where, const char* reason) { std::fprintf(stderr, "[TECHSCRIPT_BRIDGE] %s: %s\n", where ? where : "", reason); }
 BridgeUnitScope::BridgeUnitScope(MechWarrior*) {}
 BridgeUnitScope::~BridgeUnitScope() {}

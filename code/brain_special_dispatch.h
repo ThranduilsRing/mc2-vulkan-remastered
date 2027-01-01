@@ -124,6 +124,11 @@ struct BrainSpecialBody {
     std::vector<std::string>   verbs;      // raw DO-verb tokens from BrainSpecial Body block
     // Parallel to verbs when the raw scanner filled it (same size); empty for other loaders.
     std::vector<BrainSpecialLine> where;
+    // Order 1988: the blocks of IF / ELSE IF / ELSE / ENDIF lines, matched at load. Parallel to verbs, or empty when the
+    // body has no such line. next: for IF and ELSE IF the line of the ELSE IF / ELSE / ENDIF that follows its branch;
+    // end: for IF, ELSE IF and ELSE the line of the ENDIF. -1 on every other line.
+    struct FlowLink { int16_t next = -1; int16_t end = -1; };
+    std::vector<FlowLink>      flow;
     bool                       loaded = false;
     // TechScript bridge (order 1986): one bit per line (kBridgeLines) for the DO lines that ran, so a bridge line runs once
     // however many lines the body has. Not saved: the body is rebuilt on load, like the rest of this struct.

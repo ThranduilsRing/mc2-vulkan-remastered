@@ -1,0 +1,24 @@
+FITini
+
+; order 1988: LET then IF; numbers compare as numbers, a word as text.
+
+TechSpecial {
+    key = "let_compare"
+    type = "MissionSpecial"
+    Body {
+        LET n = 5
+        IF n > 3
+        DO OPORD.CoreGuard
+        ENDIF
+        IF n > 10
+        DO Unit.Retreat
+        ENDIF
+        LET w = alpha
+        IF w == alpha
+        DO Unit.Eject
+        ENDIF
+        IF w == beta
+        DO Brain.CorePower false
+        ENDIF
+    }
+}

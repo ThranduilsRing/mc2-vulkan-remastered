@@ -1,0 +1,13 @@
+FITini
+
+; order 1988: d18 6.4 withdraw on low armor, written with a bridge read; one withdraw when the armor falls below 30.
+
+TechSpecial {
+    key = "low_armor"
+    type = "MissionSpecial"
+    Body {
+        IF Unit.Getarmorpts self < 30
+        DO Unit.Retreat
+        ENDIF
+    }
+}

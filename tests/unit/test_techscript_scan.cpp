@@ -48,7 +48,7 @@ static bool said(const char* text) {
 TEST_CASE("TechScript scan: a refused Special stays refused") {
     CHECK(readSpecials("refused_inherit", true) == " / helper: helper: helper: child: good:OPORD.CoreGuard grandchild: secondbody: secondbody: : unclosed: last:");
     CHECK(readSpecials("if_strict", true) == " / mission.mc2_01.special.ifstrict:");
-    CHECK(said("specials.fit(8): IF is not supported yet [in Special \"mission.mc2_01.special.ifstrict\"]"));
+    CHECK(said("specials.fit(8): unknown line [in Special \"mission.mc2_01.special.ifstrict\"]"));
     CHECK(readSpecials("overlong_strict", true) == " / mission.mc2_01.special.long:");
     CHECK(readSpecials("eof_strict", true) == " / mission.mc2_01.special.open:");
     CHECK(readSpecials("dupkey_strict", true) == " / mission.mc2_01.special.same: mission.mc2_01.special.same: mission.mc2_01.special.other:");

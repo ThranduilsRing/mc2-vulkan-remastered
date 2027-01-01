@@ -1,0 +1,47 @@
+FITini
+
+; order 1988: a block that does not close, an ENDIF alone, and IF nested nine deep: each names its line and the Special does not run.
+
+TechSpecial {
+    key = "if.noendif"
+    type = "MissionSpecial"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+    }
+}
+
+TechSpecial {
+    key = "if.endifalone"
+    type = "MissionSpecial"
+    Body {
+        DO OPORD.CoreGuard
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "if.depth9"
+    type = "MissionSpecial"
+    Body {
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        IF 1
+        DO OPORD.CoreGuard
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+        ENDIF
+    }
+}

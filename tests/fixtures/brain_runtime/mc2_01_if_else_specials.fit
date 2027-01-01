@@ -1,0 +1,15 @@
+FITini
+
+; order 1988: IF / ELSE re-arms: a=0 retreat, a=1 guard, a=0 retreat, a=1 guard.
+
+TechSpecial {
+    key = "if_else"
+    type = "MissionSpecial"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+        ELSE
+        DO Unit.Retreat
+        ENDIF
+    }
+}

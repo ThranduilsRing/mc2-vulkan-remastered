@@ -89,11 +89,14 @@ static void brainRuntime(Archive& a, MechBrainRuntime& r, std::uint32_t version)
     wid(a, r.escortTargetWID);
     wid(a, r.helpTargetWID);
     a(r.waitStateCount, r.flowFiredCount);
-    if (a.good() && (r.waitStateCount > MechBrainRuntime::kBrainWaitCap || r.flowFiredCount > MechBrainRuntime::kBrainFlowFiredCap)) {
+    // Version 3 holds 16 waits and 64 fired marks; a version 1 or 2 section holds the earlier 8 and 16.
+    const int waitSlots = version >= 3 ? MechBrainRuntime::kBrainWaitCap : 8;
+    const int firedSlots = version >= 3 ? MechBrainRuntime::kBrainFlowFiredCap : 16;
+    if (a.good() && (r.waitStateCount > waitSlots || r.flowFiredCount > firedSlots)) {
         a.reject("brain_wait_count"); return;
     }
-    for (auto& w : r.waitStates) a(w.verbIndex, w.armed, w.satisfied, w.deadlineMs);
-    for (auto& f : r.flowFiredIdx) a(f);
+    for (int i = 0; i < waitSlots; ++i) { auto& w = r.waitStates[i]; a(w.verbIndex, w.armed, w.satisfied, w.deadlineMs); }
+    for (int i = 0; i < firedSlots; ++i) a(r.flowFiredIdx[i]);
     if (version >= 2) {
         a(r.playerObjective.x, r.playerObjective.y, r.playerObjective.z,
           r.playerLastContact.x, r.playerLastContact.y, r.playerLastContact.z,

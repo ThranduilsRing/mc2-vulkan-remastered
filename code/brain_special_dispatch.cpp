@@ -189,6 +189,10 @@ static const char* const kRecognizedVerbs[] = {
     "WAIT_UNTIL",
     "WAIT",
     "STOP",
+    "IF",      // order 1988: IF / ELSE IF / ELSE / ENDIF / LET, run by the flow gate like WAIT
+    "ELSE",
+    "ENDIF",
+    "LET",
     nullptr  // sentinel
 };
 
@@ -767,6 +771,11 @@ static bool isFlowControlVerbToken(mc2::czstring v) {
         return true;
     if (std::strcmp(v, "STOP") == 0)
         return true;
+    // Order 1988: the control lines make a body re-run every step, like WAIT.
+    if (std::strcmp(v, "ELSE") == 0 || std::strcmp(v, "ENDIF") == 0)
+        return true;
+    if ((std::strncmp(v, "IF", 2) == 0 && v[2] == ' ') || (std::strncmp(v, "LET", 3) == 0 && v[3] == ' '))
+        return true;
     return false;
 }
 
@@ -828,15 +837,17 @@ static bool flowVerbFired(const MechBrainRuntime* rt, uint16_t verbIdx) {
     return false;
 }
 
-static void flowMarkFired(MechBrainRuntime* rt, uint16_t verbIdx) {
-    if (flowVerbFired(rt, verbIdx)) return;
+// False when the marks are full (the caller says so in a TS04 message).
+static bool flowMarkFired(MechBrainRuntime* rt, uint16_t verbIdx) {
+    if (flowVerbFired(rt, verbIdx)) return true;
     if (rt->flowFiredCount >= MechBrainRuntime::kBrainFlowFiredCap) {
         std::fprintf(stderr, "[BRAIN_FLOW_FIRED_OVERFLOW] idx=%u cap=%d\n",
                      static_cast<unsigned>(verbIdx), MechBrainRuntime::kBrainFlowFiredCap);
         std::fflush(stderr);
-        return;
+        return false;
     }
     rt->flowFiredIdx[rt->flowFiredCount++] = verbIdx;
+    return true;
 }
 
 // Parse the WAIT_UNTIL condition:  WAIT_UNTIL Var "<key>" == <value> [scope=Mission]
@@ -1098,7 +1109,259 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
 // CALL-CHAIN-1A NOTE: TechSpecial.Call verbs in the ROOT body are dispatched trace-only
 // (chained bodies traced without effects). Brain.CorePower false in a CALLED body is
 // traced but does NOT call setGeneralTacOrder. Chained-effect execution = CALL-CHAIN-1B.
+// ---------------------------------------------------------------------------
+// Order 1988: values, conditions and LET. One evaluator for IF, ELSE IF and WAIT_UNTIL.
 namespace {
+
+constexpr int kBridgeCallsPerStep = 64;
+
+struct FlowEval {
+    MechWarrior*             warrior = nullptr;
+    VarStore*                vars = nullptr;
+    mc2::czstring            special = nullptr;
+    const BrainSpecialBody*  body = nullptr;
+    size_t                   vi = 0;
+    int*                     calls = nullptr;   // bridge calls of this unit in this step
+    bool                     failed = false;    // a value could not be worked out; the message was said
+};
+
+struct FlowWord { std::string text; std::string raw; bool quoted = false; };
+
+std::string flowTrim(const std::string& s) {
+    const size_t a = s.find_first_not_of(" \t");
+    return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(" \t") + 1 - a);
+}
+
+// Words split at blanks; "..." and [...] keep their blanks (text: inside the marks, raw: with them).
+std::vector<FlowWord> flowWords(const std::string& s) {
+    std::vector<FlowWord> out;
+    for (size_t p = 0; p < s.size();) {
+        if (s[p] == ' ' || s[p] == '\t') { ++p; continue; }
+        FlowWord w;
+        const char close = s[p] == '"' ? '"' : s[p] == '[' ? ']' : '\0';
+        const size_t end = close ? s.find(close, p + 1) : std::string::npos;
+        if (end != std::string::npos) {
+            w.text = s.substr(p + 1, end - p - 1);
+            w.raw = s.substr(p, end + 1 - p);
+            w.quoted = true;
+            p = end + 1;
+        } else {
+            const size_t stop = s.find_first_of(" \t", p);
+            w.text = w.raw = s.substr(p, stop == std::string::npos ? std::string::npos : stop - p);
+            p = stop == std::string::npos ? s.size() : stop;
+        }
+        out.push_back(std::move(w));
+    }
+    return out;
+}
+
+// A message about the line that is being run, once per line and reason (not once per step).
+void flowReport(FlowEval& e, const std::string& reason) {
+    e.failed = true;
+    const bool have = e.body && e.vi < e.body->where.size();
+    const std::string file = have ? e.body->where[e.vi].file : std::string("specials");
+    const int line = have ? e.body->where[e.vi].line : 0;
+    const std::string key = file + ":" + std::to_string(line) + ":" + reason;
+    std::vector<std::string>& seen = techScriptUnknownSeen();
+    for (const std::string& s : seen)
+        if (s == key) return;
+    seen.push_back(key);
+    techScriptMessage(file, line, reason, e.special ? e.special : "");
+}
+
+bool flowNumber(const std::string& s, double& out) {
+    if (_stricmp(s.c_str(), "TRUE") == 0) { out = 1; return true; }
+    if (_stricmp(s.c_str(), "FALSE") == 0) { out = 0; return true; }
+    if (s.empty() || s.find_first_not_of("0123456789+-.eE") != std::string::npos) return false;
+    char* end = nullptr;
+    out = std::strtod(s.c_str(), &end);
+    return end && *end == '\0' && std::isfinite(out);
+}
+
+bool flowTruth(const std::string& s) {
+    double n = 0;
+    if (flowNumber(s, n)) return n != 0;
+    return !s.empty();
+}
+
+std::string flowNumberText(double v) {
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%g", v);
+    return buf;
+}
+
+std::string flowValue(FlowEval& e, const std::string& text);
+
+// The unit's own object id (what `getid` gives in its own selection).
+std::string flowSelf(FlowEval& e) {
+    techscript::BridgeCaller who;
+    who.unit = e.warrior;
+    who.vars = e.vars;
+    techscript::BridgeCall call;
+    std::string why;
+    if (!e.warrior || techscript::bridgePrepare("getid", who, call, why) != techscript::Outcome::RunNow) {
+        flowReport(e, "self: this Special has no unit");
+        return {};
+    }
+    return std::to_string(techscript::bridgeRun(call, e.warrior).integer);
+}
+
+// The arguments of a bridge line: `self` is the unit's id, a var name is the text it holds (an id, or "x y z").
+std::string flowExpandArgs(FlowEval& e, const std::string& line) {
+    const std::vector<FlowWord> words = flowWords(line);
+    std::string out;
+    for (size_t i = 0; i < words.size(); ++i) {
+        std::string piece = words[i].raw;
+        if (i > 0 && !words[i].quoted) {
+            double n = 0;
+            if (words[i].text == "self") piece = flowSelf(e);
+            else if (e.vars && !flowNumber(words[i].text, n))
+                if (const VarEntry* v = static_cast<const VarStore*>(e.vars)->find(words[i].text.c_str(), VarScope::Unit)) piece = v->value;
+        }
+        out += (out.empty() ? "" : " ") + piece;
+    }
+    return out;
+}
+
+// A READ / READ-SELF bridge call as a value.
+std::string flowBridgeValue(FlowEval& e, const std::string& text) {
+    if (e.calls && ++*e.calls > kBridgeCallsPerStep) { flowReport(e, "more than 64 bridge calls in one step; the body stops"); return {}; }
+    const std::string line = flowExpandArgs(e, text);
+    const std::string word = line.substr(0, line.find_first_of(" \t"));
+    const techscript::BridgeRow* row = techscript::bridgeFind(word.c_str());
+    if (!row || (row->cls != techscript::BridgeClass::Read && row->cls != techscript::BridgeClass::ReadSelf)) {
+        flowReport(e, word + " is not a read: it cannot stand where a value stands");
+        return {};
+    }
+    if (!row->returns) { flowReport(e, word + " gives no value"); return {}; }
+    techscript::BridgeCaller who;
+    who.unit = e.warrior;
+    who.vars = e.vars;
+    techscript::BridgeCall call;
+    std::string why;
+    const auto outcome = techscript::bridgePrepare(line.c_str(), who, call, why);
+    if (outcome != techscript::Outcome::RunNow) { flowReport(e, outcome == techscript::Outcome::Refused ? why : word + " is not a read"); return {}; }
+    const techscript::BridgeResult r = techscript::bridgeRun(call, e.warrior);
+    return r.type == 'r' ? flowNumberText(r.real) : std::to_string(r.integer);   // 'b' is 0 or 1
+}
+
+std::string flowValue(FlowEval& e, const std::string& raw) {
+    const std::string text = flowTrim(raw);
+    const std::vector<FlowWord> words = flowWords(text);
+    if (words.empty()) return {};
+    const FlowWord& first = words[0];
+    if (first.quoted) return words.size() == 1 ? first.text : text;
+    if (first.text == "Var" && words.size() >= 2) {
+        const bool mission = words.size() >= 3 && words[2].text == "scope=Mission";
+        if (mission) return s_missionVarGate() ? g_missionVarStore.get(words[1].text.c_str()) : "0";
+        return e.vars ? e.vars->get(words[1].text.c_str(), VarScope::Unit) : "0";
+    }
+    if (first.text == "Position.New") {
+        if (words.size() != 4) { flowReport(e, "Position.New needs x y z"); return {}; }
+        std::string out;
+        for (size_t i = 1; i < 4; ++i) {
+            double n = 0;
+            if (!flowNumber(flowValue(e, words[i].raw), n)) { flowReport(e, "Position.New needs three numbers"); return {}; }
+            out += (out.empty() ? "" : " ") + flowNumberText(n);
+        }
+        if (out.size() > 31) { flowReport(e, "Position.New: the three numbers are longer than a variable holds (31 characters)"); return {}; }
+        return out;
+    }
+    if (first.text == "Math.Random") {
+        double lo = 0, hi = 0;
+        if (words.size() != 3 || !flowNumber(flowValue(e, words[1].raw), lo) || !flowNumber(flowValue(e, words[2].raw), hi) || hi < lo) {
+            flowReport(e, "Math.Random needs two whole numbers, low then high");
+            return {};
+        }
+        const long span = static_cast<long>(hi) - static_cast<long>(lo) + 1;
+        return std::to_string(static_cast<long>(lo) + RandomNumber(span));   // the game's own random source, the one ABL's random uses
+    }
+    if (words.size() == 1) {
+        if (first.text == "self") return flowSelf(e);
+        if (e.vars)
+            if (const VarEntry* v = static_cast<const VarStore*>(e.vars)->find(first.text.c_str(), VarScope::Unit)) return v->value;
+    }
+    double n = 0;
+    if (!flowNumber(first.text, n) && techscript::bridgeFind(first.text.c_str())) return flowBridgeValue(e, text);
+    return text;
+}
+
+bool flowCompare(const std::string& a, const std::string& op, const std::string& b) {
+    double x = 0, y = 0;
+    int c;
+    if (flowNumber(a, x) && flowNumber(b, y)) c = x < y ? -1 : x > y ? 1 : 0;
+    else c = a.compare(b) < 0 ? -1 : a.compare(b) > 0 ? 1 : 0;
+    return op == "==" ? c == 0 : op == "!=" ? c != 0 : op == "<" ? c < 0 : op == "<=" ? c <= 0 : op == ">" ? c > 0 : c >= 0;
+}
+
+// `<value> <op> <value>`, `NOT <cond>`, `Unit.InState "x"`, or a bare value.
+bool flowCondition(FlowEval& e, const std::string& raw) {
+    std::string text = flowTrim(raw);
+    if (text.compare(0, 4, "NOT ") == 0 || text.compare(0, 4, "NOT\t") == 0) return !flowCondition(e, text.substr(4));
+    const std::vector<FlowWord> words = flowWords(text);
+    if (!words.empty() && (words[0].text == "Unit.InState" || words[0].text == "Unit.NotInState")) {
+        MechBrainRuntime* rt = e.warrior ? e.warrior->getBrainRuntime() : nullptr;
+        const bool in = rt && words.size() >= 2 && words[1].text == rt->currentState;
+        return words[0].text == "Unit.InState" ? in : !in;
+    }
+    // the first comparison mark outside quotes; a `scope=Mission` belongs to its Var
+    size_t pos = std::string::npos, len = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '"' || c == '[') {
+            const size_t end = text.find(c == '"' ? '"' : ']', i + 1);
+            if (end == std::string::npos) break;
+            i = end;
+        } else if (text.compare(i, 6, "scope=") == 0) {
+            i += 5;
+        } else if ((c == '=' || c == '!' || c == '<' || c == '>') && i + 1 < text.size() && text[i + 1] == '=') {
+            pos = i; len = 2; break;
+        } else if (c == '<' || c == '>') {
+            pos = i; len = 1; break;
+        } else if (c == '=') {
+            flowReport(e, "a condition compares with == (or != < <= > >=)");
+            return false;
+        }
+    }
+    if (pos == std::string::npos) return flowTruth(flowValue(e, text));
+    std::string lhs = text.substr(0, pos), rhs = flowTrim(text.substr(pos + len));
+    const std::string op = text.substr(pos, len);
+    constexpr const char* kScope = " scope=Mission";   // the older spelling: after the right side
+    if (rhs.size() > 14 && rhs.compare(rhs.size() - 14, 14, kScope) == 0) { rhs.resize(rhs.size() - 14); lhs += kScope; }
+    if (flowTrim(lhs).empty() || rhs.empty()) { flowReport(e, "a condition needs a value on each side of " + op); return false; }
+    const std::string a = flowValue(e, lhs), b = flowValue(e, rhs);
+    return !e.failed && flowCompare(a, op, b);
+}
+
+// LET name = value: the text of the value, stored under the name in the unit's variables.
+void flowLet(FlowEval& e, const std::string& verb) {
+    const size_t eq = verb.find(" = ");
+    const std::string name = verb.substr(4, eq - 4);
+    const std::string value = flowValue(e, verb.substr(eq + 3));
+    if (e.failed) return;
+    if (!e.vars) { flowReport(e, "LET: this Special has no variable store"); return; }
+    if (name.size() > 31 || value.size() > 31) { flowReport(e, "LET: a name or a value longer than 31 characters is not kept"); return; }
+    if (!e.vars->set(name.c_str(), value.c_str(), VarScope::Unit)) flowReport(e, "LET: the unit's variable store is full");
+}
+
+// A mark that says "this order was given" is taken back, so the same order can be given again.
+void flowClearMark(MechBrainRuntime* rt, unsigned idx) {
+    for (int i = 0; i < rt->flowFiredCount; ++i) {
+        if (rt->flowFiredIdx[i] != idx) continue;
+        for (int k = i + 1; k < rt->flowFiredCount; ++k) rt->flowFiredIdx[k - 1] = rt->flowFiredIdx[k];
+        --rt->flowFiredCount;
+        break;
+    }
+    if (bridgeLineFired(rt->varStore, idx)) {
+        char key[32], value[16];
+        bridgeLineKey(idx, key);
+        std::snprintf(value, sizeof(value), "%u", bridgeLineWord(rt->varStore, idx) & ~(1u << (idx % 32)));
+        rt->varStore.set(key, value, VarScope::Unit);
+    }
+}
+void flowClearMarks(MechBrainRuntime* rt, size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i) flowClearMark(rt, static_cast<unsigned>(i));
+}
 
 }  // namespace
 
@@ -1128,6 +1391,15 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     const bool flowActive = s_brainFlowGate() && (flowRt != nullptr) && bodyHasFlowControl(body);
     bool flowGateOpen = true;
     int  verbIdx = -1;
+    // Order 1988: the line before was an InState / NotInState line; the last IF that was false jumped to this line;
+    // bridge calls of this unit in this step (DO lines and reads in conditions and LET values).
+    bool lastWasState = false, landed = false;
+    int  bridgeCalls = 0;
+    const auto evaluator = [&](size_t at) {
+        FlowEval ev;
+        ev.warrior = warrior; ev.vars = varStore; ev.special = callerKey; ev.body = &body; ev.vi = at; ev.calls = &bridgeCalls;
+        return ev;
+    };
 
     // Per-tick visited set for cycle guard.
     std::vector<std::string> visited;
@@ -1139,17 +1411,30 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         const char* vp = verb.c_str();
         ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: root-body verb position (wait-state key)
 
-        // BRAIN-FSM-1K-A: gate check — skip effect verbs after a failed InState/NotInState.
-        if (!stateGateOpen) continue;
-
-        // BRAINSPECIAL-FLOW-WAIT-1: sequence gate — skip verbs after an unsatisfied WAIT.
-        if (!flowGateOpen) continue;
-
         // BRAINSPECIAL-ALIAS-1: registry/shorthand resolution for the whole handler
         // chain below (Call/Var/effects/FSM all see the canonical spelling).
         // No-op when MC2_BRAIN_ALIAS is OFF (returns vp unchanged).
         char aliasBuf[256];
         vp = resolveVerbAliasToken(vp, aliasBuf);
+
+        // Order 1988: an InState / NotInState line is evaluated even when the gate is closed, and it opens a new
+        // section unless the line before it was one too (those lines together are the section's condition).
+        const bool stateLine = fsmGate && ((std::strncmp(vp, "Unit.InState", 12) == 0 && (vp[12] == ' ' || vp[12] == '\t' || vp[12] == '\0')) ||
+                                           (std::strncmp(vp, "Unit.NotInState", 15) == 0 && (vp[15] == ' ' || vp[15] == '\t' || vp[15] == '\0')));
+        if (stateLine && !lastWasState) stateGateOpen = true;
+        lastWasState = stateLine;
+        const bool arrivedByJump = landed;
+        landed = false;
+
+        // BRAIN-FSM-1K-A: gate check — skip effect verbs after a failed InState/NotInState. The marks of the lines of
+        // a section that is not the unit's state are taken back, so they give their orders again on the next entry.
+        if (!stateGateOpen && !stateLine) {
+            if (flowActive) flowClearMark(flowRt, static_cast<unsigned>(verbIdx));
+            continue;
+        }
+
+        // BRAINSPECIAL-FLOW-WAIT-1: sequence gate — skip verbs after an unsatisfied WAIT.
+        if (!flowGateOpen) continue;
 
         // BRAINSPECIAL-FLOW-WAIT-1: per-verb-index refire guard — an effect verb that
         // already fired under flow gating is skipped on subsequent re-dispatches
@@ -1229,6 +1514,39 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // open. WAIT_UNTIL gates on a Var condition. STOP ends this tick's execution.
         // ROOT BODY ONLY (chained bodies via TechSpecial.Call are trace-only anyway).
         if (flowActive) {
+            // Order 1988: IF / ELSE IF / ELSE / ENDIF jump by the links made at load; LET stores a value. A step that
+            // makes more bridge calls than kBridgeCallsPerStep stops here.
+            const bool isIf = std::strncmp(vpCanon, "IF ", 3) == 0, isElseIf = std::strncmp(vpCanon, "ELSE IF ", 8) == 0;
+            const bool isElse = std::strcmp(vpCanon, "ELSE") == 0, isEnd = std::strcmp(vpCanon, "ENDIF") == 0;
+            if (isIf || isElseIf || isElse || isEnd) {
+                if (static_cast<size_t>(verbIdx) >= body.flow.size()) continue;
+                const BrainSpecialBody::FlowLink link = body.flow[static_cast<size_t>(verbIdx)];
+                if (isEnd) continue;
+                if ((isElse || isElseIf) && !arrivedByJump) {
+                    // the branch before this one ran: the rest of the chain is skipped and takes its marks back
+                    flowClearMarks(flowRt, static_cast<size_t>(verbIdx) + 1, static_cast<size_t>(link.end));
+                    vi = static_cast<size_t>(link.end) - 1;
+                    verbIdx = static_cast<int>(vi);
+                    continue;
+                }
+                if (isElse) continue;
+                FlowEval ev = evaluator(vi);
+                const bool truth = flowCondition(ev, vpCanon + (isIf ? 3 : 8));
+                if (bridgeCalls > kBridgeCallsPerStep) break;
+                if (truth) continue;
+                // false: the lines of this branch give their orders again when it is true again
+                flowClearMarks(flowRt, static_cast<size_t>(verbIdx) + 1, static_cast<size_t>(link.next));
+                vi = static_cast<size_t>(link.next) - 1;
+                verbIdx = static_cast<int>(vi);
+                landed = true;
+                continue;
+            }
+            if (std::strncmp(vpCanon, "LET ", 4) == 0) {
+                FlowEval ev = evaluator(vi);
+                flowLet(ev, vpCanon);
+                if (bridgeCalls > kBridgeCallsPerStep) break;
+                continue;
+            }
             if (std::strncmp(vpCanon, "WAIT_UNTIL", 10) == 0 &&
                 (vpCanon[10] == ' ' || vpCanon[10] == '\t' || vpCanon[10] == '\0')) {
                 BrainWaitState* ws = flowFindOrCreateWaitState(flowRt, static_cast<uint16_t>(verbIdx));
@@ -1236,11 +1554,31 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT_UNTIL skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
                     std::fflush(stderr);
+                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body; this WAIT_UNTIL does not wait"); }
                     continue;
                 }
                 if (ws->satisfied) continue;   // latched open — sequence proceeds
                 char wKey[32], wVal[32];
                 bool missionScope = false;
+                if (!parseWaitUntilCondition(vpCanon, wKey, wVal, &missionScope) && flowTrim(vpCanon + 10).empty() == false) {
+                    // Order 1988: any other condition is the evaluator's (IF uses the same one)
+                    FlowEval ev = evaluator(vi);
+                    const bool truth = flowCondition(ev, vpCanon + 10);
+                    if (bridgeCalls > kBridgeCallsPerStep) break;
+                    if (truth && !ev.failed) {
+                        ws->satisfied = 1;
+                        std::fprintf(stderr, "[BRAIN_FLOW_WAIT_UNTIL_DONE] idx=%d cond=%s wid=%d\n", verbIdx, vpCanon + 10, wid);
+                        std::fflush(stderr);
+                        continue;
+                    }
+                    if (!ws->armed) {
+                        ws->armed = 1;
+                        std::fprintf(stderr, "[BRAIN_FLOW_WAIT_UNTIL_GATED] idx=%d cond=%s wid=%d\n", verbIdx, vpCanon + 10, wid);
+                        std::fflush(stderr);
+                    }
+                    flowGateOpen = false;
+                    continue;
+                }
                 if (!parseWaitUntilCondition(vpCanon, wKey, wVal, &missionScope)) {
                     if (!ws->armed)
                         std::fprintf(stderr, "[BRAIN_FLOW_WAIT_UNTIL_PARSE_FAIL] verb=%s wid=%d (closed; malformed)\n", vp, wid);
@@ -1274,6 +1612,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
                     std::fflush(stderr);
+                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body; this WAIT does not wait"); }
                     continue;
                 }
                 if (ws->satisfied) continue;   // latched open
@@ -1347,7 +1686,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (runtime && flowVerbFired(runtime, idx)) continue;
             const bool starting = runtime && !runtime->patrolActive;
             applyCorePatrol(warrior, wid, runtime, appliedEffect, f);
-            if (starting && runtime->patrolActive && !runtime->patrolLoop) flowMarkFired(runtime, idx);
+            if (starting && runtime->patrolActive && !runtime->patrolLoop) { if (!flowMarkFired(runtime, idx)) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this patrol is not marked"); } }
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetState", 13) == 0 &&
                    (vpCanon[13] == ' ' || vpCanon[13] == '\t' || vpCanon[13] == '\0')) {
             if (applySetState(warrior, wid, f)) return appliedEffect;
@@ -1380,8 +1719,15 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     continue;
                 }
             }
-            if (dispatchBridgeVerb(vp, warrior, wid, runtime, varStore, callerKey, body, vi)) {
+            FlowEval bridgeEval = evaluator(vi);
+            // order 1988: `self` is the unit's id and a var name the text it holds, wherever an argument stands
+            const std::string bridgeLine = (flowActive && techscript::bridgeFind(vp)) ? flowExpandArgs(bridgeEval, vp) : std::string(vp);
+            if (dispatchBridgeVerb(bridgeLine.c_str(), warrior, wid, runtime, varStore, callerKey, body, vi)) {
                 if (flowRt) bridgeLineMarkFired(flowRt->varStore, bridgeIdx);
+                if (++bridgeCalls > kBridgeCallsPerStep) {
+                    flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
+                    break;
+                }
                 continue;
             }
             const std::string nearest = techscript::bridgeNearest(vp);
@@ -1394,7 +1740,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // (warrior.cpp pre-sets its flags before Apply on the non-flow path too).
         // Verbs that `continue` above (Call/Var/flow) never reach here — none are effects.
         if (flowActive && isGeneralEffectVerbToken(vpCanon))
-            flowMarkFired(flowRt, static_cast<uint16_t>(verbIdx));
+            if (!flowMarkFired(flowRt, static_cast<uint16_t>(verbIdx))) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this one is not marked and is given again every step"); }
     }
 
     return appliedEffect;
@@ -2239,7 +2585,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     // One state for a whole Special. Refused is final: refuse() is its only writer, nothing leaves it, and the
     // index build below gives a refused Special no orders, however many Bodies it has.
     enum class SpecialState { Open, Committed, Refused };
-    struct RawBody { std::vector<std::string> verbs; std::vector<BrainSpecialLine> where; };
+    struct RawBody { std::vector<std::string> verbs; std::vector<BrainSpecialLine> where; std::vector<BrainSpecialBody::FlowLink> flow; };
     struct RawSpecial {
         std::string key;
         std::string type;
@@ -2289,11 +2635,66 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         reading = {};
         open.clear();
     };
+    // Order 1988: matches the IF / ELSE IF / ELSE / ENDIF lines of the Body just read and stores, for each, the lines
+    // the run jumps to. An unbalanced or too deep block names its line and makes the whole Special unusable.
+    const auto pushBody = [&] {
+        constexpr size_t kMaxIfDepth = 8;
+        struct Open { std::vector<int> heads; bool seenElse = false; };
+        const auto starts = [](const std::string& v, const char* w) {
+            const size_t n = std::strlen(w);
+            return v.compare(0, n, w) == 0 && (v.size() == n || v[n] == ' ');
+        };
+        std::vector<Open> stack;
+        std::vector<BrainSpecialBody::FlowLink> links(reading.verbs.size());
+        bool any = false;
+        std::string error;
+        int errorLine = 0;
+        for (size_t i = 0; i < reading.verbs.size() && error.empty(); ++i) {
+            const std::string& v = reading.verbs[i];
+            const int line = reading.where[i].line;
+            const bool isIf = starts(v, "IF"), isElseIf = starts(v, "ELSE IF"), isElse = v == "ELSE", isEnd = v == "ENDIF";
+            if (!isIf && !isElseIf && !isElse && !isEnd) continue;
+            any = true;
+            if (isIf) {
+                if (stack.size() >= kMaxIfDepth) { error = "IF is nested deeper than " + std::to_string(kMaxIfDepth) + " levels"; errorLine = line; break; }
+                stack.push_back({{static_cast<int>(i)}, false});
+            } else if (stack.empty()) {
+                error = v.substr(0, v.find(' ')) + " without an IF"; errorLine = line;
+            } else if (isEnd) {
+                Open& block = stack.back();
+                links[static_cast<size_t>(block.heads.back())].next = static_cast<int16_t>(i);
+                for (const int head : block.heads) links[static_cast<size_t>(head)].end = static_cast<int16_t>(i);
+                stack.pop_back();
+            } else {
+                Open& block = stack.back();
+                if (block.seenElse) { error = "ELSE IF or ELSE after an ELSE of the same IF"; errorLine = line; break; }
+                links[static_cast<size_t>(block.heads.back())].next = static_cast<int16_t>(i);
+                block.heads.push_back(static_cast<int>(i));
+                block.seenElse = isElse;
+            }
+        }
+        if (error.empty() && !stack.empty()) {
+            error = "IF without an ENDIF";
+            errorLine = reading.where[static_cast<size_t>(stack.back().heads.front())].line;
+        }
+        if (!error.empty()) {
+            RawSpecial& sp = specials.back();
+            techScriptMessage(fileName, errorLine, error, sp.key);
+            ++sp.refusedLines;
+            sp.state = SpecialState::Refused;   // a flow error makes the Special unusable in a lenient file as well
+            reading.verbs.clear();
+            reading.where.clear();
+            links.clear();
+        } else if (any) {
+            reading.flow = std::move(links);
+        }
+        specials.back().bodies.push_back(reading);
+    };
     const auto closeBlock = [&] {
         if (open.empty()) return;      // the brace of a block that is not ours
         const Block closed = open.back();
         open.pop_back();
-        if (closed == Block::Body) specials.back().bodies.push_back(reading);
+        if (closed == Block::Body) pushBody();
         else if (closed == Block::Special) finishSpecial(nullptr);
     };
     // False: the file has too many Specials, the rest is not read.
@@ -2352,14 +2753,43 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         const std::string word = text.substr(0, wl);
         const bool semicolon = wl < text.size() && text[wl] == ';';
         std::string verb;
+        std::string why;   // a control line that is not well formed says what is wrong
         if (word == "STOP") verb = word;
         else if ((word == "WAIT" || word == "WAIT_UNTIL") && !semicolon) verb = text;
         else if (word == "DO" && !semicolon) verb = text.substr(std::min(text.find_first_not_of(" \t", wl), text.size()));
+        else if (!semicolon && (word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF" || word == "LET")) {
+            // Order 1988: IF <cond>, ELSE IF <cond>, ELSE, ENDIF, LET <name> = <value>; stored with one blank between the words.
+            const auto tail = [](const std::string& s, size_t from) {
+                const size_t first = s.find_first_not_of(" \t", from);
+                return first == std::string::npos ? std::string() : s.substr(first);
+            };
+            std::string rest = tail(text, wl);
+            rest.resize(rest.find_last_not_of(" \t;") + 1);
+            std::string kind = word == "ELSEIF" ? "ELSE IF" : word;
+            if (word == "ELSE" && rest.compare(0, 2, "IF") == 0 && (rest.size() == 2 || rest[2] == ' ' || rest[2] == '\t')) {
+                kind = "ELSE IF";
+                rest = tail(rest, 2);
+            }
+            if (kind == "IF" || kind == "ELSE IF") {
+                if (rest.empty()) why = kind + " needs a condition";
+                else verb = kind + " " + rest;
+            } else if (kind == "LET") {
+                const size_t nameEnd = rest.find_first_of(" \t=");
+                const size_t eq = nameEnd == std::string::npos ? nameEnd : rest.find_first_not_of(" \t", nameEnd);
+                if (nameEnd == 0 || eq == std::string::npos || rest[eq] != '=' || (eq + 1 < rest.size() && rest[eq + 1] == '=') ||
+                    tail(rest, eq + 1).empty())
+                    why = "LET needs a name, '=' and a value";
+                else verb = "LET " + rest.substr(0, nameEnd) + " = " + tail(rest, eq + 1);
+            } else if (!rest.empty()) {
+                why = kind + " takes nothing after it";
+            } else {
+                verb = kind;
+            }
+        }
         verb.resize(verb.find_last_not_of(" \t;") + 1);
         if (verb.empty()) {
             if (strict) {
-                const bool isIf = word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF";
-                refuseLine(isIf ? word + " is not supported yet" : "unknown line");
+                refuseLine(why.empty() ? "unknown line" : why);
             } else if (droppedLines++ == 0) {
                 firstDroppedLine = lineNo;
             }
@@ -2399,7 +2829,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 p += std::strspn(p, " \t\r");
                 if (*p == '}') { closeBlock(); ++p; continue; }
                 if (std::strncmp(p, "TechSpecial", 11) == 0 && p[11 + std::strspn(p + 11, " \t")] == '{') {
-                    specials.back().bodies.push_back(reading);
+                    pushBody();
                     finishSpecial("the next TechSpecial starts inside this Special (a closing brace is missing)");
                     continue;
                 }
@@ -2467,6 +2897,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             if (!entry.refused) {
                 entry.body.verbs = body.verbs;
                 entry.body.where = body.where;
+                entry.body.flow = body.flow;
             }
             entry.body.loaded = !entry.body.verbs.empty();
             const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
@@ -2482,6 +2913,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
 
     outBody.verbs = blocks[chosen].body.verbs;
     outBody.where = blocks[chosen].body.where;
+    outBody.flow = blocks[chosen].body.flow;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
     // outBody after variantOf inheritance resolves (the chosen block may be an
@@ -2666,6 +3098,7 @@ static void resyncEntryBodyAfterVariants(BrainSpecialBody& outBody, const Specia
     if (ce && !ce->body.verbs.empty()) {
         outBody.verbs = ce->body.verbs;
         outBody.where = ce->body.where;
+        outBody.flow = ce->body.flow;
         std::fprintf(stderr, "[BRAIN_VARIANTOF] entry body %.*s resolved to %d verb(s)\n",
                      static_cast<int>(chosenKey.size()), chosenKey.data(), static_cast<int>(outBody.verbs.size()));
         std::fflush(stderr);

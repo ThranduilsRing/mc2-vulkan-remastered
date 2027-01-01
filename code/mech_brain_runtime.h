@@ -226,8 +226,8 @@ struct MechBrainRuntime {
     // fired while flow gating is active (the body re-dispatches every tick under
     // MC2_BRAIN_FLOW, so the class-level once-guards in warrior.cpp are bypassed and
     // this per-verb guard prevents order re-emission). Zeroed by default ctor.
-    static constexpr int kBrainWaitCap      = 8;
-    static constexpr int kBrainFlowFiredCap = 16;
+    static constexpr int kBrainWaitCap      = 16;   // BRN1 version 3 (version 1 and 2 held 8 and 16)
+    static constexpr int kBrainFlowFiredCap = 64;
     BrainWaitState waitStates[kBrainWaitCap];
     uint8_t        waitStateCount = 0;
     uint16_t       flowFiredIdx[kBrainFlowFiredCap] = {};

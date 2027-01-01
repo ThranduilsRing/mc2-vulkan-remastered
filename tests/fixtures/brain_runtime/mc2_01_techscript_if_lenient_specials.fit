@@ -5,8 +5,8 @@ TechSpecial {
     key  = "mission.mc2_01.special.iflenient"
     type = "MissionSpecial"
     Body {
-        IF x
+        WHILE x
         DO OPORD.CoreGuard
-        ENDIF
+        ENDWHILE
     }
 }

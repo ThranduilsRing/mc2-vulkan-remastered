@@ -1,0 +1,23 @@
+FITini
+
+; order 1988: nested IF in both branches; a=1 b=0 fires only the leaf Retreat.
+
+TechSpecial {
+    key = "if_nested"
+    type = "MissionSpecial"
+    Body {
+        IF Var [a] == 1
+        IF Var [b] == 1
+        DO OPORD.CoreGuard
+        ELSE
+        DO Unit.Retreat
+        ENDIF
+        ELSE
+        IF Var [b] == 1
+        DO Unit.Eject
+        ELSE
+        DO Brain.CorePower false
+        ENDIF
+        ENDIF
+    }
+}
