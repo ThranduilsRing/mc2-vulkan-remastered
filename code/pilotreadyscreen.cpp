@@ -527,6 +527,9 @@ bool PilotReadyScreen::pointerOnHirePanel( float logicalX, float logicalY ) cons
 
 bool PilotReadyScreen::updateHirePanel()
 {
+	// Kept from the press itself: a right press during a left drag moves the shared drag anchor.
+	if ( userInput->isLeftClick() )
+		leftPressOnHirePanel = pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) );
 	if ( hireHits.empty() )
 		return false;
 	float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
@@ -554,9 +557,8 @@ bool PilotReadyScreen::updateHirePanel()
 				return true;
 			}
 			// A press-move, drag or right click on the open panel is the panel's, never the screen below it.
-			return mc2::panelKeepsPointer( userInput->isRightClick(),
-				pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), userInput->isLeftDrag(),
-				pointerOnHirePanel( static_cast<float>( userInput->getMouseDragX() ), static_cast<float>( userInput->getMouseDragY() ) ) );
+			return mc2::panelKeepsPointer( userInput->isRightClick() && !userInput->isLeftDrag(),
+				pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), userInput->isLeftDrag(), leftPressOnHirePanel );
 		}
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
