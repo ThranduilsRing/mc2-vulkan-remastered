@@ -36,6 +36,7 @@ extern float gos_GetTerrainDaylightLevel();   // gameos_graphics_tparams.cpp
 #include "vulkan_spatial_aa.h"
 #include "vk_surface_format.h"
 #include "RenderCore/hdr_capture.h"
+#include "RenderCore/truth_accumulate.h"
 #include "3rdparty/glm/glm/gtc/packing.hpp"
 #include "engine_present_vk_internal.h"   // EnginePresentVk::Impl, fillLoadPassDeps, the ImGui piece (engine_present_vk_imgui.cpp)
 #include "Gates/render_options.h"
@@ -3281,7 +3282,73 @@ void EnginePresentVk::verifyReadbackContent() {
     // First-five-frame proofs need consecutive images. Normal readbacks stay
     // asynchronous; this explicit capture mode retires each copy in its frame.
     const bool consecutive = mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5 && gos::screenshot::pending();
-    auto skipProof = [&](std::string_view reason) {
+    // Truth sample (RenderCore/truth_accumulate.h): the linear scene colour of the frame just drawn with a pinned sub-pixel offset, read before
+    // the composite's neighbour filters (spatial AA, sharpening, upscaler) and the tone map. Each copy is retired in its own frame.
+    if (const auto pin = RenderCore::truth::pin().load(); pin.on) {
+        auto& ts = RenderCore::truth::session();
+        VkImageResource* scene = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+        const bool packed = scene && scene->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+        const uint32_t tw = scene ? scene->w : 0, th = scene ? scene->h : 0;
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(tw) * th * (packed ? 4u : 8u);
+        if (s.readbackToken) drainReadbackBeforeImageDestroy();   // a normal readback still in flight owns the command buffer
+        const auto began = std::chrono::steady_clock::now();
+        VkBuffer dst = VK_NULL_HANDLE;
+        mc2vk::ReadbackToken tok{};
+        if (scene && bytes && pin.frame == s.captureFrame && (scene->format == VK_FORMAT_R16G16B16A16_SFLOAT || packed))
+            tok = ctx.readbacks().request(ctx, bytes, s.captureFrame, &dst);
+        bool taken = false;
+        if (tok) {
+            if (!s.readbackCbuf) {
+                VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+                cai.commandPool = s.cpool.get(); cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
+                if (vkAllocateCommandBuffers(s.dev, &cai, &s.readbackCbuf) != VK_SUCCESS) s.readbackCbuf = VK_NULL_HANDLE;
+            }
+            if (s.readbackCbuf) {
+                vkResetCommandPool(s.dev, s.cpool.get(), 0);
+                VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+                bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+                vkBeginCommandBuffer(s.readbackCbuf, &bi);
+                // The composite left the scene image sampled; it goes back the same way for the next frame.
+                barrier(s.readbackCbuf, scene->image.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+                VkBufferImageCopy bic{};
+                bic.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                bic.imageExtent = {tw, th, 1};
+                vkCmdCopyImageToBuffer(s.readbackCbuf, scene->image.get(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, 1, &bic);
+                VkBufferMemoryBarrier toHost{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+                toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+                toHost.srcQueueFamilyIndex = toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                toHost.buffer = dst; toHost.size = VK_WHOLE_SIZE;
+                vkCmdPipelineBarrier(s.readbackCbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &toHost, 0, nullptr);
+                barrier(s.readbackCbuf, scene->image.get(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                vkEndCommandBuffer(s.readbackCbuf);
+                VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                si.commandBufferCount = 1; si.pCommandBuffers = &s.readbackCbuf;
+                uint64_t value = 0;
+                if (ctx.submit(si, VK_NULL_HANDLE, &value) == VK_SUCCESS) {
+                    ctx.readbacks().seal(tok, mc2vk::GpuTicket{value, 0});
+                    if (const void* bytesIn = ctx.readbacks().wait(ctx, tok, s.captureFrame, 5000000000ull)) {
+                        const size_t n = static_cast<size_t>(tw) * th;
+                        std::vector<float> rgb(n * 3);
+                        for (size_t i = 0; i < n; ++i) {
+                            glm::vec3 c;
+                            if (packed) { uint32_t word; std::memcpy(&word, static_cast<const unsigned char*>(bytesIn) + i * 4, 4); c = glm::unpackF2x11_1x10(word); }
+                            else { uint64_t word; std::memcpy(&word, static_cast<const unsigned char*>(bytesIn) + i * 8, 8); c = glm::vec3(glm::unpackHalf4x16(word)); }
+                            rgb[i * 3] = c.r; rgb[i * 3 + 1] = c.g; rgb[i * 3 + 2] = c.b;
+                        }
+                        if (ts.w == 0) { ts.w = tw; ts.h = th; }
+                        if (ts.w == tw && ts.h == th) { ts.mean.add(rgb.data(), rgb.size()); taken = true; }
+                    }
+                }
+            }
+            ctx.readbacks().release(ctx, tok);
+        }
+        if (!taken) ++ts.refused;
+        ts.longestSubmitMs = std::max(ts.longestSubmitMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+        return;
+    }
+    auto skipProof =[&](std::string_view reason) {
         if (!mc2::gate::str<"MC2_HDR_PROOF_DUMP">().empty() && !s.hdrProofSkipped) {
             plog("[HDR_PROOF v1] skipped reason=%.*s frame=%u", static_cast<int>(reason.size()), reason.data(), s.captureFrame);
             s.hdrProofSkipped = true;

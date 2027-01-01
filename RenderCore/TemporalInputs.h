@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
+#include "truth_accumulate.h"
 
 namespace RenderCore::temporal {
 
@@ -80,7 +81,9 @@ inline std::atomic<SceneJitterSnapshot>& sceneJitterSnapshot() {
 inline void sceneJitterPixels(uint32_t frame, float out[2]) {
     out[0] = out[1] = 0.0f;
     const uint32_t provider = providerPhases().load(std::memory_order_relaxed);
-    if (consumerActive()) jitterPixels(frame, provider ? provider : phaseCount(1, 1), out);
+    const truth::Pin pinned = truth::pin().load(std::memory_order_relaxed);
+    if (pinned.on) { out[0] = pinned.x; out[1] = pinned.y; }   // a truth sample: the capture owns the offset, not the upscaler
+    else if (consumerActive()) jitterPixels(frame, provider ? provider : phaseCount(1, 1), out);
     sceneJitterSnapshot().store(SceneJitterSnapshot{frame, out[0], out[1], 1u}, std::memory_order_relaxed);
 }
 

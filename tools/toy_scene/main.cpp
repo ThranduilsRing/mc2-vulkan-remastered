@@ -31,6 +31,8 @@
 #include "mclib/vertex.h"
 #include "mclib/texture_assets.h"
 #include "RenderCore/FramePackets.h"
+#include "RenderCore/truth_accumulate.h"
+#include "Gates/own/MC2_TRUTH_FRAMES.h"
 #include "GuiRuntime/GraphicsOptionsWindow_internal.h"
 #include "GuiRuntime/GuiRuntime.h"
 #include "GuiRuntime/TuneMode.h"
@@ -646,6 +648,44 @@ bool writePngFromPpm(const std::string& ppm, const std::string& png) {
     return bool(out);
 }
 
+// 16-bit PNG of a truth picture: the linear scene mean, clamped to [0,1] and sRGB-encoded, no tone map (declared in the sidecar text and the log).
+bool writePng16(const std::string& png, uint32_t width, uint32_t height, const std::vector<float>& linear) {
+    std::vector<unsigned char> scan;
+    scan.reserve(size_t(height) * (size_t(width) * 6 + 1));
+    for (uint32_t y = 0; y < height; ++y) {
+        scan.push_back(0);
+        for (size_t i = size_t(y) * width * 3, e = i + size_t(width) * 3; i < e; ++i) {
+            const float c = std::clamp(linear[i], 0.f, 1.f);
+            const float s = c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
+            const uint16_t v = uint16_t(std::lround(std::clamp(s, 0.f, 1.f) * 65535.f));
+            scan.push_back(uint8_t(v >> 8)); scan.push_back(uint8_t(v));
+        }
+    }
+    uLongf packedSize = compressBound(uLong(scan.size()));
+    std::vector<unsigned char> packed(packedSize);
+    if (compress2(packed.data(), &packedSize, scan.data(), uLong(scan.size()), 6) != Z_OK) return false;
+    std::ofstream out(png, std::ios::binary);
+    if (!out) return false;
+    const auto put32 = [](std::vector<unsigned char>& v, uint32_t x) { for (int s = 24; s >= 0; s -= 8) v.push_back(uint8_t(x >> s)); };
+    const auto chunk = [&](const char* type, const std::vector<unsigned char>& data) {
+        std::vector<unsigned char> body(type, type + 4), head, tail;
+        body.insert(body.end(), data.begin(), data.end());
+        put32(head, uint32_t(data.size()));
+        put32(tail, uint32_t(crc32(0, body.data(), uInt(body.size()))));
+        out.write(reinterpret_cast<const char*>(head.data()), 4);
+        out.write(reinterpret_cast<const char*>(body.data()), std::streamsize(body.size()));
+        out.write(reinterpret_cast<const char*>(tail.data()), 4);
+    };
+    out.write("\x89PNG\r\n\x1a\n", 8);
+    std::vector<unsigned char> header;
+    put32(header, width); put32(header, height);
+    header.insert(header.end(), {16, 2, 0, 0, 0});
+    chunk("IHDR", header);
+    chunk("IDAT", std::vector<unsigned char>(packed.begin(), packed.begin() + packedSize));
+    chunk("IEND", {});
+    return bool(out);
+}
+
 double msSince(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -654,6 +694,7 @@ struct Options {
     toy_anim::Options anim;
     bool headless = false, ui = true, tune = false;
     int frames = 0, captureAt = 6;
+    int truthFrames = 0;    // MC2_TRUTH_FRAMES with --capture: frames captureAt..captureAt+N-1 are drawn with one sub-pixel offset each and averaged
     std::string capture, screenshot, preset = "day", camera = "low";
     std::string scene = "patch";
     bool cameraGiven = false, presetGiven = false;
@@ -840,6 +881,11 @@ bool parseArgs(int argc, char** argv, Options& o) {
         o.screenshot = o.capture + ".ppm";
         if (!o.frames) o.frames = o.captureAt + 2;
         o.frames = std::max(o.frames, o.captureAt + 1 + (o.sequence > 0 ? o.sequence + 1 : 0));
+        o.truthFrames = o.sequence > 0 ? 0 : mc2::gate::get<"MC2_TRUTH_FRAMES">();
+        if (o.truthFrames > 0) {   // the scene clock stands still for the whole gather, and the run lasts until the last sample is read
+            if (o.time < 0.f) o.time = 0.f;
+            o.frames = std::max(o.frames, o.captureAt + o.truthFrames + 1);
+        }
     } else if (!o.screenshot.empty() && !o.frames) {
         o.captureAt = 3;
         o.frames = 12;
@@ -1403,6 +1449,16 @@ int main(int argc, char** argv) {
         if (!running) break;
         if (headless && msSince(start) > 300000) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (headless && msSince(start) > 300000", g_mc2RenderFrame); ok = false; break; }
         ++g_mc2RenderFrame;
+        if (options.truthFrames > 0) {
+            const int k = int(g_mc2RenderFrame) - options.captureAt;
+            RenderCore::truth::Pin pin;
+            if (k >= 0 && k < options.truthFrames) {
+                float off[2];
+                RenderCore::truth::offset(uint32_t(k), uint32_t(options.truthFrames), off);
+                pin = {off[0], off[1], g_mc2RenderFrame, true};
+            }
+            RenderCore::truth::pin().store(pin);
+        }
         ++turn;
         mc2::render_view::stagingClock().turn = static_cast<int32_t>(turn);   // the clock the cone glow flush compares its queue against
         GuiRuntime::NewFrame();
@@ -1889,12 +1945,22 @@ int main(int argc, char** argv) {
     SDL_Quit();
     if (options.anim.recording()) return ok && int(g_mc2RenderFrame) == options.frames ? 0 : 1;
     bool wrote = toy_scene::screenshotProvesThisRun(screenshot != nullptr, screenshot && std::filesystem::exists(screenshot), captureFrameReached);
-    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)\n", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
+    if (options.truthFrames > 0) {   // the samples come from the scene image, not from the screenshot dump the pinned frames skip
+        auto& ts = RenderCore::truth::session();
+        wrote = captureFrameReached && ts.mean.count() == uint32_t(options.truthFrames) && ts.refused == 0 && writePng16(options.capture, ts.w, ts.h, ts.mean.mean());
+        std::printf("toy_scene truth samples=%u of %d refused=%u longest_submit_ms=%.2f transfer=srgb-of-linear-scene-mean-clamped-no-tonemap 16bit capture=%s %s
+",
+                    ts.mean.count(), options.truthFrames, ts.refused, ts.longestSubmitMs, options.capture.c_str(), wrote ? "written" : "FAILED");
+        return ok && wrote && !forestShort ? 0 : 1;
+    }
+    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)
+", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
     if (wrote && !options.capture.empty()) {
         wrote = writePngFromPpm(options.screenshot, options.capture);
         std::error_code ignored;
         std::filesystem::remove(options.screenshot, ignored);
-        std::printf("toy_scene capture=%s %s preset=%s camera=%s\n", options.capture.c_str(), wrote ? "written" : "FAILED",
+        std::printf("toy_scene capture=%s %s preset=%s camera=%s
+", options.capture.c_str(), wrote ? "written" : "FAILED",
                     options.preset.c_str(), options.camera.c_str());
     }
     return ok && wrote && !forestShort ? 0 : 1;

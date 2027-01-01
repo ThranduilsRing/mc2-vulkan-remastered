@@ -1078,6 +1078,15 @@ flags:
     doc: "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on."
     smoke_passthrough: true
     verified: true
+  - name: MC2_TRUTH_FRAMES
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: terrain
+    doc: "Truth picture for edges and texture: N jittered frames of a standing view averaged in one capture; 0 off. Measuring tool, not for play."
+    range: {lo: 0, hi: 4096, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_GROUND_LAST
     kind: Int
     default: 1

@@ -13,6 +13,7 @@
 #include "render_contract_pipeline.h"   // adapter under test
 #include "RenderPassContract.h"        // descriptive pass table
 #include "PipelineRegistry.h"          // PipelineId coverage
+#include "truth_accumulate.h"
 #include "MechVisualState.h"           // bridge POD
 #include <cstring>
 #include <cmath>                       // NAN / INFINITY for sanitizer test
@@ -749,6 +750,41 @@ TEST_CASE("packMechRelation packs relation into bits [4:5] without disturbing ot
     f = packMechRelation(f, 0u);  // own
     CHECK(((f & kMechVisualFlag_RelationMask) >> kMechVisualFlag_RelationShift) == 0u);
     CHECK((f & kMechVisualFlag_Selected) != 0u);  // still preserved
+}
+
+TEST_CASE("truth offsets stay in one pixel and average to its centre") {
+    for (const uint32_t n : {1u, 2u, 3u, 16u, 63u, 64u}) {
+        double sx = 0, sy = 0;
+        for (uint32_t k = 0; k < n; ++k) {
+            float o[2]; truth::offset(k, n, o);
+            CHECK((o[0] > -0.5f && o[0] < 0.5f && o[1] > -0.5f && o[1] < 0.5f));
+            sx += o[0]; sy += o[1];
+        }
+        CHECK(std::fabs(sx / n) <= 1.0 / (4.0 * n));
+        CHECK(std::fabs(sy / n) <= 1.0 / (4.0 * n));
+    }
+}
+
+TEST_CASE("truth running mean of known frames is exact") {
+    truth::Mean m;
+    const float a[4] = {0.25f, 0.5f, 1.0f, 2.0f}, b[4] = {0.75f, 1.5f, 3.0f, 0.0f};
+    m.add(a, 4); m.add(b, 4);
+    const auto r = m.mean();
+    CHECK(m.count() == 2u);
+    for (int i = 0; i < 4; ++i) CHECK(r[i] == (a[i] + b[i]) * 0.5f);
+}
+
+TEST_CASE("truth samples of a sloped edge give at least 16 coverage steps") {
+    std::set<uint32_t> steps;
+    for (int px = 0; px < 64; ++px) {   // the edge crosses each pixel at another phase
+        uint32_t hit = 0;
+        for (uint32_t k = 0; k < 64; ++k) {
+            float o[2]; truth::offset(k, 64, o);
+            hit += (o[1] + 0.5f) < 0.2f + 0.6f * ((o[0] + 0.5f) + px) / 64.0f;
+        }
+        steps.insert(hit);
+    }
+    CHECK(steps.size() >= 16u);
 }
 
 } // TEST_SUITE("RenderCore")
