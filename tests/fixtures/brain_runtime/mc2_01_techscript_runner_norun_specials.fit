@@ -1,0 +1,23 @@
+FITini
+
+; Mission runner fixture (strict): an alias-only Special first, and a Trigger that names no Special to run.
+
+TechSpecial {
+    alias = "guard"
+    Body {
+        DO Var.Set "nr_alias_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "nr.other"
+    Body {
+        DO Var.Set "nr_other_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnMissionStart"
+}

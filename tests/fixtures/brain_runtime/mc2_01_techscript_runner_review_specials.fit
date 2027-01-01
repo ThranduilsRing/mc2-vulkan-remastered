@@ -69,6 +69,16 @@ TechSpecial {
     }
 }
 
+TechSpecial {
+    key = "rv.mission_wait"
+    Body {
+        DO Var.Set "rv_wait_begun" 1 scope=Mission
+        WAIT 5
+        DO Var.Set "rv_wait_done" 1 scope=Mission
+        STOP
+    }
+}
+
 Trigger {
     event = "OnUnitKilled"
     run = "rv.show"
@@ -137,5 +147,5 @@ Trigger {
 
 Trigger {
     event = "OnMissionStart"
-    run = "rv.show"
+    run = "rv.mission_wait"
 }
