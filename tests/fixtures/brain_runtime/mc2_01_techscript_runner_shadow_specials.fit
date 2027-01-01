@@ -1,0 +1,34 @@
+FITini
+
+; Mission runner fixture (strict): the units' own entry has the alias that a handler calls, but another Special has it as its exact key, and execution takes the exact key.
+
+TechSpecial {
+    key = "sh.main"
+    alias = "sh.h"
+    Body {
+        DO Var.Set "sh_main_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "sh.h"
+    Body {
+        DO Var.Set "sh_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "sh.on_hit"
+    Body {
+        DO TechSpecial.Call "sh.h"
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "sh.on_hit"
+    unit = "Warrior4"
+}

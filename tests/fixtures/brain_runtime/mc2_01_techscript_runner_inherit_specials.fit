@@ -1,0 +1,38 @@
+FITini
+
+; Mission runner fixture (strict): a handler with no Body of its own inherits the calls of its parent; the helper it reaches is first in the file.
+
+TechSpecial {
+    key = "ih.helper"
+    Body {
+        DO Var.Set "ih_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ih.on_hit"
+    variantOf = "ih.base"
+}
+
+TechSpecial {
+    key = "ih.entry"
+    Body {
+        DO Var.Set "ih_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ih.base"
+    Body {
+        DO TechSpecial.Call "ih.helper"
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "ih.on_hit"
+    unit = "Warrior4"
+}

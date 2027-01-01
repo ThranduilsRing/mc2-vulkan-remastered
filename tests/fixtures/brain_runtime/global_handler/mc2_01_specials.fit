@@ -1,0 +1,33 @@
+FITini
+
+; Mission runner fixture (strict): a handler calls a Special of global_specials.fit beside this file, and that one calls the helper first in this file.
+
+TechSpecial {
+    key = "gh.helper"
+    Body {
+        DO Var.Set "gh_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "gh.on_hit"
+    Body {
+        DO TechSpecial.Call "global.mid"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "gh.entry"
+    Body {
+        DO Var.Set "gh_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "gh.on_hit"
+    unit = "Warrior4"
+}

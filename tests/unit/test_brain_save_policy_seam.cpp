@@ -417,8 +417,7 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         CHECK(loaded.killed[0].warrior == 3);
         CHECK(loaded.killed[0].killer == 77);
         size_t start = 0;
-        for (size_t i = 0; i < missionTriggers().size(); ++i)
-            if (missionTriggers()[i].event == techscript::Event::OnMissionStart) start = i;
+        for (size_t i = 0; i < missionTriggers().size(); ++i) if (missionTriggers()[i].event == techscript::Event::OnMissionStart) start = i;
         CHECK(techscript::triggerStarts(start) == 1);
         techscript::missionRunnerStep();
         CHECK(techscript::triggerStarts(start) == 1);   // OnMissionStart is not delivered a second time
