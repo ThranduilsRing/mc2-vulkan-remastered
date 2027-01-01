@@ -173,11 +173,11 @@ def hull_glb(recipe, work):
     ex, stem = recipe["extraction"], recipe["mc2"]["stem"]
     select_base_clips(recipe, {a["name"] for a in json.loads((work / "hull.gltf").read_text())["animations"]})
     base = work / "base.glb"
-    report = []
+    cockpit, report = ex["cockpit"], []
+    shell = [(pos, tri) for pos, _, _, tri in add_cockpit.static_primitives(work / "ex" / (cockpit["hull"].lstrip("/") + ".gltf"))]
     build_glb.build(work / "hull.gltf", None, base, f"{stem}_alb.png", attachments=weapon_attachments(recipe, work), recipe=recipe,
-                    optional=blank_attachments(recipe, work), report=report)
+                    optional=blank_attachments(recipe, work), report=report, cockpit=shell)
     (work / "parts.json").write_text(json.dumps(report))   # import_mechs.py names the parts left out in its table
-    cockpit = ex["cockpit"]
     keep_glass = cockpit.get("glass") and not recipe["cockpit"].get("drop_glass")   # a glass cage can read as black wire
     glass = work / "ex" / (cockpit["glass"].lstrip("/") + ".gltf") if keep_glass else None
     hull = [(uv, tri) for _, _, uv, tri in add_cockpit.static_primitives(work / "ex" / (cockpit["hull"].lstrip("/") + ".gltf"))]
