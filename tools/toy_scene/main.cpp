@@ -1054,7 +1054,10 @@ int main(int argc, char** argv) {
     if (viewer) {
         const int status = toy_anim::start(options.anim, options.mech);
         if (status || !options.anim.table.empty()) return status;
-        if (options.anim.recording()) options.frames = options.captureAt + toy_anim::count() - 1;
+        if (options.anim.recording()) {
+            options.captureAt = std::max(options.captureAt, 12);   // the ground textures are in by then
+            options.frames = options.captureAt + toy_anim::count();   // the dump written at present F holds frame F-1: one more present for the last pose
+        }
         else if (headless && !options.frames) options.frames = toy_anim::count();
     }
     mc2::VkSceneRenderer::start();   // the legacy submission queues the lamp cone glow draws into
@@ -1817,7 +1820,7 @@ int main(int argc, char** argv) {
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
         if (!present.presentFrame(gW, gH, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
-        if (options.anim.recording() && !toy_anim::capture(sample, options.screenshot, writePngFromPpm)) {
+        if (options.anim.recording() && !toy_anim::capture(sample - 1, options.screenshot, writePngFromPpm)) {
             ok = false;
             break;
         }

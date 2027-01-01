@@ -395,6 +395,7 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
     // The present rewrites the dump every frame: wait for a new write that has stopped growing.
     static fs::file_time_type written;
     std::error_code waitEc;
+    bool fresh = false;
     uintmax_t seen = 0;
     for (int tries = 0; tries < 1000; ++tries) {
         const bool here = fs::exists(ppm, waitEc);
@@ -402,6 +403,7 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
         const auto now = here ? fs::file_size(ppm, waitEc) : 0;
         if (stamp != written && now && now == seen) {
             written = stamp;
+            fresh = true;
             break;
         }
         seen = now;
@@ -409,6 +411,7 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
     }
     auto save = [&]() -> bool {
         if (index < 0) return true;
+        if (!fresh) return fail("capture: no new dump arrived");
         if (opt.film) {
             char suffix[24];
             std::snprintf(suffix, sizeof(suffix), "-%04d.png", index);
