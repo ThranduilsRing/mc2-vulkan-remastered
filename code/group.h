@@ -176,7 +176,7 @@ class MoverGroup {
 
 		static long calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList);
 
-		static long calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget);
+		static long calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget, MoverPtr* jumpers = nullptr);
 
 		//----------------
 		// Save Load

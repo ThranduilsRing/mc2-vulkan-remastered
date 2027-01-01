@@ -1,100 +1,15 @@
-// MoverGroup: the move / jump goal-cell searches (calcMoveGoals, calcJumpGoals) and their spiral tables.
+// MoverGroup: the move / jump goal-cell searches (calcMoveGoals, calcJumpGoals).
 // Declared in the class headers; shared names in group_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "group_internal.h"
 #include "mc2fmt.h"
+#include <vector>
 
 
 //---------------------------------------------------------------------------
 
 constexpr auto JUMPMAP_TILE_DIM = 3;
 constexpr auto JUMPMAP_CELL_DIM = MAPCELL_DIM * JUMPMAP_TILE_DIM;
-
-char CellSpiralIncrement[JUMPMAP_CELL_DIM * JUMPMAP_CELL_DIM * 2] = {
-	-1, 0,
-	0, 1,
-	1, 0,
-	1, 0,
-	0, -1,
-	0, -1,
-	-1, 0,
-	-1, 0,
-
-	-1, 0,
-	0, 1,
-	0, 1,
-	0, 1,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-
-	-1, 0,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-
-	-1, 0,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	0, 1,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	1, 0,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	0, -1,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0,
-	-1, 0
-};
 
 //---------------------------------------------------------------------------
 
@@ -119,9 +34,7 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 
 //---------------------------------------------------------------------------
 
-#define DEBUGJUMPGOALS TRUE
-
-long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget) {
+long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget, MoverPtr* jumpers) {
 
 	long numJumping = 0;
 
@@ -212,56 +125,16 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 		}
 	}
 
-#ifdef _DEBUG
-#if DEBUGJUMPGOALS
-	char debugStr[256];
-	mc2::fmt::to_buf(debugStr, "GROUP JUMP({:.2f},{:.2f},{:.2f})--UL = {},{}: ", goal.x, goal.y, goal.z, mc2::fmt::as_i32(mapCellUL[0]), mc2::fmt::as_i32(mapCellUL[1]));
-#endif
-#endif
-
 	//-----------------------------------------------------------------
-	// Now, for each jumper, select a closest cell to the goal, mark it
-	// as theirs and close it...
-	for (int i = 0; i < numMovers; ++i) {
-
-		int curCellRow{goalCell[0] - mapCellUL[0]};
-		int curCellCol{goalCell[1] - mapCellUL[1]};
-		bool notFound = true;
-		int spiralIndex{0};
-		while (notFound) {
-			if (jumpMap[curCellRow][curCellCol] == -1) {
-				// Should check to see if the cell is within range...
-				//----------------------------------
-				// Found an open cell, so take it...
-				jumpMap[curCellRow][curCellCol] = i;
-				land->cellToWorld(mapCellUL[0] + curCellRow, mapCellUL[1] + curCellCol, goalList[i]);
-				numJumping++;
-				notFound = false;
-#ifdef _DEBUG
-#if DEBUGJUMPGOALS
-				char s[30];
-				mc2::fmt::to_buf(s, "[{},{}] ", curCellRow, curCellCol);
-				strcat(debugStr, s);
-#endif
-#endif
-				}
-			else {
-				//-------------------------------------
-				// Go to the next cell in our search...
-				do {
-					if (spiralIndex == (JUMPMAP_CELL_DIM * JUMPMAP_CELL_DIM * 2)) {
-						goalList[i].x = -99999.0;
-						goalList[i].y = -99999.0;
-						goalList[i].z = -99999.0;
-						notFound = false;
-						break;
-					}
-					curCellRow += CellSpiralIncrement[spiralIndex++];
-					curCellCol += CellSpiralIncrement[spiralIndex++];
-				} while (!inMapBounds(curCellRow, curCellCol, JUMPMAP_CELL_DIM, JUMPMAP_CELL_DIM));
-			}
-		}
+	// Each jumper gets the open cell nearest the goal that lies inside its own range; one without stays (goal -99999)...
+	std::vector<glm::vec3> from(numMovers);
+	std::vector<float> range(numMovers);
+	for (long i = 0; i < numMovers; ++i) {
+		from[i] = jumpers ? jumpers[i]->getPosition() : goal;
+		range[i] = jumpers ? jumpers[i]->getJumpRange() : 1.0e9f;
 	}
+	numJumping = mc2::goal_search::calcJumpGoals(&jumpMap[0][0], JUMPMAP_CELL_DIM, mapCellUL[0], mapCellUL[1], goalCell[0], goalCell[1],
+		numMovers, goalList, from.data(), range.data(), *land);
 
 	return(numJumping);
 }
@@ -270,5 +143,7 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 
 long MoverGroup::calcJumpGoals (glm::vec3 goal, glm::vec3* goalList, GameObjectPtr DFATarget) {
 
-	return(calcJumpGoals(goal, numMovers, goalList, DFATarget));
+	MoverPtr jumpers[MAX_MOVERS];
+	getMovers(jumpers);
+	return(calcJumpGoals(goal, numMovers, goalList, DFATarget, jumpers));
 }

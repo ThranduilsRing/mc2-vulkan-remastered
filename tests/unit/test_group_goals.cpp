@@ -67,3 +67,33 @@ TEST_CASE("group goals: spawn cells are passable, free and different, and fewer 
         CHECK(cells == mc2::goal_search::spawnCells(4, 4, want, grid, land, occupied));
     }
 }
+
+TEST_CASE("group goals: a group jump gives each jumper an open cell in its own range, all different, and names the refused") {
+    std::mt19937 rng(11);
+    TestLand land;
+    for (int round = 0; round < 200; ++round) {
+        std::array<long, 81> jumpMap{};
+        for (auto& cell : jumpMap) cell = rng() % 3 == 0 ? -2 : -1;
+        const auto before = jumpMap;
+        std::array<glm::vec3, 6> from{}, goals{};
+        std::array<float, 6> range{};
+        std::array<bool, 6> refused{};
+        const long n = 1 + static_cast<long>(rng() % 6);
+        for (long i = 0; i < n; ++i) {
+            from[i] = glm::vec3(float(rng() % 9), float(rng() % 9), 0.0f);
+            range[i] = static_cast<float>(rng() % 8);
+        }
+        const long placed = mc2::goal_search::calcJumpGoals(jumpMap.data(), 9, 0, 0, 4, 4, n, goals.data(), from.data(), range.data(), land, refused.data());
+        std::set<std::pair<int, int>> seen;
+        long count = 0;
+        for (long i = 0; i < n; ++i) {
+            if (refused[i]) { CHECK(goals[i].x == -99999.0f); continue; }
+            ++count;
+            const int r = static_cast<int>(goals[i].y), c = static_cast<int>(goals[i].x);
+            CHECK(before[r * 9 + c] == -1);
+            CHECK(jumpInRange(from[i], goals[i], range[i]));
+            CHECK(seen.emplace(r, c).second);
+        }
+        CHECK(count == placed);
+    }
+}

@@ -2,6 +2,7 @@
 // Pure goal-cell search of MoverGroup::calcMoveGoals, shared with the offline unit tests.
 
 #include "math/glm_config.h"
+#include "jump_target.h"
 #include "open_heap.h"
 
 #include <algorithm>
@@ -157,6 +158,48 @@ inline std::vector<glm::vec3> spawnCells(int originRow, int originCol, long n, M
 	std::vector<glm::vec3> cells(n > 0 ? static_cast<std::size_t>(n) : 0);
 	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), open, land, short{10000})));
 	return cells;
+}
+
+// The landing cells of a group jump. jumpMap is a dim x dim grid (row-major) with its upper left cell at (ulRow, ulCol):
+// -1 open, -2 blocked. Jumper i, in order, takes the open cell nearest the goal (ring by ring) that lies inside its own range,
+// and closes it. A jumper with no such cell gets -99999 in goalList and refused[i] set: it stays. Returns the jumpers placed.
+template <class Land>
+inline long calcJumpGoals(long* jumpMap, int dim, int ulRow, int ulCol, int goalRow, int goalCol, long numMovers,
+	glm::vec3* goalList, const glm::vec3* from, const float* range, Land& land, bool* refused = nullptr) {
+
+	long numJumping = 0;
+	for (long i = 0; i < numMovers; ++i) {
+		bool taken = false;
+		const auto tryCell = [&](int dr, int dc) {
+			if (taken)
+				return;
+			const int r = goalRow - ulRow + dr, c = goalCol - ulCol + dc;
+			if (!inMapBounds(r, c, dim, dim) || jumpMap[r * dim + c] != -1)
+				return;
+			glm::vec3 point{};
+			land.cellToWorld(ulRow + r, ulCol + c, point);
+			if (!jumpInRange(from[i], point, range[i]))
+				return;
+			jumpMap[r * dim + c] = i;
+			goalList[i] = point;
+			taken = true;
+		};
+		tryCell(0, 0);
+		for (int ring = 1; ring <= dim / 2 && !taken; ++ring) {
+			for (int c = -(ring - 1); c <= ring; ++c) tryCell(-ring, c);
+			for (int r = -ring + 1; r <= ring; ++r) tryCell(r, ring);
+			for (int c = ring - 1; c >= -ring; --c) tryCell(ring, c);
+			for (int r = ring - 1; r >= -ring; --r) tryCell(r, -ring);
+		}
+		if (taken) {
+			++numJumping;
+		} else {
+			goalList[i] = glm::vec3(-99999.0f);
+			if (refused)
+				refused[i] = true;
+		}
+	}
+	return numJumping;
 }
 
 } // namespace mc2::goal_search

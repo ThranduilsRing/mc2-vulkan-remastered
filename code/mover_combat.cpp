@@ -10,6 +10,7 @@
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
+#include "jump_target.h"
 #include "score_sort.h"
 #include "component_rules.h"
 #include "mission_init_caps.h"
@@ -97,7 +98,7 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
-			if (getJumpRange() < distanceFrom(tacOrder.getWayPoint(0)))
+			if (!jumpInRange(getPosition(), tacOrder.getWayPoint(0), getJumpRange()))
 				canJump = false;
 			if (getObjectClass() == BATTLEMECH) {
 				int cellR = 0, cellC = 0;

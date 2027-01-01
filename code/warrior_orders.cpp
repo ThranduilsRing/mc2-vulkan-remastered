@@ -4,6 +4,7 @@
 #include "tactic_table.h"
 #include "unit_stance.h"
 #include "net/runtime.h"
+#include "jump_target.h"
 #include "mc2format.h"
 #include <array>
 
@@ -186,7 +187,7 @@ long MechWarrior::orderJumpToPoint (bool unitOrder, bool setTacOrder, long origi
     if (absorbsGeneralOrder(this, origin)) return TACORDER_SUCCESS;
 
 	MoverPtr myVehicle = getVehicle();
-	if (myVehicle->getJumpRange() < myVehicle->distanceFrom(location))
+	if (!jumpInRange(myVehicle->getPosition(), location, myVehicle->getJumpRange()))
 		return(TACORDER_SUCCESS);
 
 	if (myVehicle->getObjectClass() == BATTLEMECH) {
@@ -229,7 +230,7 @@ long MechWarrior::orderJumpToObject (bool unitOrder, bool setTacOrder, long orig
 			return(TACORDER_SUCCESS);
 	}
 
-	if (myVehicle->getJumpRange() < myVehicle->distanceFrom(location))
+	if (!jumpInRange(myVehicle->getPosition(), location, myVehicle->getJumpRange()))
 		return(TACORDER_SUCCESS);
 
 	if (myVehicle->getObjectClass() == BATTLEMECH) {

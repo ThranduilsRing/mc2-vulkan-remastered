@@ -872,12 +872,13 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 	glm::vec3 moveGoals[MAX_MOVERS];
 	long numMovers = 0;
 	if (order.code == TACTICAL_ORDER_JUMPTO_POINT) {
+		MoverPtr jumpers[MAX_MOVERS];
 		for (long i = 0; i < pTeam->getRosterSize(); i++) {
 			Mover* pMover = pTeam->getMover(i);
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
-				numMovers++;
+				jumpers[numMovers++] = pMover;
 		}
-		MoverGroup::calcJumpGoals(order.getWayPoint(0), numMovers, moveGoals, nullptr);
+		MoverGroup::calcJumpGoals(order.getWayPoint(0), numMovers, moveGoals, nullptr, jumpers);
 		isMoveOrder = true;
 		}
 	else if (order.code == TACTICAL_ORDER_MOVETO_POINT) {

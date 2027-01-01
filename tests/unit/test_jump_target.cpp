@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "jump_target.h"
+#include <random>
 #include "tactical_order_queue.h"
 
 TEST_CASE("jump target accepts passable ground in world range and ignores height") {
@@ -23,4 +24,18 @@ TEST_CASE("jump order ingress requires a counted destination") {
     mc2::save::Archive counted;
     order.validate(counted);
     CHECK(counted.good());
+}
+
+TEST_CASE("jump: the cursor and the order take one rule, and it is the squared world distance") {
+    std::mt19937 rng(3);
+    const auto pick = [&rng] { return static_cast<float>(static_cast<int>(rng() % 2001) - 1000); };
+    for (int i = 0; i < 2000; ++i) {
+        const glm::vec3 from{pick(), pick(), pick()}, to{pick(), pick(), pick()};
+        const float range = static_cast<float>(rng() % 1500);
+        const bool inRange = jumpInRange(from, to, range);
+        CHECK(jumpTargetValid(true, true, from, to, range) == (range > 0.0f && inRange));
+        CHECK(inRange == ((from.x - to.x) * (from.x - to.x) + (from.y - to.y) * (from.y - to.y) <= range * range));
+    }
+    CHECK_FALSE(jumpInRange({0, 0, 0}, {3, 4, 0}, 4.9f));  
+    CHECK(jumpInRange({0, 0, 0}, {3, 4, 0}, 5.0f));
 }
