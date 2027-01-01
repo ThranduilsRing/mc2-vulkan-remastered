@@ -46,6 +46,10 @@ void startRead() {
         job->done = true;
     }).detach();
 }
+bool readPending() {
+    std::lock_guard<std::mutex> lock(g_packMutex);
+    return g_packStarted && !g_packTaken && !g_packRead->done;
+}
 // The worker's packs, once; null when none was started or they went to an island already.
 std::shared_ptr<PackRead> takeRead() {
     std::shared_ptr<PackRead> job;
@@ -157,6 +161,7 @@ struct StonePassState {
     double readMs = 0;
     bool tried = false;
     uint64_t heightVersion = ~0ull;
+    uint64_t fieldVersion = ~0ull;   // the ground the places in the sets were made for
     mc2vk::OwnedShaderModule vert, frag, sunFrag;   // sunFrag: ray-traced sun (tree, building and mech shadows)
     mc2vk::OwnedPipeline solid, foot, sunSolid;
     std::array<StoneSetState, mc2::stones::kSetCount> set;
@@ -263,7 +268,12 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
     StoneDraws d;
     if (!mc2::options::stonesLook() || mc2::options::lowCost() ||g_terrainAuthoredMaterialsOnly || !feed.heightCpu || s->planar) return d;
     StonePassState& c = stonesOf(s);
-    if (!c.tried) stoneLoad(s);
+    // Fixed-clock captures wait for all of the reading and placing, or their pictures would change; a drawn frame never does.
+    static const bool exact = SmokeMode::fixedTimestepEnabled() || std::getenv("MC2_VISUAL_CAPTURE_FRAME") || std::getenv("MC2_VISUAL_BOOKMARK_CAPTURE");
+    if (!c.tried) {
+        if (!exact && mc2::stones::readPending()) return d;   // the packs are still being read: no stones yet
+        stoneLoad(s);
+    }
     if (!c.solid || !c.foot) return d;
     g_stoneCpu.report();
     const auto began = std::chrono::steady_clock::now();
@@ -278,6 +288,7 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
         if (job->version != version) {
             c.heightVersion = ~0ull;   // placed again below, from the ground as it is now
         } else {
+            c.fieldVersion = version;
             for (int k = 0; k < kSetCount; ++k) {
                 StoneSetState& set = c.set[size_t(k)];
                 if (!set.packed) continue;
@@ -292,6 +303,9 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
         }
     };
     if (c.job && c.job->done) take();
+    if (c.fieldVersion != version) {   // the places stand on other ground: none is drawn until the new ones are taken over (the buffers stay for the frames in flight)
+        for (StoneSetState& set : c.set) { set.field = {}; set.runs.clear(); set.runFirst.clear(); set.sizes.clear(); }
+    }
     if (!c.job && c.heightVersion != version && !s->materialFinal.empty()) {
         c.heightVersion = version;
         const auto job = std::make_shared<StoneJob>();
@@ -313,11 +327,8 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
             if (c.set[size_t(k)].packed) job->meshes[size_t(k)] = c.set[size_t(k)].meshes;
         c.job = job;
         std::thread([job] { stonePlace(job); }).detach();
-        // Until it is ready the frame draws no stones. A normal load waits for it a little, so the first picture has them; a
-        // fixed-clock capture waits for all of it, or its pictures would change.
-        static const bool exact = SmokeMode::fixedTimestepEnabled() || std::getenv("MC2_VISUAL_CAPTURE_FRAME") || std::getenv("MC2_VISUAL_BOOKMARK_CAPTURE");
-        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (!job->done && (exact || std::chrono::steady_clock::now() < limit)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // Until it is ready the frame draws no stones.
+        while (exact && !job->done) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         if (job->done) take();
     }
 
