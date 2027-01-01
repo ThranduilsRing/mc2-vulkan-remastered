@@ -402,6 +402,92 @@ inline float locomotionPhase(float clipSec, float oldDuration, float newDuration
     return oldDuration > 0 && newDuration > 0 ? std::fmod(clipSec / oldDuration, 1.0f) * newDuration : 0.0f;
 }
 
+// Presentation only: a locomotion loop drawn as its animator made it. `speed` is the clip's OWN ground speed (world units/s
+// at rate 1, from the pack's ownSpeeds or measured from the standing foot); one loop is a full stride.
+struct Cycle {
+    std::string_view name;
+    float seconds = 0, speed = 0, left = 0;   // left: the phase at which the left foot is furthest forward
+    float frame(float phase) const {
+        const float p = phase + left;
+        return (p - std::floor(p)) * seconds * 30;
+    }
+    float stride() const { return speed * seconds; }
+};
+struct Gait {
+    Cycle a, b;
+    float weight = 0, hz = 0, slip = 0;   // slip: share of the ground speed the drawn clip does not cover
+};
+// A clip within this ratio of the ground speed plays at rate = ratio, alone.
+inline constexpr float kOwnRateLo = 0.8f, kOwnRateHi = 1.25f, kOwnRateMax = 1.6f, kOwnRateMin = 0.1f;
+
+// The forward clip whose OWN speed is nearest the ground speed (log ratio); the clip playing now keeps its place unless
+// another is better by the cadence hysteresis. Clips without a speed are never picked.
+inline int nearestOwnClip(std::span<const Cycle> clips, float speed, int current = -1) {
+    if (!(speed > 0)) return -1;
+    const auto off = [&](int i) { return clips[i].speed > 1e-3f ? std::fabs(std::log(speed / clips[i].speed)) : 1e30f; };
+    int best = -1;
+    for (int i = 0; i < static_cast<int>(clips.size()); ++i)
+        if (off(i) < 1e29f && (best < 0 || off(i) < off(best))) best = i;
+    if (best >= 0 && current >= 0 && current < static_cast<int>(clips.size()) && off(current) < 1e29f &&
+        off(current) <= off(best) + std::log(1.0f + kCadenceHysteresis))
+        return current;
+    return best;
+}
+
+// Rate = ground speed / the clip's own speed, inside 0.8-1.25 alone on the nearest clip. Outside it, where the speed lies
+// between the nearest clip and its neighbour in speed, a blend of the two at one even clock. Above the fastest, the rate
+// rises to 1.6 and the rest is slide (slip).
+inline Gait fitGait(std::span<const Cycle> clips, int primary, float speed) {
+    if (primary < 0 || primary >= static_cast<int>(clips.size()) || !(clips[primary].seconds > 0)) return {};
+    const Cycle a = clips[primary];
+    if (!(speed > 0 && a.speed > 0)) return {a, a, 0, 1 / a.seconds, 0};
+    const float ratio = speed / a.speed;
+    if (ratio < kOwnRateLo || ratio > kOwnRateHi) {
+        int other = -1;
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
+            if (i == primary || !(clips[i].speed > 0) || !(clips[i].seconds > 0)) continue;
+            const bool between = ratio > 1 ? clips[i].speed > a.speed && clips[i].speed >= speed
+                                           : clips[i].speed < a.speed && clips[i].speed <= speed;
+            if (between && (other < 0 || std::fabs(clips[i].speed - a.speed) < std::fabs(clips[other].speed - a.speed)))
+                other = i;
+        }
+        if (other >= 0) {
+            const Cycle& b = clips[other];
+            const float w = std::clamp((speed - a.speed) / (b.speed - a.speed), 0.0f, 1.0f);
+            return {a, b, w, speed / std::lerp(a.stride(), b.stride(), w), 0};
+        }
+    }
+    const float rate = std::clamp(ratio, kOwnRateMin, kOwnRateMax);
+    return {a, a, 0, rate / a.seconds, (speed - rate * a.speed) / speed};
+}
+struct DrawClock {
+    Gait gait, old;
+    float elapsed = 0, tickSec = 0, oldPhase = 0, lastWeight = 0;
+    float start = 0, step = 0, slope = 0;
+    float phase(float alpha) const {
+        const float p = start + step * alpha;
+        return p - std::floor(p);
+    }
+    void tick(Gait next, float dt) {
+        start = phase(1);
+        elapsed += tickSec;
+        tickSec = dt;
+        if (next.a.name == gait.b.name && next.b.name == gait.a.name && next.a.name != next.b.name) {
+            std::swap(next.a, next.b);
+            next.weight = 1 - next.weight;
+        }
+        lastWeight = gait.weight;
+        if (next.a.name != gait.a.name || next.b.name != gait.b.name) {
+            old = gait;
+            oldPhase = start;
+            elapsed = 0;
+            lastWeight = next.weight;
+        }
+        step = next.hz * dt;
+        gait = next;
+    }
+};
+
 } // namespace mc2clip
 
 #endif // MECH_CLIP_STATE_H

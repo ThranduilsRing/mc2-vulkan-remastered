@@ -40,6 +40,7 @@ namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
 // distance matching and skeleton evaluation below are the production source.
 struct ActorAnimState : mc2::sim::ImportedAnimState {
+    mc2clip::DrawClock visual;
     std::vector<float> modelDelta;
     float gpuLift = 0.0f, turnRate = 0.0f, groundSpeed = 0.0f;
     std::array<mc2ground::FootAnchor, 2> anchors{};
@@ -52,6 +53,8 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::vector<mc2skel::GpuBone> lastGlobals;
 };
 struct ImportedAnimEntry {
+    std::map<std::string_view, mc2clip::Cycle> cycles;
+    std::map<std::string, float> ownSpeed;
     std::map<std::string, mc2ground::PlantTrack> plants;
     mc2ground::Rig grounding;
     std::shared_ptr<const mc2::skin::Rig> rig;   // PRECOOK-03 S4c-1: the clip table is read from it when set (entryClipDurationSec)
@@ -159,6 +162,80 @@ TEST_CASE("clip state: synthetic imported runtime is deterministic and clocks fo
             for (size_t bone = 0; bone < first.size(); ++bone)
                 for (int k = 0; k < 16; ++k) CHECK(first[bone].m[k] == second[bone].m[k]);
         }
+    }
+}
+
+TEST_CASE("own-speed clock: nearest own clip, rate = speed / own speed, blend between clips, slide above the fastest") {
+    using namespace mc2clip;
+    const Cycle clips[3] = {{"walk", 1, 10}, {"run", .5f, 20, .5f}, {"sprint", .5f, 30}};
+    CHECK(nearestOwnClip(clips, 10) == 0);
+    CHECK(nearestOwnClip(clips, 22) == 1);
+    CHECK(nearestOwnClip(clips, 25.5f, 1) == 1);   // hysteresis keeps the clip playing
+    CHECK(nearestOwnClip(clips, 25.5f, 0) == 2);
+    const auto g = fitGait(clips, 1, 22);
+    CHECK(g.hz == doctest::Approx(2.2));
+    CHECK(g.slip == 0);
+    const auto b = fitGait(clips, 1, 26);
+    CHECK(b.a.name == "run");
+    CHECK(b.b.name == "sprint");
+    CHECK(b.weight == doctest::Approx(.6));
+    CHECK(b.hz * std::lerp(10.f, 15.f, b.weight) == doctest::Approx(26));
+    const auto fast = fitGait(clips, 2, 60);
+    CHECK(fast.hz == doctest::Approx(1.6f / .5f));
+    CHECK(fast.slip == doctest::Approx(.2));
+    DrawClock v;
+    v.tick(g, 1.1f / g.hz);
+    CHECK(v.phase(.5f) == doctest::Approx(.55));
+    CHECK(v.phase(1) == doctest::Approx(.1));
+    CHECK(clips[1].frame(.5f) == 0);
+    v.tick(g, 0);
+    CHECK(v.phase(0) == v.phase(1));
+}
+
+TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its mean, leaving tick globals and saves alone") {
+    using namespace imported_runtime_test;
+    aiScene scene;
+    scene.mRootNode = new aiNode("Pelvis");
+    scene.mNumAnimations = 1;
+    scene.mAnimations = new aiAnimation*[1]{new aiAnimation};
+    auto& a = *scene.mAnimations[0];
+    a.mName = "atlas_moveCoreRunFwd"; a.mDuration = a.mTicksPerSecond = 1;
+    a.mNumChannels = 1; a.mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+    auto& c = *a.mChannels[0]; c.mNodeName = "Pelvis";
+    c.mNumPositionKeys = 3;
+    c.mPositionKeys = new aiVectorKey[3]{{0, {0, 1, 2}}, {.5, {1, 3, 4}}, {1, {0, 1, 2}}};   // z mean 3 (closing key dropped)
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, {"Pelvis"});
+    e.ownSpeed["atlas_moveCoreRunFwd"] = 4;
+    for (bool owned : {false, true}) {
+        if (owned) {
+            e.rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(scene));
+            e.rigPlan = mc2::skin::BuildRigPlan(e.rig, {"Pelvis"});
+            REQUIRE(e.rigPlan);
+        }
+        e.cycles.clear();
+        measureCycles(e);
+        REQUIRE(e.cycles.contains("atlas_moveCoreRunFwd"));
+        ActorAnimState s;
+        s.activeClip = a.mName.C_Str(); s.clipTimeSec = .5f;
+        s.groundSpeed = 4;
+        REQUIRE(evaluateEntryActorClip(e, s, s.lastGlobals, nullptr));
+        mc2::save::Archive before, after;
+        before(s);
+        advanceVisual(e, s, mc2clip::kGestureRun, true, 1);
+        auto draw = s; draw.presentAlpha = .5f;
+        REQUIRE(drawCycle(e, draw, {}));
+        CHECK(draw.lastGlobals[0].m[3] == doctest::Approx(1));
+        CHECK(draw.lastGlobals[0].m[7] == doctest::Approx(3));
+        CHECK(draw.lastGlobals[0].m[11] == doctest::Approx(1));   // z 4 minus the mean 3, plus the bind 0
+        CHECK(s.lastGlobals[0].m[7] == 0);
+        advanceVisual(e, s, mc2clip::kGestureRun, false, 1);      // a slope or a turn: the solved path draws
+        draw = s;
+        CHECK_FALSE(drawCycle(e, draw, {}));
+        after(s);
+        REQUIRE(before.good());
+        REQUIRE(after.good());
+        CHECK(before.bytes() == after.bytes());
     }
 }
 
