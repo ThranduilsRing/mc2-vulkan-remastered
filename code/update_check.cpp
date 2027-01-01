@@ -341,10 +341,11 @@ std::vector<std::string> repairLeftovers(const fs::path& game, const fs::path& p
         for (const auto& [n, p] : leftovers)
             if (p != newest && (sameFileBytes(p, record) || (!missing && sameFileBytes(p, target)))) same.push_back(p);
         // Every check has passed: a read-only target gets its mark cleared, as the updater does, so the rename can replace it.
-        if (!missing && (fs::status(target, e).permissions() & fs::perms::owner_write) == fs::perms::none)
-            fs::permissions(target, fs::perms::owner_write, fs::perm_options::add, e);
+        const bool wasReadOnly = !missing && (fs::status(target, e).permissions() & fs::perms::owner_write) == fs::perms::none;
+        if (wasReadOnly) fs::permissions(target, fs::perms::owner_write, fs::perm_options::add, e);
         e.clear();
         fs::rename(newest, target, e);   // one replacing rename, same folder
+        if (e && wasReadOnly) { std::error_code back; fs::permissions(target, fs::perms::owner_write, fs::perm_options::remove, back); }   // stays as it was
         if (e) { log.push_back("tree repair: " + rel.generic_string() + " could not be replaced: " + e.message()); continue; }
         for (const auto& p : same) fs::remove(p, e);
     }

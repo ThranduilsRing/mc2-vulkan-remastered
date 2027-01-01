@@ -128,6 +128,13 @@ int work(const Args& a) {
     const auto end = [&](std::string_view word, const std::string& reason, const wchar_t* shown) {
         // A resumed run that stops early (the game still open, a scanner on the folder) must not hide a half-done journal: stay at applying.
         const auto j = up::readJournal(up::workFolder(a.game, a.version));
+        if (up::undoKeepsDone(a.undo, j, word)) {   // nothing was changed: the update stays "done", the undo can be tried again
+            up::writeState(a.game, "done", "updated to " + a.version);
+            up::clearResumeTries(a.game);
+            up::writeLog(a.game, "undo refused: " + reason);
+            say(L"The update could not be undone. The game is as before.");
+            return 1;
+        }
         if (word != "done" && j && (j->unfinished() || j->undoCut() || (j->committed && !j->finished))) word = "applying";
         up::writeState(a.game, word, word == "applying" ? "version " + a.version : reason);   // applying always names its version (resumeCommand)
         if (word != "applying") up::clearResumeTries(a.game);   // the game counts its restarts of this helper; an end that is no stop resets it
@@ -171,12 +178,6 @@ int work(const Args& a) {
             up::writeState(a.game, "applying", "version " + a.version);
             up::writeLog(a.game, "unfinished: " + r.reason);
             say(L"The update stopped half way. Start the game again to finish it.");
-            code = 1;
-        } else if (a.undo && j && up::undoRefusedBeforeUndoing(*j)) {   // nothing was changed: the update stays "done", the undo can be tried again
-            up::writeState(a.game, "done", "updated to " + a.version);
-            up::clearResumeTries(a.game);
-            up::writeLog(a.game, "undo refused: " + r.reason);
-            say(L"The update could not be undone. The game is as before.");
             code = 1;
         } else {
             code = end("failed", r.reason, L"The update failed. The game is as before.");

@@ -925,7 +925,7 @@ TEST_CASE("updater: a new file that is gone before the commit is rolled back, ne
 
 #ifdef _WIN32
 TEST_CASE("updater: finish() with a record folder that cannot be asked about does not throw, is not finished, and is tried again") {
-    const auto game = scratch("finish_denied");
+    const auto game = scratch("finish_denied_2");
     const auto o = install(game);
     REQUIRE(apply(o).result == Result::Done);
     const auto work = workFolder(game, "0.2.2");
@@ -952,7 +952,10 @@ TEST_CASE("updater: a refused --undo before anything moved keeps the update's st
     CHECK(undoCommitted(o).result == Result::Failed);
     const auto j = readJournal(work);
     REQUIRE(j);
-    CHECK(undoRefusedBeforeUndoing(*j));   // "undoing" was never written: main.cpp writes done, not failed
+    CHECK(undoRefusedBeforeUndoing(*j));   // "undoing" was never written
+    CHECK(undoKeepsDone(true, j, "failed"));   // every refusal end of the helper (early checks too) writes done, not failed
+    CHECK_FALSE(undoKeepsDone(true, j, "rolledback"));
+    CHECK_FALSE(undoKeepsDone(false, j, "failed"));   // an update that failed is still failed
     fs::rename(game / "lost-a.bak", work / "old/data/a.txt");
     CHECK(undoCommitted(o).result == Result::RolledBack);   // the second try works
     CHECK_FALSE(undoRefusedBeforeUndoing(*readJournal(work)));

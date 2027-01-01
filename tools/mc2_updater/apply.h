@@ -764,6 +764,10 @@ inline std::string undoMissingCopy(const Options& o, const Journal& j) {
 
 // An --undo that was refused before "undoing" changed nothing: the update keeps the state it had (done), so the undo can be tried again.
 inline bool undoRefusedBeforeUndoing(const Journal& j) { return j.committed && j.finished && !j.undoing && !j.undone; }
+// Every end of a refused --undo (the early checks of the helper and undoCommitted alike) goes through this: "failed" becomes "done".
+inline bool undoKeepsDone(bool undo, const std::optional<Journal>& j, std::string_view word) {
+    return undo && word == "failed" && j && undoRefusedBeforeUndoing(*j);
+}
 
 // `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
 // undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The journal says
