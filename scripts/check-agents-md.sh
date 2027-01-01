@@ -17,15 +17,21 @@ fail() { echo "[check-agents-md] FAIL: $1" >&2; exit 1; }
 grep -q "CLAUDE.md" AGENTS.md || fail "AGENTS.md no longer points at CLAUDE.md"
 
 ls=$(git ls-files)
+# backticked texts that look like a path and are none: commands, calls, system headers. A new one is added here by hand.
+not_paths='<windows.h>
+Fatal(...)
+STOP(...)
+bash scripts/ci_linux.sh
+mc2.exe >stderr.log 2>&1'
 for f in AGENTS.md docs/SOURCE-MAP.md; do
     [ -f "$f" ] || fail "$f missing"
     if grep -qE '[A-Z]:/' "$f"; then fail "$f holds a drive path"; fi
     # every link target (whatever it looks like) and every backticked path-like token must be tracked:
-    # (not a path: a token with a space or a character no Windows file name may hold, and a call such as Fatal(...))
+    # (only the exact texts in not_paths are left out)
     # whole path components only, a folder matches as a prefix, * is a glob, ../ and ./ are dropped
     { grep -o '](\([^)]*\))' "$f" | sed 's/^](//; s/)$//; s/#.*//' | grep -vE '^(https?:|mailto:|$)' || true
       grep -o '`[^`]*`' "$f" | tr -d '`' | grep -E '[/.*?]' |
-          grep -vE '[[:space:]<>"|]|^[A-Za-z0-9_:]+\(.*\)$' || true; } | sort -u > "$f.paths.tmp"
+          grep -vxF "$not_paths" || true; } | sort -u > "$f.paths.tmp"
     missing=$(echo "$ls" | awk -v pf="$f.paths.tmp" '
         { files[NR] = $0 }
         END {
