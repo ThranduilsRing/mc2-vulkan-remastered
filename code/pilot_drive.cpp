@@ -2166,7 +2166,7 @@ static void queueInterior(BattleMech* mech) {
 	if (!model) return;
 
 	const auto light = eye->currentLighting();
-	const auto direction = camera::eyeDirection({light.sunDir[0], light.sunDir[1], light.sunDir[2]}, s_frame.yawDeg, g.state.aimPitchDeg);
+	const auto direction = camera::eyeDirection({light.sunDir[0], light.sunDir[1], light.sunDir[2]}, s_frame.yawDeg, -s_frame.pitchDeg);
 	cockpit::Frame frame{model, {direction.x, direction.y, direction.z}};
 	frame.focal = 1.0f / std::tan(camera::rad(camera::kCockpitFovDeg * 0.5f));
 	for (int i = 0; i < 3; ++i) {
@@ -2178,7 +2178,7 @@ static void queueInterior(BattleMech* mech) {
 
 void drawHud(GameTacMap* radarSource) {
 	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
-	if (s_hudLive && g.view == View::Cockpit && s_cockpitBodyMech && s_cockpitBodyMech == g.mech && eye && mc2::options::current().cockpitFrame)
+	if (s_hudLive && s_frame.view == View::Cockpit && s_cockpitBodyMech && s_cockpitBodyMech == s_frame.mech && s_frame.mech == g.mech && eye && mc2::options::current().cockpitFrame)
 		queueInterior(g.mech);
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot

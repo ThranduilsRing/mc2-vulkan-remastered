@@ -508,7 +508,8 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
                 validate(pack)
             note = cockpit(recipe_path, recipe, dest, stage, pack, env, install, label)
             publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
-            report.append(("mw5", name, "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note))
+            failed = cockpits_only and note.startswith("cockpit not made")   # nothing else was done in this run: say so in the exit code
+            report.append(("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
         finally:
