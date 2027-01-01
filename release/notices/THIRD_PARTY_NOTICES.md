@@ -267,7 +267,7 @@ The main-menu star field (`data/art/mcl_menu_backdrop_d.ktx2`) is a crop of "Car
 
 ## Morten S. Mikkelsen hex tiling
 
-Used in `shaders/vulkan/include/terrain_hex_tiling.glsl` and `shaders/vulkan/terrain/terrain_hex_tiling.slang` (terrain detail, cliff and tier-1 terrain shaders). Original licence: https://raw.githubusercontent.com/mmikk/hextile-demo/master/LICENSE
+Used in `shaders/vulkan/terrain/terrain_hex_tiling.slang` (terrain detail, cliff and tier-1 terrain shaders). Original licence: https://raw.githubusercontent.com/mmikk/hextile-demo/master/LICENSE
 
 ```text
 MIT License
@@ -295,7 +295,7 @@ SOFTWARE.
 
 ## Ashima Arts simplex noise
 
-Used in `shaders/include/noise.hglsl`, `shaders/vulkan/include/noise2d_vk.glsl`, `shaders/vulkan/include/noise2d_vk.slang`, `shaders/vulkan/terrain/noise.slang`, `shaders/vulkan/shoreline.frag.slang` and its C++ copy in `GameOS/gameos/terrain_surface_cook.cpp` (clouds, fog, sky, shoreline and terrain noise). Original licence: https://raw.githubusercontent.com/ashima/webgl-noise/master/LICENSE
+Used in `shaders/include/noise.hglsl`, `shaders/vulkan/include/noise2d_vk.slang`, `shaders/vulkan/terrain/noise.slang`, `shaders/vulkan/shoreline.frag.slang` and its C++ copy in `GameOS/gameos/terrain_surface_cook.cpp` (clouds, fog, sky, shoreline and terrain noise). Original licence: https://raw.githubusercontent.com/ashima/webgl-noise/master/LICENSE
 
 ```text
 Copyright (C) 2011 by Ashima Arts (Simplex noise)

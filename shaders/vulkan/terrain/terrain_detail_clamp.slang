@@ -7,7 +7,7 @@ bool mv_needDetail(float3 baseN, float3 lightDir, float4 materialW, float materi
     if (uT.csmDebugMode != 0 || lightDir.z >= 0.0 || abs(baseN.z) < 0.85) return true;
     // UNORM detail taps and anti-tile blends stay in [-1,1].
     // Bound every possible perturbed normal before its texture walk.
-    // Grass: the base tap plus the 0.6x macro turf tap (terrain_detail_normal.glsl).
+    // Grass: the base tap plus the 0.6x macro turf tap (terrain_detail_normal.slang).
     float amplitude = dot(max(materialW, float4(0)), MATV_NORMAL_BOOST * float4(1.0 / 3.0, 1.6, 1, 1))
                     + max(materialSnow, 0.0) * 0.9;
     float2 macroTilt = baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength;

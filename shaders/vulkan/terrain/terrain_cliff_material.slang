@@ -11,7 +11,7 @@
 #define TS_cliffFlat (kSp_cliffFlat < 0 ? (uT.concreteDetail & 32) != 0 : kSp_cliffFlat != 0)
 #include "terrain_cliff_displace.slang"   // CR_TS, crTerrainCliff
 // Cliff material (triplanar POM + CC0 rock layer) split out of terrain_tier1.frag to keep it under the shader line ratchet.
-// Included mid-file: depends on mv_sampleAntiTileArr, the set-0 resources and uT from terrain_frame_vk.glsl.
+// Included mid-file: depends on mv_sampleAntiTileArr, the set-0 resources and uT from terrain_frame_vk_set3.slang.
 // Cliff faces: triplanar parallax-occlusion march of ONE world plane (GL terrain_lod_chunk.frag cliffParallaxPlane). viewPlane is the view
 // vector projected on the plane's 2D basis; depth is a world-unit height relative to the cliff tiling. The layer-5 alpha is the cliff
 // displacement (1 = peak). textureLod only: the march sits in a non-uniform branch.

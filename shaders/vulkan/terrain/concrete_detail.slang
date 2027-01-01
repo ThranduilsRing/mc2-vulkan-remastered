@@ -1,5 +1,5 @@
 #include "glsl_compat.slang"
-// concrete_detail_vk.glsl -- CONCRETE-ROAD-PBR-DETAIL.
+// concrete_detail.slang -- CONCRETE-ROAD-PBR-DETAIL.
 // Material DETAIL (normal, roughness, AO) for MC2's concrete pads, roads and runways. It never carries colour: the caller keeps
 // MC2's own albedo and only applies the occlusion and a sun shading term on top of it. Shared by terrain_tier1.frag (cement pads)
 // and terrain_overlay_tier1.frag (road / runway / cement overlay tiles).
@@ -10,7 +10,7 @@
 // AIRFIELD-WORN (uT.concreteDetail bit 64, mc2_01): layers 0/1 are the worn pair with the scan's own brightness (times 0.5, occlusion
 // folded in) in alpha, and the airfield mask (include/airfield_wear.slang) adds soil, dry grass and cracks. The mask's edge distance
 // is one extra buffer read on concrete pixels (table behind the two cement-word planes); nothing is read elsewhere.
-// Includer must already have included terrain_frame_vk.glsl (uT) and enabled GL_GOOGLE_include_directive.
+// Includer must already have included terrain_frame_vk_set3.slang (uT) and enabled GL_GOOGLE_include_directive.
 #ifndef CONCRETE_DETAIL_VK_GLSL
 #define CONCRETE_DETAIL_VK_GLSL
 

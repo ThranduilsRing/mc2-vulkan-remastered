@@ -1,5 +1,5 @@
 // noise2d_vk.slang -- the 2D simplex noise the Vulkan post passes share (cloud_shadow.frag, valley_fog.frag).
-// Slang port of noise2d_vk.glsl (the GLSL `PREC` qualifier is dropped; Slang
+// Slang port of the removed GLSL noise2d_vk (the GLSL `PREC` qualifier is dropped; Slang
 // floats are highp) -- see SLANG-CONVERT batch 04.
 //PORT-BEGIN:cloudShadowNoise
 float3 mod289_3(float3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }

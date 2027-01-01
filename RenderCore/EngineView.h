@@ -75,7 +75,7 @@ inline const char* toString(ViewMode m) {
     return "unknown";
 }
 
-// Shader code of a scene debug view (EnvironmentUBO.debugView.x, debug_view_vk.glsl):
+// Shader code of a scene debug view (EnvironmentUBO.debugView.x, terrain/debug_view.slang):
 // 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only, 5 wireframe (lit shading, line-fill pipelines),
 // 6 mech damage (lit; mechs shade their damage ramp instead of their paint; mech_tier1.frag.slang).
 // Non-scene modes render lit.

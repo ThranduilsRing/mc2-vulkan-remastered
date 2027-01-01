@@ -15,7 +15,7 @@ import terrain_baked_detail;
 #endif
 [[vk::constant_id(10)]] const int kPlanarReflection = 0;
 // Prototype cuts: set a feature to 0 to restore it in the reflected pass.
-[[vk::constant_id(11)]] const int kReflectCutPom = 1;   // used by the cliff parallax (terrain_cliff_material.glsl)
+[[vk::constant_id(11)]] const int kReflectCutPom = 1;   // used by the cliff parallax (terrain_cliff_material.slang)
 [[vk::constant_id(12)]] const int kReflectCutDetail = 1;
 [[vk::constant_id(13)]] const int kReflectCutPools = 1;
 [[vk::constant_id(14)]] const int kReflectCutMovers = 1;
@@ -134,7 +134,7 @@ layout(location = 1) out float4 GBuffer1;    // MRT1 normal + shadow class
 #define MATV_NORMAL_BOOST (float4(0.9, 0.5, 0.5, CD_CONCRETE_RELIEF_STRENGTH) * float4(uT.normalSlopeStrength, uT.normalFlatStrength, uT.normalFlatStrength, uT.normalCementStrength))
 #define MATV_TILING float4(3.0 * 320.0 / uT.normalSlopePeriod, 2.0 * 768.0 / uT.normalFlatPeriod, 768.0 / uT.normalFlatPeriod, 6.0 * 48.0 / uT.normalCementPeriod)
 #define MATV_TILING_SNOW (768.0 / uT.normalFlatPeriod)
-static const float GM_STRENGTH       = 0.9;   // ground mottle (world_patch_noise.glsl) blend on full natural ground
+static const float GM_STRENGTH       = 0.9;   // ground mottle (world_patch_noise.slang) blend on full natural ground
 static const float GM_LUMA_KEEP      = 0.25;   // share of the colormap brightness the mottle keeps (dark soil keeps all of it)
 // SHORELINE-SAND-1 beach sand tone: Poly Haven sand_01 mean hue (0.648, 0.586, 0.436); the colormap supplies light and shade.
 #ifndef SAND_LUMA_GAIN
@@ -851,7 +851,7 @@ void main() {
     }
     // GROUND-MOTTLE-REF3 (owner ref 3): a world-space olive / yellow-green sward mottled with dry straw patches
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
-    // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.glsl).
+    // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.slang).
     float gmFootprint = wpnFootprint(v_worldPos.xy);   // derivatives outside the branches below
     const float2 surfDx = ddx(v_worldPos.xy), surfDy = ddy(v_worldPos.xy);
 

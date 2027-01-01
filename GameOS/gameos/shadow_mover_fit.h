@@ -21,7 +21,7 @@ inline float moverSunAngularRadiusDeg(float sharpness) {
     return deg[i] + (deg[i + 1] - deg[i]) * (s - static_cast<float>(i));
 }
 struct MoverSphere { Vec3 center; float radius; };
-// Coverage grid side. shaders/vulkan/include/mover_shadow.glsl hardcodes 120 / 119 / 120.0 and uvec4 coverage[900] (= side^2 / 16 uvec4);
+// Coverage grid side. shaders/vulkan/include/terrain/mover_shadow.slang hardcodes 120 / 119 / 120.0 and uvec4 coverage[900] (= side^2 / 16 uvec4);
 // nothing checks those literals against this constant: change all together.
 inline constexpr int kMoverCoverageSide = 120;
 struct alignas(16) MoverShadowFrame {
@@ -153,7 +153,7 @@ inline Window fitMoverWindow(std::span<const MoverSphere> spheres, const LightBa
 }
 
 // A cell holds the nearest caster depth (UNORM8, 254 max) of every sphere whose light-space footprint,
-// grown by the receiver's blocker-search reach, touches it; 255 = no caster. mover_shadow.glsl skips the
+// grown by the receiver's blocker-search reach, touches it; 255 = no caster. terrain/mover_shadow.slang skips the
 // blocker search where nothing can sit in front of the receiver.
 inline void buildMoverCoverage(MoverShadowFrame& frame, std::span<const MoverSphere> spheres,
                                 const LightBasis& basis, const Window& w) {

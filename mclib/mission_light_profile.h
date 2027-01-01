@@ -40,7 +40,7 @@ inline float moonShadowFade(float night01, float strength = kNightMoonShadowStre
 {
     return (1.0f - std::clamp(strength, 0.0f, 1.0f)) * std::clamp(night01, 0.0f, 1.0f);
 }
-// Receiver floor of a sun shadow with day floor `dayFloor` under that fade (mirrors mover_shadow.glsl moverShadowFloor).
+// Receiver floor of a sun shadow with day floor `dayFloor` under that fade (mirrors terrain/mover_shadow.slang moverShadowFloor).
 inline float moverShadowFloor(float dayFloor, float fade) { return dayFloor + (1.0f - dayFloor) * fade; }
 
 // Base name (no directory, no extension) equals `profile`, or starts with it followed by '_' (a save of that

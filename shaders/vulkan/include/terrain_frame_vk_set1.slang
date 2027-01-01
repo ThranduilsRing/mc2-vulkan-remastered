@@ -55,5 +55,5 @@ float3 cementReceiverLight() {
                                   float3(0.0))), moverFrame.light.x);
 }
 // The includers define TERRAIN_OBJECT_RECEIVER, so ground_shadow.slang (binding 17)
-// is not included -- the #ifndef TERRAIN_OBJECT_RECEIVER branch of terrain_frame_vk.glsl.
+// is not included -- the #ifndef TERRAIN_OBJECT_RECEIVER branch of terrain_frame_vk_set1.slang.
 #endif

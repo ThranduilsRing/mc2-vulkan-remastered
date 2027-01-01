@@ -1,5 +1,5 @@
 #include "glsl_compat.slang"
-// world_patch_noise.glsl -- the shared world-space ground patch field (owner ref 3: a green/olive sward
+// world_patch_noise.slang -- the shared world-space ground patch field (owner ref 3: a green/olive sward
 // mottled with dry straw patches at about 5-30 m). Self-contained (no other include), so the terrain
 // fragment shader and the vegetation shaders colour ground and blades from the SAME field.
 //

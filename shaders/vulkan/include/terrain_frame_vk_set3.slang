@@ -1,7 +1,7 @@
-// terrain_frame_vk_set3.slang -- set-3 twin of terrain_frame_vk.glsl for the Slang
+// terrain_frame_vk_set3.slang -- set-3 port of the former GLSL terrain_frame_vk for the Slang
 // vfx_vegetation / vfx_particle fragment passes (TERRAIN_RESOURCE_SET 3), SLANG-CONVERT batch 07.
 // Every terrain resource carries the explicit set-3 binding the GLSL selects with
-// TERRAIN_RESOURCE_SET; the mover-shadow seam stays set 0 exactly as mover_shadow.glsl declares
+// TERRAIN_RESOURCE_SET; the mover-shadow seam stays set 0 exactly as terrain/mover_shadow.slang declares
 // it (bindings 24/25), with the full moverVisibilityEx port (needed here, unlike the set-1 twin's
 // retention-only seam). The MoverShadowFrame matrix carries `row_major` (SPIR-V ColMajor like
 // the GLSL block; the set-0 terrain/mover_shadow.slang twin's plain float4x4 is RowMajor for the
@@ -144,6 +144,6 @@ float3 cementReceiverLight() {
                                   float3(0.0))), moverFrame.light.x);
 }
 // Neither includer defines TERRAIN_OBJECT_RECEIVER, so ground_shadow (binding 17,
-// set 0) is included -- the #ifndef TERRAIN_OBJECT_RECEIVER branch of terrain_frame_vk.glsl.
+// set 0) is included -- the #ifndef TERRAIN_OBJECT_RECEIVER branch of terrain_frame_vk_set3.slang.
 #include "../terrain/ground_shadow.slang"
 #endif
