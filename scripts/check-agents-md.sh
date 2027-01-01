@@ -23,8 +23,8 @@ for f in AGENTS.md docs/SOURCE-MAP.md; do
     # every link target (whatever it looks like) and every backticked path-like token must be tracked:
     # whole path components only, a folder matches as a prefix, * is a glob, ../ and ./ are dropped
     { grep -o '](\([^)]*\))' "$f" | sed 's/^](//; s/)$//; s/#.*//' | grep -vE '^(https?:|mailto:|$)' || true
-      grep -o '`[^`]*`' "$f" | tr -d '`' | grep -E '^[A-Za-z0-9_./*-]+$' |
-          grep -E '/|\.(md|py|sh|txt|json|yaml|cpp|hpp|h|slang|bat)$' || true; } | sort -u > "$f.paths.tmp"
+      grep -o '`[^`]*`' "$f" | tr -d '`' | grep -E '^[^[:space:]]+$' |
+          grep -E '/|[.][A-Za-z0-9]+$' || true; } | sort -u > "$f.paths.tmp"
     missing=$(echo "$ls" | awk -v pf="$f.paths.tmp" '
         { files[NR] = $0 }
         END {
@@ -32,7 +32,7 @@ for f in AGENTS.md docs/SOURCE-MAP.md; do
                 while (p ~ /^\.\.?\//) sub(/^\.\.?\//, "", p)
                 sub(/\/$/, "", p)
                 if (p == "" || p ~ /^\//) continue
-                re = p; gsub(/[.]/, "[.]", re); gsub(/\*/, "[^/]*", re)
+                re = p; gsub(/[][\\.^$+(){}|]/, "\\\\&", re); gsub(/\*/, "[^/]*", re); gsub(/[?]/, "[^/]", re)
                 re = "(^|/)" re "(/|$)"; hit = 0
                 for (i = 1; i <= NR; i++) if (files[i] ~ re) { hit = 1; break }
                 if (!hit) print p

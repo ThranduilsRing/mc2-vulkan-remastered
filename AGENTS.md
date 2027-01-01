@@ -19,7 +19,7 @@ These commands need only what is in this repository.
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
 ```
-Windows. Output: `mc2.exe` in the folder `build64-ninja`, always RelWithDebInfo. Run the same command again after a change.
+Windows. Output: mc2.exe in the folder `build64-ninja`, always RelWithDebInfo. Run the same command again after a change.
 What to install first: [docs/BUILD-WIN.md](docs/BUILD-WIN.md). Linux: `bash scripts/ci_linux.sh`
 ([docs/linux-build.md](docs/linux-build.md)). macOS: [docs/macos-build.md](docs/macos-build.md).
 
@@ -78,7 +78,7 @@ gate_gen.py or lane_*.py describes those tools. You do not need them: use the co
 
 - Smallest change that does the job. One topic per commit. Do not reformat or tidy code you are not changing.
 - Vulkan only. Every shader is Slang (`shaders/vulkan/*.slang`). A page that talks about `gl...` calls or
-  `.frag` files describes the removed OpenGL renderer.
+  GLSL (frag) files describes the removed OpenGL renderer.
 - Do not trade looks for speed. Make it fast first, then win the looks back on the fast path.
 - A test must fail without your change. Put it as one more row in an existing `tests/unit/test_*.cpp`; a new
   test file only runs once it is listed in `tests/unit/CMakeLists.txt`.
