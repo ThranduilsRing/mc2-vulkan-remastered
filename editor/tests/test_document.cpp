@@ -464,6 +464,12 @@ TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
     CHECK_FALSE(fs::exists(dir / "a.plants.stage"));
     REQUIRE(document->save(dir / "b", {}, true));
     CHECK(text(dir / "b.plants") == painted);
+    std::ofstream(dir / "c.plants", std::ios::binary) << "keep";
+    CHECK_FALSE(document->save(dir / "c", {}, true));   // create-only never takes over an occupied plants name
+    CHECK(text(dir / "c.plants") == "keep");
+    fs::create_directories(dir / "d.plants");
+    CHECK_FALSE(document->save(dir / "d", {}, true));
+    CHECK(fs::is_directory(dir / "d.plants"));
     auto reloaded = MissionDocument::read(dir / "b.fit", dir / "b.pak", {});
     REQUIRE(reloaded);
     CHECK(reloaded->plants() == painted);
@@ -484,8 +490,12 @@ TEST_CASE("document/a failed plants step keeps the map name")
     REQUIRE(document->save(dir / "a", {}));
     std::ofstream(dir / "a.plants", std::ios::binary) << "not ours";
     fs::create_directories(dir / "b.plants" / "x");   // a non-empty folder where b's plants file belongs
+    CommandHistory history(*document);
+    REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
     CHECK_FALSE(document->save(dir / "b", {}));
+    CHECK(document->modified());   // the failed Save As did not take the saved baseline of the still-active map
     REQUIRE(document->save(dir / "a", {}));
+    CHECK_FALSE(document->modified());
     {
         std::ifstream in(dir / "a.plants", std::ios::binary);
         CHECK(std::string(std::istreambuf_iterator<char>{in}, {}) == "not ours");   // still the own map: file untouched

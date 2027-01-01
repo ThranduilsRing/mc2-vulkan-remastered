@@ -1041,7 +1041,8 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (std::filesystem::exists(sidecarStages[i], ec) || std::filesystem::exists(sidecarBackups[i], ec)) return reject("recovery_files_present");
         if (ec) return reject("destination_query_failed");
     }
-    if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1])) return reject("Mission name already in use");
+    const bool hadPlants = std::filesystem::exists(plantsPath(fit), ec) || std::filesystem::is_symlink(plantsPath(fit), ec);
+    if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1] || hadPlants)) return reject("Mission name already in use");
     std::error_code same;
     const bool ownPair = mission == mission_ || std::filesystem::equivalent(fit, std::filesystem::path(std::u8string(mission_.begin(), mission_.end())), same) ||
         std::filesystem::absolute(fit).lexically_normal() == std::filesystem::absolute(std::filesystem::path(std::u8string(mission_.begin(), mission_.end()))).lexically_normal();
@@ -1137,14 +1138,15 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     if (!preview && mission != mission_) { ownLeftovers_.clear(); made.resize(1); }   // the map this Save As replaced keeps its previous files
     for (const auto& older : preview ? made : ownLeftovers_) std::filesystem::remove(older, ec);
     if (!preview) ownLeftovers_ = std::move(made);
-    savedFit_ = output;
-    savedPlacements_ = placements_;
-    savedTerrainPacket_ = terrainPacket_;
-    savedBrainSidecars_ = brainSidecars_;
     // Painted plants are published last, before the name moves: a failure leaves mission_ on the old map, so the next save still
     // decides "own map, unchanged plants" against the files as they are. Own name with unchanged plants leaves the file untouched,
     // also one this document never read; another name replaces that map's plants with these (none = no file).
     if ((!ownPair || plants_ != savedPlants_) && !publishPlants(fit, plants_)) return reject("plants_write_failed");
+    // The saved baseline moves with the name, only once every file is out: a failed Save As leaves the still-active map dirty.
+    savedFit_ = output;
+    savedPlacements_ = placements_;
+    savedTerrainPacket_ = terrainPacket_;
+    savedBrainSidecars_ = brainSidecars_;
     savedPlants_ = plants_;
     mission_ = mission;
     return {};
