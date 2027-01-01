@@ -13,6 +13,7 @@
 #else
 [[vk::binding(6,3)]] Texture2D<uint> numbers;
 #endif
+[[vk::binding(8,3)]] Texture2D<float2> perTree;   // canopy_tree.frag
 [[vk::binding(15,1)]] Sampler2D<float4> u_materialWeights;   // the ground's own, for its snow cover
 #include "include/snow_cover.slang"
 #include "include/canopy_snow.slang"
@@ -53,7 +54,8 @@ bool shadeTree(uint raw, float2 at, out StageOutput output) {
     vWorldPos=INTERP(world,weight);
     vFrontNormalStuff=INTERP(normal,weight);
     vBackNormalStuff=-vFrontNormalStuff;
-    float phase=canopyPhase(inst);
+    float2 whole=perTree.Load(int3(slot&127u,slot>>7,0));   // {snow around the foot, sun around the trunk}
+    float phase=whole.y;
     float4 light=canopyLight(a.light,phase)*weight.x+canopyLight(b.light,phase)*weight.y+canopyLight(c.light,phase)*weight.z;
     float3 V=normalize(uFrame.cameraWorldPos.xyz-vWorldPos);
     float3 L=normalize(mul(oneSunAuthFromLive(),uEnv.sunDirLive.xyz));
@@ -104,7 +106,7 @@ bool shadeTree(uint raw, float2 at, out StageOutput output) {
     if (foliage && row.mode<5) albedo*=tintLeaf(tag);
     float snow=0.;
     float3 root=mc2ToRender(mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz);
-    float ground=groundSnow(root.xy);
+    float ground=whole.x;
     if (ground>0.) {
         float up=N.z+leeSnow(vWorldPos.xy-root.xy,L.xy), open=1.;
         if (foliage) {

@@ -28,12 +28,12 @@ struct CanopyPass {
         mc2vk::OwnedImageView sceneDepth;   // the depth aspect of the shared scene depth, made anew each frame: a resize replaces the image
         VkDescriptorSet set{};
     } frame[frames];
-    VkImageResource ids, depth;   // one set for all frames in flight: the queue works on one frame after the other
-    ~CanopyPass() { vkImageResourceDestroy(&ids,VK_NULL_HANDLE); vkImageResourceDestroy(&depth,VK_NULL_HANDLE); }   // keeps the live-image count right at exit
+    VkImageResource ids, depth, perTree;   // one set for all frames in flight: the queue works on one frame after the other
+    ~CanopyPass() { vkImageResourceDestroy(&ids,VK_NULL_HANDLE); vkImageResourceDestroy(&depth,VK_NULL_HANDLE); vkImageResourceDestroy(&perTree,VK_NULL_HANDLE); }   // keeps the live-image count right at exit
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
     mc2vk::OwnedPipelineLayout layout;
-    mc2vk::OwnedPipeline solid[2], masked[2], seed, resolve, edge;
+    mc2vk::OwnedPipeline solid[2], masked[2], seed, resolve, edge, tree;
     // Two looks per pixel keep the crowns calmer when the camera moves. Lean devices and settings, and cards that cannot do it, take one.
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
     static VkSampleCountFlagBits samplesFor(VkPhysicalDevice phys,VkFormat depthFormat) {
@@ -53,6 +53,7 @@ struct CanopyPass {
     bool pictures(ColorPropIsland* s) {
         const VkImageUsageFlags color=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
         samples=samplesFor(s->phys,s->t1_depthFmt);
+        if (!vkImageResourceCreate(&perTree,s->device,s->phys,treeLine,treeLine,treeFormat,color,"canopy.trees")) return false;
         if (samples!=VK_SAMPLE_COUNT_1_BIT) {
             if (vkImageResourceCreate(&ids,s->device,s->phys,s->w,s->h,format,color,"canopy.ids",samples) &&
                 vkImageResourceCreate(&depth,s->device,s->phys,s->w,s->h,s->t1_depthFmt,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,"canopy.depth",samples)) return true;
@@ -71,8 +72,11 @@ struct CanopyPass {
     mc2vk::OwnedPipeline leafDraw, largeDraw, merge[2];
     VkDescriptorSet leafSet{};
     static constexpr VkFormat format = VK_FORMAT_R32_UINT;
+    static constexpr VkFormat treeFormat = VK_FORMAT_R32G32_SFLOAT;   // canopy_tree.frag: what all leaves of a tree share
+    static constexpr uint32_t treeLine = 128;
+    static_assert(treeLine*treeLine==mc2::canopy::maxRows);
     static constexpr VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-    static constexpr unsigned bindingCount = 8;
+    static constexpr unsigned bindingCount = 9;
 
     bool descriptors(ColorPropIsland* s) {
         VkDescriptorSetLayoutBinding bindings[bindingCount]{};
@@ -86,7 +90,7 @@ struct CanopyPass {
         auto dev=s->device;
         if (!mc2vk::create(dsl,dev,[&](auto* out){return vkCreateDescriptorSetLayout(dev,&ci,nullptr,out);})) return false;
         const VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,5*frames+3},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,frames},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,2*frames}};
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,frames},{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,3*frames}};
         VkDescriptorPoolCreateInfo pc{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pc.maxSets=frames+1; pc.poolSizeCount=3; pc.pPoolSizes=sizes;
         if (!mc2vk::create(pool,dev,[&](auto* out){return vkCreateDescriptorPool(dev,&pc,nullptr,out);})) return false;
@@ -147,8 +151,8 @@ struct CanopyPass {
         const bool several=samples!=VK_SAMPLE_COUNT_1_BIT;
         auto load=[&](const char* name){return mc2vk::OwnedShaderModule(s->device,load_spv(s->device,spv_dir()+name));};
         auto vs=load("canopy_id.vert.spv"), fs=load("canopy_id.frag.spv");
-        auto screen=load("canopy_resolve.vert.spv"), fill=load("canopy_seed.frag.spv"), shade=load(several ? "canopy_resolve.frag.spv" : "canopy_resolve_one.frag.spv");
-        if (!vs || !fs || !screen || !fill || !shade) return false;
+        auto screen=load("canopy_resolve.vert.spv"), fill=load("canopy_seed.frag.spv"), each=load("canopy_tree.frag.spv"), shade=load(several ? "canopy_resolve.frag.spv" : "canopy_resolve_one.frag.spv");
+        if (!vs || !fs || !screen || !fill || !each || !shade) return false;
         auto bake=[&](mc2vk::OwnedPipeline& pipe, bool color, bool cut, bool twoSided, bool first=false, bool rim=false, VkShaderModule vert={}, VkShaderModule frag={}, uint32_t look=0) {
             PropPipelineRecipe recipe{};
             recipe.layout=layout.get(); recipe.depthFmt=s->t1_depthFmt;
@@ -189,6 +193,12 @@ struct CanopyPass {
                 b.spec.mapEntryCount=1; b.specData[0]=look ? int(samples) : cut ? 1 : 0;
                 if (look) b.ms.pSampleMask=&look;
             }
+            if (frag && frag==each.get()) {
+                b.rendering=mc2vk::dynrender::pipelineInfo(1,&treeFormat,VK_FORMAT_UNDEFINED);
+                b.ds.depthTestEnable=b.ds.depthWriteEnable=b.ds.stencilTestEnable=VK_FALSE;
+                b.ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+                b.cba[0].colorWriteMask=VK_COLOR_COMPONENT_R_BIT|VK_COLOR_COMPONENT_G_BIT;
+            }
             return mc2vk::create(pipe,s->device,[&](VkPipeline* out){
                 return mc2vk::infra::graphics(s->device,VK_NULL_HANDLE,1,&b.gp,nullptr,out);
             });
@@ -211,7 +221,7 @@ struct CanopyPass {
             return true;
         };
         if (leafCompute && !compute()) noCompute("pipelines");
-        return bake(resolve,true,false,true) && (!several || (bake(seed,false,false,true,true) && bake(edge,true,false,true,false,true)));
+        return bake(tree,false,false,true,false,false,screen.get(),each.get()) && bake(resolve,true,false,true) && (!several || (bake(seed,false,false,true,true) && bake(edge,true,false,true,false,true)));
     }
 
     bool atlas(ColorPropIsland* s, const mc2::canopy::Chain& chain) {
@@ -247,9 +257,10 @@ struct CanopyPass {
         VkDescriptorBufferInfo buffers[]={{f.slots.get(),0,rows.size_bytes()},
             {s->gpu[par].instances.get(),0,rows.size()*sizeof(GpuStaticPropInstance)},
             {stream.get(),0,VK_WHOLE_SIZE},{s->vbo.get(),0,VK_WHOLE_SIZE},{s->ibo.get(),0,VK_WHOLE_SIZE}};
-        VkDescriptorImageInfo images[3]={{sampler.get(),scans.view(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+        VkDescriptorImageInfo images[4]={{sampler.get(),scans.view(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
             {VK_NULL_HANDLE,ids.view.get(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-            {VK_NULL_HANDLE,f.sceneDepth.get(),VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL}};
+            {VK_NULL_HANDLE,f.sceneDepth.get(),VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL},
+            {VK_NULL_HANDLE,perTree.view.get(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
         VkWriteDescriptorSet wr[bindingCount]{};
         for (unsigned i=0;i<bindingCount;++i) {
             auto& w=wr[i];
@@ -285,7 +296,7 @@ static bool canDrawCanopy(ColorPropIsland* s, const Mc2ShadowGeomFeed& feed, boo
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(s->phys,&props);
     auto& l=props.limits;
-    const auto textures=s->propTexSlots+26u; // prop buckets, ground, sun cutouts, scans and IDs
+    const auto textures=s->propTexSlots+28u; // prop buckets, ground, sun cutouts, scans, IDs, scene depth and the values per tree
     return l.maxBoundDescriptorSets>=4 && l.maxPushConstantsSize>=sizeof(PropPacketPush) &&
         l.maxStorageBufferRange>=feed.vboBytes && l.maxStorageBufferRange>=feed.iboBytes &&
         l.maxStorageBufferRange>=mc2::canopy::maxRows*sizeof(GpuStaticPropInstance) && l.maxImageArrayLayers>=128 &&
@@ -415,7 +426,10 @@ struct CanopyDraw {
 };
 struct CanopyPlan {
     VkPipelineLayout layout{};
-    VkPipeline resolve{}, edge{};
+    VkPipeline resolve{}, edge{}, tree{};
+    VkImage treeImage{};
+    VkImageView treeView{};
+    uint32_t treeLines{};
     VkDescriptorSet set{};
     VkImage image{};
     VkImageView view{}, depth{};
@@ -555,6 +569,8 @@ static bool splitCanopy(ColorPropIsland* s, uint32_t par, const float* clip, uin
     static uint64_t busiest=0;
     if (commands>=busiest+500) { busiest=commands; std::fprintf(stderr,"[CANOPY_PASS v1] commands=%llu of %llu\n",static_cast<unsigned long long>(commands),static_cast<unsigned long long>(maxCommands)); }
     plan.layout=pass.layout.get(); plan.resolve=pass.resolve.get(); plan.edge=pass.edge.get();
+    plan.tree=pass.tree.get(); plan.treeImage=pass.perTree.image.get(); plan.treeView=pass.perTree.view.get();
+    plan.treeLines=(count+CanopyPass::treeLine-1)/CanopyPass::treeLine;
     {
         // One line per mission start: trees and leaves the canopy pass draws in its first frame.
         static const ColorPropIsland* logged=nullptr;
@@ -604,6 +620,29 @@ static void drawCanopy(VkCommandBuffer cb,const CanopyPlan& p,VkBuffer commands,
         }
         order(compute,write,indirect|VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT|VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,read|VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
     }
+    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.layout,3,1,&p.set,0,nullptr);
+    const VkViewport moved{p.jitter[0],p.jitter[1],float(p.width),float(p.height),0,1};
+    {
+        MC2_VK_GPU_SCOPE(treeScope,cb,"VKIsl.Canopy.Tree");
+        constexpr auto color=VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, read=VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        colorImageBarrier(ctx,cb,p.treeImage,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            read|color,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,color,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        const VkRect2D all{{0,0},{CanopyPass::treeLine,p.treeLines}};
+        Pass values{};
+        values.area=all; values.colorCount=1;
+        values.color[0]=attachment(p.treeView,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_ATTACHMENT_LOAD_OP_DONT_CARE,VK_ATTACHMENT_STORE_OP_STORE);
+        begin(ctx,cb,values);
+        const VkViewport lines{0,0,float(all.extent.width),float(all.extent.height),0,1};
+        vkCmdSetViewport(cb,0,1,&lines);
+        vkCmdSetScissor(cb,0,1,&all);
+        mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.tree);
+        vkCmdDraw(cb,3,1,0,0);
+        end(ctx,cb);
+        vkCmdSetViewport(cb,0,1,&moved);
+        vkCmdSetScissor(cb,0,1,&area);
+        colorImageBarrier(ctx,cb,p.treeImage,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            color,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,read,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
     sceneLoadBarrier(ctx,cb);
     colorImageBarrier(ctx,cb,p.image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
@@ -637,7 +676,6 @@ static void drawCanopy(VkCommandBuffer cb,const CanopyPlan& p,VkBuffer commands,
         pass.depth=attachment(p.depth,asDepth,VK_ATTACHMENT_LOAD_OP_DONT_CARE,VK_ATTACHMENT_STORE_OP_STORE);
     } else pass.setDepth(attachment(depth,asDepth,VK_ATTACHMENT_LOAD_OP_LOAD,VK_ATTACHMENT_STORE_OP_STORE),fmt);
     begin(ctx,cb,pass);
-    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p.layout,3,1,&p.set,0,nullptr);
     const VkViewport full{0,0,float(p.width),float(p.height),0,1};
     if (several) {
         vkCmdSetViewport(cb,0,1,&full);   // every sample gets the scene depth, also at the border of a jittered picture
@@ -656,7 +694,6 @@ static void drawCanopy(VkCommandBuffer cb,const CanopyPlan& p,VkBuffer commands,
         pass.depth.resolveMode=VK_RESOLVE_MODE_MIN_BIT;
         pass.depth.resolveImageView=depth; pass.depth.resolveImageLayout=asDepth;
         begin(ctx,cb,pass);
-        const VkViewport moved{p.jitter[0],p.jitter[1],float(p.width),float(p.height),0,1};
         vkCmdSetViewport(cb,0,1,&moved);
     }
     const PropPacketPush push{0,0,direct ? 1u : 0u};
