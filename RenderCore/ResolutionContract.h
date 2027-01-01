@@ -6,7 +6,7 @@
 // HUD-RES-CLAMP merge-drop class). Static sibling:
 // scripts/check-res-aspect-contract.py; smoke sibling:
 // tests/smoke/matrices/resolution.json. Contract text:
-// docs/critical_inline_rules.md ("Resolution two-space contract").
+// the Resolution two-space contract (docs-history-1231 tag: docs/critical_inline_rules.md).
 //
 // Modes (MC2_RES_ASSERT):
 //   unset/"0"  -> off  (default; tier1 byte-identical — one static bool test)

@@ -1,6 +1,6 @@
 # tests/unit/CMakeLists.txt
 # doctest-based unit tests for pure-logic MC2 code.
-# Tier 2 of docs/testing-strategy.md.
+# Tier 2 of the testing strategy (docs-history-1231 tag: docs/testing-strategy.md).
 #
 # STANDALONE BUILD (preferred -- leaves the main build64/ cache untouched):
 #   cmake -S tests/unit -B build64-tests -G "Visual Studio 17 2022" -A x64

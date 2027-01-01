@@ -297,7 +297,7 @@ The Windows farm smoke is the release verification step.
 
 ## 4. Signed installer parts (not part of the zip release)
 
-`scripts/make_release_manifest.py` builds signed, split release parts from a deployed install and never publishes anything; `scripts/installer/mc2_setup.py` is the matching installer. The `scripts/build_release.sh` zip flow above does not call either. If you use it: Python 3.14 plus `cryptography`, `MC2_RELEASE_SIGNING_KEY` naming an external Ed25519 PEM key (keep it outside the checkout and reuse it across updates so existing installers can authenticate), a new output directory per release, and rehearse over loopback before publishing. The old runbook is archived at [archive/RELEASING.md](archive/RELEASING.md).
+`scripts/make_release_manifest.py` builds signed, split release parts from a deployed install and never publishes anything; `scripts/installer/mc2_setup.py` is the matching installer. The `scripts/build_release.sh` zip flow above does not call either. If you use it: Python 3.14 plus `cryptography`, `MC2_RELEASE_SIGNING_KEY` naming an external Ed25519 PEM key (keep it outside the checkout and reuse it across updates so existing installers can authenticate), a new output directory per release, and rehearse over loopback before publishing. The old runbook is kept in the `docs-history-1231` tag (`docs/archive/RELEASING.md`).
 
 ## Current Windows update release
 
