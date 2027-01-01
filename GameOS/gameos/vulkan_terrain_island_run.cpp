@@ -1786,13 +1786,13 @@ bool prewarmTerrain(std::unique_ptr<mc2vk::IslandState>& state, int w, int h) {
         auto fresh = std::make_unique<PlanarTerrain>();
         fresh->planar = true;
         fresh->groundMask = loadGroundMask;
-        if (!init_island(fresh.get(), w, h)) return false;
+        if (!init_island(fresh.get(), w, h)) { vlog("[VK_TERRAIN_ISLAND] planar prewarm: init_island failed (%dx%d); the reflection pipeline is built in the first frame", w, h); return false; }
         state = std::move(fresh);
     }
     Mc2TerrainTier1Feed feed{};
-    if (!mc2_terrain_tier1_get_load_feed(&feed)) return false;
+    if (!mc2_terrain_tier1_get_load_feed(&feed)) { vlog("[VK_TERRAIN_ISLAND] planar prewarm: no load feed"); return false; }
     auto* s = static_cast<PlanarTerrain*>(state.get());
-    if (!snapshot_height(s, feed)) return false;
+    if (!snapshot_height(s, feed)) { vlog("[VK_TERRAIN_ISLAND] planar prewarm: height snapshot failed"); return false; }
     // The reflection view owns its own copies of these; their first run copied the visual-height bake (3 ms) in the first frame with water.
     snapshot_cement(s, feed);
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);

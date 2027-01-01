@@ -414,8 +414,17 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     // The live planar islands are otherwise created inside the first drawn frame (prepareProps/prepareTerrain create them on first need, e.g. after a
     // reflection-quality switch); dry maps and Off/Low/baked reflections never record them, so they are not compiled at load.
     if (s->mapHasWater && reflect_live_active() && !s->mirrorRefused) {
-        if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
-        MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
+        // The ground first: its pipeline is the one that cost the first frame 2.6 s on a cold driver cache, and it does not depend on the props.
+        {
+            MC2_LOAD_SCOPE("water.planarTerrain");
+            if (!mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h)) vlog("[VK_WATER_ISLAND] planar terrain prewarm declined; the first frame with water builds it");
+        }
+        if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) {
+            vlog("[VK_WATER_ISLAND] planar props prewarm declined");
+            return 0;
+        }
+    } else {
+        vlog("[VK_WATER_ISLAND] planar prewarm skipped: mapHasWater=%d live=%d mirrorRefused=%d", s->mapHasWater, reflect_live_active(), s->mirrorRefused);
     }
     // The shore FFT pipeline and the wave-packet bake are otherwise built inside the first drawn frame (the draw path retries on failure).
     {
