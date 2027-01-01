@@ -320,12 +320,17 @@ def _modkit_python() -> dict[str, str]:
     return python
 
 
-MODKIT_PYTHON = _modkit_python()
+# KTX-Software 4.4.2 (Apache-2.0), the importer's texture packer; another build of it has to be reviewed first.
+MODKIT_BIN = {
+    "modkit/bin/ktx.exe": "9718ed380605db33e18a74621978434cedaf119fa4fe25e142a30cabe02c34ef",
+    "modkit/bin/ktx.dll": "6a5bfec1731cbb41e36a54bba56c67b58a78e05acef809fed20190588178d873",
+}
+MODKIT_PINNED = {**_modkit_python(), **MODKIT_BIN}
 
 
 def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
     name = name.casefold()
-    if name in MODKIT_PYTHON:   # content hash is checked when the member is scanned (_scan_member)
+    if name in MODKIT_PINNED:   # content hash is checked when the member is scanned (_scan_member)
         return False
     return PurePosixPath(name).suffix in EXECUTABLE_SUFFIXES and name not in allowed
 
@@ -480,9 +485,9 @@ def _scan_member(name, stream, trees):
     if name.lower().startswith(TREE_MAKER_PREFIX):
         return trees.take(name, stream)
     lowered = name.lower().replace("\\", "/")
-    if lowered.startswith("modkit/python/"):
+    if lowered.startswith("modkit/python/") or lowered in MODKIT_BIN:
         # Not a blanket pass: exactly the pinned files with exactly the pinned content.
-        pinned = MODKIT_PYTHON.get(lowered)
+        pinned = MODKIT_PINNED.get(lowered)
         if pinned is None:
             return [f"{name}: not one of the files pinned in scripts/release_modkit_python.sha256"]
         digest = hashlib.sha256()
