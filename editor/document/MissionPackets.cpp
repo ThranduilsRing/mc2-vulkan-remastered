@@ -1,3 +1,4 @@
+#include "DerivedPackets.h"
 #include "MissionDocument.h"
 
 #include <array>
@@ -133,6 +134,40 @@ bool MissionDocument::needsMapRebuild() const
     return false;
 }
 
+namespace {
+struct PacketPart { std::span<const std::byte> bytes; std::uint32_t storage{}; };
+
+// One table writer for every saved PAK: the table, the packets back to back, then the checksum
+// unless the source carried the fixed 0xfeedface header.
+std::expected<std::vector<std::byte>, LoadError> assemblePak(
+    const PacketArchive& source, std::span<const PacketPart> parts, const char* field)
+{
+    const auto tableEnd = 8 + parts.size() * 4;
+    std::vector<std::byte> output(source.originalBytes.begin(), source.originalBytes.begin() + 4);
+    output.resize(tableEnd);
+    const auto put = [&](std::size_t offset, std::uint32_t value) {
+        for (unsigned j = 0; j < 4; ++j) output[offset + j] = static_cast<std::byte>(value >> (j * 8));
+    };
+    put(4, static_cast<std::uint32_t>(tableEnd));
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (parts[i].bytes.size() > pakByteLimit - output.size()) return std::unexpected(LoadError{field, "file_size_limit", 0});
+        put(8 + i * 4, static_cast<std::uint32_t>(output.size()) | (parts[i].storage << 29));
+        output.insert(output.end(), parts[i].bytes.begin(), parts[i].bytes.end());
+    }
+    if (u32(source.originalBytes, 0) != 0xfeedfaceU) {
+        std::uint32_t checksum{};
+        for (std::size_t i = 4; i < output.size(); ++i) checksum += std::to_integer<unsigned>(output[i]);
+        put(0, checksum);
+    }
+    return output;
+}
+
+std::span<const std::byte> storedBytes(const PacketArchive& source, const Packet& packet)
+{
+    return std::span(source.originalBytes).subspan(packet.encoded.begin, packet.encoded.end - packet.encoded.begin);
+}
+}
+
 std::expected<std::vector<std::byte>, LoadError> encodePlacements(
     const PacketArchive& source, std::span<const std::byte> placements, std::span<const std::byte> terrain)
 {
@@ -143,26 +178,59 @@ std::expected<std::vector<std::byte>, LoadError> encodePlacements(
     const bool terrainChanged = !terrain.empty() && !std::ranges::equal(terrain, source.packets[0].decoded);
     const bool placementsChanged = !std::ranges::equal(placements, source.packets[1].decoded);
     if (!terrainChanged && !placementsChanged) return source.originalBytes;
-    const auto tableEnd = u32(source.originalBytes, 4);
-    std::vector<std::byte> output(source.originalBytes.begin(), source.originalBytes.begin() + tableEnd);
-    const auto put = [&](std::size_t offset, std::uint32_t value) {
-        for (unsigned j = 0; j < 4; ++j) output[offset + j] = static_cast<std::byte>(value >> (j * 8));
-    };
+    std::vector<PacketPart> parts;
     for (std::size_t i = 0; i < source.packets.size(); ++i) {
         const auto& packet = source.packets[i];
         const bool edited = (i == 0 && terrainChanged) || (i == 1 && placementsChanged);
-        const auto bytes = edited ? (i == 0 ? terrain : placements) :
-            std::span(source.originalBytes).subspan(packet.encoded.begin, packet.encoded.end - packet.encoded.begin);
-        if (bytes.size() > pakByteLimit - output.size()) return fail("file_size_limit");
-        const auto storage = edited ? (bytes.empty() ? 7U : 0U) : packet.storage;
-        put(8 + i * 4, static_cast<std::uint32_t>(output.size()) | (storage << 29));
-        output.insert(output.end(), bytes.begin(), bytes.end());
+        const auto bytes = edited ? (i == 0 ? terrain : placements) : storedBytes(source, packet);
+        parts.push_back({bytes, edited ? (bytes.empty() ? 7U : 0U) : packet.storage});
     }
-    if (u32(source.originalBytes, 0) != 0xfeedfaceU) {
-        std::uint32_t checksum{};
-        for (std::size_t i = 4; i < output.size(); ++i) checksum += std::to_integer<unsigned>(output[i]);
-        put(0, checksum);
+    return assemblePak(source, parts, "Packet1");
+}
+
+std::expected<std::vector<std::byte>, LoadError> replaceDerivedPackets(
+    std::span<const std::byte> pak, const DerivedPackets& derived)
+{
+    auto archive = decodePak(std::vector<std::byte>(pak.begin(), pak.end()));
+    if (!archive) return std::unexpected(archive.error());
+    const auto& packets = archive->packets;
+    const auto last = packets.size() - 1;
+    if (packets.size() < 6 || (derived.movement && derived.movement->empty()))
+        return std::unexpected(LoadError{"PAK", "derived_packet_layout", 0});
+    std::vector<PacketPart> parts;
+    for (std::size_t i = 0; i < 4; ++i) parts.push_back({storedBytes(*archive, packets[i]), packets[i].storage});
+    if (derived.points) parts[2] = {*derived.points, 0};
+    if (derived.picture) parts[3] = {*derived.picture, 0};
+    if (derived.movement) {
+        for (const auto& moveBytes : *derived.movement) parts.push_back({moveBytes, 0});
+    } else {
+        for (std::size_t i = 4; i < last; ++i) parts.push_back({storedBytes(*archive, packets[i]), packets[i].storage});
     }
-    return output;
+    parts.push_back({storedBytes(*archive, packets[last]), packets[last].storage});
+    return assemblePak(*archive, parts, "PAK");
+}
+
+std::vector<std::byte> tacMapPoints(std::span<const std::array<std::int32_t, 2>> pixels)
+{
+    std::vector<std::byte> out;
+    const auto put = [&](std::int32_t value) {
+        for (unsigned j = 0; j < 4; ++j) out.push_back(static_cast<std::byte>(static_cast<std::uint32_t>(value) >> (j * 8)));
+    };
+    put(static_cast<std::int32_t>(pixels.size()));
+    for (const auto& pixel : pixels) { put(pixel[0]); put(pixel[1]); }
+    return out;
+}
+
+// Same arithmetic as TacMap::worldToTacMap (mclib/tacmap.cpp:22-45, rotate45 off) for the 0,0,115,115 box,
+// with Terrain::worldToCell (mclib/terrain.h:490-497): cell = trunc(offset * 3/128), clamped to 0..3*side.
+std::array<std::int32_t, 2> tacMapPixel(double worldX, double worldY, std::size_t terrainSide)
+{
+    const float half = static_cast<float>(terrainSide) * 128.0f / 2.0f;
+    const float cellsPerWorldUnit = (1.0f / 128.0f) * 3.0f;
+    const int cells = static_cast<int>(terrainSide) * 3;
+    const int column = std::clamp(static_cast<int>((static_cast<float>(worldX) + half) * cellsPerWorldUnit), 0, cells);
+    const int row = std::clamp(static_cast<int>((half - static_cast<float>(worldY)) * cellsPerWorldUnit), 0, cells);
+    const float scale = 115.0f / static_cast<float>(cells);
+    return {static_cast<std::int32_t>(static_cast<float>(column) * scale), static_cast<std::int32_t>(static_cast<float>(row) * scale)};
 }
 }

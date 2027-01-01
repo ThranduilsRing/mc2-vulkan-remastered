@@ -1,4 +1,5 @@
 #include "../../tests/unit/doctest.h"
+#include "DerivedPackets.h"
 #include "MissionDocument.h"
 #include "ObjectCatalog.h"
 #include "mission_codec.h"
@@ -7,6 +8,7 @@
 #include "move.h"
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <nlohmann/json.hpp>
 
@@ -103,4 +105,80 @@ TEST_CASE("mission-codec/native stock and Python round-trip")
         }
         CHECK(seen == expected["objects"].size());
     }
+}
+
+TEST_CASE("mission-codec/derived packets replaced with their own decoded bytes")
+{
+    using namespace editor::document;
+    std::ifstream caseFile("codec_case.txt");
+    std::string root, install;
+    if (!std::getline(caseFile, root) || !std::getline(caseFile, install)) { MESSAGE("codec_case.txt is written by tests/mapgen/test_mission_codec.py"); return; }
+    std::ifstream file(std::filesystem::path(root) / "mc2_01.pak", std::ios::binary); REQUIRE(file.good());
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    std::vector<std::byte> pak(text.size());
+    std::memcpy(pak.data(), text.data(), text.size());
+    const auto source = decodePak(pak); REQUIRE(source);
+    const auto& packets = source->packets;
+    const auto last = packets.size() - 1;
+    REQUIRE(packets.size() >= 6);
+    const auto checksumOk = [](const std::vector<std::byte>& bytes) {
+        std::uint32_t sum{}, header{};
+        for (std::size_t i = 4; i < bytes.size(); ++i) sum += std::to_integer<unsigned>(bytes[i]);
+        for (unsigned i = 0; i < 4; ++i) header |= std::to_integer<std::uint32_t>(bytes[i]) << (8 * i);
+        return header == 0xfeedfaceU || header == sum;
+    };
+    DerivedPackets same;
+    same.points = packets[2].decoded; same.picture = packets[3].decoded;
+    same.movement.emplace();
+    for (std::size_t i = 4; i < last; ++i) same.movement->push_back(packets[i].decoded);
+    const auto out = replaceDerivedPackets(pak, same); REQUIRE(out);
+    CHECK(checksumOk(*out));
+    const auto again = decodePak(*out); REQUIRE(again);
+    REQUIRE(again->packets.size() == packets.size());
+    for (std::size_t i = 0; i < packets.size(); ++i) CHECK(again->packets[i].decoded == packets[i].decoded);
+
+    SUBCASE("movement with one packet more and one fewer") {
+        for (const auto delta : {1, -1}) {
+            auto changed = same;
+            if (delta > 0) changed.movement->push_back({std::byte{1}, std::byte{2}, std::byte{3}});
+            else changed.movement->pop_back();
+            const auto result = replaceDerivedPackets(pak, changed); REQUIRE(result);
+            CHECK(checksumOk(*result));
+            const auto decoded = decodePak(*result); REQUIRE(decoded);
+            REQUIRE(decoded->packets.size() == packets.size() + delta);
+            for (std::size_t i = 0; i < 4; ++i) CHECK(decoded->packets[i].decoded == packets[i].decoded);
+            CHECK(decoded->packets.back().decoded == packets[last].decoded);
+            for (std::size_t i = 0; i < changed.movement->size(); ++i) CHECK(decoded->packets[4 + i].decoded == (*changed.movement)[i]);
+        }
+    }
+    SUBCASE("points round trip") {
+        const std::array<std::array<std::int32_t, 2>, 3> pixels{{{1, 2}, {115, 0}, {57, 114}}};
+        const auto bytes = tacMapPoints(pixels);
+        CHECK(bytes.size() == 28);
+        std::int32_t count; std::memcpy(&count, bytes.data(), 4);
+        CHECK(count == 3);
+        CHECK(count <= static_cast<std::int32_t>((bytes.size() - 4) / 8));
+        DerivedPackets only; only.points = bytes;
+        const auto result = replaceDerivedPackets(pak, only); REQUIRE(result);
+        const auto decoded = decodePak(*result); REQUIRE(decoded);
+        CHECK(decoded->packets[2].decoded == bytes);
+        CHECK(decoded->packets[3].decoded == packets[3].decoded);
+        CHECK(tacMapPixel(0.0, 0.0, 128) == std::array<std::int32_t, 2>{57, 57});
+    }
+}
+
+TEST_CASE("mission-codec/derived packets short PAK refused")
+{
+    using namespace editor::document;
+    std::vector<std::byte> pak(28);
+    pak[4] = std::byte{28};   // table of 5 entries, all empty (null packets)
+    for (std::size_t i = 0; i < 5; ++i) { pak[8 + i * 4] = std::byte{28}; pak[11 + i * 4] = std::byte{0xe0}; }
+    std::uint32_t sum{};
+    for (std::size_t i = 4; i < pak.size(); ++i) sum += std::to_integer<unsigned>(pak[i]);
+    for (unsigned j = 0; j < 4; ++j) pak[j] = static_cast<std::byte>(sum >> (8 * j));
+    const auto before = pak;
+    const auto result = replaceDerivedPackets(pak, {});
+    REQUIRE(!result);
+    CHECK(result.error().reason == "derived_packet_layout");
+    CHECK(pak == before);
 }
