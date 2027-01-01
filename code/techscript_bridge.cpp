@@ -682,7 +682,9 @@ Outcome bridgePrepare (const char* line, const BridgeCaller& who, BridgeCall& ca
 		return Outcome::Refused;
 	}
 	if (row->cls == C::Self) return Outcome::Queue;
-	if (row->cls == C::ReadSelf && who.afterQueued) return Outcome::Queue;	// reads what the queued calls before it will have set
+	// A unit's call after a queued one keeps the line order whatever its class: a selection (selectwarrior, selectobject)
+	// is made at commit, and a -1 argument (setradio, playspeech, setdebugstring) reads it.
+	if (who.unit && who.afterQueued) return Outcome::Queue;
 	return Outcome::RunNow;
 }
 

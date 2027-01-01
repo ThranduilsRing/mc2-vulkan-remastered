@@ -1008,6 +1008,32 @@ bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techs
     return true;
 }
 
+// Once-only state of the bridge DO lines: one unit variable "__bridge.<n>" per 32 lines holds the bits as a whole
+// number. The var store is saved with the unit (BRN1), so a loaded game does not run an accepted line again.
+constexpr unsigned kBridgeLineCap = 256;
+static void bridgeLineKey(unsigned idx, char (&key)[32]) { std::snprintf(key, sizeof(key), "__bridge.%u", idx / 32); }
+static uint32_t bridgeLineWord(const VarStore& vs, unsigned idx) {
+    char key[32];
+    bridgeLineKey(idx, key);
+    const VarEntry* e = vs.find(key, VarScope::Unit);
+    return e ? static_cast<uint32_t>(std::strtoul(e->value, nullptr, 10)) : 0u;
+}
+bool bridgeLineFired(const VarStore& vs, unsigned idx) {
+    return idx < kBridgeLineCap && ((bridgeLineWord(vs, idx) >> (idx % 32)) & 1u) != 0;
+}
+bool bridgeLineCanRecord(const VarStore& vs, unsigned idx) {
+    char key[32];
+    bridgeLineKey(idx, key);
+    return idx < kBridgeLineCap && (vs.find(key, VarScope::Unit) || vs.count < VarStore::kVarStoreCap);
+}
+void bridgeLineMarkFired(VarStore& vs, unsigned idx) {
+    if (idx >= kBridgeLineCap) return;
+    char key[32], value[16];
+    bridgeLineKey(idx, key);
+    std::snprintf(value, sizeof(value), "%u", bridgeLineWord(vs, idx) | (1u << (idx % 32)));
+    vs.set(key, value, VarScope::Unit);
+}
+
 // One DO line that no engine word owns: the bridge. Prints what it did or why it refused; returns false for an
 // unknown word (the caller keeps its [BRAIN_DISPATCH_UNKNOWN] line).
 static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, MechBrainRuntime* runtime,
@@ -1343,19 +1369,19 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         } else {
             // TechScript bridge (order 1986): an old script command under its own name. Once per DO line (the fired mark).
             const unsigned bridgeIdx = static_cast<unsigned>(verbIdx);
-            if (bridgeIdx < BrainSpecialBody::kBridgeLines && (body.bridgeFired[bridgeIdx / 8] >> (bridgeIdx % 8) & 1)) continue;
-            if (bridgeIdx >= BrainSpecialBody::kBridgeLines) {
+            if (flowRt && bridgeLineFired(flowRt->varStore, bridgeIdx)) continue;
+            if (!flowRt || !bridgeLineCanRecord(flowRt->varStore, bridgeIdx)) {
                 // no place to record that this line ran: it would repeat every tick, so it does not run
                 if (techscript::bridgeFind(vp)) {
-                    const std::string why = "this line is beyond the 256 lines a body may hold; it does not run";
+                    const std::string why = flowRt ? "the unit's variable store is full or the line is beyond the 256 a body may hold; it does not run"
+                                                   : "the unit has no brain runtime to record that this line ran; it does not run";
                     if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, why, callerKey ? callerKey : "");
                     else techScriptMessage("specials", 0, why, callerKey ? callerKey : "");
                     continue;
                 }
             }
             if (dispatchBridgeVerb(vp, warrior, wid, runtime, varStore, callerKey, body, vi)) {
-                if (bridgeIdx < BrainSpecialBody::kBridgeLines)
-                    body.bridgeFired[bridgeIdx / 8] |= static_cast<uint8_t>(1u << (bridgeIdx % 8));
+                if (flowRt) bridgeLineMarkFired(flowRt->varStore, bridgeIdx);
                 continue;
             }
             const std::string nearest = techscript::bridgeNearest(vp);

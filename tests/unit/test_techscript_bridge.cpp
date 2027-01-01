@@ -3,6 +3,8 @@
 #include "ablmc2_internal.h"
 #include "brain_order_intent.h"
 #include "brain_special_internal.h"
+#include "mech_brain_runtime.h"
+#include "save_brain_section.h"
 #include "techscript_bridge.h"
 #include <string>
 #include <vector>
@@ -97,7 +99,38 @@ TEST_CASE("bridge: a unit read after a queued call queues too, so it sees what t
 	CHECK(prepare("Unit.HasMoveGoal", unit, why) == Outcome::RunNow);
 	unit.afterQueued = true;
 	CHECK(prepare("Unit.HasMoveGoal", unit, why) == Outcome::Queue);
-	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::RunNow);	// a world read is unaffected
+	// every class, not only unit reads: a -1 argument reads the selection the queued call makes
+	CHECK(prepare("Unit.SetRadio -1 FALSE", unit, why) == Outcome::Queue);
+	CHECK(prepare("Unit.PlaySpeech -1 5", unit, why) == Outcome::Queue);
+	CHECK(prepare("Debug.SetDebugString -1 0 \"target\"", unit, why) == Outcome::Queue);
+	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::Queue);
+	unit.afterQueued = false;
+	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::RunNow);
+	unit.unit = nullptr;
+	unit.afterQueued = true;
+	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::RunNow);	// a mission Special has no unit queue
+}
+
+TEST_CASE("bridge: an accepted once-only line stays fired across save and load, past 16 lines") {
+	MechBrainRuntime runtime;
+	for (unsigned idx : {0u, 15u, 16u, 31u, 32u, 200u, 255u}) {
+		CHECK_FALSE(bridgeLineFired(runtime.varStore, idx));
+		REQUIRE(bridgeLineCanRecord(runtime.varStore, idx));
+		bridgeLineMarkFired(runtime.varStore, idx);
+	}
+	mc2::save::Archive writer;
+	mc2::save::serializeBrainRuntime(writer, runtime);
+	REQUIRE(writer.good());
+	MechBrainRuntime loaded;
+	mc2::save::Archive reader(writer.bytes());
+	mc2::save::serializeBrainRuntime(reader, loaded);
+	REQUIRE(reader.finish());
+	for (unsigned idx : {0u, 15u, 16u, 31u, 32u, 200u, 255u}) CHECK(bridgeLineFired(loaded.varStore, idx));
+	CHECK_FALSE(bridgeLineFired(loaded.varStore, 1));
+	CHECK_FALSE(bridgeLineFired(loaded.varStore, 254));
+	CHECK_FALSE(bridgeLineCanRecord(loaded.varStore, 256));	// beyond the body cap: does not run
+	MechBrainRuntime other;
+	CHECK_FALSE(bridgeLineFired(other.varStore, 16));	// another unit keeps its own bits
 }
 
 TEST_CASE("bridge: each argument keeps its type, its value and its place") {

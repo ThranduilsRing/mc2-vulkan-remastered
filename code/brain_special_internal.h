@@ -35,6 +35,10 @@ bool emitBrainTargetPolicyIntent(MechBrainRuntime* runtime, int warriorId,
 
 namespace techscript { struct BridgeCall; }
 bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techscript::BridgeCall& call);
+// Once-only state of the bridge DO lines, kept in the unit's saved var store.
+bool bridgeLineFired(const VarStore& vs, unsigned idx);
+bool bridgeLineCanRecord(const VarStore& vs, unsigned idx);
+void bridgeLineMarkFired(VarStore& vs, unsigned idx);
 
 struct BrainVerbFrame;
 
