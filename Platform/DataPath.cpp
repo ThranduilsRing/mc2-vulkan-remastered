@@ -153,10 +153,10 @@ std::string CaseIndex::Resolve(std::string_view input)
         // supplies the on-disk spelling and Resolve returns the same canonical path on every platform.
         // A case-insensitive disk under a POSIX system (macOS) also answers for the other spelling: then the listing decides.
         const bool exact = kStatIsCaseExact && fs::exists(result / part, ec);
-        bool folds = false;
         if (exact) {
+            // Only when the other spelling is the very same file does the disk fold case; a distinct alias keeps the exact spelling.
             const std::string swapped = SwapAsciiCase(name);
-            folds = swapped != name && fs::exists(result / swapped, ec);
+            const bool folds = swapped != name && fs::equivalent(result / part, result / swapped, ec);
             if (!folds) { result /= part; continue; }
         }
         const auto* names = Names(result, name, Refresh::Never);
