@@ -55,7 +55,7 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 
 Fixes for many faults players and our own checks found, and a much better import of mechs from your own games:
 
-- **29 more MechWarrior 5 mechs**, 77 in all, each with its own cockpit in pilot mode.
+- **29 more MechWarrior 5 mechs**, 77 in all, each with its own cockpit in pilot mode (F7 changes the view).
 - **Imported mechs walk and run** with their own animations and stand on the ground.
 - **Repair truck, mech lab, pilot screen, hotkeys:** they work as they should again.
 - **Shots** no longer show through the mech that fires them.
