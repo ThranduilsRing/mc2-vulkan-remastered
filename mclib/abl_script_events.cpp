@@ -154,5 +154,3 @@ void reportBadArgument(std::string_view builtin, std::string_view argument) {
 }
 
 }  // namespace abl
-
-static void mc2_probe_unused_mclib() { int mc2_probe_unused = 1; }
