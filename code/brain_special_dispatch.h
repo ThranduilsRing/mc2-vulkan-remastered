@@ -321,6 +321,9 @@ bool parseVarVerb(mc2::czstring verbStr, char outKey[32], char outValue[32], uin
 // Handles "Var.Set" when DISPATCH_VAR=1.
 // store may be nullptr if gate-off or runtime unavailable — soft-fails gracefully.
 void handleVarSet(mc2::czstring key, mc2::czstring value, uint8_t scope, VarStore* store, int wid);
+// TechScript bridge (order 1986): unit variables that start with this are the engine's once-only markers of the DO lines
+// that ran. A script write to one is refused in handleVarSet, the only script writer of unit variables.
+inline constexpr char kBridgeMarkerPrefix[] = "__bridge.";
 
 // Handles "Var.Get" when DISPATCH_VAR=1.
 void handleVarGet(mc2::czstring key, uint8_t scope, VarStore* store, int wid);

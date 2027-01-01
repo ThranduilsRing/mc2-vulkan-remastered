@@ -111,6 +111,41 @@ TEST_CASE("bridge: a unit read after a queued call queues too, so it sees what t
 	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::RunNow);	// a mission Special has no unit queue
 }
 
+TEST_CASE("bridge bookkeeping is isolated from script variables") {
+	MechBrainRuntime runtime;
+	MechBrainRuntime other;
+	// a script clears or pre-sets a marker word (first and last) before its line runs: refused, nothing is suppressed or repeated
+	for (const char* key : {"__bridge.0", "__bridge.7"}) {
+		handleVarSet(key, "0", 0, &runtime.varStore, 4);
+		handleVarSet(key, "4294967295", 0, &runtime.varStore, 4);
+	}
+	for (unsigned idx : {0u, 1u, 31u, 224u, 255u}) CHECK_FALSE(bridgeLineFired(runtime.varStore, idx));
+	CHECK(runtime.varStore.count == 0);
+	// a line runs and is marked; a script then clears it: still fired, also after save and load
+	bridgeLineMarkFired(runtime.varStore, 0);
+	bridgeLineMarkFired(runtime.varStore, 255);
+	handleVarSet("__bridge.0", "0", 0, &runtime.varStore, 4);
+	handleVarSet("__bridge.7", "0", 0, &runtime.varStore, 4);
+	CHECK(bridgeLineFired(runtime.varStore, 0));
+	CHECK(bridgeLineFired(runtime.varStore, 255));
+	mc2::save::Archive writer;
+	mc2::save::serializeBrainRuntime(writer, runtime);
+	REQUIRE(writer.good());
+	mc2::save::Archive reader(writer.bytes());
+	MechBrainRuntime loaded;
+	mc2::save::serializeBrainRuntime(reader, loaded);
+	REQUIRE(reader.finish());
+	CHECK(bridgeLineFired(loaded.varStore, 0));
+	CHECK(bridgeLineFired(loaded.varStore, 255));
+	CHECK_FALSE(bridgeLineFired(loaded.varStore, 1));
+	// ordinary variables still work, in the unit store; a mission-scope write never reaches the markers; another unit is separate
+	handleVarSet("bridge_probe", "5", 0, &runtime.varStore, 4);
+	CHECK(std::string(runtime.varStore.get("bridge_probe", VarScope::Unit)) == "5");
+	handleVarSet("__bridge.0", "0", 1, &runtime.varStore, 4);
+	CHECK(bridgeLineFired(runtime.varStore, 0));
+	CHECK_FALSE(bridgeLineFired(other.varStore, 0));
+}
+
 TEST_CASE("bridge: an accepted once-only line stays fired across save and load, past 16 lines") {
 	MechBrainRuntime runtime;
 	for (unsigned idx : {0u, 15u, 16u, 31u, 32u, 200u, 255u}) {

@@ -1011,7 +1011,7 @@ bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techs
 // Once-only state of the bridge DO lines: one unit variable "__bridge.<n>" per 32 lines holds the bits as a whole
 // number. The var store is saved with the unit (BRN1), so a loaded game does not run an accepted line again.
 constexpr unsigned kBridgeLineCap = 256;
-static void bridgeLineKey(unsigned idx, char (&key)[32]) { std::snprintf(key, sizeof(key), "__bridge.%u", idx / 32); }
+static void bridgeLineKey(unsigned idx, char (&key)[32]) { std::snprintf(key, sizeof(key), "%s%u", kBridgeMarkerPrefix, idx / 32); }
 static uint32_t bridgeLineWord(const VarStore& vs, unsigned idx) {
     char key[32];
     bridgeLineKey(idx, key);
