@@ -70,6 +70,7 @@ add_executable(mc2_tests
     test_career_hiring.cpp
     test_career_repair.cpp
     test_career_salvage.cpp
+    test_career_steps.cpp
     test_battle_value.cpp
     test_battle_value_tiers.cpp
     test_canon_variants.cpp

@@ -8,6 +8,7 @@
 #include "career_content.h"
 #include "career_contracts.h"
 #include "career_home.h"
+#include "career_features.h"
 #include "career_launch.h"
 #include "career_roster.h"
 #include "career_repair.h"
@@ -109,6 +110,16 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 		career = {};
 		return "the company could not be started: the campaign has no pilot and mech to build a starting lance from";
 	}
+	{
+		auto trial = career;
+		cr::runStarted( cr::features, trial, { ground->campaign, career.order } );
+		if ( !cr::stepKept( career, trial ) )
+		{
+			career = {};
+			return "the company could not be started: a career feature changed the money, the day or the phase";
+		}
+		career = std::move( trial );
+	}
 	const auto roster = careerRoster();
 	MC2_LOG(Core, Info, "[CAREER v1] event=start company=\"{}\" campaign={} order={} seed={} pilots={} mechs={} cbills={}", career.company,
 		ground->campaign, orderName( career.order ), career.seed, roster.pilots.size(), roster.mechs.size(), roster.cbills);
@@ -182,7 +193,14 @@ bool LogisticsData::careerBoardEntry()
 
 std::string LogisticsData::acceptCareerContract( const mc2::career::Contract& offer )
 {
-	if ( !career.accept( offer ) ) return "this contract can no longer be picked";
+	namespace cr = mc2::career;
+	if ( std::string why = cr::firstRefusal( cr::features, career, offer ); !why.empty() ) return why;
+	auto trial = career;
+	if ( !trial.accept( offer ) ) return "this contract can no longer be picked";
+	const auto frozen = trial;   // accept moves the phase itself; the steps must leave it there
+	cr::runSigned( cr::features, trial, offer );
+	if ( !cr::stepKept( frozen, trial ) ) return "this contract can no longer be picked";
+	career = std::move( trial );
 	MC2_LOG(Core, Info, "[CAREER v1] event=contract_accepted id={} mission={}", offer.id, offer.source.mission);
 	saveHubTransaction();
 	return {};
@@ -190,7 +208,13 @@ std::string LogisticsData::acceptCareerContract( const mc2::career::Contract& of
 
 std::string LogisticsData::cancelCareerContract()
 {
-	if ( !career.cancel() ) return "no frozen contract can be dropped now";
+	namespace cr = mc2::career;
+	auto trial = career;
+	if ( !trial.cancel() ) return "no frozen contract can be dropped now";
+	const auto dropped = trial;
+	cr::runCancelled( cr::features, trial );
+	if ( !cr::stepKept( dropped, trial ) ) return "no frozen contract can be dropped now";
+	career = std::move( trial );
 	MC2_LOG(Core, Info, "[CAREER v1] event=contract_cancelled next_id={}", career.nextId);
 	saveHubTransaction();
 	return {};
@@ -203,9 +227,10 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	// Never offer what the roster cannot deploy; a mission that quickstarts its own authored units (PlayLogistics = FALSE) needs none.
 	// Pure read: the starter grant runs at start and on board entry only.
 	const bool deployable = cr::rosterDeployable( careerRoster() );
-	if ( career.order == cr::Order::allMaps ) return deployable ? homeOffers() : std::vector<cr::Contract>{};
+	const auto shown = [&]( std::vector<cr::Contract> board ) { cr::runOffers( cr::features, career, board ); return board; };
+	if ( career.order == cr::Order::allMaps ) return shown( deployable ? homeOffers() : std::vector<cr::Contract>{} );
 	const auto catalog = cr::approvedSources( cr::qualifyMounted( careerGround() ) );
-	if ( career.order == cr::Order::random ) return deployable ? cr::RandomContractGenerator( catalog ).offers( career ) : std::vector<cr::Contract>{};   // GAMEPLAY-18.12
+	if ( career.order == cr::Order::random ) return shown( deployable ? cr::RandomContractGenerator( catalog ).offers( career ) : std::vector<cr::Contract>{} );   // GAMEPLAY-18.12
 	std::vector<std::string> available;
 	const char* names[64];
 	long count = 64;
@@ -222,7 +247,7 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 	if ( !deployable && !pastOpening )
 		std::erase_if( board, []( const cr::Contract& c ) { return !mc2::str::iequals( c.source.mission, cr::openingMission ); } );
 	std::erase_if( board, [&]( const cr::Contract& c ) { return cr::hasWon( career, c.source.mission ); } );
-	return board;
+	return shown( std::move( board ) );
 }
 
 // ALL MAPS: three maps, one of them at least of the base game, each qualified as it is on the disk now (the FIT and PAK digests are made for
@@ -341,18 +366,23 @@ std::string LogisticsData::settleCareer()
 	// 0 in career B) go into the same ledger once, here; career.funds then mirrors the ledger (B decision 1: one money source).
 	const long id = career.contract->id;
 	const long before = getCBills();
-	const long delta = career.settlementDelta( before );   // ALL MAPS: repairs take what is there, never more
+	// The steps see the payout and the fees apart; the net is made after them, and the ALL MAPS floor (repairs take what is there, never more) last.
+	const long delta = cr::netDelta( career, cr::runPay( cr::features, career, cr::contractPay( career ) ), before );
 	auto trial = career;
 	if ( !trial.settle( id, before + delta ) ) return "the contract cannot be settled: a save bound would be passed";
+	const auto settledOnly = trial;
+	cr::runSettled( cr::features, trial, { id, career.result.won, delta, trial.day } );
+	if ( !cr::stepKept( settledOnly, trial ) ) return "the contract cannot be settled: a career feature changed the money, the day or the phase";
 	if ( delta > 0 ) addCBills( static_cast<int>( delta ) );
 	else if ( delta < 0 ) decrementCBills( static_cast<int>( -delta ) );
-	if ( !career.settle( id, getCBills() ) )
+	if ( getCBills() != trial.funds )
 	{
 		if ( delta > 0 ) decrementCBills( static_cast<int>( delta ) );   // the ledger refused the balance: put it back, settle nothing
 		else if ( delta < 0 ) addCBills( static_cast<int>( -delta ) );
 		MC2_LOG(Core, Error, "[CAREER v1] event=settle_refused contract={} cbills={} delta={}", id, getCBills(), delta);
 		return "the contract could not be settled";
 	}
+	career = std::move( trial );
 	MC2_LOG(Core, Info, "[CAREER v1] event=settle contract={} won={} delta={} cbills_before={} cbills={} funds={} day={} reputation={}", id,
 		career.result.won ? 1 : 0, delta, before, getCBills(), career.funds, career.day, career.reputation);
 	saveHubTransaction();
