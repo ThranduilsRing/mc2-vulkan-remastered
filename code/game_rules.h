@@ -119,15 +119,17 @@ inline bool dropMods(GameRules& r, const std::vector<std::string>& gone) {
 // dependency is not), `gone` are add-ons of the rules whose folder is deleted (the load decides whether the company needed them).
 // `lacks(id)` names what the id needs that is not installed ("" = nothing); `needsFolder(id)` is false for ids that have no folder.
 struct RuleModsCheck { std::string missing; std::vector<std::string> gone; };
-template <class NeedsFolder, class Lacks>
-inline RuleModsCheck checkRuleMods(const GameRules& r, std::string_view layerMod, NeedsFolder&& needsFolder, Lacks&& lacks) {
+// Only a folder that is not there at all is "gone" (`folderGone(id)`); a folder with an incomplete payload keeps the refusal.
+template <class NeedsFolder, class Lacks, class FolderGone>
+inline RuleModsCheck checkRuleMods(const GameRules& r, std::string_view layerMod, NeedsFolder&& needsFolder, Lacks&& lacks, FolderGone&& folderGone) {
     RuleModsCheck out;
     if (!layerMod.empty()) out.missing = lacks(std::string(layerMod));
     for (const auto& id : mc2::mods::split(r.mods)) {
         if (!out.missing.empty()) break;
         if (!needsFolder(id)) continue;
         const std::string what = lacks(id);
-        if (what == id) out.gone.push_back(id);
+        if (what.empty()) continue;
+        if (what == id && folderGone(id)) out.gone.push_back(id);
         else out.missing = what;
     }
     return out;

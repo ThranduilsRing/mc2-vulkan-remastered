@@ -1466,10 +1466,13 @@ TEST_CASE("game rules: a start drops the add-ons that are not installed any more
     GameRules saved; saved.mods = "compat-core,deleted-pack,needs-dep,@x";
     const auto needs = [](std::string_view id) { return id != "compat-core" && !id.starts_with('@'); };
     const auto lacks = [](const std::string& id) { return id == "deleted-pack" ? id : id == "needs-dep" ? std::string("dep") : std::string(); };
-    auto check = checkRuleMods(saved, "", needs, lacks);
+    const auto folderGone = [](const std::string& id) { return id == "deleted-pack"; };
+    auto check = checkRuleMods(saved, "", needs, lacks, folderGone);
     CHECK(check.gone == std::vector<std::string>{"deleted-pack"});
     CHECK(check.missing == "dep");
-    CHECK(checkRuleMods(saved, "campaign-mod", needs, [](const std::string& id) { return id == "campaign-mod" ? id : std::string(); }).missing == "campaign-mod");
+    GameRules partial; partial.mods = "half-pack";   // folder there, payload incomplete: lacks() names the id, the folder is not gone
+    CHECK(checkRuleMods(partial, "", needs, [](const std::string& id) { return id; }, folderGone).missing == "half-pack");
+    CHECK(checkRuleMods(saved, "campaign-mod", needs, [](const std::string& id) { return id == "campaign-mod" ? id : std::string(); }, folderGone).missing == "campaign-mod");
 }
 
 // The screen objects require a window. Pin the actual input guards, as in

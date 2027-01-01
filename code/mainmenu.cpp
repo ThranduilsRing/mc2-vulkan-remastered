@@ -244,6 +244,10 @@ std::string missingPackOf(const std::string& id) {
     if (!std::filesystem::is_directory(dir, ec) || !mc2::mods::markerPayloadThere(dir, "paks", marked)) return id;
     return mc2::mods::missingNeed("mods", id);
 }
+bool packFolderGone(const std::string& id) {
+    std::error_code ec;
+    return !std::filesystem::is_directory(std::filesystem::path("mods") / id, ec);
+}
 bool ruleModNeedsFolder(std::string_view id) {
     return !(id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || mc2::mods::looksOnly(id) || id == "compat-core");
 }
@@ -644,11 +648,18 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file, mc2::rules::GameR
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
 	const auto recordedRules = mc2::rules::readFit(file);
-	const auto layers = saveLayers(file, recordedRules);
+	const auto layers0 = saveLayers(file, recordedRules);
 	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
 	// An add-on of the rules whose folder is gone does not refuse the load by itself: the load below refuses when the company owns a chassis,
 	// variant or part of it, else it is dropped from the rules in memory once the save is loaded. The file is never written here.
-	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers.mod, ruleModNeedsFolder, missingPackOf );
+	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers0.mod, ruleModNeedsFolder, missingPackOf, packFolderGone );
+	auto layers = layers0;
+	if ( missing.empty() && !gone.empty() )
+	{
+		auto kept = recordedRules;   // a gone id is never mounted either
+		mc2::rules::dropMods( kept, gone );
+		layers = saveLayers( file, kept );
+	}
 	if ( !missing.empty() )
 	{
 		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
@@ -1059,7 +1070,7 @@ void MainMenu::update()
         if (beginCampaignRules(pickedCampaign))
             ;   // the relaunched child shows the same Game Rules dialog as a same-mod campaign; ACCEPT starts it
         else if (LogisticsData::instance->startNewCampaign(pickedCampaign.c_str())) {
-            LogisticsData::instance->setRules(prefs.gameRules);
+            { auto start = prefs.gameRules; dropUninstalledRuleMods(start); LogisticsData::instance->setRules(start); }
             status = RESTART;
         }
         else
