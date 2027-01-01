@@ -43,6 +43,7 @@ class TriggerAreaManager {
 		bool					answerLogged[MAX_TRIGGER_AREAS];
 		// Not saved: a mover was in the area since takeOccupied last read it (the mission runner's area-entered edge).
 		bool					occupied[MAX_TRIGGER_AREAS];
+		std::uint32_t			generation[MAX_TRIGGER_AREAS] = {};   // bumped when a handle is given out or taken back: a poll of the old area must not carry over
 
 	public:
 
@@ -80,6 +81,8 @@ class TriggerAreaManager {
 				triggerAreas[i].type = static_cast<char>(type);
 				triggerAreas[i].param = param;
 				triggerAreas[i].hit = false;
+				occupied[i] = false;
+				++generation[i];
 				answerLogged[i] = false;
 
 				fillMap(triggerAreas[i].dim, static_cast<unsigned char>(i));
@@ -101,7 +104,14 @@ class TriggerAreaManager {
 						map[r][c] = 0;
 			triggerAreas[areaHandle].type = static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE));
 			triggerAreas[areaHandle].hit = false;
+			occupied[areaHandle] = false;
+			++generation[areaHandle];
 			answerLogged[areaHandle] = false;
+		}
+
+		// Which definition of the handle is live; changes when the area is removed or the handle is given out again.
+		std::uint32_t areaGeneration (long areaHandle) const {
+			return (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS) ? 0 : generation[areaHandle];
 		}
 
 		void reset (long areaHandle) {

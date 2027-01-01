@@ -48,6 +48,8 @@ struct Poll {
 	uint32_t	lastStartMs = 0;
 	bool		everStarted = false;
 	uint32_t	starts = 0;
+	uint32_t	areaGen = 0;		// the area handle's definition the history belongs to (not saved: a load adopts the live one)
+	bool		areaGenKnown = false;
 };
 
 struct Runner {
@@ -55,6 +57,7 @@ struct Runner {
 	std::vector<Poll>		polls;			// one per trigger, file order
 	// Trigger ids stored by the alarm hook: the smallest per (runtime, bit), so delivery does not depend on the order alarms arrived in.
 	std::map<const MechBrainRuntime*, std::array<int32_t, kUnitBits>> stored;
+	std::map<const MechBrainRuntime*, std::array<int32_t, kUnitBits>> storedAlarm;	// the lowest alarm code that raised each bit, -1: no alarm
 	std::map<int, int32_t>	killed;			// warrior index -> killer id, destroyed and not yet delivered
 	std::set<int>			killedDone;		// delivered: a unit's death is delivered once
 	bool					started = false;	// OnMissionStart delivered
@@ -184,7 +187,15 @@ Sample sample(const TriggerDecl& t, Poll& p) {
 	bool level = false;
 	switch (t.event) {
 		case Event::OnAreaEntered:
-			if (t.area < 0 || !readValue("areaoccupied", t.area, nullptr, v)) return s;
+			if (t.area < 0) return s;
+			if (Mover::triggerAreaMgr) {
+				// The handle can be removed and given out again by the mission script: what was seen of the old area is not the new one's.
+				const uint32_t gen = Mover::triggerAreaMgr->areaGeneration(t.area);
+				if (p.areaGenKnown && gen != p.areaGen) p.prev = false;
+				p.areaGen = gen;
+				p.areaGenKnown = true;
+			}
+			if (!readValue("areaoccupied", t.area, nullptr, v)) return s;
 			level = v != 0.0;
 			s.target = t.area;
 			break;
@@ -271,7 +282,7 @@ uint32_t triggerStarts(size_t index) {
 	return g_runner && index < g_runner->polls.size() ? g_runner->polls[index].starts : 0;
 }
 
-void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId) {
+void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId, int32_t alarmCode) {
 	if (!g_runner || bit < 0 || bit >= kUnitBits) return;
 	auto it = g_runner->stored.find(rt);
 	if (it == g_runner->stored.end()) {
@@ -279,6 +290,13 @@ void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId) {
 		std::fill(std::begin(it->second), std::end(it->second), INT32_MAX);
 	}
 	it->second[bit] = std::min(it->second[bit], triggerId);
+	auto al = g_runner->storedAlarm.find(rt);
+	if (al == g_runner->storedAlarm.end()) {
+		al = g_runner->storedAlarm.emplace(rt, std::array<int32_t, kUnitBits>{}).first;
+		std::fill(std::begin(al->second), std::end(al->second), -1);
+	}
+	// The event runs at the place of the lowest alarm that raised it: target of weapon fire before a new mover, whichever came first.
+	if (alarmCode >= 0 && (al->second[bit] < 0 || alarmCode < al->second[bit])) al->second[bit] = alarmCode;
 }
 
 void unitKilledNote(int warriorIndex, int32_t killerId) {
@@ -344,8 +362,21 @@ bool deliverUnitEvents(MechWarrior* unit, MechBrainRuntime* rt, int wid) {
 			std::copy(std::begin(it->second), std::end(it->second), ids);
 			r.stored.erase(it);
 		}
+		std::array<int32_t, kUnitBits> alarms;
+		std::fill(alarms.begin(), alarms.end(), -1);
+		if (auto it = r.storedAlarm.find(rt); it != r.storedAlarm.end()) {
+			alarms = it->second;
+			r.storedAlarm.erase(it);
+		}
+		// The order of the alarms that raised them; an event that is no alarm runs after them, in the order of kUnitEventOrder.
+		std::array<int, 8> order;
+		std::copy(std::begin(kUnitEventOrder), std::end(kUnitEventOrder), order.begin());
+		std::stable_sort(order.begin(), order.end(), [&alarms](int x, int y) {
+			const int32_t ax = alarms[x] >= 0 ? alarms[x] : INT32_MAX, ay = alarms[y] >= 0 ? alarms[y] : INT32_MAX;
+			return ax < ay;
+		});
 		const auto& triggers = missionTriggers();
-		for (const int bit : kUnitEventOrder) {
+		for (const int bit : order) {
 			if (!(mask & (1u << bit))) continue;
 			const Event ev = unitEventOfBit(bit);
 			for (size_t ti = 0; ti < triggers.size(); ++ti) {
@@ -379,7 +410,14 @@ bool missionRunnerExport(RunnerImage& img) {
 	for (int id = 1; id < MAX_WARRIORS; ++id) {
 		MechWarrior* w = MechWarrior::warriorList[id];
 		if (!w || !w->getBrainRuntime()) continue;
-		if (auto it = r.stored.find(w->getBrainRuntime()); it != r.stored.end()) img.stored.push_back({id, it->second});
+		if (auto it = r.stored.find(w->getBrainRuntime()); it != r.stored.end()) {
+			RunnerImage::StoredImage s;
+			s.warrior = id;
+			s.ids = it->second;
+			s.alarms.fill(-1);
+			if (auto al = r.storedAlarm.find(w->getBrainRuntime()); al != r.storedAlarm.end()) s.alarms = al->second;
+			img.stored.push_back(s);
+		}
 	}
 	for (const auto& [owner, killer] : r.killed) img.killed.push_back({owner, killer});
 	img.killedDone.assign(r.killedDone.begin(), r.killedDone.end());
@@ -425,7 +463,10 @@ bool missionRunnerImport(RunnerImage&& img) {
 	}
 	for (const auto& s : img.stored) {
 		MechWarrior* w = warriorAt(s.warrior);
-		if (w && w->getBrainRuntime()) next->stored[w->getBrainRuntime()] = s.ids;
+		if (w && w->getBrainRuntime()) {
+			next->stored[w->getBrainRuntime()] = s.ids;
+			next->storedAlarm[w->getBrainRuntime()] = s.alarms;
+		}
 	}
 	for (const auto& k : img.killed) next->killed[k.warrior] = k.killer;
 	next->killedDone.insert(img.killedDone.begin(), img.killedDone.end());

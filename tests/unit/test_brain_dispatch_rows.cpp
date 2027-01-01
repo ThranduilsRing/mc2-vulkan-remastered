@@ -419,6 +419,32 @@ TEST_CASE("mission runner: the cases of its review") {
         CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 2);
     }
 
+    SUBCASE("a removed and reused area handle starts a new history") {
+        auto areas = std::make_unique<TriggerAreaManager>();
+        TriggerAreaManager* const saved = Mover::triggerAreaMgr;
+        Mover::triggerAreaMgr = areas.get();
+        for (int i = 1; i < 5; ++i) areas->triggerAreas[i].type = static_cast<char>(TRIGGER_AREA_MOVER);   // so the next add gives handle 5
+        const auto step = [&] { trace += captureStderr([] { techscript::missionRunnerStep(); }); };
+        REQUIRE(areas->add(0, 0, 1, 1, TRIGGER_AREA_MOVER, 0) == 5);
+        areas->markHit(5);
+        step();
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);
+        // A mover was in the area during the update; the script then removes it and makes an empty one with the same handle.
+        areas->markHit(5);
+        areas->remove(5);
+        REQUIRE(areas->add(10, 10, 11, 11, TRIGGER_AREA_MOVER, 0) == 5);
+        step();
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);   // nobody is in the new area
+        // A unit that was in the old area all along and now stands in the new one is an entry into it.
+        areas->markHit(5);
+        areas->remove(5);
+        REQUIRE(areas->add(20, 20, 21, 21, TRIGGER_AREA_MOVER, 0) == 5);
+        areas->markHit(5);
+        step();
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 2);
+        Mover::triggerAreaMgr = saved;
+    }
+
     SUBCASE("low armor polls the selected unit") {
         Pilot pilot;
         Seated seat(pilot, 4);
@@ -496,6 +522,33 @@ TEST_CASE("mission runner: the cases of its review") {
         REQUIRE(damaged != std::string::npos);
         CHECK(contact < damaged);   // target of weapon fire is alarm 0, a hit alarm 1
     }
+
+    SUBCASE("a new mover runs at the place of its own alarm, after a player order") {
+        const auto store = [](Pilot& p, long alarm, int32_t id) {
+            brainStoreEvent(&p.runtime, techscript::alarmEventBit(alarm), id, static_cast<int32_t>(alarm));
+        };
+        Pilot pilot;
+        Seated seat(pilot, 4);
+        store(pilot, PILOT_ALARM_NEW_MOVER, 5);
+        store(pilot, PILOT_ALARM_PLAYER_ORDER, 6);
+        trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
+        size_t contact = trace.find("event=OnContact"), order = trace.find("event=OnPlayerOrder");
+        REQUIRE(contact != std::string::npos);
+        REQUIRE(order != std::string::npos);
+        CHECK(order < contact);   // the player order is alarm 14, a new mover alarm 18
+
+        // Both sources of contact together: it runs once, where the lower alarm puts it.
+        store(pilot, PILOT_ALARM_NEW_MOVER, 5);
+        store(pilot, PILOT_ALARM_TARGET_OF_WEAPONFIRE, 7);
+        store(pilot, PILOT_ALARM_PLAYER_ORDER, 6);
+        trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
+        contact = trace.find("event=OnContact");
+        order = trace.find("event=OnPlayerOrder");
+        REQUIRE(contact != std::string::npos);
+        REQUIRE(order != std::string::npos);
+        CHECK(contact < order);
+        CHECK(occurrences(trace, "event=OnContact") == 1);
+    }
 }
 
 namespace {
@@ -521,6 +574,17 @@ TEST_CASE("mission runner: the second round of its review") {
         REQUIRE(body.loaded);
         REQUIRE_FALSE(body.verbs.empty());
         CHECK(body.verbs[0].find("r2_entry") != std::string::npos);   // not r2.bad_handler, whose Trigger has a typo
+    }
+
+    SUBCASE("a helper only a handler calls is not a unit body") {
+        const std::string helper = runnerFixture("mc2_01_techscript_runner_helper_specials.fit");
+        techScriptMarkStrict(helper);
+        BrainSpecialBody body;
+        SpecialIndex index;
+        captureStderr([&] { parseBrainSpecialBodyFromPath(helper.c_str(), body, &index); });
+        REQUIRE(body.loaded);
+        REQUIRE_FALSE(body.verbs.empty());
+        CHECK(body.verbs[0].find("hp_entry_body") != std::string::npos);   // not hp.helper, first in the file
     }
 
     SUBCASE("a Trigger without run makes no handler") {

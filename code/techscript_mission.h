@@ -45,7 +45,7 @@ struct RunnerImage {
 		bool unitStep = false;
 		std::unique_ptr<MechBrainRuntime> flow;
 	};
-	struct StoredImage { int32_t warrior = 0; std::array<int32_t, 8> ids{}; };
+	struct StoredImage { int32_t warrior = 0; std::array<int32_t, 8> ids{}, alarms{}; };
 	struct KilledImage { int32_t warrior = 0, killer = 0; };
 	bool started = false;
 	std::vector<PollImage> polls;

@@ -270,11 +270,11 @@ struct MechBrainRuntime {
 // A unit's destruction is no bit: its brain stops at once, so the mission step delivers it, once per unit, from a note made wherever the
 // destruction is recorded.
 namespace techscript {
-void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId);
+void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId, int32_t alarmCode);   // alarmCode: the alarm that raised it, -1 for an event that is no alarm
 void unitKilledNote(int warriorIndex, int32_t killerId);
 }
-inline void brainStoreEvent(MechBrainRuntime* rt, int bit, int32_t triggerId) {
+inline void brainStoreEvent(MechBrainRuntime* rt, int bit, int32_t triggerId, int32_t alarmCode = -1) {
     if (!rt || bit < 0 || !techscript::g_unitEventsWanted) return;
     rt->pendingEventMask |= static_cast<uint8_t>(1u << bit);
-    techscript::unitEventNote(rt, bit, triggerId);
+    techscript::unitEventNote(rt, bit, triggerId, alarmCode);
 }
