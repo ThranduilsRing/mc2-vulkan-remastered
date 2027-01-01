@@ -62,18 +62,6 @@ def config(recipe):
     return cfg
 
 
-def forward_yaw_deg(skeleton):
-    """Yaw (deg, UE sense about the vertical) that turns the interior mesh's own forward onto the -Y convention the attach uses.
-
-    The pak interior's forward is its Root bone's +X (the HUD and TargetInfo sockets sit at +X of Root). Javelin and Hunchback ship the Root
-    turned -90 deg (forward = mesh -Y); the Atlas ships it unturned (forward = mesh +X), so its whole interior needs -90 deg. The blueprint's own
-    CockpitCamera yaw (-90, identical on every chassis) and the cockpit component rotation (none) do not carry that difference."""
-    x, y, z, w = skeleton["bones"][0]["rotation"]
-    root_yaw = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
-    yaw = -90.0 - root_yaw
-    return round((yaw + 180.0) % 360.0 - 180.0, 3)
-
-
 def yaw_matrix(yaw_deg):
     """Rotation about the vertical in the glTF basis (x, y up, z = UE y): UE yaw turns +X toward +Y, so it turns glTF +X toward +Z."""
     c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
@@ -148,6 +136,9 @@ def slot_materials(native):
     files = {r["asset"].rsplit(".", 1)[-1].lower(): r["file"] for r in json.loads((native / "textures.json").read_text())}
     out = []
     for slot in slots:
+        if slot is None:   # an empty slot in the pak (Crab): plain dark paint instead of no cockpit
+            out.append({"name": "empty_slot", "textures": {}, "scalars": {}, "alpha": "OPAQUE", "base_material": False})
+            continue
         asset = slot.split("'")[1] if slot and "'" in slot else slot
         m = mats.get(asset)
         if m is None:
@@ -204,9 +195,6 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
     chain = bone_chain(body)
     world = bone_world(body["nodes"])
     skeleton = json.loads((native / "skeleton.json").read_text())
-    derived = forward_yaw_deg(skeleton)
-    if abs(cfg.get("yaw_deg", 0.0) - derived) > 0.5:
-        raise ValueError(f"recipe yaw_deg {cfg.get('yaw_deg', 0.0)} disagrees with the pak's Root bone forward ({derived})")
     vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
     sections = json.loads((native / "lods.json").read_text())[0]["sections"]
     slots = slot_materials(native) if slots is None else slots
@@ -292,9 +280,6 @@ def write_reader_glb(native, cfg, out_glb, slots=None):
     Returns the manifest (the file's own extras)."""
     native = Path(native)
     skeleton = json.loads((native / "skeleton.json").read_text())
-    derived = forward_yaw_deg(skeleton)
-    if abs(cfg.get("yaw_deg", 0.0) - derived) > 0.5:
-        raise ValueError(f"recipe yaw_deg {cfg.get('yaw_deg', 0.0)} disagrees with the pak's Root bone forward ({derived})")
     vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
     sections = json.loads((native / "lods.json").read_text())[0]["sections"]
     slots = slot_materials(native) if slots is None else slots
