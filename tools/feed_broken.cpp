@@ -1,13 +1,21 @@
 // mc2_feed_broken: feeds damaged copies of real game files to our file readers and keeps every input that crashes or hangs one.
 // A test tool for our own readers: it only reads, writes nothing but its findings, and is never part of a release.
 // Build: ninja mc2_feed_broken (not in "all"). Run at low priority, one process:
-//   mc2_feed_broken <folder with good files> <folder for findings> [--seconds 110] [--seed 1] [--reader fit|pak|json|all]
+//   mc2_feed_broken <folder with good files> <folder for findings> [--seconds 110] [--seed 1] [--reader fit|pak|json|fx|abl|save|all]
 //   mc2_feed_broken --replay <finding file> --reader <name>      (runs one kept input again, for the fix and its test row)
 // Exit: 0 = time used up and nothing found, 3 = a reader crashed (input kept as crash-*.bin), 4 = a reader hung (hang-*.bin), 2 = usage.
 #include "inifile.h"
 #include "packet.h"
 #include "file.h"
 #include "../GuiRuntime/ModsModel.h"
+#include "abl.h"
+#include "ablmc2_internal.h"
+#include "gosfxheaders.hpp"
+#include "Gates/gate_cold.h"
+#include "mlr/mlr.hpp"
+#include "save_archive.h"
+#include <cstdint>
+#include <span>
 #include <algorithm>
 #include <atomic>
 #include <iterator>
@@ -142,8 +150,81 @@ void readJson(const Bytes& in)
 	(void)PlayerFrontEnd::modsmodel::listPacks(root, "x");
 }
 
+// mc2.fx: the stream gosFX::EffectLibrary::Load reads at start-up and on every effects reload (mclib/effect_resources.cpp).
+void readFx(const Bytes& in)
+{
+	static bool classes = false;
+	if (!classes) {
+		mc2::gate::markMainEntered();
+		Stuff::InitializeClasses();
+		MidLevelRenderer::InitializeClasses(64 * 1024, 16 * 1024, 1024, 4096, true);
+		gosFX::InitializeClasses();
+		classes = true;
+	}
+	Bytes data = in;   // the library reads in place; a copy keeps g_case whole for the crash handler
+	gosFX::EffectLibrary::Instance = new gosFX::EffectLibrary();
+	Stuff::MemoryStream stream(data.data(), static_cast<DWORD>(data.size()));
+	gosFX::EffectLibrary::Instance->Load(&stream);
+	delete gosFX::EffectLibrary::Instance;   // its destructor shuts the spec library down, as a reload does
+	gosFX::EffectLibrary::Instance = nullptr;
+}
+
+// A script source through the compile entry a mission load calls (ABLi_preProcess), over the game's own native registration.
+struct AblSource { const Bytes* text; size_t offset; };
+const Bytes* g_ablText = nullptr;
+long ablOpen(void** file, const char* name)
+{
+	if (!g_ablText || std::strcmp(name, "case.abl") != 0) return -1;
+	*file = new AblSource{g_ablText, 0};
+	return 0;
+}
+long ablClose(void** file) { delete static_cast<AblSource*>(*file); *file = nullptr; return 0; }
+bool ablEof(void* file) { const auto* s = static_cast<AblSource*>(file); return s->offset == s->text->size(); }
+long ablRead(void* file, unsigned char* buffer, long length)
+{
+	auto* s = static_cast<AblSource*>(file);
+	const size_t n = std::min<size_t>(static_cast<size_t>(std::max(length, 0L)), s->text->size() - s->offset);
+	if (n) std::memcpy(buffer, s->text->data() + s->offset, n);
+	s->offset += n;
+	return static_cast<long>(n);
+}
+long ablRemaining(void* file) { const auto* s = static_cast<AblSource*>(file); return static_cast<long>(s->text->size() - s->offset); }
+void ablFatal(long, mc2::czstring) {}   // a refused source is the answer, not a stop
+
+void readAbl(const Bytes& in)
+{
+	g_ablText = &in;
+	initABL();
+	ABLFile::openCB = ablOpen; ABLFile::closeCB = ablClose; ABLFile::eofCB = ablEof;
+	ABLFile::readCB = ablRead; ABLFile::remainingCB = ablRemaining; ABLFatalCallback = ablFatal;
+	ABLi_setDebugPrintCallback(nullptr);
+	long errors = 0;
+	(void)ABLi_preProcess("case.abl", &errors);
+	ABLi_close();
+	g_ablText = nullptr;
+}
+
+// A save: the header and section-table checks of mc2::save::decode, with the header's own release line and fingerprints as the expected
+// ones, so a damaged body is judged by the checks behind the header. Nothing is loaded into a mission.
+void readSave(const Bytes& in)
+{
+	const std::span<const std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(in.data()), in.size());
+	mc2::save::Archive head(bytes);
+	mc2::save::Header header;
+	head(header);
+	mc2::save::Compatibility compat;
+	if (head.good()) {
+		compat.releaseLine = header.releaseLine.bytes;
+		compat.dataFingerprint = header.dataFingerprint;
+		compat.simRulesFingerprint = header.simRulesFingerprint;
+	}
+	mc2::save::Document document;
+	(void)mc2::save::decode(bytes, compat, document);
+}
+
 struct Reader { const char* name; const char* ext; void (*run)(const Bytes&); };
-const Reader kReaders[] = {{"fit", ".fit", readFit}, {"pak", ".pak", readPak}, {"json", ".json", readJson}};
+const Reader kReaders[] = {{"fit", ".fit", readFit}, {"pak", ".pak", readPak}, {"json", ".json", readJson},
+                        {"fx", ".fx", readFx}, {"abl", ".abl", readAbl}, {"save", ".ims", readSave}};
 
 // ---- the damage: small, seeded, the kinds the 75 fix commits since 11-25 name (cut short, wrong count, number out of range) ----
 Bytes damage(const Bytes& good, std::mt19937_64& rng)
@@ -218,7 +299,7 @@ int main(int argc, char** argv)
 			if (want == r.name) { g_reader = r.name; g_out = "."; g_case = slurp(replay); r.run(g_case); std::puts("[FEED] replay: the reader came back"); return 0; }
 		return 2;
 	}
-	if (seedDir.empty() || g_out.empty()) { std::puts("usage: mc2_feed_broken <good files> <findings> [--seconds N] [--seed N] [--reader fit|pak|json|all]"); return 2; }
+	if (seedDir.empty() || g_out.empty()) { std::puts("usage: mc2_feed_broken <good files> <findings> [--seconds N] [--seed N] [--reader fit|pak|json|fx|abl|save|all]"); return 2; }
 	std::filesystem::create_directories(g_out);
 
 	// A reader that does not come back within 10 s has hung: keep the input and end the run.
