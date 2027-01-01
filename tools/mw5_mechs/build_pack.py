@@ -47,7 +47,7 @@ def write_glb(path, doc, binary):
                           + struct.pack('<II', len(binary), 0x004e4942) + binary)
 
 # New chassis inherit the nearest-tonnage MC2 variant, including its lab grid.
-TONNAGE = dict(champion=60, crusader=65, direwolf=100, executioner=95,
+TONNAGE = dict(dervish=55, champion=60, crusader=65, direwolf=100, executioner=95,
                gargoyle=80, longbow=85, puma=35, warhawk=85)
 DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadowcat',
               centurion='enfield', champion='vulture', cicada='shayu', commando='anubis',
@@ -56,7 +56,10 @@ DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadow
               javelin='uller', jenner='cougar', locust='werewolf', longbow='cyclops',
               marauder='madcat', orion='laohu', panther='hollander', puma='cougar',
               quickdraw='vulture', rifleman='vulture', shadowhawk='ryoken', victor='zeus',
-              vindicator='shadowcat', vulcan='shayu', warhammer='thor', warhawk='zeus')
+              vindicator='shadowcat', vulcan='shayu', warhammer='thor', warhawk='zeus',
+              annihilator='atlas', banshee='bloodasp', battlemaster='zeus', blackknight='madcat', cataphract='thor',
+              dervish='ryoken', enforcer='enfield', grasshopper='thor', griffin='menshen', hatchetman='shadowcat',
+              kingcrab='atlas')
 
 
 # Pack string slots in authored order: a family keeps its IDs whichever recipes a kit ships. Append new families.
@@ -65,7 +68,9 @@ SLOTS = ('archer', 'assassin', 'atlas', 'awesome', 'blackjack', 'catapult', 'cen
          'gargoyle', 'highlander', 'hunchback', 'jagermech', 'javelin', 'jenner', 'kitfox', 'locust', 'longbow',
          'maddog', 'marauder', 'orion', 'panther', 'puma', 'quickdraw', 'raven', 'rifleman', 'shadowcat',
          'shadowhawk', 'stormcrow', 'summoner', 'timberwolf', 'urbanmech', 'vehicles', 'victor', 'vindicator',
-         'vulcan', 'warhammer', 'warhawk', 'wolfhound', 'zeus')
+         'vulcan', 'warhammer', 'warhawk', 'wolfhound', 'zeus',
+         'annihilator', 'banshee', 'battlemaster', 'blackknight', 'cataphract', 'dervish', 'enforcer', 'grasshopper',
+         'griffin', 'hatchetman', 'kingcrab')
 
 
 def string_ids(family):

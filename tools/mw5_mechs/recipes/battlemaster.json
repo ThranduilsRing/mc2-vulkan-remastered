@@ -1,0 +1,278 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "battlemaster",
+  "chassis_id": "mw5:battlemaster",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Battlemaster/Model/Body/Battlemaster_SKM.Battlemaster_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Stand_ANI.BLR_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_WalkForward_Straight_ANI.BLR_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_RunForward_Straight_ANI.BLR_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_WalkBackward_Straight_ANI.BLR_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_WalkForward_LeftLimp_ANI.BLR_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_WalkForward_RightLimp_ANI.BLR_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Stand_Turn_Left_ANI.BLR_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Stand_Turn_Right_ANI.BLR_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Jumpjetting_Neutral_ANI.BLR_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Falling_ANI.BLR_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Battlemaster/Animation/BLR_Crouch_ANI.BLR_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Battlemaster/Model/Body/Materials/Battlemaster_MTI.Battlemaster_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Battlemaster/Model/Body/Materials/Textures/Battlemaster_Body_Default_MSK.Battlemaster_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Battlemaster/Model/Body/Materials/Textures/Battlemaster_Body_NRM.Battlemaster_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Battlemaster/Model/Body/BLR_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Battlemaster/Model/Cockpit/Battlemaster_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_BLR_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_BLR_Torso_Left_EH2_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Left_EH2_Laser_SKM",
+      "Weapon_Mech_BLR_Torso_Left_EH3_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Left_EH3_Laser_SKM",
+      "Weapon_Mech_BLR_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Left_MH1_Missile6_SKM",
+      "Weapon_Mech_BLR_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_BLR_Torso_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Right_EH2_Laser_SKM",
+      "Weapon_Mech_BLR_Torso_Right_EH3_Laser_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Torso_Right_EH3_Laser_SKM",
+      "Weapon_Mech_BLR_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_BLR_Forearm_Left_BH1_MG_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Forearm_Left_BH1_MG_SKM",
+      "Weapon_Mech_BLR_Forearm_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Battlemaster/Model/Weapons/Weapon_Mech_BLR_Forearm_Left_BH2_MG_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "battlemaster_moveCoreIdle",
+    "WalkForward_Straight": "battlemaster_moveCoreWalkFwd",
+    "RunForward_Straight": "battlemaster_moveCoreRunFwd",
+    "WalkBackward_Straight": "battlemaster_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "battlemaster_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "battlemaster_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "battlemaster_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "battlemaster_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "battlemaster_moveJumpUpIdle"
+  },
+  "grounding": {
+    "battlemaster_moveCoreIdle": "feet",
+    "battlemaster_moveCoreWalkFwd": "feet",
+    "battlemaster_moveCoreRunFwd": "feet",
+    "battlemaster_moveCoreWalkBwd": "feet",
+    "battlemaster_moveCoreWalkLimpFwdLeft": "feet",
+    "battlemaster_moveCoreWalkLimpFwdRight": "feet",
+    "battlemaster_moveCoreTurnLeftIdle": "feet",
+    "battlemaster_moveCoreTurnRightIdle": "feet",
+    "battlemaster_hitReactKnockdownInpl": "body",
+    "battlemaster_downedIdle": "body",
+    "battlemaster_deathKnockdown": "body",
+    "battlemaster_deathIdle": "body",
+    "battlemaster_downedGetup": "body"
+  },
+  "hold_clips": {
+    "battlemaster_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "battlemaster_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "battlemaster_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "battlemaster_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "battlemaster_downedGetup": [
+      "Stand",
+      0
+    ],
+    "battlemaster_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "battlemaster_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "battlemaster_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "battlemaster_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "battlemaster_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "battlemaster_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "BLR_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_battlemaster",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "battlemaster",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Battlemaster_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "BLR-1G",
+  "variant_weapons": ["Forearm_Left_BH1_MG", "Forearm_Left_BH2_MG", "Forearm_Right_EH1_PPC", "Torso_Left_EH1_Laser", "Torso_Left_EH2_Laser", "Torso_Left_EH3_Laser", "Torso_Left_MH1_Missile6", "Torso_Right_EH1_Laser", "Torso_Right_EH2_Laser", "Torso_Right_EH3_Laser"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_BLR_Torso_Left_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_BLR_Torso_Left_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_BLR_Torso_Left_EH3_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_BLR_Torso_Left_MH1_Missile6_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_BLR_Torso_Right_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_BLR_Torso_Right_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_BLR_Torso_Right_EH3_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_BLR_Forearm_Right_EH1_PPC_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_8",
+      "mesh": "Weapon_Mech_BLR_Forearm_Left_BH1_MG_SKM",
+      "bone": "Forearm_Left",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_9",
+      "mesh": "Weapon_Mech_BLR_Forearm_Left_BH2_MG_SKM",
+      "bone": "Forearm_Left",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

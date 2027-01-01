@@ -1,0 +1,218 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "kingcrab",
+  "chassis_id": "mw5:kingcrab",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Kingcrab/Model/Body/Kingcrab_SKM.Kingcrab_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Stand_ANI.KGC_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_WalkForward_Straight_ANI.KGC_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_RunForward_Straight_ANI.KGC_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_WalkBackward_Straight_ANI.KGC_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_WalkForward_LeftLimp_ANI.KGC_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_WalkForward_RightLimp_ANI.KGC_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Stand_Turn_Left_ANI.KGC_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Stand_Turn_Right_ANI.KGC_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Jumpjetting_Neutral_ANI.KGC_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Falling_ANI.KGC_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Kingcrab/Animation/KGC_Crouch_ANI.KGC_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Kingcrab/Model/Body/Materials/Kingcrab_MTI.Kingcrab_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Kingcrab/Model/Body/Materials/Textures/Kingcrab_Body_Default_MSK.Kingcrab_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Kingcrab/Model/Body/Materials/Textures/Kingcrab_Body_NRM.Kingcrab_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Kingcrab/Model/Body/KGC_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Kingcrab/Model/Cockpit/Kingcrab_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_KGC_Torso_Left_MH1_Missile15_SKM": "/Game/Objects/Mechs/Kingcrab/Model/Weapons/Weapon_Mech_KGC_Torso_Left_MH1_Missile15_SKM",
+      "Weapon_Mech_KGC_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Kingcrab/Model/Weapons/Weapon_Mech_KGC_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_KGC_Forearm_Right_BH1_AC20_SKM": "/Game/Objects/Mechs/Kingcrab/Model/Weapons/Weapon_Mech_KGC_Forearm_Right_BH1_AC20_SKM",
+      "Weapon_Mech_KGC_Forearm_Left_BH1_AC20_SKM": "/Game/Objects/Mechs/Kingcrab/Model/Weapons/Weapon_Mech_KGC_Forearm_Left_BH1_AC20_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "kingcrab_moveCoreIdle",
+    "WalkForward_Straight": "kingcrab_moveCoreWalkFwd",
+    "RunForward_Straight": "kingcrab_moveCoreRunFwd",
+    "WalkBackward_Straight": "kingcrab_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "kingcrab_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "kingcrab_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "kingcrab_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "kingcrab_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "kingcrab_moveJumpUpIdle"
+  },
+  "grounding": {
+    "kingcrab_moveCoreIdle": "feet",
+    "kingcrab_moveCoreWalkFwd": "feet",
+    "kingcrab_moveCoreRunFwd": "feet",
+    "kingcrab_moveCoreWalkBwd": "feet",
+    "kingcrab_moveCoreWalkLimpFwdLeft": "feet",
+    "kingcrab_moveCoreWalkLimpFwdRight": "feet",
+    "kingcrab_moveCoreTurnLeftIdle": "feet",
+    "kingcrab_moveCoreTurnRightIdle": "feet",
+    "kingcrab_hitReactKnockdownInpl": "body",
+    "kingcrab_downedIdle": "body",
+    "kingcrab_deathKnockdown": "body",
+    "kingcrab_deathIdle": "body",
+    "kingcrab_downedGetup": "body"
+  },
+  "hold_clips": {
+    "kingcrab_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "kingcrab_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "kingcrab_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "kingcrab_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "kingcrab_downedGetup": [
+      "Stand",
+      0
+    ],
+    "kingcrab_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "kingcrab_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "kingcrab_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "kingcrab_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "kingcrab_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "kingcrab_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "KGC_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_kingcrab",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "kingcrab",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Kingcrab_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "KGC-000",
+  "variant_weapons": ["Forearm_Left_BH1_AC20", "Forearm_Right_BH1_AC20", "Torso_Left_MH1_Missile15", "Torso_Right_EH1_Laser"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_KGC_Torso_Left_MH1_Missile15_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_KGC_Torso_Right_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_KGC_Forearm_Right_BH1_AC20_SKM",
+      "bone": "Forearm_Right",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_KGC_Forearm_Left_BH1_AC20_SKM",
+      "bone": "Forearm_Left",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

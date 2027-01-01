@@ -1,0 +1,208 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "banshee",
+  "chassis_id": "mw5:banshee",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Banshee/Model/Body/Banshee_SKM.Banshee_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Banshee/Animation/BNC_Stand_ANI.BNC_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Banshee/Animation/BNC_WalkForward_Straight_ANI.BNC_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Banshee/Animation/BNC_RunForward_Straight_ANI.BNC_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Banshee/Animation/BNC_WalkBackward_Straight_ANI.BNC_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Banshee/Animation/BNC_WalkForward_LeftLimp_ANI.BNC_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Banshee/Animation/BNC_WalkForward_RightLimp_ANI.BNC_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Banshee/Animation/BNC_Stand_Turn_Left_ANI.BNC_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Banshee/Animation/BNC_Stand_Turn_Right_ANI.BNC_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Banshee/Animation/BNC_Jumpjetting_Neutral_ANI.BNC_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Banshee/Animation/BNC_Falling_ANI.BNC_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Banshee/Animation/BNC_Crouch_ANI.BNC_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Banshee/Model/Body/Materials/Banshee_MTI.Banshee_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Banshee/Model/Body/Materials/Textures/Banshee_Body_Default_MSK.Banshee_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Banshee/Model/Body/Materials/Textures/Banshee_Body_NRM.Banshee_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Banshee/Model/Body/BNC_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Banshee/Model/Cockpit/Banshee_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_BNC_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Banshee/Model/Weapons/Weapon_Mech_BNC_Head_EH1_Laser_SKM",
+      "Weapon_Mech_BNC_Torso_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Banshee/Model/Weapons/Weapon_Mech_BNC_Torso_Left_BH1_AC5_SKM",
+      "Weapon_Mech_BNC_Torso_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Banshee/Model/Weapons/Weapon_Mech_BNC_Torso_Right_EH1_PPC_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "banshee_moveCoreIdle",
+    "WalkForward_Straight": "banshee_moveCoreWalkFwd",
+    "RunForward_Straight": "banshee_moveCoreRunFwd",
+    "WalkBackward_Straight": "banshee_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "banshee_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "banshee_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "banshee_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "banshee_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "banshee_moveJumpUpIdle"
+  },
+  "grounding": {
+    "banshee_moveCoreIdle": "feet",
+    "banshee_moveCoreWalkFwd": "feet",
+    "banshee_moveCoreRunFwd": "feet",
+    "banshee_moveCoreWalkBwd": "feet",
+    "banshee_moveCoreWalkLimpFwdLeft": "feet",
+    "banshee_moveCoreWalkLimpFwdRight": "feet",
+    "banshee_moveCoreTurnLeftIdle": "feet",
+    "banshee_moveCoreTurnRightIdle": "feet",
+    "banshee_hitReactKnockdownInpl": "body",
+    "banshee_downedIdle": "body",
+    "banshee_deathKnockdown": "body",
+    "banshee_deathIdle": "body",
+    "banshee_downedGetup": "body"
+  },
+  "hold_clips": {
+    "banshee_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "banshee_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "banshee_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "banshee_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "banshee_downedGetup": [
+      "Stand",
+      0
+    ],
+    "banshee_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "banshee_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "banshee_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "banshee_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "banshee_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "banshee_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "BNC_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_banshee",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "banshee",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Banshee_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "BNC-3E",
+  "variant_weapons": ["Head_EH1_Laser", "Torso_Left_BH1_AC5", "Torso_Right_EH1_PPC"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_BNC_Head_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_BNC_Torso_Left_BH1_AC5_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_BNC_Torso_Right_EH1_PPC_SKM",
+      "bone": "Torso_Pitch",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}
