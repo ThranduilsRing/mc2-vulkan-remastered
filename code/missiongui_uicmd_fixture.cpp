@@ -743,7 +743,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (!on && arg != "off")) result = "blocked";
 		else {
 			mc2::techbrain::laneBrainOn = on;
-			if (on && level >= 0) {
+			if (on && level >= 0 && mc2::rules::g_current.ai != 2 + level) {   // once: a repeat would clear the focus board each time
 				mc2::rules::g_current.ai = 2 + level;
 				mc2::brainpolicy::g_policy = mc2::brainpolicy::Policy::TechBrain;
 				++mc2::brainpolicy::g_generation;
