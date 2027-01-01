@@ -1,0 +1,318 @@
+# Builds mc2 and runs the unit tests that need no game data, on Windows, Linux and macOS. Once a week the unit tests also run
+# under the address checker and the thread checker (Linux). It only reports: nothing waits for it, and it publishes nothing.
+# No secrets, no game data. Actions are pinned by commit, downloaded tools by checksum.
+name: build-check
+on:
+  push:
+    branches: [main, claude/build-check-1231]
+    paths-ignore: ['docs/**', '**.md', 'LICENSE', '.claude/**']
+  workflow_dispatch:
+    inputs:
+      checkers:
+        description: Also run the address and thread checkers (about as long as a cold build)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 6 * * 0'   # Sunday; the two checkers only
+permissions:
+  contents: read
+concurrency:
+  group: build-check-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  cancel-in-progress: true
+env:
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 900M
+  CMAKE_POLICY_VERSION_MINIMUM: '3.10'
+  HOMEBREW_NO_AUTO_UPDATE: 1
+
+jobs:
+  windows:
+    name: Windows (MSVC)
+    if: github.event_name != 'schedule'
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      VULKAN_SDK: D:\kept\vulkan-sdk
+      MC2_DEPS: D:\kept\deps
+      SCCACHE_DIR: D:\kept\compile
+      SCCACHE_CACHE_SIZE: 1200M
+      SCCACHE_IDLE_TIMEOUT: 0
+      VCVARS: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - name: Line endings and long paths as on the developers' PCs
+        working-directory: ${{ runner.temp }}
+        run: |
+          git config --global core.autocrlf input
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vulkan SDK (kept)
+        id: sdk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: D:/kept/vulkan-sdk
+          key: vulkan-sdk-windows-1.4.350.0-1
+      - name: Vulkan SDK (fresh)
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          kept=$(cygpath -u "$VULKAN_SDK"); cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o sdk.exe https://sdk.lunarg.com/sdk/download/1.4.350.0/windows/vulkansdk-windows-X64-1.4.350.0.exe
+          echo "855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b *sdk.exe" | sha256sum -c -
+          ./sdk.exe --root "$RUNNER_TEMP\\vulkan-full" --accept-licenses --default-answer --confirm-command install copy_only=1
+          cd vulkan-full; mkdir -p "$kept/Lib" "$kept/Bin"
+          cp -r Include "$kept/"
+          cp Lib/vulkan-1.lib "$kept/Lib/"
+          for tool in dxc dxcompiler dxil glslang glslc spirv- slang gfx; do cp Bin/$tool*.exe Bin/$tool*.dll "$kept/Bin/" 2>/dev/null || true; done
+          du -sh "$kept"; cd ..; rm -rf vulkan-full sdk.exe
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: D:/kept/vulkan-sdk
+          key: vulkan-sdk-windows-1.4.350.0-1
+      - name: Compile cache program
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o sccache.zip https://github.com/mozilla/sccache/releases/download/v0.23.0/sccache-v0.23.0-x86_64-pc-windows-msvc.zip
+          echo "7c206a459043cedd80071427ab405001db4dc839fef9eb39989f24246d3d201e *sccache.zip" | sha256sum -c -
+          unzip -q sccache.zip -d sccache
+          cygpath -w "$(dirname "$(find "$PWD/sccache" -name sccache.exe)")" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: D:/kept/compile
+          key: compile-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compile-windows-
+      - name: SDL3 (kept)
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: D:/kept/deps/*/binaries
+          key: sdl-windows-${{ hashFiles('3rdparty/vcpkg.json') }}
+      - name: SDL3
+        run: python scripts\provision_deps.py
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: D:/kept/deps/*/binaries
+          key: sdl-windows-${{ hashFiles('3rdparty/vcpkg.json') }}
+      - name: Build mc2
+        id: game
+        run: |
+          call "%VCVARS%" || exit /b 1
+          cmake -S . -B build64-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -DMC2_IMGUI=ON -DMC2_VULKAN=ON -DMC2_BUILD_TESTS=OFF -DMC2_COMPILE_CACHE=ON ^
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache || exit /b 1
+          cmake --build build64-ninja --target mc2 -- -k 0
+      - name: Build the unit tests
+        id: tests
+        if: ${{ !cancelled() && steps.game.outcome != 'skipped' }}
+        run: |
+          call "%VCVARS%" || exit /b 1
+          cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -DMC2_COMPILE_CACHE=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache || exit /b 1
+          cmake --build build64-tests --target mc2_tests -- -k 0
+      - name: Run the unit tests
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        shell: bash
+        timeout-minutes: 30
+        run: bash .github/unit-tests.sh build64-tests data
+      - name: Compile cache numbers
+        if: always()
+        shell: bash
+        run: |
+          sccache -s | grep -iE 'requests|hits|misses|errors|size' || true
+          sccache --stop-server > /dev/null || true
+          df -h .
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: always()
+        with:
+          path: D:/kept/compile
+          key: compile-windows-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a   # v7.0.1
+        if: failure()
+        with:
+          name: log-windows
+          path: ${{ runner.temp }}/logs
+          retention-days: 3
+          if-no-files-found: ignore
+
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CCACHE_DIR: /home/runner/kept/compile
+    strategy:
+      fail-fast: false
+      matrix:
+        # The checkers build and run the unit tests only: without game data the game itself does not start.
+        include: ${{ fromJSON(github.event_name == 'schedule' && '[{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || (inputs.checkers || contains(github.event.head_commit.message, '[checkers]')) && '[{"name":"Linux (clang)","check":""},{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || '[{"name":"Linux (clang)","check":""}]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends clang-20 llvm-20 libclang-rt-20-dev libc++-20-dev libc++abi-20-dev libunwind-20-dev lld lld-20 ccache ninja-build pkg-config \
+            autoconf autoconf-archive automake libtool libltdl-dev autopoint gettext bison flex nasm zlib1g-dev \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev \
+            libvulkan-dev libcurl4-openssl-dev libssl-dev glslang-tools spirv-cross spirv-tools \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libthai-dev \
+            libwayland-dev libxkbcommon-dev libegl1-mesa-dev libibus-1.0-dev libdecor-0-dev libdrm-dev libgbm-dev \
+            libsndio-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev > /dev/null
+      - name: Shader tools and Vulkan headers
+        run: |
+          mkdir -p ~/toolchains/dxc ~/toolchains/slang && cd ~/toolchains
+          curl -fsSL --retry 3 -o dxc.tgz https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.9.2609/linux_dxc_2026_09_28.x86_x64.tar.gz
+          echo "96faadc7f5c282d2ffda49804beb4c3ee38127bc252b723234e3c5cdf7aa39a1  dxc.tgz" | sha256sum -c -
+          curl -fsSL --retry 3 -o slang.tgz https://github.com/shader-slang/slang/releases/download/v2026.20/slang-2026.20-linux-x86_64.tar.gz
+          echo "e863e568c204810d6e8bc31852f056aef6763c55ea9925db2db7affa060347c9  slang.tgz" | sha256sum -c -
+          tar -xzf dxc.tgz -C dxc && tar -xzf slang.tgz -C slang && chmod +x dxc/bin/dxc slang/bin/slangc
+          git clone -q --depth 1 --branch v1.4.350 https://github.com/KhronosGroup/Vulkan-Headers.git vulkan
+          test "$(git -C vulkan rev-parse HEAD)" = 8864cdc896bbc2a9b6eb36b3218fc9ef57908d77
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: /home/runner/kept/compile
+          key: compile-linux${{ matrix.check }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compile-linux${{ matrix.check }}-
+      - name: SDL3 (kept)
+        id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: ~/.cache/mc2-deps/*/binaries
+          key: sdl-linux-${{ hashFiles('3rdparty/linux/vcpkg.json') }}
+      - name: SDL3
+        run: python3 scripts/provision_deps.py
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/mc2-deps/*/binaries
+          key: sdl-linux-${{ hashFiles('3rdparty/linux/vcpkg.json') }}
+      - name: Build mc2
+        if: matrix.check == ''
+        run: |
+          cmake -S . -B build64-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMC2_BUILD_TESTS=OFF -DMC2_IMGUI=ON \
+            -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS=-stdlib=libc++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
+            -DMC2_DXC="$HOME/toolchains/dxc/bin/dxc" -DMC2_SLANGC="$HOME/toolchains/slang/bin/slangc" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build64-ninja --target mc2 -- -k 0
+      - name: Build the unit tests
+        id: tests
+        if: ${{ !cancelled() }}
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          check=
+          if [ "$CHECK" = address ]; then check='-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer'; fi
+          if [ "$CHECK" = thread ]; then check='-fsanitize=thread -fno-omit-frame-pointer -DMC2_TSAN'; fi
+          cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_C_FLAGS="$check" -DCMAKE_CXX_FLAGS="-stdlib=libc++ $check" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build64-tests --target mc2_tests -- -k 0
+      - name: Run the unit tests
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        timeout-minutes: 60
+        env:
+          CHECK: ${{ matrix.check }}
+        run: bash .github/unit-tests.sh build64-tests all ${CHECK:+tests/unit/tsan_exclude.txt}
+      - name: Compile cache numbers
+        if: always()
+        run: ccache -s; df -h .
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: always()
+        with:
+          path: /home/runner/kept/compile
+          key: compile-linux${{ matrix.check }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a   # v7.0.1
+        if: failure()
+        with:
+          name: log-linux${{ matrix.check }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 3
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS (arm64)
+    if: github.event_name != 'schedule'
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      KEPT: /Users/runner/kept
+      CCACHE_DIR: /Users/runner/kept/compile
+      VULKAN_SDK: /Users/runner/kept/vulkan-sdk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: brew install -q ccache sdl3 sdl3_mixer sdl3_ttf ffmpeg
+      - name: Vulkan SDK (kept)
+        id: sdk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: /Users/runner/kept/vulkan-sdk
+          key: vulkan-sdk-macos-1.4.363.1-1
+      - name: Vulkan SDK (fresh)
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o sdk.zip https://sdk.lunarg.com/sdk/download/1.4.363.1/mac/vulkansdk-macos-1.4.363.1.zip
+          echo "a65c707cf0a32bf8c2ca6b9af1985b7af61dbadfc19b352dae51a323f3a547a6  sdk.zip" | shasum -a 256 -c -
+          unzip -q sdk.zip
+          ./vulkansdk-macOS-1.4.363.1.app/Contents/MacOS/vulkansdk-macOS-1.4.363.1 \
+            --root "$RUNNER_TEMP/vulkan-full" --accept-licenses --default-answer --confirm-command install copy_only=1
+          mkdir -p "$KEPT/vulkan-sdk/bin" "$KEPT/vulkan-sdk/lib"
+          cd vulkan-full/macOS
+          cp -RP include "$KEPT/vulkan-sdk/"
+          cp -P bin/dxc* bin/glslang* bin/glslc bin/spirv-* bin/slang* "$KEPT/vulkan-sdk/bin/"
+          cp -P lib/libvulkan*.dylib lib/libdx*.dylib lib/libslang*.dylib "$KEPT/vulkan-sdk/lib/"
+          du -sh "$KEPT/vulkan-sdk"; rm -rf "$RUNNER_TEMP"/vulkan* "$RUNNER_TEMP/sdk.zip"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: /Users/runner/kept/vulkan-sdk
+          key: vulkan-sdk-macos-1.4.363.1-1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        with:
+          path: /Users/runner/kept/compile
+          key: compile-macos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compile-macos-
+      - name: Build mc2
+        run: |
+          cmake --preset macos-arm64 -B build64-ninja -DMC2_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH=/opt/homebrew \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+          cmake --build build64-ninja --target mc2 -- -k 0
+      - name: Build the unit tests
+        id: tests
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=/opt/homebrew \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build64-tests --target mc2_tests -- -k 0
+      - name: Run the unit tests
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash .github/unit-tests.sh build64-tests all
+      - name: Compile cache numbers
+        if: always()
+        run: ccache -s; df -h .
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
+        if: always()
+        with:
+          path: /Users/runner/kept/compile
+          key: compile-macos-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a   # v7.0.1
+        if: failure()
+        with:
+          name: log-macos
+          path: ${{ runner.temp }}/logs
+          retention-days: 3
+          if-no-files-found: ignore
