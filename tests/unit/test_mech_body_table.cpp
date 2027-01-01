@@ -17,10 +17,10 @@ std::map<std::string, std::string> realNames() {
     ss << in.rdbuf();
     return parseNames(ss.str());
 }
-Body body(const std::map<std::string, std::string>& n, Source s, const char* id, const char* stem, int tons = 75) {
+Body body(const std::map<std::string, std::string>& n, Source s, const char* id, const char* stem, float tons = 75) {
     return {s, stem, canonOf(n, id), tons};
 }
-Mech mech(const std::map<std::string, std::string>& n, const char* stem, int tons = 75) { return {stem, canonOf(n, stem), tons}; }
+Mech mech(const std::map<std::string, std::string>& n, const char* stem, float tons = 75) { return {stem, canonOf(n, stem), tons}; }
 const Wish kNewest{WishKind::Newest};
 std::string stemOf(const Body* b) { return b ? b->stem : "stays"; }
 }
@@ -102,5 +102,5 @@ TEST_CASE("bodies: stock mechs survive an overlay or a stock pack, vehicles and 
     CHECK(packageVehicle(7, false) == std::nullopt);
     const auto n = realNames();
     const std::vector<Body> t{{Source::MW1, "mw1_x", "x", 27.5f}};
-    CHECK(choose(t, {"y", "y", 20}, {WishKind::OneGame, Source::MW1}, "", "m", 1) != nullptr);   // 7.5 t apart, within 10
+    CHECK(choose(t, {"y", "y", 20.0f}, {WishKind::OneGame, Source::MW1}, "", "m", 1) != nullptr);   // 7.5 t apart, within 10
 }

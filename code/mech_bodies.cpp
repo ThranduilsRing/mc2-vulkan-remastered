@@ -55,8 +55,7 @@ bool chassisCsv(const std::string& text, int& house, float& tons) {
     tons = 0;
     size_t pos = 0;
     while (pos < text.size()) {
-        size_t end = text.find('
-', pos);
+        size_t end = text.find(char(10), pos);
         if (end == std::string::npos) end = text.size();
         const std::string line = text.substr(pos, end - pos);
         pos = end + 1;
