@@ -156,6 +156,13 @@
       "normal_source": "native:Kingcrab_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Kingcrab/Model/Cockpit/Kingcrab_Cockpit_SKM.Kingcrab_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Kingcrab/Model/Cockpit/Kingcrab_CockpitGlass_STM.Kingcrab_CockpitGlass_STM",
+    "scale": 0.3011,
+    "offset_cm": [-3.2458, -149.2015, 54.7428],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

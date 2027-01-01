@@ -156,6 +156,13 @@
       "normal_source": "native:Roughneck_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Cockpit/Roughneck_Cockpit_SKM.Roughneck_Cockpit_SKM",
+    "glass": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Cockpit/Roughneck_CockpitGlass_STM.Roughneck_CockpitGlass_STM",
+    "scale": 0.8,
+    "offset_cm": [-0.0001, -43.0347, 25.4481],
+    "camera_cm": [0, 17.1046, -6.8166]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

@@ -157,6 +157,13 @@
       "normal_source": "native:Phoenixhawk_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Phoenixhawk/Model/Cockpit/Phoenixhawk_Cockpit_SKM.Phoenixhawk_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Phoenixhawk/Model/Cockpit/Phoenixhawk_CockpitGlass_STM.Phoenixhawk_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-17.7671, 0, 0],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

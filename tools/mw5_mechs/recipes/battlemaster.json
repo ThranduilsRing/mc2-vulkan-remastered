@@ -162,6 +162,13 @@
       "normal_source": "native:Battlemaster_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Battlemaster/Model/Cockpit/Battlemaster_Cockpit_SKM.Battlemaster_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Battlemaster/Model/Cockpit/Battlemaster_CockpitGlass_STM.Battlemaster_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [1.3407, 11.1738, 12.7616],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

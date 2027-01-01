@@ -160,6 +160,13 @@
       "normal_source": "native:Blackknight_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Blackknight/Model/Cockpit/Blackknight_Cockpit_SKM.Blackknight_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Blackknight/Model/Cockpit/Blackknight_CockpitGlass_STM.Blackknight_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2329, -17.3201, 37.5705],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

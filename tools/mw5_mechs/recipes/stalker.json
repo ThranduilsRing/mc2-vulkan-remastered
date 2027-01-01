@@ -166,6 +166,13 @@
       "normal_source": "native:Stalker_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Stalker/Model/Cockpit/Stalker_Cockpit_SKM.Stalker_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Stalker/Model/Cockpit/Stalker__CockpitGlass_STM.Stalker__CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2329, 79.4103, 34.2059],
+    "camera_cm": [-0.0003, 12.2587, -3.1072]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

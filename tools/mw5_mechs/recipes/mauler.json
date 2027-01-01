@@ -160,6 +160,13 @@
       "normal_source": "native:Mauler_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Mauler/Model/Cockpit/Mauler_Cockpit_SKM.Mauler_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Mauler/Model/Cockpit/Mauler_CockpitGlass_STM.Mauler_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-2.5401, 7.2901, 28.7859],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,
