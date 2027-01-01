@@ -57,6 +57,12 @@ constexpr int controlFor(int authoredType, bool inMatch, bool devKeys) {
 	return authoredType == kKeyboardControl && (inMatch || !devKeys) ? 0 : authoredType;
 }
 
+// -rps sets the mission's resource points on one PC: in a match only the mission's own points count, so both PCs start equal.
+constexpr long resourcePointsFor(long authored, long startOption, bool inMatch) {
+	return startOption > -1 && !inMatch ? startOption : authored;
+}
+
+
 // One log row per press: a held key asks again within this many seconds and stays quiet.
 class PressLog {
 public:

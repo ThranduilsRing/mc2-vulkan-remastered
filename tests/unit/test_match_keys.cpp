@@ -67,3 +67,11 @@ TEST_CASE("match keys: a match never has a keyboard unit, and neither does play 
 			}
 	}
 }
+
+TEST_CASE("match keys: a match started with -rps on one side has the mission's own points on both")
+{
+	CHECK(resourcePointsFor(5000, 99000, true) == 5000);
+	CHECK(resourcePointsFor(5000, -1, true) == 5000);
+	CHECK(resourcePointsFor(5000, 99000, false) == 99000);
+	CHECK(resourcePointsFor(5000, -1, false) == 5000);
+}
