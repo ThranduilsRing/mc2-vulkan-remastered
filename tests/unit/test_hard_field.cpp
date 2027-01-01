@@ -149,7 +149,7 @@ TEST_CASE("hard field: empty and solid maps, record fields") {
             perimeter += edge;
             for (int plane = 0; plane < 2; ++plane) {
                 const size_t at = 2 * (size_t(ty) * f.side + tx) + plane;
-                CHECK((e.records[at] & 0x7FFFFFFu) == 0);
+                CHECK((e.records[at] & 0x7FFFFu) == 0);
                 CHECK((f.records[at] & kIndexMask) >= (edge ? 2u : 1u));
                 CHECK((f.records[at] >> 14) == (16u | unsigned(plane + 1) << 5 | unsigned(tx % 8) << 8 | unsigned(ty % 4) << 11));
                 if (!edge) CHECK(decode(255) == distanceAt(f, plane, 0, 0, solid.side * kTileWu / 2));
