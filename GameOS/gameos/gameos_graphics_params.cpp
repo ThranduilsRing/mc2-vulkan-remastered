@@ -217,9 +217,7 @@ void gos_HudInverseMousePoint(float& x, float& y) {
     if (!s_hud_scale_active || !mc2::hudScaleActive(scale) || gosRendererLogicalWidth() <= 0) return;
     const float sw = static_cast<float>(gosRendererLogicalWidth());
     const float sh = static_cast<float>(gosRendererLogicalHeight());
-    if (y < mc2::hudRenderedBandTop(sh, scale)) return;
-    x = mc2::hudAnchorInverse(x, sw * 0.5f, scale);
-    y = mc2::hudAnchorInverse(y, sh, scale);
+    mc2::hudInversePoint(x, y, sw, sh, scale);
 }
 
 
