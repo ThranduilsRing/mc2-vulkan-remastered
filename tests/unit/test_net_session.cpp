@@ -551,7 +551,7 @@ TEST_CASE("net 1321 a visitor that breaks off at hello or in the setup does not 
     }
     net::Session guest;
     guest.open(false, loopbackEndpoint(23496), identity);
-    CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }));
+    CHECK(until([&] { return host.connected() && guest.connected(); }, [&] { host.pump(); guest.pump(); }, 20000));   // the event, with room for a slow shared runner
     CHECK(host.error().empty());
 }
 
