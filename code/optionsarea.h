@@ -242,6 +242,7 @@ public:
 
 	SimpleCamera	camera;
 	long aiChoice = 0;
+	long aiShownAtBegin = 0;	// what begin() showed: ACCEPT writes the remembered AI only when it was changed
 	bool colorPanelOpen = false;
 	bool colorLegacyHidden = false;
 	bool colorHexEditing = false;

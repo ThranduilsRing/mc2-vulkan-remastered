@@ -2865,6 +2865,7 @@ void OptionsGamePlay::begin()
 		aiChoice = LogisticsData::instance->rules().ai;
 		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 	}
+	aiShownAtBegin = aiChoice;
 
 	//Do NOT setup a camera in mission.
 	// A.  We don't need it cause the option is greyed out.
@@ -2885,7 +2886,8 @@ void OptionsGamePlay::begin()
 void OptionsGamePlay::end()
 {
 	if (!MPlayer && !mc2::net::active()) {
-		prefs.gameRules.ai = aiChoice;
+		if (aiChoice != aiShownAtBegin)
+			prefs.gameRules.ai = aiChoice;   // an untouched ACCEPT in a campaign keeps the remembered AI, not the campaign's
 		if (LogisticsData::instance) {
 			auto rules = LogisticsData::instance->rules();
 			rules.ai = aiChoice;
