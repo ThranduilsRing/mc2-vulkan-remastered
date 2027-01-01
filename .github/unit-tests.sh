@@ -27,6 +27,8 @@ SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ./mc2_tests --no-breaks --no-colors 
 rc=$?
 [ "$rc" = 0 ] && grep -aqE 'ERROR: AddressSanitizer|WARNING: ThreadSanitizer' "$log" && rc=66   # the address checker goes on after a finding
 totals=$(grep -aE '^\[doctest\] (test cases|assertions|Status)' "$result") || { totals="stopped before the end"; tail -n 60 "$log" | cut -c1-400; }
+# green only with a complete report: a zero exit with a missing, empty or cut report (no summary, no SUCCESS status, no run case) is red
+if [ "$rc" = 0 ] && ! { grep -aqE '^\[doctest\] Status: SUCCESS' "$result" && grep -aqE '^\[doctest\] test cases: +[1-9]' "$result"; }; then rc=65; totals="$totals (report incomplete)"; fi
 if [ "$rc" != 0 ]; then
   echo "::group::failed checks"; grep -aE -A 8 'ERROR: ' "$result" | cut -c1-400 | head -n 500; grep -aE -A 30 'ERROR: AddressSanitizer|WARNING: ThreadSanitizer' "$log" | cut -c1-400 | head -n 600; echo "::endgroup::"
 fi
