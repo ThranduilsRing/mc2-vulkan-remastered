@@ -1,5 +1,6 @@
 #include"gosfxheaders.hpp"
 #include "sim_overlap.h"
+#include "../../code/mod_limits.h"
 #include"fx_trace/fx_trace.h"
 #include <algorithm>
 #include <tracy/Tracy.hpp>          // Q2-S0 coarse CPU zones
@@ -173,7 +174,7 @@ gosFX::Effect__Specification::Effect__Specification(
 	unsigned event_count;
 	*stream >> event_count;
 	const size_t eventBytes = sizeof(Stuff::Scalar) + 2 * sizeof(unsigned) + 12 * sizeof(float);
-	if (event_count > stream->GetBytesRemaining() / eventBytes)
+	if (!mc2::limits::eventCountFits(event_count, stream->GetBytesRemaining(), eventBytes))
 	{
 		// More events than the stream can hold: refuse the whole spec; Create drops it from the library.
 		m_valid = false;

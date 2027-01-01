@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "gosfxheaders.hpp"
+#include "../../code/mod_limits.h"
 #include "Gates/gate_cold.h"
 #include "mclib/det_rng.h"
 #include "particles/batcher.h"
@@ -1092,4 +1093,18 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: debris count: good, 
         CHECK(spec.debrisPieces.empty());
         CHECK(in.GetBytesRemaining() == r.remaining);
     }
+}
+
+TEST_CASE("effect file: an event count larger than the bytes left is refused") {
+    constexpr std::size_t eventBytes = sizeof(float) + 2 * sizeof(unsigned) + 12 * sizeof(float);
+    constexpr unsigned events = 10;
+    constexpr std::size_t left = eventBytes * events;
+    CHECK(mc2::limits::eventCountFits(0, left, eventBytes));
+    CHECK(mc2::limits::eventCountFits(1, left, eventBytes));
+    CHECK(mc2::limits::eventCountFits(events, left, eventBytes));
+    CHECK_FALSE(mc2::limits::eventCountFits(events + 1, left, eventBytes));
+    CHECK_FALSE(mc2::limits::eventCountFits(events, left - 1, eventBytes));
+    CHECK_FALSE(mc2::limits::eventCountFits(0xffffffffu, left, eventBytes));
+    CHECK(mc2::limits::eventCountFits(0, 0, eventBytes));
+    CHECK_FALSE(mc2::limits::eventCountFits(1, 0, eventBytes));
 }
