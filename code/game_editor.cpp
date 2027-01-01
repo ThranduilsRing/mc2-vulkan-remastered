@@ -1438,7 +1438,7 @@ void draw() {
             if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
-            auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
+            auto* picked = pickGameplaySelection(pickX, pickY);
             EntityId hit{};
             for (const auto& [id, object] : objects) if (object == picked) { hit = {id}; break; }
             select(hit);
