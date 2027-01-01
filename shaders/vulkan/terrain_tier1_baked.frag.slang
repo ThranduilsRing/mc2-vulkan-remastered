@@ -477,6 +477,13 @@ float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, f
 #include "terrain/headland_cut.slang"
 #endif
 
+// In a scanned cliff's join the old steep rock is gone at half the new rock's weight: its scan reads are most of what a join pixel costs.
+#ifdef MC2_CLIFF_STRIP
+#define OLD_ROCK(w) ((w) * saturate(1.0 - 2.0 * rock.weight))
+#else
+#define OLD_ROCK(w) (w)
+#endif
+
 #ifdef MC2_CLIFF_SHADER
 #include "terrain/cliff_frag.slang"
 #else
@@ -1102,12 +1109,12 @@ void main() {
                     blocked *= 1.0 - saturate(materialW.z * 1.5) * sdBand(baseN.z) * (1.0 - smoothstep(0.81, 0.85, abs(baseN.z))) *
                                          sdSoil(materialW.y) * (1.0 - ledge);
                 }
-                if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
-                else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
+                if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, OLD_ROCK(blocked), N, baseColor);
+                else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, OLD_ROCK(blocked), N, baseColor);
                 // Where the cliff material gave way, keep its darker average, so the bank is as bright as before.
                 if (SD_E) baseColor *= 1.0 - 0.25 * (sdBlocked0 - blocked) * cliffRockWeight(abs(baseN.z));
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
-                                                   (1.0 - blocked) * saturate((max(detailW.x, cliffRockWeight(abs(baseN.z))) - float(kSp_trimRock) * 0.01) / (1.0 - float(kSp_trimRock) * 0.01)) *
+                                                   OLD_ROCK(1.0 - blocked) * saturate((max(detailW.x, cliffRockWeight(abs(baseN.z))) - float(kSp_trimRock) * 0.01) / (1.0 - float(kSp_trimRock) * 0.01)) *
                                                    (mv_snowOn() ? 1.0 - materialSnow : 1.0), N, baseColor);
                 if ((TS_concreteDetail & 4) != 0) crDesert(baseN, max(length(cliffDx), length(cliffDy)) * MATV_CLIFF_TS, gmFootprint, (bgOn() ? 0.0 : (1.0 - blocked) * (1.0 - pureConcrete)), (TS_concreteDetail & 16) != 0, N, baseColor);
             }
