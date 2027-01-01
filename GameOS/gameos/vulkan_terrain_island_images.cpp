@@ -382,7 +382,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             input.rgba = atlasSpan;
             if (atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm || atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb) {
                 MC2_LOAD_SCOPE("decode.terrain.macroAtlas");
-                decoded = mc2tex::decodeBc7(atlasSpan, input.colorWidth, input.colorHeight);
+                decoded = mc2tex::decodeBc7(reloaded ? *reloaded : atlas.bytes, input.colorWidth, input.colorHeight);
                 input.rgba = decoded;
             }
             graphics::loading_work([&] {
