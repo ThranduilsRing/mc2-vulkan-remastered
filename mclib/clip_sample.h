@@ -106,14 +106,31 @@ inline bool motionNode(std::string_view n) {
 }
 // The key as the animator made it, with the fore and aft (+Z) travel minus its mean: the unit supplies the body's travel,
 // the clip keeps the bob, sway, crouch and lean.
+// The time mean of the curve's +Z over the key span, by the segment's own interpolation (step holds, linear trapezoid,
+// cubic Hermite integral); tangents of a cubic track are not positions.
+template<class Key>
+double meanZ(std::span<const Key> k, double sp) {
+    const bool cubic = isCubic<Key>(k);
+    const std::size_t m = cubic ? k.size() / 3 : k.size();
+    auto idx = [cubic](std::size_t j) { return cubic ? 3 * j + 1 : j; };
+    const double span = k[idx(m - 1)].mTime - k[idx(0)].mTime;
+    if (m == 1 || !(span > 0.0)) return k[idx(0)].mValue.z;
+    double sum = 0.0;
+    for (std::size_t j = 0; j + 1 < m; ++j) {
+        const double dt = k[idx(j + 1)].mTime - k[idx(j)].mTime;
+        if (dt <= 0.0) continue;
+        const double p0 = k[idx(j)].mValue.z, p1 = k[idx(j + 1)].mValue.z;
+        if (static_cast<int>(k[idx(j)].mInterpolation) == kStep) sum += p0 * dt;
+        else if (cubic) sum += dt * ((p0 + p1) / 2 + dt * sp * (k[3 * j + 2].mValue.z - k[3 * (j + 1)].mValue.z) / 12);
+        else sum += dt * (p0 + p1) / 2;
+    }
+    return sum / span;
+}
 template<class Key, class V>
 V cyclePosition(std::span<const Key> keys, double t, double sp, V bind) {
     if (keys.empty()) return bind;
-    const size_t n = keys.size() > 2 ? keys.size() - 1 : keys.size();   // the closing key repeats the first
-    double mean = 0;
-    for (size_t i = 0; i < n; ++i) mean += keys[i].mValue.z;
     V p = sampleVec3<Key, V>(keys, t, sp);
-    p.z = p.z - static_cast<float>(mean / n) + bind.z;
+    p.z = p.z - static_cast<float>(meanZ<Key>(keys, sp)) + bind.z;
     return p;
 }
 
