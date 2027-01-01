@@ -216,12 +216,12 @@ bool LogisticsData::repair( LogisticsMech& m, std::string_view system, int perce
 	return true;
 }
 
-long LogisticsData::repairAll()
+long long LogisticsData::repairAll()
 {
 	long long total = 0;
 	for ( LogisticsMech* m : getInventory() )
 		if ( m->damage.any() ) total += repairCost( *m );
-	if ( !cheatInfiniteMoney() && total > getCBills() ) return static_cast<long>( std::min<long long>( total, 2'000'000'000LL ) );	// too little money: nothing is repaired and nothing is paid
+	if ( !cheatInfiniteMoney() && total > getCBills() ) return total;	// too little money: nothing is repaired and nothing is paid
 	for ( LogisticsMech* m : getInventory() )
 		if ( m->damage.any() ) repair( *m );
 	return 0;

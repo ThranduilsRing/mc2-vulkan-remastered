@@ -261,7 +261,7 @@ public:
 	bool				inStock( const LogisticsVariant* v ) const;
 	long				dropBonus() const;
 	long				repairCost( const LogisticsMech& mech ) const;
-	long				repairAll();	// 0 = every damaged unit repaired; else the whole price, which the money does not cover (nothing changed)
+	long long			repairAll();	// 0 = every damaged unit repaired; else the whole price, which the money does not cover (nothing changed)
 	bool				repair( LogisticsMech& mech, std::string_view system = {}, int percent = 100 );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
 	void				readExtra( FitIniFile& file );
