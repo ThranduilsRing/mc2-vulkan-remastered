@@ -156,13 +156,13 @@ TEST_CASE("hard field: empty and solid maps, record fields") {
             }
         }
     std::printf("hard field t10 empty blocks %u, solid blocks %u (perimeter tiles %u, two planes)\n", e.realBlocks(), f.realBlocks(), perimeter);
-    CHECK((e.realBlocks() == 0 && f.realBlocks() == 2 * perimeter));
+    CHECK((e.realBlocks() == 0 && f.realBlocks() == 2 * perimeter && e.peakScratchBytes == detail::kClassifyBytes + kBlockBytes));
 }
 
 TEST_CASE("hard field: block budget") {
     const Field over = build(80, stripes(80, true), none);
     std::printf("hard field t11 side 80 both planes: overflow %d, records %zu, blocks %zu\n", over.overflow, over.records.size(), over.blocks.size());
-    CHECK((over.overflow && over.records.empty() && over.blocks.empty()));
+    CHECK((over.overflow && over.records.empty() && over.blocks.empty() && over.peakScratchBytes == sizeof(Workspace) + detail::kClassifyBytes));
     const Field fits = build(79, stripes(79, false), none);
     std::printf("hard field t12 side 79 one plane: overflow %d, blocks %u\n", fits.overflow, fits.realBlocks());
     CHECK((!fits.overflow && fits.realBlocks() == 79u * 79u));
@@ -187,7 +187,7 @@ TEST_CASE("hard field: cost, determinism") {
     std::printf("hard field t13 %d edge tiles: %.1f ms, %zu bytes, scratch %zu bytes, blocks %u\n", chosen, ms,
                 f.records.size() * 4 + f.blocks.size(), f.peakScratchBytes, f.realBlocks());
     // The aim is 80 ms; 280 ms measured on a busy PC. 400 guards against a regression, the aim stays open.
-    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024 && f.peakScratchBytes == sizeof(Workspace) + kTransformLocals + 3 * 2 * side * sizeof(detail::Seen) + kBlockBytes));
+    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024 && f.peakScratchBytes == sizeof(Workspace) + kTransformLocals + detail::kClassifyBytes + kBlockBytes));
     Field r = f;
     const uint32_t count = r.realBlocks();
     for (uint32_t i = 0; i < count; ++i)

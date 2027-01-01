@@ -24,6 +24,7 @@ constexpr int kSearch = 9;                   // how far a block sample looks, in
 constexpr int kBand = 8;                     // saturation: 32 wu
 constexpr int kWin = kTile + 2 * kSearch + 2; // 52: every sample a rim sample can see
 constexpr int kWinOrigin = kSearch + 1;      // tile sample 0 sits here in the window
+constexpr int kStrip = 8;                    // tiles wide a classification strip is, whatever the map
 constexpr uint32_t kMaxBlocks = 12544;
 constexpr uint32_t kIndexMask = 0x3FFF;
 
@@ -48,6 +49,7 @@ struct Workspace {
     int32_t toCorner[kWin * kWin];           // squared samples to the nearest such corner
     float dist[kBlockBytes];
     bool anyMixed = false;                   // the window holds both signs
+    bool transformed = false;                // the distance transform has run on it (its stack arrays were live)
 };
 
 // Stack arrays of the distance transform (edt1d: v, z; edt2d: f, d), live beside the Workspace.
@@ -227,6 +229,7 @@ inline float sampleDistance(const Workspace& ws, int wx, int wy) {
 inline bool prepare(Workspace& ws) {
     if (!ws.anyMixed) return false;
     edt2d(ws.corner, ws.toCorner);
+    ws.transformed = true;
     return true;
 }
 
@@ -261,6 +264,9 @@ inline bool hasEdgeByte(Workspace& ws) {
 
 struct Seen { uint16_t in = 0, out = 0; };
 
+// The classification strip of build(): 3 tile rows x (kStrip + 2) tiles x 2 planes, and the 3 x 3 group masks.
+constexpr size_t kClassifyBytes = 3 * (kStrip + 2) * 2 * sizeof(Seen) + 9 * sizeof(uint16_t);
+
 inline void putLE(std::vector<uint8_t>& v, uint64_t x, int bytes) {
     for (int i = 0; i < bytes; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
 }
@@ -282,18 +288,24 @@ template <class Level, class Info>
 Field build(int side, Level&& level, Info&& info) {
     Field f;
     f.side = side;
-    f.peakScratchBytes = sizeof(Workspace) + kTransformLocals;
-    auto ws = std::make_unique<Workspace>();
+    std::unique_ptr<Workspace> ws;  // made when the first window is read
+    auto win = [&]() -> Workspace& { if (!ws) ws = std::make_unique<Workspace>(); return *ws; };
+    bool staged = false;            // the quantised block is live only once the budget is passed
+    auto peak = [&] {
+        return detail::kClassifyBytes + (ws ? sizeof(Workspace) : 0) + (ws && ws->transformed ? kTransformLocals : 0) +
+               (staged ? size_t(kBlockBytes) : 0);
+    };
 
     // Per tile and plane, 4 bytes far below the records: which of the nine places a neighbour's window takes from
     // this tile (the tile, and the 10-sample strips and corners facing each neighbour) hold an inside / an outside
     // sample. A uniform tile whose neighbours show it nothing of the other sign has a uniform window and is never
     // read again. The tile is read in 3 x 3 groups that share one answer.
-    // Only tile rows ty-1, ty and ty+1 are held, so this scratch grows with the map side, not its area.
-    const size_t tiles = size_t(side) * side, rowLen = 2 * size_t(side);
-    std::vector<detail::Seen> rows(3 * rowLen);
-    f.peakScratchBytes += rows.size() * sizeof(detail::Seen);
-    auto seenAt = [&](int tx, int ty, int plane) -> detail::Seen& { return rows[(ty % 3) * rowLen + 2 * tx + plane]; };
+    // The map is walked in strips kStrip tiles wide; only tile rows ty-1..ty+1 of the strip and one tile to each
+    // side are held, a fixed size. Tiles next to a strip are scanned again by it: about 1.25 times the reads.
+    const size_t tiles = size_t(side) * side;
+    detail::Seen cache[3][kStrip + 2][2];
+    int x0 = 0;
+    auto seenAt = [&](int tx, int ty, int plane) -> detail::Seen& { return cache[ty % 3][tx - x0 + 1][plane]; };
     constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
     uint16_t groupBits[3][3];
     for (int gy = 0; gy < 3; ++gy)
@@ -306,7 +318,7 @@ Field build(int side, Level&& level, Info&& info) {
                 }
         }
     auto scanRow = [&](int ty) {
-        for (int tx = 0; tx < side; ++tx)
+        for (int tx = std::max(0, x0 - 1); tx <= std::min(side - 1, x0 + kStrip); ++tx)
             for (int plane = 0; plane < 2; ++plane) {
                 detail::Seen& s = seenAt(tx, ty, plane);
                 s = {};
@@ -349,33 +361,36 @@ Field build(int side, Level&& level, Info&& info) {
     // Budget first, before any record or block is allocated. Every real block is a window, so the windows bound
     // them; only when that bound is over the budget are the blocks counted.
     uint32_t count = 0;
-    for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty) {
-        loadRows(ty);
-        for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
-            for (int plane = 0; plane < 2; ++plane)
-                if (needsWindow(tx, ty, plane)) ++count;
-    }
-    if (count > kMaxBlocks) {
-        count = 0;
+    for (x0 = 0; x0 < side && count <= kMaxBlocks; x0 += kStrip)
         for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty) {
             loadRows(ty);
-            for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
-                for (int plane = 0; plane < 2; ++plane) {
-                    if (!needsWindow(tx, ty, plane)) continue;
-                    detail::fillWindow(*ws, side, level, plane, tx, ty);
-                    if (detail::certainEdge(*ws) || detail::hasEdgeByte(*ws)) ++count;
-                }
+            for (int tx = x0; tx < std::min(side, x0 + kStrip); ++tx)
+                for (int plane = 0; plane < 2; ++plane)
+                    if (needsWindow(tx, ty, plane)) ++count;
         }
-        if (count > kMaxBlocks) { f.overflow = true; return f; }
+    if (count > kMaxBlocks) {
+        count = 0;
+        for (x0 = 0; x0 < side && count <= kMaxBlocks; x0 += kStrip)
+            for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty) {
+                loadRows(ty);
+                for (int tx = x0; tx < std::min(side, x0 + kStrip); ++tx)
+                    for (int plane = 0; plane < 2; ++plane) {
+                        if (!needsWindow(tx, ty, plane)) continue;
+                        detail::fillWindow(win(), side, level, plane, tx, ty);
+                        if (detail::certainEdge(*ws) || detail::hasEdgeByte(*ws)) ++count;
+                    }
+            }
+        if (count > kMaxBlocks) { f.overflow = true; f.peakScratchBytes = peak(); return f; }
     }
 
-    f.peakScratchBytes += kBlockBytes;  // the quantised block, live only from here on
+    staged = true;
     f.records.assign(2 * tiles, 0);
     f.blocks.reserve(size_t(count) * kBlockBytes);
     uint8_t bytes[kBlockBytes];
+    for (x0 = 0; x0 < side; x0 += kStrip)
     for (int ty = 0; ty < side; ++ty) {
         loadRows(ty);
-        for (int tx = 0; tx < side; ++tx)
+        for (int tx = x0; tx < std::min(side, x0 + kStrip); ++tx)
             for (int plane = 0; plane < 2; ++plane) {
                 uint32_t index;
                 int inside;
@@ -383,7 +398,7 @@ Field build(int side, Level&& level, Info&& info) {
                     index = clsAt(tx, ty, plane);
                     inside = index ? kTile * kTile : 0;
                 } else {
-                    detail::fillWindow(*ws, side, level, plane, tx, ty);
+                    detail::fillWindow(win(), side, level, plane, tx, ty);
                     inside = 0;
                     for (int y = 0; y < kTile; ++y)
                         for (int x = 0; x < kTile; ++x)
@@ -414,6 +429,7 @@ Field build(int side, Level&& level, Info&& info) {
                     (uint32_t(ti.kind & 7) << 22) | (uint32_t(ti.owner & 3) << 25);
             }
     }
+    f.peakScratchBytes = peak();
     return f;
 }
 
