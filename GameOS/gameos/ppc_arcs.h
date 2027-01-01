@@ -12,7 +12,7 @@ namespace mc2::ppc_arcs {
 inline constexpr unsigned kProfileArc = 5, kProfileCore = 6;
 inline constexpr unsigned kArcs = 9, kPoints = 24;
 inline constexpr unsigned kArcVerts = kArcs * kPoints * 2, kArcIndices = kArcs * (kPoints - 1) * 6;
-inline constexpr unsigned kCoreSections = 12;   // nose, head, nine along the body, trail end: close enough together that the width limit near the eye holds between them
+inline constexpr unsigned kBodySteps = 9, kTailSteps = 4, kCoreSections = 2 + kBodySteps + kTailSteps;   // close enough together that the width limit near the eye holds between them
 inline constexpr unsigned kCoreVerts = 3 * kCoreSections * 2, kCoreIndices = 3 * (kCoreSections - 1) * 6;
 
 struct Mesh {
@@ -49,18 +49,18 @@ inline bool makeFrame(Frame& f, const float head[3], const float tail[3]) {
 }
 
 // Near the eye a fixed world width fills the window: a ribbon's width over its distance has a limit (about 1.1 degrees for the arcs, 2.3
-// for the core). Returns the factor (<= 1) that keeps `width` at `p` under that; 1 with no eye given.
-inline constexpr float kMaxArcAngle = 0.02f, kMaxCoreAngle = 0.04f;
+// for the core; more for a bolt so long that the limit would reach past kNear, 15 m). Returns the factor (<= 1) that keeps `width` at
+// `p` under that; 1 with no eye given.
+inline constexpr float kMaxArcAngle = 0.02f, kMaxCoreAngle = 0.04f, kNear = 75.0f;
 inline float nearScale(const float* eye, const float p[3], float width, float maxAngle) {
     if (!eye || !(width > 0.0f)) return 1.0f;
     const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2];
     const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    return std::min(1.0f, maxAngle * dist / width);
+    return std::min(1.0f, std::max(maxAngle * dist / width, dist / kNear));
 }
 
-// The stock muzzle flash is a cloud many metres across: nearer than `kFlashNear` (15 m) it is drawn smaller, as big on screen as from there.
-inline constexpr float kFlashNear = 75.0f;
-inline float flashScale(const float eye[3], const float gun[3]) { return nearScale(eye, gun, 1.0f, 1.0f / kFlashNear); }
+// The stock muzzle flash is a cloud many metres across: nearer than kNear it is drawn smaller, as big on screen as from there.
+inline float flashScale(const float eye[3], const float gun[3]) { return nearScale(eye, gun, 1.0f, 0.0f); }
 
 // Core: crossed ribbons, `width` world units across, from just ahead of the head back to `trail` units behind it.
 // `eye` (MC2 world, may be null) limits the width on screen near the camera.
@@ -72,11 +72,15 @@ inline void buildCore(Mesh& m, const float head[3], const float tail[3], float w
     // body with a short fade at the nose and a long soft fade at the tail (no wedge).
     float at[kCoreSections], alpha[kCoreSections];
     at[0] = -0.15f * f.len; alpha[0] = 0.0f;
-    at[kCoreSections - 1] = trail; alpha[kCoreSections - 1] = 0.0f;
-    for (unsigned s = 1; s + 1 < kCoreSections; ++s) {
-        const float t = static_cast<float>(s - 1) / (kCoreSections - 3);
-        at[s] = 0.05f * f.len + (0.7f * trail - 0.05f * f.len) * t;
-        alpha[s] = 1.0f - 0.1f * t;
+    for (unsigned s = 0; s <= kBodySteps; ++s) {
+        const float t = static_cast<float>(s) / kBodySteps;
+        at[1 + s] = 0.05f * f.len + (0.7f * trail - 0.05f * f.len) * t;
+        alpha[1 + s] = 1.0f - 0.1f * t;
+    }
+    for (unsigned s = 1; s <= kTailSteps; ++s) {
+        const float t = static_cast<float>(s) / kTailSteps;
+        at[1 + kBodySteps + s] = (0.7f + 0.3f * t) * trail;
+        alpha[1 + kBodySteps + s] = 0.9f * (1.0f - t);
     }
     unsigned n = 0;
     for (unsigned r = 0; r < 3; ++r) {

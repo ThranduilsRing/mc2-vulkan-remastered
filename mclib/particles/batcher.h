@@ -55,6 +55,18 @@ struct GroupInfo {
                            //   col = atlasIndex % atlasColumns; row = atlasIndex / atlasColumns.
 };
 
+// Draws what is emitted `scale` times as big around `at` (Batcher::AtShooter). Outside the class: clang refuses a static member of a
+// nested type whose default values are not complete yet.
+struct Shrink {
+    float at[3] = {};
+    float scale = 1.0f;
+    void apply(GpuParticle& p) const {
+        if (scale == 1.0f) return;
+        for (int a = 0; a < 3; ++a) p.position[a] = at[a] + (p.position[a] - at[a]) * scale;
+        p.size *= scale;
+    }
+};
+
 class Batcher {
  public:
     // Per-frame budget. Stage 1' uses a fixed budget; Stage 2' may grow it
@@ -122,15 +134,6 @@ class Batcher {
         ~AtShooter() { --s_atShooter; s_shrink = {}; }
         AtShooter(const AtShooter&) = delete;
         AtShooter& operator=(const AtShooter&) = delete;
-    };
-    struct Shrink {
-        float at[3] = {};
-        float scale = 1.0f;
-        void apply(GpuParticle& p) const {
-            if (scale == 1.0f) return;
-            for (int a = 0; a < 3; ++a) p.position[a] = at[a] + (p.position[a] - at[a]) * scale;
-            p.size *= scale;
-        }
     };
     static inline int s_atShooter = 0;   // draw thread only, like the staging buffer
     static inline Shrink s_shrink;       // the same

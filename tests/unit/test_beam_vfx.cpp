@@ -80,7 +80,7 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == kCoreVerts);
     CHECK(c.color[0][3] == 0.0f);
     CHECK(c.color[2][3] == 1.0f);
-    CHECK(c.color[2 * kCoreSections - 4][3] == doctest::Approx(0.9f));
+    CHECK(c.color[2 * kBodySteps + 2][3] == doctest::Approx(0.9f));
     CHECK(c.color[2 * kCoreSections - 2][3] == 0.0f);   // trail end
     const float same[3] = {1, 2, 3};
     buildArcs(c, same, same, 1, 1, 1, 1, 0u, rgb);
@@ -92,8 +92,8 @@ TEST_CASE("ppc arcs: the width of an arc on screen is limited near the eye") {
     const float rgb[3] = {0.2f, 0.4f, 1.0f}, eye[3] = {0, 0, 0};
     static Mesh m;
     for (float dist : {3.0f, 10.0f, 40.0f, 400.0f}) {
-        const float head[3] = {dist + 200, 0, 0}, tail[3] = {dist, 0, 0};   // bolt flying away from the eye, 200 long, 20 wide arcs
-        buildArcs(m, head, tail, 13, 220, 20, 60, 1u, rgb, eye);
+        const float head[3] = {dist + 20, 0, 0}, tail[3] = {dist, 0, 0};   // the stock bolt flying away from the eye
+        buildArcs(m, head, tail, 1.3f, 44, 1, 6, 1u, rgb, eye);
         REQUIRE(m.numVerts == kArcVerts);
         for (unsigned i = 0; i < m.numVerts; i += 2) {
             float w = 0, mid[3];
@@ -121,6 +121,10 @@ TEST_CASE("ppc bolt: the core keeps its limit past the eye, the flash shrinks ne
     bool same = true;
     for (unsigned i = 0; i < kArcVerts; ++i) for (int a = 0; a < 3; ++a) same = same && arcs.position[i][a] == arcs0.position[i][a];
     CHECK(same);
+    const float longHead[3] = {100, 0, 0};   // a mod's 100 unit bolt
+    buildBolt(core, arcs, longHead, gun, gun, rgb, far_);
+    buildBolt(core0, arcs0, longHead, gun, gun, rgb);
+    for (unsigned i = 0; i < kCoreVerts; ++i) CHECK(core.position[i][2] == core0.position[i][2]);
     CHECK(flashScale(near_, near_) == 0.0f);
     CHECK(flashScale(far_, head) == 1.0f);
     const float eye15[3] = {15, 0, 0};
