@@ -104,3 +104,8 @@ TEST_CASE("bodies: stock mechs survive an overlay or a stock pack, vehicles and 
     const std::vector<Body> t{{Source::MW1, "mw1_x", "x", 27.5f}};
     CHECK(choose(t, {"y", "y", 20.0f}, {WishKind::OneGame, Source::MW1}, "", "m", 1) != nullptr);   // 7.5 t apart, within 10
 }
+
+TEST_CASE("catalogue excludes implicit package vehicles") {
+    CHECK(packageVehicle(3, std::nullopt) == true);
+    CHECK(packageVehicle(2, std::nullopt) == false);
+}
