@@ -474,7 +474,7 @@ TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
     {   // a bare name (current directory) with no plants file beside it still saves
         const auto before = fs::current_path();
         fs::current_path(dir);
-        const bool bare = document->save("bare", {}, true);
+        const auto bare = document->save("bare", {}, true);
         fs::current_path(before);
         CHECK(bare);
     }
