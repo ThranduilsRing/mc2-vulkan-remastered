@@ -1,0 +1,33 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 0,
+      "class": "textures",
+      "name": "paint",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
+      "binding": 1,
+      "class": "textures",
+      "name": "lamps",
+      "set": 0,
+      "type": "sampler2D"
+    }
+  ],
+  "outputs": [
+    {
+      "location": 0,
+      "name": "entryPointParam_main",
+      "type": "vec4"
+    }
+  ],
+  "shader": "shaders/vulkan/cockpit.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}
