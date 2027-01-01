@@ -193,6 +193,8 @@ TEST_CASE("ui scale: every command-bar button reacts exactly where it is drawn, 
                 CHECK_FALSE(hits(dr + 0.5f, my));
                 CHECK_FALSE(hits(mx, dt - 0.5f));
                 CHECK_FALSE(hits(mx, db + 0.5f));
+                // Nothing reacts above the drawn band (the strip between the authored and the drawn band top at 75%).
+                CHECK_FALSE(hits(mx, mc2::hudRenderedBandTop(b.sh, eff) - 0.5f));
             }
         }
     }
