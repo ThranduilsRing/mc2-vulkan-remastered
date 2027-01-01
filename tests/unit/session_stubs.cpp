@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "mission_init_frame.h"
 #include "objtype.h"
+#include "package_chassis.h"
 #include "terrain.h"
 #include "resource_string_shims.h"
 #include <cstdlib>
@@ -26,6 +27,11 @@ void GameObjectManager::destroy() {}
 GameObjectManager::GameObjectManager() { init(); }
 GameObjectManager::~GameObjectManager() { destroy(); }
 void ObjectTypeManager::destroy() {}
+// mission_init_parts.cpp reads these through the single-player CSVFile lookup; with no table loaded the lookup is skipped.
+PacketFilePtr ObjectTypeManager::objectFile = nullptr;
+long ObjectTypeManager::bridgeTypeHandle = 0xFFFFFFFF;
+void packageChassisEnsureRegistry(long, long) {}
+const std::vector<mc2pkg::PackageChassis>& packageChassisAll() { static std::vector<mc2pkg::PackageChassis> none; return none; }
 void ObjectType::operator delete(void*) {}
 long ObjectType::init(FilePtr, unsigned long) { return NO_ERR; }
 void ObjectType::destroy() {}
