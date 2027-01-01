@@ -371,6 +371,8 @@ public:
     static inline int saveCutAfter = 0;
     // A pending journal younger than this may be another program's running save: it is not repaired yet (tests set 0).
     static inline int healMinAgeSeconds = 60;
+    // Finish or roll back every save of this map that was cut off (what read and save do first); an error = one is still pending.
+    static std::expected<void, LoadError> recover(const std::filesystem::path& fit);
     static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:

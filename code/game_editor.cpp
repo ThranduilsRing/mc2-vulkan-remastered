@@ -36,6 +36,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mdspan>
+#include <set>
 #include <string_view>
 #include <tuple>
 
@@ -230,17 +231,39 @@ bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
     return false;
 }
 // The maps the editor can open: a FIT with its PAK in data/missions, from the install or the active mod (another mod's maps are not ours to save).
+// Finish or roll back every cut-off save of the player's own maps (loose files in data/missions) before they are listed or loaded.
+void recoverMaps() {
+    const auto directory = std::filesystem::current_path() / "data" / "missions";
+    std::set<std::string> stems;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto file = it->path().filename().string();
+        if (const auto at = file.find(".transaction."); at != file.npos && at > 0) stems.insert(file.substr(0, at));
+    }
+    for (const auto& stem : stems)
+        if (!MissionDocument::recover(directory / (stem + ".fit"))) std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
+    if (!stems.empty()) mc2::vfs::invalidate();
+}
 std::vector<std::string> listMaps() {
+    recoverMaps();
     std::vector<std::string> names;
+    std::set<std::string> fits;
     const auto activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">();
     constexpr std::string_view directory = "data/missions/";
     for (const auto& entry : mc2::vfs::enumerate(directory, ".fit")) {
         if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName != activeMod) continue;
         std::string stem = entry.key.substr(directory.size());
         stem.resize(stem.size() - 4);
-        if (stem.empty() || stem.find('/') != stem.npos || stem == "mc2_editor_working" || stem.ends_with("_ai") || stem.ends_with("_specials")) continue;
+        if (stem.empty() || stem.find('/') != stem.npos || stem == "mc2_editor_working") continue;
+        fits.insert(stem);
         if (mc2::vfs::lookup(missionKey(stem, ".pak"))) names.push_back(stem);
     }
+    // A companion (<map>_ai, <map>_specials) is not a map of its own while its map exists; with no such map it is a map named that way.
+    std::erase_if(names, [&](const std::string& n) {
+        for (const auto suffix : {std::string_view("_ai"), std::string_view("_specials")})
+            if (n.size() > suffix.size() && n.ends_with(suffix) && fits.contains(n.substr(0, n.size() - suffix.size()))) return true;
+        return false;
+    });
     std::ranges::sort(names);
     names.erase(std::ranges::unique(names).begin(), names.end());
     return names;
@@ -1190,6 +1213,7 @@ void tick() {
         const auto name = std::exchange(openRequested, {});
         reload = false;
         if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
+        recoverMaps();
         history.reset(); document.reset(); selected = {};
         areaPick = {}; waypointPick = {};
         std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());

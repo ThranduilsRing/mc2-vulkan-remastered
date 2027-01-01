@@ -114,7 +114,29 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
     // A journal written a moment ago may belong to a save still running in another program: leave it (the caller refuses) until it is old.
     std::error_code age;
     const auto written = fs::last_write_time(journalPath, age);
-    if (age || fs::file_time_type::clock::now() - written < std::chrono::seconds(MissionDocument::healMinAgeSeconds)) return false;
+    if (age) return true;   // already archived by another program
+    if (fs::file_time_type::clock::now() - written < std::chrono::seconds(MissionDocument::healMinAgeSeconds)) return false;
+    // One repair at a time per map: a second program that finds the lock leaves the journal (its caller refuses) instead of
+    // restoring over the first one's work. A lock left by a killed repair goes stale after ten minutes.
+    auto lockPath = fit;
+    lockPath.replace_filename(pathText(fit.stem()) + ".recovery.lock");
+    {
+        std::error_code le;
+        const auto lockWritten = fs::last_write_time(lockPath, le);
+        if (!le && fs::file_time_type::clock::now() - lockWritten > std::chrono::minutes(10)) fs::remove(lockPath, le);
+    }
+    struct Lock {
+        fs::path path;
+        bool held = false;
+        ~Lock() { if (held) { std::error_code e; fs::remove(path, e); } }
+    } lock{lockPath};
+    {
+        std::ofstream create(mc2::platform::StreamPath(lockPath), std::ios::binary | std::ios::out | std::ios::noreplace);
+        lock.held = create.is_open();
+    }
+    if (!lock.held) return false;
+    // The journal may have been archived between the scan and the lock.
+    if (!fs::exists(journalPath, age)) return true;
     std::string text;
     {
         std::ifstream in(mc2::platform::StreamPath(journalPath), std::ios::binary);
@@ -176,7 +198,8 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
             if (!ok) return false;
         }
     }
-    const std::string verdict = state + "\n";
+    // The verdict goes in front of the journal's own lines: a cut before the archive rename keeps the stamp, so the next run only renames.
+    const std::string verdict = state + "\n" + text;
     if (!finished && !writeBytes(journalPath, std::as_bytes(std::span(verdict)))) return false;
     auto healed = journalPath;
     healed.replace_filename(pathText(fit.stem()) + ".transaction.healed." + (stampOk ? stamp : std::string("0")));
@@ -249,6 +272,10 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
     return document;
 }
 
+std::expected<void, LoadError> MissionDocument::recover(const std::filesystem::path& fit)
+{
+    return recoveryState(fit);
+}
 std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesystem::path& fit)
 {
     if (conflictsWithMission(fit)) return std::unexpected(LoadError{"revert", "Name conflicts with another mission", 0});

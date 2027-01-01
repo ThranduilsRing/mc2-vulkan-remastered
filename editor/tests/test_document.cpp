@@ -553,6 +553,33 @@ TEST_CASE("document/a journal younger than the guard is left to its writer")
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a repair in progress elsewhere is left alone, and a verdict cut before the archive is only renamed")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "lock", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("lock");
+    REQUIRE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 3;
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    { std::ofstream(dir / "m.recovery.lock") << "x"; }
+    const auto held = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
+    REQUIRE_FALSE(held);
+    CHECK(held.error().reason == "recovery_required");
+    CHECK(countNamed(dir, ".stage.") == 2);
+    fs::remove(dir / "m.recovery.lock");
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(countNamed(dir, ".stage.") == 0);
+    CHECK_FALSE(fs::exists(dir / "m.recovery.lock"));
+    // The verdict was written but the archive rename never ran: the stamp must still be in the file.
+    { std::ofstream(dir / "m.transaction.active", std::ios::binary) << "rolled_back\npending\nFIT_previous=" << (dir / "m.fit.previous.777").string() << "\n"; }
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(fs::exists(dir / "m.transaction.healed.777"));
+    CHECK_FALSE(fs::exists(dir / "m.transaction.active"));
+    fs::remove_all(dir);
+}
+
 TEST_CASE("document/a save cut off at any step is finished or rolled back, never refused")
 {
     namespace fs = std::filesystem;
