@@ -36,6 +36,27 @@ TEST_CASE("mods model/pack status: valid, bad manifest, legacy FST") {
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("mods model/minGameVersion: absent, equal, older, newer, numeric compare, bad forms") {
+    const auto problem = [](const std::string& field) {
+        const auto manifest = nlohmann::json::parse("{\"id\":\"m\"" + field + "}");
+        return packProblem(manifest, true, true, false, "m");
+    };
+    const auto saved = runningGameVersion;
+    runningGameVersion = "0.2.9";
+    CHECK(problem("").empty());
+    CHECK(problem(",\"minGameVersion\":\"0.2.9\"").empty());
+    CHECK(problem(",\"minGameVersion\":\"0.1.0\"").empty());
+    CHECK(problem(",\"minGameVersion\":\"0.3.0\"") == "Needs game version 0.3.0 or newer; this is 0.2.9.");
+    CHECK(problem(",\"minGameVersion\":\"0.2.10\"").starts_with("Needs game version 0.2.10"));
+    runningGameVersion = "0.2.10";
+    CHECK(problem(",\"minGameVersion\":\"0.2.9\"").empty());
+    CHECK(problem(",\"minGameVersion\":2").starts_with("Invalid mod.json: minGameVersion"));
+    CHECK(problem(",\"minGameVersion\":\"0.2\"").starts_with("Invalid mod.json: minGameVersion"));
+    runningGameVersion = "";
+    CHECK(problem(",\"minGameVersion\":\"9.0.0\"").empty());
+    runningGameVersion = saved;
+}
+
 TEST_CASE("mods model/texture pack pick rewrites deps and saves") {
     std::vector<modsmodel::PackRow> rows(3);
     rows[0].id = "tex-lo"; rows[0].group = "texture-quality";

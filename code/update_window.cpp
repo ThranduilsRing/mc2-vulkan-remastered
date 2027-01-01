@@ -6,6 +6,7 @@
 #include "Platform/Process.hpp"
 #include "Platform/ContractProcess.hpp"
 #include "net/user_paths.h"
+#include "../GuiRuntime/PlayerSettings.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options_cfg.h"
@@ -26,6 +27,8 @@
 namespace mc2::update::menu {
 namespace fs = std::filesystem;
 namespace {
+// The mods check (minGameVersion) needs the running version; the "0.0.0" fallback of an unversioned build leaves it empty = off.
+[[maybe_unused]] const bool s_gameVersionSet = (std::string_view(MC2_RELEASE_VERSION) != "0.0.0" && (PlayerFrontEnd::runningGameVersion = MC2_RELEASE_VERSION, true));
 std::unique_ptr<Updater> updater;
 bool asked = false, startRead = false, closing = false, started = false, pageOpened = false, hidden = false;
 State lastState;   // what the helper left at the last start; word empty = nothing to say

@@ -123,6 +123,20 @@ inline std::string packKind(std::string_view declared, std::string_view id, bool
     if (id.find("-compat") != std::string_view::npos) return "dependency";
     return campaign || missions ? "campaign" : "assets";
 }
+// The running game's version, set once by code/update_window.cpp; empty = the minGameVersion check is off (tools and tests).
+inline std::string runningGameVersion;
+// "major.minor.patch" as three plain numbers (as mc2::update::parseVersion); false for anything else.
+inline bool parseGameVersion(std::string_view text, int (&out)[3]) {
+    for (int k = 0; k < 3; ++k) {
+        const auto dot = k < 2 ? text.find('.') : text.size();
+        if (dot == std::string_view::npos || dot == 0 || dot > 4) return false;
+        const auto part = text.substr(0, dot);
+        if (!std::all_of(part.begin(), part.end(), [](char c) { return c >= '0' && c <= '9'; }) || (part.size() > 1 && part[0] == '0')) return false;
+        out[k] = std::stoi(std::string(part));
+        text.remove_prefix(k < 2 ? dot + 1 : dot);
+    }
+    return text.empty();
+}
 inline std::string packProblem(const nlohmann::json& manifest, bool manifestExists, bool hasData,
                                bool hasArchives, std::string_view id) {
     if (id.find_first_of(",;") != std::string_view::npos) return "Folder name contains a dependency separator; rename it.";
@@ -136,6 +150,14 @@ inline std::string packProblem(const nlohmann::json& manifest, bool manifestExis
     if (manifest.contains("type")) {
         const auto type = manifest["type"].get<std::string>();
         if (type != "campaign" && type != "assets" && type != "dependency") return "Unsupported mod.json type; use campaign, assets or dependency.";
+    }
+    if (manifest.contains("minGameVersion")) {
+        int need[3], have[3];
+        const auto& value = manifest["minGameVersion"];
+        if (!value.is_string() || !parseGameVersion(value.get<std::string>(), need))
+            return "Invalid mod.json: minGameVersion must look like 0.2.5.";
+        if (parseGameVersion(runningGameVersion, have) && std::lexicographical_compare(have, have + 3, need, need + 3))
+            return "Needs game version " + value.get<std::string>() + " or newer; this is " + runningGameVersion + ".";
     }
     if (manifest.contains("dependencies") && (!manifest["dependencies"].is_array() ||
         std::any_of(manifest["dependencies"].begin(), manifest["dependencies"].end(), [](const auto& v) { return !v.is_string(); })))

@@ -43,7 +43,8 @@ Its `mod.json`, from `docs/howto/examples/replace-a-texture/mod/mod.json`:
 {
   "id": "howto-hangar-texture",
   "name": "How-to: hangar texture",
-  "description": "Replaces the hangar texture with hazard stripes."
+  "description": "Replaces the hangar texture with hazard stripes.",
+  "minGameVersion": "0.2.5"
 }
 ```
 
@@ -55,6 +56,7 @@ The fields the game and `mc2mod.py` read:
 | `name` | no | The name shown in the game menu |
 | `description` | no | One line shown under the name in the MODS column |
 | `version` | no | Used in the `.mc2mod` file name. Defaults to `0.0.0` |
+| `minGameVersion` | no | The oldest game version the mod works with, three numbers such as `"0.2.5"`. On an older game the MODS window shows "Needs game version ... or newer" and a campaign of the mod cannot be started |
 | `dependencies` | no | Other mod folders to mount under this one, highest priority first |
 | `type` | no | `"campaign"`: a campaign, listed under **New Campaign** (see [add-a-campaign.md](add-a-campaign.md)). `"textures"`: a texture pack, picked under **Texture pack** in the **MODS** window of the main menu. Left out: an add-on |
 | `hidden` | no | `true` keeps the mod out of the MODS column |
