@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <random>
 
 extern float worldUnitsPerMeter;
 
@@ -289,24 +290,15 @@ int start(const Options& o, std::string mech) {
     if (ec || files.empty()) { fail("no readable mech pack"); return 1; }
     std::sort(files.begin(), files.end());
     if (!o.table.empty()) {
-        // One file per pack: its folder name (trailing separator trimmed) plus a hash of the full path, so two packs never share a table.
+        // Every run writes its own new file (a random number in the name, never an existing file), so no run can touch another's table.
         std::error_code canonicalEc;
         auto packPath = fs::weakly_canonical(opt.pack, canonicalEc);
         if (packPath.filename().empty()) packPath = packPath.parent_path();
-        uint64_t hash = 1469598103934665603ull;   // FNV-1a over the full path: 64 bits, and the same on every run
-        for (const unsigned char c : packPath.generic_string()) hash = (hash ^ c) * 1099511628211ull;
-        char packHash[24];
-        std::snprintf(packHash, sizeof(packHash), "%016llx", static_cast<unsigned long long>(hash));
-        const fs::path tablePath = fs::path(o.out) / ("gaits-" + packPath.filename().string() + "-" + packHash + ".tsv");
-        const std::string identity = "# pack " + packPath.generic_string();
-        {   // a table already there must be this pack's own: the header line is the full path, the name only a 64-bit hash of it
-            std::ifstream existing(tablePath);
-            std::string first;
-            const bool present = fs::exists(tablePath);
-            if (present && !(existing && std::getline(existing, first) && first == identity)) { fail("a table of another pack holds that name"); return 1; }
-        }
-        std::ofstream out(tablePath);
-        out << identity << '\n';
+        const fs::path tablePath = fs::path(o.out) / ("gaits-" + packPath.filename().string() + "-" + std::to_string(SDL_GetTicksNS()) + "-" + std::to_string(std::random_device{}()) + ".tsv");
+        std::ofstream out(tablePath, std::ios::out | std::ios::noreplace);
+        if (!out) { fail("cannot create the table"); return 1; }
+        std::printf("table %s\n", tablePath.generic_string().c_str());
+        out << "# pack " << packPath.generic_string() << '\n';
         out << "model\tgait\tclip\tWU/s\tclip_s\tcycle_s\tstep_WU\tHz\tgain\tdrift_pct\thip_WU\n";
         bool ok = true;
         for (current = 0; current < files.size(); ++current) {
