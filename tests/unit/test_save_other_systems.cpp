@@ -109,6 +109,12 @@ TEST_CASE("a Windows save loads here: packet files give the packet counts and si
 }
 
 TEST_CASE("a file named the Windows way (backslashes) opens here through the file function the campaign loader uses") {
+    // The names are relative, and GitHub starts this program from another folder.
+    struct InRepo {
+        std::filesystem::path before = std::filesystem::current_path();
+        InRepo() { std::filesystem::current_path(MC2_REPO_ROOT); }
+        ~InRepo() { std::error_code ignored; std::filesystem::current_path(before, ignored); }
+    } inRepo;
     // The loader opens the save's CampaignFile = "data\campaign\main_campaign.fit" with File::open, which folds slashes and case.
     for (const char* name : {"tests\\fixtures\\saves\\v1_minimal.ims", "Tests\\Fixtures\\Saves\\V1_Minimal.ims", "tests/fixtures/saves/v1_minimal.ims"}) {
         PacketFile file;
