@@ -518,10 +518,10 @@ TEST_CASE("updater: a lost kept copy of a file that cannot be read is refused at
     REQUIRE(apply(o).result == Result::Done);
     const auto work = workFolder(game, "0.2.2");
     fs::rename(work / "old/data/a.txt", game / "lost-a.bak");
+    const auto after = snapshot(game);
     const std::wstring held = (game / "data/a.txt").wstring();
     HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(h != INVALID_HANDLE_VALUE);
-    const auto after = snapshot(game);
     CHECK(undoCommitted(o).result == Result::Failed);
     CHECK_FALSE(readJournal(work)->undoing);   // nothing moved, "undoing" not written: the new exe stays with the new data
     CloseHandle(h);
