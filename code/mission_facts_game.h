@@ -1,4 +1,4 @@
-// mission_facts_game.h -- calls the one mission reader from the game's loader (tag MISSION_FACTS).
+// mission_facts_game.h -- calls the one mission reader from the game's loader (tag MISSION_INIT).
 #pragma once
 
 #include <string>

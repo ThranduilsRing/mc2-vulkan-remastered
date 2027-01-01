@@ -40,7 +40,7 @@ std::optional<std::string> readBrain(std::string_view name) {
 }   // namespace
 
 void reportLoadedMission(std::string_view mission, const std::string& fitText) {
-	if (!mc2_diag::tagRequested("MISSION_FACTS") || fitText.empty()) return;
+	if (!mc2_diag::tagRequested("MISSION_INIT") || fitText.empty()) return;
 	Inputs inputs;
 	inputs.type = [](std::uint32_t number, std::string_view) { return typeOf(number); };
 	inputs.readFile = readBrain;
@@ -53,7 +53,7 @@ void reportLoadedMission(std::string_view mission, const std::string& fitText) {
 	}
 	char hex[65];
 	for (size_t i = 0; i < facts.digest.size(); i++) std::snprintf(hex + i * 2, 3, "%02x", facts.digest[i]);
-	mc2::fmt::print_err("[MISSION_FACTS] {} units={} free={} fixed={} unknown={} otherTeam={} otherTeamFree={} goals={} starters-weight={} digest={}\n",
+	mc2::fmt::print_err("[MISSION_INIT] facts: {} units={} free={} fixed={} unknown={} otherTeam={} otherTeamFree={} goals={} starters-weight={} digest={}\n",
 		mission, facts.units.size(), free, fixed, unknown, enemies, enemyFree, facts.goals.size(), facts.dropWeight, hex);
 }
 
