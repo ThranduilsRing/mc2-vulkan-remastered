@@ -227,3 +227,19 @@ TEST_CASE("LogisticsUI/mech lab: the empty jump jet slot stays drawn after the j
     CHECK_FALSE(showEmptyJumpJetSlot(false, false, false)); // chassis takes no jets
     CHECK_FALSE(showEmptyJumpJetSlot(true, true, false));   // location view blanks the page
 }
+
+TEST_CASE("LogisticsUI/mech lab: sensors, ECM, probes and engines show no weapon statistics (#57)") {
+    using namespace mc2::mechlab_rows;
+    for (int form = 0; form < NUM_COMPONENT_FORMS; ++form) {
+        const bool weapon = form == COMPONENT_FORM_WEAPON || form == COMPONENT_FORM_WEAPON_ENERGY ||
+                            form == COMPONENT_FORM_WEAPON_BALLISTIC || form == COMPONENT_FORM_WEAPON_MISSILE;
+        CHECK(isWeaponForm(form) == weapon);
+    }
+    for (int form : {COMPONENT_FORM_SENSOR, COMPONENT_FORM_ECM, COMPONENT_FORM_PROBE, COMPONENT_FORM_ENGINE}) {
+        CHECK_FALSE(isWeaponForm(form));
+        CHECK_FALSE(showsHeatDamageLine(form));
+    }
+    CHECK(showsHeatDamageLine(COMPONENT_FORM_WEAPON_MISSILE));
+    CHECK(showsHeatDamageLine(COMPONENT_FORM_JUMPJET));
+    CHECK(showsHeatDamageLine(COMPONENT_FORM_BULK));
+}

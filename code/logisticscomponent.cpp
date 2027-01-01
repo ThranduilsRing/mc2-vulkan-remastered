@@ -9,6 +9,7 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include"logistics_csv.h"
 #include<gameos.hpp>
 #include"cmponent.h"
+#include"mechlab_rows.h"
 #include"component_rules.h"
 #include<algorithm>
 
@@ -304,10 +305,7 @@ bool LogisticsComponent::compare( LogisticsComponent* second, int type )
 
 bool LogisticsComponent::isWeapon()
 {
-	return Type ==	COMPONENT_FORM_WEAPON ||
-		Type == COMPONENT_FORM_WEAPON_ENERGY ||
-		Type == COMPONENT_FORM_WEAPON_BALLISTIC ||
-		Type == COMPONENT_FORM_WEAPON_MISSILE;
+	return mc2::mechlab_rows::isWeaponForm( Type );
 
 }
 

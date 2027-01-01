@@ -1451,7 +1451,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		line(76, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
-		else if (!pCurComponent->isWeapon() && pCurComponent->getType() != COMPONENT_FORM_JUMPJET && pCurComponent->getType() != COMPONENT_FORM_BULK)
+		else if (!mc2::mechlab_rows::showsHeatDamageLine(pCurComponent->getType()))
 			value[0] = '\0';   // sensors, ECM, probes and engines carry no weapon statistics (#57)
 		else
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
