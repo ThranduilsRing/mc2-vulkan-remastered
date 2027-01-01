@@ -54,6 +54,7 @@
 #include "mclib/vk_scene_renderer.h"
 #include "mclib/render_submissions.h"
 #include "toy_fx.h"
+#include "toy_mech_anim.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include "RenderCore/axis_convert.h"
@@ -650,6 +651,7 @@ double msSince(std::chrono::steady_clock::time_point start) {
 }
 
 struct Options {
+    toy_anim::Options anim;
     bool headless = false, ui = true, tune = false;
     int frames = 0, captureAt = 6;
     std::string capture, screenshot, preset = "day", camera = "low";
@@ -739,6 +741,16 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--toggle-shadow-quality") { if (!number(o.toggleShadowQuality, 1, 100000)) return false; }
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
+        else if (a == "--mech-anim") { if (!value(o.anim.gait)) return false; }
+        else if (a == "--mech-speed") { if (!value(o.anim.speed)) return false; }
+        else if (a == "--mech-play") { if (!value(o.anim.play)) return false; }
+        else if (a == "--mech-pack") { if (!value(o.anim.pack)) return false; }
+        else if (a == "--mech-table") { if (!value(o.anim.table)) return false; }
+        else if (a == "--mech-follow") { int n; if (!number(n, 0, 1)) return false; o.anim.follow = n != 0; }
+        else if (a == "--mech-strip") { if (!number(o.anim.strip, 1, 256)) return false; }
+        else if (a == "--mech-film") o.anim.film = true;
+        else if (a == "--out") { if (!value(o.anim.out)) return false; }
+        else if (a == "--show") o.anim.show = true;
         else if (a == "--node-table") { if (!value(o.nodeTable)) return false; }
         else if (a == "--node-only") { if (!value(o.nodeOnly)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
@@ -801,6 +813,16 @@ bool parseArgs(int argc, char** argv, Options& o) {
     if (const auto* scene = toy_scene::findScene(o.scene)) {   // a scene supplies the preset and camera the command line left out
         if (!o.presetGiven) o.preset = scene->preset;
         if (!o.cameraGiven) o.camera = scene->camera;
+    }
+    if (o.anim.active()) {
+        if (!o.capture.empty() || !o.screenshot.empty() || o.sequence || o.weaponView ||
+            o.deformOn || !o.fx.empty() || !toy_anim::configure(o.anim, o.screenshot)) return false;
+        o.headless = !o.anim.show || !o.anim.table.empty();
+        o.ui = false;
+        o.bare = true;
+        o.forest = 0;
+        o.scene = "patch";
+        return true;
     }
     if (!o.capture.empty()) {
         o.headless = true;
@@ -926,6 +948,8 @@ int main(int argc, char** argv) {
             "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..1 (fraction of a swash cycle)] [--yaw-rate DEG_PER_S] "
             "[--deform crater:X,Y,R[,D[,SEED]] [--deform-ramp S] [--deform-probe floor|lift|park]] "
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
+            "[--mech-pack DIR --mech-anim walk|run|reverse|turn|stand --mech-speed own|WU/s --mech-follow 0|1] "
+            "[--mech-play game|authored --mech-strip N | --mech-film | --mech-table DIR] [--out DIR] [--show] "
             "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
@@ -956,7 +980,7 @@ int main(int argc, char** argv) {
         std::error_code staleIgnored;
         std::filesystem::remove(screenshot, staleIgnored);   // an image from an earlier run must not pass for this run's capture
         dumpPath.emplace(screenshot);
-        if (options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());   // a sequence takes every frame: the dump is rewritten each present
+        if (!options.anim.active() && options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     for (const auto& r : mc2::options::publishFromInstall())   // options.cfg + MC2_OPTIONS_OVERRIDE, as the game publishes them before its renderer exists
@@ -983,7 +1007,12 @@ int main(int argc, char** argv) {
     float heightDatum = 0;
     static PatchWater water;
     bool stockTerrain = false;
-    if (!synthetic) {
+    const bool viewer = options.anim.active();
+    if (viewer) {
+        gSide = 17;
+        gStep = 64.f;
+        gHalf = 512.f;
+    } else if (!synthetic) {
         stockTerrain = loadTerrainPatch(heights, heightDatum);
         if (stockTerrain) water.load(heights, heightDatum);
     } else {
@@ -1022,6 +1051,12 @@ int main(int argc, char** argv) {
     // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
     Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
+    if (viewer) {
+        const int status = toy_anim::start(options.anim, options.mech);
+        if (status || !options.anim.table.empty()) return status;
+        if (options.anim.recording()) options.frames = options.captureAt + toy_anim::count() - 1;
+        else if (headless && !options.frames) options.frames = toy_anim::count();
+    }
     mc2::VkSceneRenderer::start();   // the legacy submission queues the lamp cone glow draws into
     mc2::renderSubmissions().startVertices();   // the vertex store those triangles are filled into
     // The mission's detail-normal array (mat0-5 + forest + beach sand sidecars), loaded by the mission's own loader template into the
@@ -1190,7 +1225,8 @@ int main(int argc, char** argv) {
     int colorSide = 64;
     auto colormap = makeColormap(heights, colorDatum, colorSide);
     bool burnin = false;
-    if (sceneKind == toy_scene::SceneKind::Patch) {
+    if (viewer) toy_anim::grid(colormap, colorSide);
+    else if (sceneKind == toy_scene::SceneKind::Patch) {
         int bs = 0;
         auto crop = loadBurninCrop(bs);
         if (!crop.empty()) { colormap = std::move(crop); colorSide = bs; burnin = true; }
@@ -1337,6 +1373,10 @@ int main(int argc, char** argv) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
+            if (viewer && !options.anim.recording() && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                if (event.key.key == SDLK_M) context.waitIdle("change mech");
+                toy_anim::key(event.key.key);
+            }
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
         }
         if (!running) break;
@@ -1513,6 +1553,8 @@ int main(int argc, char** argv) {
         const float waterClock = options.phase >= 0 ? toy_scene::wavePhaseFraction(options.phase, swashSpeed) : elapsed;
         if (options.yawRate != 0.f) camera.yaw = yawBase + options.yawRate * 0.01745329252f * elapsed;
         if (followMech) camera.target = {{mechAt.x, mechAt.y, mechAt.z + 12.f}};
+        const int sample = int(g_mc2RenderFrame) - (options.anim.recording() ? options.captureAt : 1);
+        if (viewer && !toy_anim::pose(sample, camera, float(gW) / gH)) { ok = false; break; }
         const auto view = camera.view();
         toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target.data());
         // worldToClipGL consumes MC2 (z-up) world positions in every pass; shapes carry render-space transforms and the shaders convert.
@@ -1542,7 +1584,11 @@ int main(int argc, char** argv) {
         // The mech first (its lamp leaves need this frame's pose), then every lamp as the mission's owners register and aim them.
         bool mechSubmitted = false;
         const bool frameOne = g_mc2RenderFrame == 1;
-        if (atlas) {
+        if (viewer) {
+            mechSubmitted = toy_anim::submit();
+            if (!mechSubmitted) { ok = false; break; }
+            mechBatcher.flush();
+        } else if (atlas) {
             const float frameRate = atlasWalk->GetFrameRate();
             const long frame = options.mechMode == 0 ? 0 : static_cast<long>(elapsed * frameRate) % atlasWalk->GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
@@ -1771,6 +1817,10 @@ int main(int argc, char** argv) {
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
         if (!present.presentFrame(gW, gH, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
+        if (options.anim.recording() && !toy_anim::capture(sample, options.screenshot, writePngFromPpm)) {
+            ok = false;
+            break;
+        }
         if (options.sequence > 0 && !options.capture.empty() && g_mc2RenderFrame >= unsigned(options.captureAt) &&
             g_mc2RenderFrame < unsigned(options.captureAt + options.sequence)) {
             const int k = int(g_mc2RenderFrame) - options.captureAt;
@@ -1795,6 +1845,7 @@ int main(int argc, char** argv) {
     context.waitIdle("toy shutdown");
     batcher.onMapUnload();
     mechBatcher.onMapUnload();
+    if (viewer) toy_anim::stop();
     atlas.reset();
     for (auto& prop : props) prop.release();
     if (atlasTexture != 0xffffffffu) mc2::textures::release(atlasTexture);
@@ -1806,6 +1857,7 @@ int main(int argc, char** argv) {
     gos::host::shutdownVulkanBackend();
     graphics::destroy_window(window);
     SDL_Quit();
+    if (options.anim.recording()) return ok && int(g_mc2RenderFrame) == options.frames ? 0 : 1;
     bool wrote = toy_scene::screenshotProvesThisRun(screenshot != nullptr, screenshot && std::filesystem::exists(screenshot), captureFrameReached);
     if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)\n", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
     if (wrote && !options.capture.empty()) {
