@@ -1553,7 +1553,7 @@ public:
 						  unsigned long moveParams);
 								   
 
-		virtual auto calcMovePath (MovePathPtr, long, glm::vec3, glm::vec3, int*, unsigned long = MOVEPARAM_NONE) -> int;
+		virtual auto calcMovePath (MovePathPtr, long, glm::vec3, glm::vec3, int*, unsigned long = MOVEPARAM_NONE, bool nearWhenCrowded = true) -> int;
 
 		virtual auto calcEscapePath (MovePathPtr, glm::vec3, glm::vec3, int*, unsigned long, glm::vec3&) -> int;
 

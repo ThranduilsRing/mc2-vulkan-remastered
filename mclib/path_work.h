@@ -61,4 +61,25 @@ inline bool doorClosedForStep(long step, bool doorOpen, bool startAreaOffMap) {
     return !doorOpen && !(step == 0 && startAreaOffMap);
 }
 
+// A failed search whose goal cell is closed in by standing units (the player's lance parked in the exit): the cell the search did reach that
+// lies nearest to the goal, as an index into the grid. -1: no unit within `reach` cells of the goal, or nothing nearer than the start.
+template<class Grid>
+long nearestReached(const Grid& grid, long reachedFlag, long unitFlag, long reach) {
+    const auto away = [&](long r, long c) { return (r - grid.goalR) * (r - grid.goalR) + (c - grid.goalC) * (c - grid.goalC); };
+    long best = -1, bestAway = away(grid.startR, grid.startC);
+    bool unitThere = false;
+    for (long r = grid.goalR - reach; r <= grid.goalR + reach; ++r)
+        for (long c = grid.goalC - reach; c <= grid.goalC + reach; ++c) {
+            if (r < 0 || c < 0 || r >= grid.height || c >= grid.width)
+                continue;
+            const long index = r * grid.maxWidth + c;
+            unitThere = unitThere || (grid.map[index].flags & unitFlag);
+            if ((grid.map[index].flags & reachedFlag) && away(r, c) < bestAway) {
+                best = index;
+                bestAway = away(r, c);
+            }
+        }
+    return unitThere ? best : -1;
+}
+
 } // namespace mc2::path_work
