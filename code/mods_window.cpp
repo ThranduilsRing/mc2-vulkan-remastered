@@ -39,6 +39,7 @@ struct Row {
     // The quick check of the chosen folder (import_game.py --check): IMPORT waits for its DONE line.
     mc2::platform::ChildProcess checker;
     bool checking = false, checkOk = false;
+    int paint = 0;   // MechWarrior 5 row: 0 = camouflage (default), 1 = the chassis' own colours
     std::string checkedFolder, checkLine;
 };
 std::vector<Row> state(im::games().size());
@@ -81,7 +82,7 @@ void start(size_t i, bool find) {
     auto& child = find ? r.finder : r.child;
     auto python = mc2::platform::PythonWords({}, mc2::platform::PythonCommand());
     python.insert(python.end(), {"-u", "-X", "utf8"});   // -u: each progress line reaches the log at once; utf8: folder names are not the ANSI page
-    child = mc2::platform::SpawnBackground(im::command(python, "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
+    child = mc2::platform::SpawnBackground(im::command(python, "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find, r.paint == 1 ? "mw5" : ""), log.c_str(), true, true);
     if (child.process) { (find ? r.finding : r.running) = true; r.nextRead = 0; if (!find) r.startedAt = ImGui::GetTime(); }
     else if (!find) r.last = "Could not start the importer. An import may already be running in another game window; if not, run it by hand: see modkit\\tools\\README-CONVERT.md";
 }
@@ -231,6 +232,11 @@ void draw(float uiScale) {
             if (mcui::menuButton("IMPORT")) { r.percent = 0; r.last.clear(); start(i, false); }
             ImGui::EndDisabled();
             ImGui::EndDisabled();
+            if (std::string_view(g.key) == "mw5") {
+                ImGui::RadioButton("Camo", &r.paint, 0);
+                ImGui::SameLine();
+                ImGui::RadioButton("MW5 colours", &r.paint, 1);
+            }
             if (r.checking) ImGui::TextUnformatted("Checking the folders...");
             else if (!r.checkLine.empty()) ImGui::TextWrapped("%s", r.checkLine.c_str());
         } else {

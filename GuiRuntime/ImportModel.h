@@ -17,18 +17,20 @@ inline const std::vector<Game>& games() {
         {"mc1", "MechCommander 1 (Gold)", "mc1_campaign", true},
         {"mw4", "MechWarrior 4: Mercenaries", "mw4_campaign,mw4_mechs,mw4_objects,mw4_vehicles", true},
         {"bt2018", "BattleTech (2018)", "bt2018_mechs", true},
-        {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", false}};
+        {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", true}};
     return g;
 }
 // The command: python (one or more words), the front, the game key, the two folders. `find` lists installs instead.
-// Every folder is one argument, so spaces and non-ASCII letters reach the importer unchanged.
+// Every folder is one argument, so spaces and non-ASCII letters reach the importer unchanged. paint: "mw5" asks a MechWarrior 5
+// import for each chassis' own colours; empty = the camouflage default, nothing is passed.
 inline std::vector<std::string> command(const std::vector<std::string>& python, const std::string& front, std::string_view key,
-                                        const std::string& from, const std::string& install, bool find) {
+                                        const std::string& from, const std::string& install, bool find, std::string_view paint = {}) {
     auto args = python;
     args.push_back(front);
     args.emplace_back(key);
     if (find) args.emplace_back("--find");
     else { args.emplace_back("--from"); args.push_back(from); args.emplace_back("--install"); args.push_back(install); }
+    if (!find && key == "mw5" && paint == "mw5") { args.emplace_back("--paint"); args.emplace_back(paint); }
     return args;
 }
 // A folder chosen in the window is checked again, also the same path as before (the player may have repaired it since).
