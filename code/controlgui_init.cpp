@@ -24,7 +24,8 @@ namespace {
 // when a count is missing, and don't turn a bad count into thousands of seeks.
 long layoutCount(FitIniFile& file, const char* key, long required = 0) {
     long count = 0;
-    if (!mc2::limits::layoutCountValid(file.readIdLong(key, count) == NO_ERR, count, required)) {
+    const bool readOk = file.readIdLong(key, count) == NO_ERR;
+    if (!mc2::limits::layoutCountValid(readOk, count, required)) {
         mc2::fmt::print_err("[LAYOUT_COUNT] invalid {} in {}, using {}\n", key, mc2::fmt::safe(file.getFilename()), required);
         return required;
     }
