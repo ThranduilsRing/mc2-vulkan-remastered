@@ -14,14 +14,21 @@ public record Clip(int frames, float fps, Track[] tracks);
 public static class Native
 {
     // Maps each mesh bone to its index in the (possibly larger) clip skeleton by name; parents must agree.
-    public static int[] BindBones((string name, int parent)[] mesh, (string name, int parent)[] skeleton)
+    // A bone named in `optional` may be missing from the clip skeleton (index -1: no track, it stays at rest), but only a leaf.
+    public static int[] BindBones((string name, int parent)[] mesh, (string name, int parent)[] skeleton, string[]? optional = null)
     {
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < skeleton.Length; i++) index[skeleton[i].name] = i;
         var map = new int[mesh.Length];
         for (int i = 0; i < mesh.Length; i++)
         {
-            if (!index.TryGetValue(mesh[i].name, out map[i])) throw new InvalidDataException($"Mesh bone {mesh[i].name} missing from clip skeleton");
+            if (!index.TryGetValue(mesh[i].name, out map[i]))
+            {
+                if (optional == null || !optional.Contains(mesh[i].name, StringComparer.OrdinalIgnoreCase) || mesh.Any(b => b.parent == i))
+                    throw new InvalidDataException($"Mesh bone {mesh[i].name} missing from clip skeleton");
+                map[i] = -1;
+                continue;
+            }
             string? want = mesh[i].parent < 0 ? null : mesh[mesh[i].parent].name;
             int p = skeleton[map[i]].parent;
             if (want != (p < 0 ? null : skeleton[p].name)) throw new InvalidDataException($"Bone parent differs: {mesh[i].name}");
@@ -129,6 +136,10 @@ public static class Native
         var mesh = new[] { ("root", -1), ("a", 0) };
         var wide = new[] { ("root", -1), ("virtual", 0), ("a", 0), ("b", 2) };
         if (!BindBones(mesh, wide).SequenceEqual([0, 2])) throw new Exception("bone remap by name");
+        var headless = new[] { ("root", -1), ("a", 0), ("COCKPIT", 1) };
+        if (!BindBones(headless, wide, ["COCKPIT"]).SequenceEqual([0, 2, -1])) throw new Exception("optional leaf bone missing from clips");
+        try { BindBones(headless, wide); throw new Exception("missing bone accepted without the optional list"); } catch (InvalidDataException) { }
+        try { BindBones([("root", -1), ("COCKPIT", 0), ("a", 1)], wide, ["COCKPIT"]); throw new Exception("optional bone with a child accepted"); } catch (InvalidDataException) { }
         foreach (var bad in new[] { new[] { ("root", -1), ("a", 1) }, new[] { ("root", -1), ("b", 0) } })
             try { BindBones(bad, wide); throw new Exception("bad bone binding accepted"); } catch (InvalidDataException) { }
         if (HasScale([-1, 0, 4, 2], 2, 0) || !HasScale([-1, 0, 4, 2], 2, 1) || HasScale([-1, 0], 2, 1) || HasScale(null, 2, 0) || HasScale([4, 2], 2, -1))
