@@ -425,20 +425,20 @@ TEST_CASE("mission runner: the cases of its review") {
         Mover::triggerAreaMgr = areas.get();
         for (int i = 1; i < 5; ++i) areas->triggerAreas[i].type = static_cast<char>(TRIGGER_AREA_MOVER);   // so the next add gives handle 5
         const auto step = [&] { trace += captureStderr([] { techscript::missionRunnerStep(); }); };
-        REQUIRE(areas->add(0, 0, 1, 1, TRIGGER_AREA_MOVER, 0) == 5);
+        REQUIRE(areas->add(0, 0, 1, 1, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
         areas->markHit(5);
         step();
         CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);
         // A mover was in the area during the update; the script then removes it and makes an empty one with the same handle.
         areas->markHit(5);
         areas->remove(5);
-        REQUIRE(areas->add(10, 10, 11, 11, TRIGGER_AREA_MOVER, 0) == 5);
+        REQUIRE(areas->add(10, 10, 11, 11, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
         step();
         CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);   // nobody is in the new area
         // A unit that was in the old area all along and now stands in the new one is an entry into it.
         areas->markHit(5);
         areas->remove(5);
-        REQUIRE(areas->add(20, 20, 21, 21, TRIGGER_AREA_MOVER, 0) == 5);
+        REQUIRE(areas->add(20, 20, 21, 21, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
         areas->markHit(5);
         step();
         CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 2);
