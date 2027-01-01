@@ -140,7 +140,11 @@ fi
 LANE_DIR=""
 if [ -n "$PRIOR_ZIPS" ]; then
     # The release lane is the previous release unpacked with this build laid over it; every later step packages it as a normal DEPLOY.
+    # Before the first byte: the unpacked lane takes 8 GB or more. Exit 1 of the check is a warning, 2 and 3 are a stop (disk_guard below).
+    rc=0; py -3 "$REPO/scripts/check-disk-space.py" --path "${TMPDIR:-/tmp}" --need-gb 12 --label "previous release unpacked (mktemp -d)" || rc=$?
+    [ "$rc" -le 1 ] || { echo "[build_release] ABORT: no room to unpack the previous release; nothing was written."; exit 1; }
     LANE_DIR="$(mktemp -d)"
+    trap 'rm -rf "$LANE_DIR"' EXIT   # replaced by the wider trap once the staging tree exists
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
         --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         --tree-pack "$MC2_RELEASE_TREE_PACK"
