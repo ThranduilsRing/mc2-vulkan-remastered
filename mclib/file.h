@@ -139,6 +139,9 @@ inline constexpr int FILE_ALREADY_OPEN = errorCode(0xBADF0015); //sebi
 //---------------------------------------------------------------------------
 //									File
 //---------------------------------------------------------------------------
+// A File reads from one of three places: a RAM image, a member of an archive, or a loose file on disk (a child is a window into its parent).
+// Every read function has one body per place: a fix in one needs the same look at the other two, and tests/unit/test_broken_mod_files.cpp
+// runs one script over all three. seekPacket, seekBlock and read report failure ONLY by their return value; on failure the old position stays selected.
 class File
 {
 	// Data Members
