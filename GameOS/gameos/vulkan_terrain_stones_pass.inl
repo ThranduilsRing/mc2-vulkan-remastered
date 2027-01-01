@@ -28,7 +28,7 @@ struct PackRead {
 namespace {
 std::mutex g_packMutex;
 std::shared_ptr<PackRead> g_packRead;
-bool g_packStarted = false, g_packTaken = false;
+bool g_packStarted = false;
 }
 void startRead() {
     std::lock_guard<std::mutex> lock(g_packMutex);
@@ -48,15 +48,14 @@ void startRead() {
 }
 bool readPending() {
     std::lock_guard<std::mutex> lock(g_packMutex);
-    return g_packStarted && !g_packTaken && !g_packRead->done;
+    return g_packStarted && !g_packRead->done;
 }
-// The worker's packs, once; null when none was started or they went to an island already.
+// The worker's packs, kept for every island of the game (each copies them); null when none was started.
 std::shared_ptr<PackRead> takeRead() {
     std::shared_ptr<PackRead> job;
     {
         std::lock_guard<std::mutex> lock(g_packMutex);
-        if (!g_packStarted || g_packTaken) return nullptr;
-        g_packTaken = true;
+        if (!g_packStarted) return nullptr;
         job = g_packRead;
     }
     while (!job->done) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -246,9 +245,9 @@ void stoneLoad(TerrainIsland* s) {
         std::vector<uint32_t> atlas;
         const auto start = std::chrono::steady_clock::now();
         if (read) {
-            mc2::stones::PackData& p = read->set[size_t(k)];
+            const mc2::stones::PackData& p = read->set[size_t(k)];
             set.packed = p.ok;
-            if (p.ok) { verts = std::move(p.verts); atlas = std::move(p.atlas); set.meshes = std::move(p.meshes); set.tiny = std::move(p.tiny); set.feet = std::move(p.feet); set.feetFar = std::move(p.feetFar); }
+            if (p.ok) { verts = p.verts; atlas = p.atlas; set.meshes = p.meshes; set.tiny = p.tiny; set.feet = p.feet; set.feetFar = p.feetFar; }
             c.readMs += p.ms;
         } else {
             set.packed = mc2::stones::loadPack(mc2::stones::kSets[k].pack, verts, set.meshes, atlas)
