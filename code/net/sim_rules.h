@@ -6,7 +6,7 @@ namespace mc2::net {
 // files, whatever their version. Raise it by hand with every change that alters what the simulation computes (the table value of a
 // simulation switch counts), and add the row to cmake/CheckSimulationRules.cmake: the build refuses when the determinism pins
 // changed and the number did not. A change the pins cannot see (a mission none of them plays) is still a rules change.
-inline constexpr std::uint32_t simulationRules = 1;
+inline constexpr std::uint32_t simulationRules = 2;
 
 // Which systems calculate alike: games with different numbers never meet. One number per family until the cross-system proof
 // (equal step rows of the pinned missions on every pair, roadmap C03) lets a family take another's number; that edit is the whole

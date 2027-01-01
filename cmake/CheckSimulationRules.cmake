@@ -5,6 +5,7 @@
 cmake_minimum_required(VERSION 3.19)
 set(baselines
     "ff711c9ed8db83166e7b8185e6eea12c4e4cec393423f24e885a3b62aba9c712" # 1: the pins of origin/main e8b6b9d593
+    "ff711c9ed8db83166e7b8185e6eea12c4e4cec393423f24e885a3b62aba9c712" # 2: same pins; out-of-range whole numbers and NaN fold changed
 )
 list(LENGTH baselines latest)
 list(GET baselines -1 expected)

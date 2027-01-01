@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
@@ -120,6 +121,7 @@ inline uint64_t fnvI32(uint64_t h, int32_t v) {
 // -- which no renderer can display -- never reports as strict divergence.
 inline uint64_t fnvF32Bits(uint64_t h, float f) {
     if (f == 0.0f) f = 0.0f;  // collapse -0.0 -> +0.0
+    if (f != f) f = std::bit_cast<float>(uint32_t{0x7FC00000u});  // 0/0 has the sign set on x64, clear on arm64
     uint32_t bits = 0;
     std::memcpy(&bits, &f, sizeof(bits));
     return fnvI32(h, static_cast<int32_t>(bits));
@@ -159,6 +161,8 @@ inline int compareQuantized(std::span<const float> qa, std::span<const float> qb
         float fa = qa[i], fb = qb[i];
         if (fa == 0.0f) fa = 0.0f;
         if (fb == 0.0f) fb = 0.0f;
+        if (fa != fa) fa = std::bit_cast<float>(uint32_t{0x7FC00000u});
+        if (fb != fb) fb = std::bit_cast<float>(uint32_t{0x7FC00000u});
         std::memcpy(&ba, &fa, sizeof(ba));
         std::memcpy(&bb, &fb, sizeof(bb));
         if (ba != bb) return ba < bb ? -1 : 1;

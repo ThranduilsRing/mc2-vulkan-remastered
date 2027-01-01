@@ -272,9 +272,9 @@ void execStdRound (void) {
 	float val = ABLi_popReal();
 
 	if (val > 0.0)
-		ABLi_pushInteger(static_cast<int>((val + 0.5)));
+		ABLi_pushInteger(mc2::sim::math::truncI32(val + 0.5));
 	else
-		ABLi_pushInteger(static_cast<int>((val - 0.5)));
+		ABLi_pushInteger(mc2::sim::math::truncI32(val - 0.5));
 }
 
 //***************************************************************************
@@ -294,7 +294,7 @@ void execStdSqrt (void) {
 void execStdTrunc (void) {
 
 	float val = ABLi_popReal();
-	ABLi_pushInteger(static_cast<int>(val));
+	ABLi_pushInteger(mc2::sim::math::truncI32(val));
 }
 
 //***************************************************************************

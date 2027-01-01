@@ -9,6 +9,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <limits>
 TEST_CASE("PI rounds to the float nearest to pi, whichever header defined it") {
     CHECK(std::bit_cast<std::uint32_t>(static_cast<float>(PI)) == 0x40490fdbu);
 }
@@ -136,4 +137,37 @@ TEST_CASE("sim fp state: the step entry restores round-to-nearest and gradual un
 #endif
     volatile float one = 1.0f, three = 3.0f;
     CHECK(std::bit_cast<std::uint32_t>(one / three) == 0x3eaaaaabu);   // nearest, not 0x3eaaaaaa
+}
+TEST_CASE("truncI32 gives one answer on every processor") {
+    namespace sm = mc2::sim::math;
+    constexpr std::int32_t lo = INT32_MIN;
+    const volatile float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    const volatile float big = 3e9f, p31 = 2147483648.0f, top = 2147483520.0f, m31 = -2147483648.0f, f99 = 0.99f;
+    CHECK(sm::truncI32(nan) == lo);
+    CHECK(sm::truncI32(inf) == lo);
+    CHECK(sm::truncI32(-inf) == lo);
+    CHECK(sm::truncI32(big) == lo);
+    CHECK(sm::truncI32(-big) == lo);
+    CHECK(sm::truncI32(p31) == lo);
+    CHECK(sm::truncI32(top) == 2147483520);
+    CHECK(sm::truncI32(m31) == lo);
+    CHECK(sm::truncI32(f99) == 0);
+    CHECK(sm::truncI32(-f99) == 0);
+    const volatile double dnan = std::numeric_limits<double>::quiet_NaN(), dbig = 3e9, dp31 = 2147483648.0;
+    const volatile double dtop = 2147483647.99, dlow = -2147483648.99, dbelow = -2147483649.0;
+    CHECK(sm::truncI32(dnan) == lo);
+    CHECK(sm::truncI32(dbig) == lo);
+    CHECK(sm::truncI32(-dbig) == lo);
+    CHECK(sm::truncI32(dp31) == lo);
+    CHECK(sm::truncI32(dtop) == INT32_MAX);
+    CHECK(sm::truncI32(dlow) == lo);
+    CHECK(sm::truncI32(dbelow) == lo);
+    for (int i = -500; i < 500; ++i) {
+        const volatile float v = static_cast<float>(i) * 1234.567f;
+        CHECK(sm::truncI32(v) == static_cast<std::int32_t>(static_cast<float>(i) * 1234.567f));
+    }
+}
+TEST_CASE("float2long of an out-of-range value is INT32_MIN") {
+    const volatile float big = 3e9f;
+    CHECK(float2long(big) == INT32_MIN);
 }

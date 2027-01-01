@@ -19,6 +19,8 @@
 #include <string>
 #include <cmath>
 #include <cstring>
+#include <bit>
+#include <span>
 
 using namespace mc2_sim_identity;
 
@@ -171,6 +173,18 @@ TEST_CASE("sim_identity: a NaN position is stable and distinguishable") {
     MoverRecord good = mk(1, 0.0f, 0.0f, 0.0f);
     CHECK(world({bad1}, DIGEST_GRADED) == world({bad2}, DIGEST_GRADED));
     CHECK(world({bad1}, DIGEST_GRADED) != world({good}, DIGEST_GRADED));
+}
+
+TEST_CASE("sim_identity: strict digest folds every NaN as one value") {
+    const float quiet = std::bit_cast<float>(uint32_t{0x7FC00000u});
+    const float signedNaN = std::bit_cast<float>(uint32_t{0xFFC00000u});
+    const float payload = std::bit_cast<float>(uint32_t{0x7FC01234u});
+    const uint64_t ref = world({mk(1, quiet, 0.0f, 0.0f)}, DIGEST_STRICT);
+    CHECK(world({mk(1, signedNaN, 0.0f, 0.0f)}, DIGEST_STRICT) == ref);
+    CHECK(world({mk(1, payload, 0.0f, 0.0f)}, DIGEST_STRICT) == ref);
+    CHECK(ref != world({mk(1, 0.0f, 0.0f, 0.0f)}, DIGEST_STRICT));
+    CHECK(world({mk(1, 0.0f, 0.0f, 0.0f)}, DIGEST_STRICT) == world({mk(1, -0.0f, 0.0f, 0.0f)}, DIGEST_STRICT));
+    CHECK(compareQuantized(std::span<const float>(&quiet, 1), std::span<const float>(&signedNaN, 1), std::span<const float>(&kPosQuantum, 1)) == 0);
 }
 
 TEST_CASE("sim_identity: digest kinds do not collide with each other") {
