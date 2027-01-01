@@ -81,3 +81,37 @@ TEST_CASE("gate in the way: only a foreign undestroyed gate on a path that needs
     CHECK_FALSE(gateNoticeDue(29.9f, 10.0f, 20.0f));
     CHECK(gateNoticeDue(30.0f, 10.0f, 20.0f));
 }
+
+TEST_CASE("gate fallback preserves movement intent") {
+    const float keep = 384.0f;
+    CHECK(gateStopPlan(0, true, false, 1000.0f, keep).redirect);        // a move, slow or fast: only the point changes (the order keeps its mode)
+    CHECK(gateStopPlan(0, false, true, 1000.0f, keep).redirect);        // an attack that pursues
+    CHECK_FALSE(gateStopPlan(0, false, false, 1000.0f, keep).redirect); // hold-position attack stays as given
+    CHECK(gateStopPlan(0, false, false, 1000.0f, keep).notice);
+    CHECK_FALSE(gateStopPlan(-1, true, true, 1000.0f, keep).redirect);  // no blocking gate: nothing changes
+    CHECK_FALSE(gateStopPlan(-1, true, true, 1000.0f, keep).notice);
+}
+
+TEST_CASE("gate notice does not require an approach move") {
+    const float keep = 384.0f;
+    for (const float d : {100.0f, 384.0f}) {
+        const GateStop plan = gateStopPlan(2, true, true, d, keep);
+        CHECK(plan.notice);
+        CHECK_FALSE(plan.redirect);
+    }
+    CHECK(gateStopPlan(2, true, true, 384.5f, keep).redirect);
+    GateNoticeHistory history;       // a group next to the gate: one line, and another after the cooldown while still near
+    CHECK(history.due(7, 100.0f, 20.0f));
+    CHECK_FALSE(history.due(7, 100.0f, 20.0f));
+    CHECK(history.due(7, 120.0f, 20.0f));
+}
+
+TEST_CASE("gate notice resets across mission and clock changes") {
+    GateNoticeHistory history;
+    CHECK(history.due(7, 500.0f, 20.0f));
+    CHECK_FALSE(history.due(7, 519.0f, 20.0f));   // same mission, within 20 s
+    CHECK(history.due(7, 520.0f, 20.0f));         // at 20 s
+    CHECK(history.due(7, 30.0f, 20.0f));          // restart / earlier save / next mission reusing ID 7: time ran backwards
+    CHECK_FALSE(history.due(7, 40.0f, 20.0f));
+    CHECK(history.due(8, 40.0f, 20.0f));          // another gate is its own line
+}
