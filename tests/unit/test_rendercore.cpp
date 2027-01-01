@@ -484,10 +484,19 @@ TEST_CASE("RenderPassContract: non-applyPipeline lanes stay unregistered") {
 // test_render_contract_3, which links render_contract.cpp.)
 // ---------------------------------------------------------------------------
 
-TEST_CASE("RenderPassContract: enum/table/order counts are all 11") {
-    CHECK(kRenderPassIdCount == 11u);
-    CHECK(kRenderPassContractCount == 11);
-    CHECK(kFramePassOrderCount == 11);
+TEST_CASE("RenderPassContract: the enum, the table and the order have the same length and every id occurs exactly once in each") {
+    CHECK(kRenderPassContractCount == static_cast<int>(kRenderPassIdCount));
+    CHECK(kFramePassOrderCount == static_cast<int>(kRenderPassIdCount));
+    for (uint32_t id = 1; id <= kRenderPassIdCount; ++id) {
+        INFO("pass id " << id);
+        int inTable = 0, inOrder = 0;
+        for (int i = 0; i < kRenderPassContractCount; ++i)
+            inTable += static_cast<uint32_t>(kRenderPassContracts[i].id) == id;
+        for (int i = 0; i < kFramePassOrderCount; ++i)
+            inOrder += static_cast<uint32_t>(kFramePassOrder[i]) == id;
+        CHECK(inTable == 1);
+        CHECK(inOrder == 1);
+    }
 }
 
 TEST_CASE("RenderPassContract: 6 new lanes resolve to contract rows with current registration") {
