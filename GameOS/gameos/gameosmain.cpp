@@ -155,7 +155,8 @@ static void begin_exit_timer()
     graphics::g_exitDisarmed.store(true, std::memory_order_release);
     const Uint64 startMs = SDL_GetTicks();
     std::thread([startMs] {
-        for (Uint64 waited = 0; !mc2::hung::ExitTimer::due(waited); waited = SDL_GetTicks() - startMs)
+        // Elapsed time is read from the loop-exit stamp before the first sleep too: a late thread start must not add a full wait.
+        for (Uint64 waited = SDL_GetTicks() - startMs; !mc2::hung::ExitTimer::due(waited); waited = SDL_GetTicks() - startMs)
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::ExitTimer::kMs - waited));
         crashbundle_hang_dump("program exit made no progress for 60 s");
     }).detach();
