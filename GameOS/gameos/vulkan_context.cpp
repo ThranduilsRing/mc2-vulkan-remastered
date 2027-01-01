@@ -122,6 +122,19 @@ void ctxlog(const char* fmt, ...) {
     std::fflush(stderr);
 }
 
+// One line per device-memory block the allocator makes or frees (vkAllocateMemory costs up to ~90 ms): a block made after the first mission picture is a hitch candidate.
+std::atomic<uint32_t> g_blocksMade{0};
+void VKAPI_PTR onBlockMade(VmaAllocator, uint32_t memoryType, VkDeviceMemory, VkDeviceSize size, void*) {
+    const uint32_t n = g_blocksMade.fetch_add(1, std::memory_order_relaxed) + 1;
+    std::fprintf(stderr, "[VK_BLOCK v1] made n=%u memtype=%u size_mb=%llu t_ms=%lld\n", n, memoryType, static_cast<unsigned long long>(size >> 20),
+                 static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
+    std::fflush(stderr);
+}
+void VKAPI_PTR onBlockFreed(VmaAllocator, uint32_t memoryType, VkDeviceMemory, VkDeviceSize size, void*) {
+    std::fprintf(stderr, "[VK_BLOCK v1] freed memtype=%u size_mb=%llu\n", memoryType, static_cast<unsigned long long>(size >> 20));
+    std::fflush(stderr);
+}
+
 // The `[VK_PROFILE v1]` line goes to stderr beside the other [VK_ENGINE_CONTEXT] lines; the smoke parser grades a refused verdict red.
 void profileLog(std::string_view line) {
     std::fprintf(stderr, "%.*s\n", static_cast<int>(line.size()), line.data());
@@ -1144,6 +1157,8 @@ bool VulkanContext::init(bool wantPresent) {
         aci.device = device_;
         aci.instance = instance_;
         aci.preferredLargeHeapBlockSize = 64ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
+        VmaDeviceMemoryCallbacks blockCbs{onBlockMade, onBlockFreed, nullptr};
+        aci.pDeviceMemoryCallbacks = &blockCbs;
         aci.vulkanApiVersion = caps.usableApi();   // never above what the device or the instance was created for
         if (route("memory_budget") == profile::Route::Ext) aci.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
         if (featureEnabled("bufferDeviceAddress")) aci.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
@@ -1915,6 +1930,13 @@ void VulkanContext::reserveSpareHostBlock() {
         const VmaBudget& heap = budgets[memProps.memoryTypes[type].heapIndex];
         if (heap.budget < heap.usage || heap.budget - heap.usage < kHeapRoom) continue;
         if (spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin")) pinnedType = type;   // no room to spare: nothing is reserved
+    }
+    {
+        VmaTotalStatistics st{};
+        vmaCalculateStatistics(allocator_, &st);
+        std::fprintf(stderr, "[VK_MEM v1] at=mission_start alloc_mb=%llu blocks_mb=%llu blocks=%u\n", static_cast<unsigned long long>(st.total.statistics.allocationBytes >> 20),
+                     static_cast<unsigned long long>(st.total.statistics.blockBytes >> 20), st.total.statistics.blockCount);
+        std::fflush(stderr);
     }
 }
 
