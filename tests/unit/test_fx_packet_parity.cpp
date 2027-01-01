@@ -223,8 +223,9 @@ TEST_CASE("final PPC vertices stay ahead of the muzzle, and the bolt never vanis
                 }
                 CHECK(back >= -1e-3f);
                 CHECK(front == doctest::Approx(std::max(flown, 0.15f * len) + 0.15f * len));
-                for (int s = 0; s < 3; ++s) CHECK(core.uv[2 * s][0] < core.uv[2 * s + 2][0]);   // the sections never fold over
-                if (flown >= 2.2f * len) CHECK(core.uv[6][0] == doctest::Approx(2.15f * len));   // in flight: as before
+                constexpr unsigned kTail = mc2::ppc_arcs::kCoreSections - 1;
+                for (unsigned s = 0; s < kTail; ++s) CHECK(core.uv[2 * s][0] < core.uv[2 * s + 2][0]);   // the sections never fold over
+                if (flown >= 2.2f * len) CHECK(core.uv[2 * kTail][0] == doctest::Approx(2.15f * len));   // in flight: as before
             }
     mc2::ppc_arcs::buildBolt(core, arcs, &gun.x, &gun.x, &gun.x, &rgb.x);
     CHECK(core.numVerts + arcs.numVerts == 0);   // no axis
