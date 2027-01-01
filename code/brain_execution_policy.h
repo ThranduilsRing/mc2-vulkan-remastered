@@ -13,7 +13,9 @@
 //             (OPORD / archetype), a <m>_specials.fit TechScript, or a <m>_ai.fit mode table. TechBrain
 //             overrides ABL for the units it describes; every other unit keeps its ABL brain.
 //
-// MC2_BRAIN_POLICY=legacy forces Legacy (kill-switch); =techbrain forces TechBrain (test fixtures);
+// A mod turns TechScript on for its own missions with one line in its mod.json, "capabilities": ["techscript"]: the mission file or a
+// brain sidecar owned by such a mod selects TechBrain on every AI rule (Stock included). Nothing changes for a mod without the line.
+// MC2_BRAIN_POLICY=legacy forces Legacy (kill-switch, above the capability); =techbrain forces TechBrain (test fixtures);
 // unset or "auto" uses the saved AI rule: Stock keeps the original ABL untouched; Magic Enhanced uses Magic's ABL library 1.45 (and
 // authored TechBrain data where a mission has it); TechBrain (ai >= 2) runs the TechBrain layer in every mission.
 #include <cstdint>

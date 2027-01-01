@@ -35,11 +35,22 @@ Your TechScript/specials approach is now a first-class engine path, not a mod ha
 
 ## How to enable
 
-This runtime is off by default. To turn it on, set this gate chain (each requires the previous one):
+One line in your mod's `mod.json` turns TechScript on for that mod's missions, whatever AI rule the player chose:
 
-1. `MC2_BRAIN_RUNTIME=1` — master gate for the declarative-brain runtime (`code/warrior.cpp`).
-2. `MC2_BRAIN_RUNTIME_APPLY=1` — lets resolved intents actually apply (requires `MC2_BRAIN_RUNTIME=1`).
-3. `MC2_BRAIN_DISPATCH=1` — TechScript special-dispatch master gate (`code/mission.cpp`, `code/brain_special_dispatch.cpp`; requires the two gates above).
+```json
+"capabilities": ["techscript"]
+```
+
+The line counts for a mission whose `.fit`, `<mission>_ai.fit` or `<mission>_specials.fit` comes from that mod. Stock missions and
+mods without the line are not touched. Without a mod, for a quick test, start the game with `MC2_BRAIN_POLICY=techbrain`;
+`MC2_BRAIN_POLICY=legacy` switches every TechScript off again and wins over the line. The log names the decision once per
+mission: `[BRAIN_POLICY] mission=<m> policy=techbrain reason=mod-capability-techscript`.
+
+A unit runs the specials body only in Enhanced mode: an inline `Brain { PrimaryOPORD { type = Guard } }` block under its
+`[WarriorN]` in the mission file (any order type the engine knows), or `[Brain]` with `st unitRef = "WarriorN"` and `l mode = 2`
+in `<mission>_ai.fit` (one block today). Every other unit keeps its ABL brain.
+
+The earlier switches `MC2_BRAIN_RUNTIME`, `MC2_BRAIN_RUNTIME_APPLY` and `MC2_BRAIN_DISPATCH` are retired and do nothing.
 
 File naming: per-mission brain/specials data lives at `data/missions/<mission>_ai.fit` (per-unit brain settings) and `data/missions/<mission>_specials.fit` (your TechScript specials).
 

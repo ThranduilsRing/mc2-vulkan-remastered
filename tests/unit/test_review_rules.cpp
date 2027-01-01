@@ -15,6 +15,8 @@ std::uint32_t g_generation = 1;
 const char* name(Policy p) { return p == Policy::Legacy ? "legacy" : "techbrain"; }
 static bool missionFitHasBrainBlock(std::string_view) { return false; }
 static bool overlayBrainFile(std::string_view) { return false; }
+static bool s_modTechScript = false;
+static bool modDeclaresTechScript(std::string_view, std::string_view) { return s_modTechScript; }
 bool profileInstalled(std::string_view) { return true; }
 #include "review_decide.inc"
 }
@@ -62,6 +64,25 @@ TEST_CASE("ReviewRules/save load refreshes policy in both directions before BRN1
         CHECK(mc2::rules::current().ai == ai);
     }
     LogisticsData::instance = nullptr;
+    mc2::rules::publish(oldRules);
+    mc2::brainpolicy::g_policy = oldPolicy;
+}
+
+TEST_CASE("ReviewRules/a mod's techscript capability selects TechBrain on every AI rule, below the legacy switch") {
+    const auto oldRules = mc2::rules::current();
+    const auto oldPolicy = mc2::brainpolicy::current();
+    auto rules = oldRules;
+    for (const long ai : {0L, 1L, 2L}) for (const bool capability : {false, true}) {
+        rules.ai = ai;
+        mc2::rules::publish(rules);
+        mc2::brainpolicy::s_modTechScript = capability;
+        for (const bool legacy : {false, true}) {
+            mc2::gate::ScopedOverride<"MC2_BRAIN_POLICY"> policy(legacy ? "legacy" : "auto");
+            mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
+            CHECK(mc2::brainpolicy::techBrain() == (!legacy && (capability || ai >= 2)));
+        }
+    }
+    mc2::brainpolicy::s_modTechScript = false;
     mc2::rules::publish(oldRules);
     mc2::brainpolicy::g_policy = oldPolicy;
 }
