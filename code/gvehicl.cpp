@@ -789,7 +789,7 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 	else
 	{
 		cLoadString( descID, name, MAXLEN_MOVER_NAME );
-		if (!name[0] && PlayerFrontEnd::activeModId() == "mw4_campaign" &&
+		if (!name[0] && (PlayerFrontEnd::activeModId() == "mw4_campaign" || PlayerFrontEnd::activeModId() == "mc1_campaign") &&
 		    vehicleFile->readIdString("Name", name, MAXLEN_MOVER_NAME - 1) == NO_ERR)
 			displayDescID = mc2::names::displaySlot(descID, name);
 		char buffer[256];
