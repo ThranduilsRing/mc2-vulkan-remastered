@@ -21,7 +21,8 @@ std::string singleLine(std::string_view text) {
 }
 }
 
-void error(Kind kind, std::string_view path, std::string_view message) {
+void error(Kind kind, FileName file, std::string_view message) {
+    const std::string_view path = file.view();
     const auto index = static_cast<std::size_t>(kind);
     if (index >= names.size()) return;
     std::lock_guard lock(mutex);

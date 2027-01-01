@@ -15,7 +15,7 @@ namespace mc2::content {
 // value outside [low, high] -> the nearest end of the range, and one content error. high is the largest value ALLOWED
 // (for a table of N entries pass N as the count limit, or N - 1 as the index limit).
 template <class T>
-[[nodiscard]] T limit(T value, std::type_identity_t<T> low, std::type_identity_t<T> high, Kind kind, std::string_view file, std::string_view key)
+[[nodiscard]] T limit(T value, std::type_identity_t<T> low, std::type_identity_t<T> high, Kind kind, FileName file, std::string_view key)
 {
 	if (value >= low && value <= high)
 		return value;
