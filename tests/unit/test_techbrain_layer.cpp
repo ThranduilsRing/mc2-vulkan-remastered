@@ -359,3 +359,23 @@ TEST_CASE("techbrain: a powered-down unit is left to its mission script") {
     CHECK(thinksWhile(true));
     CHECK_FALSE(thinksWhile(false));
 }
+
+TEST_CASE("techbrain: lance_brain decides for the player's side in single player only") {
+    CHECK(layerDecidesFor(false, false, false));   // an enemy unit: as before
+    CHECK(layerDecidesFor(false, false, true));
+    CHECK_FALSE(layerDecidesFor(true, false, false));   // a player unit without the command: the layer returns
+    CHECK(layerDecidesFor(true, true, false));          // with it: decides
+    CHECK_FALSE(layerDecidesFor(true, true, true));     // multiplayer: never
+    CHECK_FALSE(laneBrainOn);                           // off unless the test command sets it
+    // A player or commander order stays in force; a standing unit or the layer's own attack is free.
+    CHECK(lanceUnitFree(true, false));
+    CHECK(lanceUnitFree(false, true));
+    CHECK_FALSE(lanceUnitFree(false, false));
+}
+
+TEST_CASE("techbrain: a contact outside the player's sight is never a candidate") {
+    // The lance filter passes canTuneAttack(true, ownContact, recentAttacker): unseen and not attacking means dropped.
+    CHECK_FALSE(canTuneAttack(true, false, false));
+    CHECK(canTuneAttack(true, true, false));
+    CHECK(canTuneAttack(true, false, true));
+}

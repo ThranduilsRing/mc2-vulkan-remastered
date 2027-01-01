@@ -13,6 +13,7 @@
 #include "Gates/render_options.h"
 #include "Gates/preferences_values.h"
 #include "mc2fmt.h"
+#include "techbrain_layer.h"
 #include "../RenderCore/TextureService.h"
 #include "../RenderCore/EngineView.h"
 #include "../GameOS/gameos/battle_bench.h"
@@ -729,6 +730,12 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		float value = 0;
 		result = mc2::gate::get<"MC2_TEST_SPAWN">() && sscanf(line.c_str() + 9, "%63s %f", key, &value) == 2 &&
 			visualTuning_setLive(key, value) ? "ok" : "blocked";
+		return true;
+	}
+	if (line.rfind("lance_brain ", 0) == 0) {   // lance_brain on|off: the TechBrain layer also decides for the player's own units (single player)
+		const std::string arg = line.substr(12);
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (arg != "on" && arg != "off")) result = "blocked";
+		else { mc2::techbrain::laneBrainOn = arg == "on"; result = "ok"; }
 		return true;
 	}
 	if (line == "bench_attack") {

@@ -56,6 +56,12 @@ constexpr const LevelParams& params(int level) { return kLevels[std::clamp(level
 // given while it was still powered down set that target first, so the power-up never ran and the unit stood inactive.
 constexpr bool thinksWhile(bool poweredUp) { return poweredUp; }
 
+// Test command lance_brain (MC2_TEST_SPAWN): the layer also decides for the player's own side, in single player only. Never saved.
+inline bool laneBrainOn = false;
+constexpr bool layerDecidesFor(bool homeTeam, bool laneBrain, bool multiplayer) { return !homeTeam || (laneBrain && !multiplayer); }
+// A lance unit is the layer's while it stands (no order) or follows the layer's own attack order; a player or commander order stays in force.
+constexpr bool lanceUnitFree(bool noOrder, bool ownAttack) { return noOrder || ownAttack; }
+
 constexpr bool canTuneAttack(bool authoredPursuit, bool ownContact, bool recentAttacker) {
 	return authoredPursuit && (ownContact || recentAttacker);
 }

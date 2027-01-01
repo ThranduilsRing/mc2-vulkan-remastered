@@ -11,6 +11,7 @@
 #include "contact.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
+#include "multplyr.h"
 #include "save_archive.h"
 #include "save_brain_section.h"
 #include "tactic_table.h"
@@ -54,7 +55,9 @@ void MechWarrior::techBrainThink() {
 	const int level = tb::levelFromAi(mc2::rules::current().ai);
 	MoverPtr me = getVehicle();
 	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || !me->getExistsAndAwake() || me->isDisabled() || me->isDestroyed()) return;
-	if (me->getTeam() == Team::home) return;   // the player's side stays under the player
+	const bool homeTeam = me->getTeam() == Team::home;
+	if (!tb::layerDecidesFor(homeTeam, tb::laneBrainOn, MPlayer != nullptr)) return;   // the player's side stays under the player
+	const bool lance = homeTeam;   // decided for by the test command lance_brain only
 	if (!tb::thinksWhile(me->getStatus() == OBJECT_STATUS_NORMAL)) return;
 	// A unit with an authored Brain{} runtime is driven by its OPORDs, not by this layer.
 	if (brainRuntime && brainRuntime->mode != BrainRuntimeMode::Legacy) return;
@@ -68,7 +71,9 @@ void MechWarrior::techBrainThink() {
 	const bool withdrawing = st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed;
 	const bool ownMoveOrder = curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF;
 	// ABL and the stock alarms release guards, patrols and scripted holds. A new order takes precedence.
-	const bool engaged = mc2::warrior_ai::techBrainEngaged(authoredPursuit, withdrawing, ownMoveOrder, curTacOrder.code == TACTICAL_ORDER_NONE);
+	const bool ownAttack = curTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT && curTacOrder.origin == ORDER_ORIGIN_SELF;
+	const bool engaged = lance ? tb::lanceUnitFree(curTacOrder.code == TACTICAL_ORDER_NONE, ownAttack) || (withdrawing && ownMoveOrder)
+		: mc2::warrior_ai::techBrainEngaged(authoredPursuit, withdrawing, ownMoveOrder, curTacOrder.code == TACTICAL_ORDER_NONE);
 	if (!me->getExistsAndAwake() || !engaged) {
 		// Another order replaced the layer's retreat and the unit has recovered: the mark must not keep the goal plan quiet.
 		if (mc2::warrior_ai::dropsWithdrawMark(withdrawing, engaged, st.morale.state == tb::MoraleState::Retreating || st.morale.state == tb::MoraleState::Routed))
@@ -124,7 +129,7 @@ void MechWarrior::techBrainThink() {
 		if (!obj || !obj->isMover()) continue;
 		MoverPtr m = static_cast<MoverPtr>(obj);
 		const auto* attacker = getAttackerInfo(obj->getWatchID());
-		if (!tb::canTuneAttack(mc2::warrior_ai::techBrainCountsContacts(authoredPursuit, withdrawing), sensor && sensor->isContact(m), attacker && now - attacker->lastTime <= 5.0f))
+		if (!tb::canTuneAttack(lance || mc2::warrior_ai::techBrainCountsContacts(authoredPursuit, withdrawing), sensor && sensor->isContact(m), attacker && now - attacker->lastTime <= 5.0f))
 			continue;
 		const float d = flatDistance(pos, obj->getPosition());
 		if (d <= 800.0f) ++enemiesNear;
