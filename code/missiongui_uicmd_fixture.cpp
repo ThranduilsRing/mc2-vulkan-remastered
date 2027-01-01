@@ -14,7 +14,7 @@
 #include "Gates/preferences_values.h"
 #include "mc2fmt.h"
 #include "techbrain_layer.h"
-#include "game_rules.h"
+#include "net/runtime.h"
 #include "brain_execution_policy.h"
 #include <algorithm>
 #include "../RenderCore/TextureService.h"
@@ -736,20 +736,12 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		return true;
 	}
 	if (line.rfind("lance_brain ", 0) == 0) {   // lance_brain on|off: the TechBrain layer also decides for the player's own units (single player)
-		// "on [level 0..3]": also puts the run on the TechBrain AI rule (headless runs cannot edit options.cfg); the rule is not saved by this.
+		// "on [level 0..3]": the layer decides for both sides at that TechBrain level for this mission only (headless runs cannot edit
+		// options.cfg). It changes no rule, policy or save; refused in every network mode.
 		const std::string arg = line.substr(12);
 		const bool on = arg == "on" || arg.rfind("on ", 0) == 0;
-		const int level = arg.size() > 3 ? std::clamp(atoi(arg.c_str() + 3), 0, 3) : -1;
-		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (!on && arg != "off")) result = "blocked";
-		else {
-			mc2::techbrain::laneBrainOn = on;
-			if (on && level >= 0 && mc2::rules::g_current.ai != 2 + level) {   // once: a repeat would clear the focus board each time
-				mc2::rules::g_current.ai = 2 + level;
-				mc2::brainpolicy::g_policy = mc2::brainpolicy::Policy::TechBrain;
-				++mc2::brainpolicy::g_generation;
-			}
-			result = "ok";
-		}
+		const int level = arg.size() > 3 ? atoi(arg.c_str() + 3) : 0;
+		result = (on || arg == "off") && mc2::techbrain::laneBrainCommand(mc2::gate::get<"MC2_TEST_SPAWN">(), MPlayer != nullptr || mc2::net::active(), on, level, mc2::brainpolicy::generation()) ? "ok" : "blocked";
 		return true;
 	}
 	if (line == "bench_attack") {

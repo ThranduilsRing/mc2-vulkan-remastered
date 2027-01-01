@@ -11,7 +11,9 @@
 #include "contact.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
+#include "comndr.h"
 #include "multplyr.h"
+#include "net/runtime.h"
 #include "save_archive.h"
 #include "save_brain_section.h"
 #include "tactic_table.h"
@@ -52,11 +54,13 @@ tb::UnitKind kindOf(MoverPtr me) {
 }  // namespace
 
 void MechWarrior::techBrainThink() {
-	const int level = tb::levelFromAi(mc2::rules::current().ai);
+	const bool laneOn = tb::laneBrainActive(mc2::brainpolicy::generation());   // test command lance_brain, this mission only
+	const int level = laneOn ? tb::laneBrain.level : tb::levelFromAi(mc2::rules::current().ai);
 	MoverPtr me = getVehicle();
-	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || !me->getExistsAndAwake() || me->isDisabled() || me->isDestroyed()) return;
+	if (level < 0 || (!laneOn && !mc2::brainpolicy::techBrain()) || !me || !me->getExistsAndAwake() || me->isDisabled() || me->isDestroyed()) return;
 	const bool homeTeam = me->getTeam() == Team::home;
-	if (!tb::layerDecidesFor(homeTeam, tb::laneBrainOn, MPlayer != nullptr)) return;   // the player's side stays under the player
+	const bool homeCommander = Commander::home && me->getCommanderId() == Commander::home->getId();
+	if (!tb::layerDecidesFor(homeTeam, homeCommander, laneOn, MPlayer != nullptr || mc2::net::active())) return;   // the player's side stays under the player
 	const bool lance = homeTeam;   // decided for by the test command lance_brain only
 	if (!tb::thinksWhile(me->getStatus() == OBJECT_STATUS_NORMAL)) return;
 	// A unit with an authored Brain{} runtime is driven by its OPORDs, not by this layer.

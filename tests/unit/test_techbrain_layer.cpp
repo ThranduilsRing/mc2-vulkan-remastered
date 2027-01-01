@@ -361,16 +361,35 @@ TEST_CASE("techbrain: a powered-down unit is left to its mission script") {
 }
 
 TEST_CASE("techbrain: lance_brain decides for the player's side in single player only") {
-    CHECK(layerDecidesFor(false, false, false));   // an enemy unit: as before
-    CHECK(layerDecidesFor(false, false, true));
-    CHECK_FALSE(layerDecidesFor(true, false, false));   // a player unit without the command: the layer returns
-    CHECK(layerDecidesFor(true, true, false));          // with it: decides
-    CHECK_FALSE(layerDecidesFor(true, true, true));     // multiplayer: never
-    CHECK_FALSE(laneBrainOn);                           // off unless the test command sets it
+    CHECK(layerDecidesFor(false, false, false, false));   // an enemy unit: as before
+    CHECK(layerDecidesFor(false, false, false, true));
+    CHECK_FALSE(layerDecidesFor(true, true, false, false));   // a player unit without the command: the layer returns
+    CHECK(layerDecidesFor(true, true, true, false));          // with it: decides
+    CHECK_FALSE(layerDecidesFor(true, true, true, true));     // any network mode: never
+    CHECK_FALSE(layerDecidesFor(true, false, true, false));   // another commander's unit on the home team: as before
+    CHECK_FALSE(layerDecidesFor(true, false, false, false));
     // A player or commander order stays in force; a standing unit or the layer's own attack is free.
     CHECK(lanceUnitFree(true, false));
     CHECK(lanceUnitFree(false, true));
     CHECK_FALSE(lanceUnitFree(false, false));
+}
+
+TEST_CASE("techbrain: lance_brain state stays within its mission and refuses the network modes") {
+    laneBrain = {};
+    CHECK_FALSE(laneBrainCommand(false, false, true, 0, 7));   // test gate off: no change
+    CHECK_FALSE(laneBrainActive(7));
+    CHECK_FALSE(laneBrainCommand(true, true, true, 0, 7));     // lockstep or legacy multiplayer: no change
+    CHECK_FALSE(laneBrainActive(7));
+    CHECK(laneBrainCommand(true, false, true, 9, 7));
+    CHECK(laneBrainActive(7));
+    CHECK(laneBrain.level == kLevelCount - 1);                 // the level is clamped
+    CHECK_FALSE(laneBrainActive(8));                           // the next mission load bumps the generation: the command is over
+    CHECK(laneBrainCommand(true, false, true, 0, 7));          // a repeat changes nothing else
+    CHECK(laneBrainActive(7));
+    CHECK(laneBrainCommand(true, false, false, 0, 7));         // off
+    CHECK_FALSE(laneBrainActive(7));
+    CHECK_FALSE(laneBrainCommand(true, true, false, 0, 7));    // off in a network mode is refused too and changes nothing
+    laneBrain = {};
 }
 
 TEST_CASE("techbrain: a contact outside the player's sight is never a candidate") {

@@ -57,8 +57,21 @@ constexpr const LevelParams& params(int level) { return kLevels[std::clamp(level
 constexpr bool thinksWhile(bool poweredUp) { return poweredUp; }
 
 // Test command lance_brain (MC2_TEST_SPAWN): the layer also decides for the player's own side, in single player only. Never saved.
-inline bool laneBrainOn = false;
-constexpr bool layerDecidesFor(bool homeTeam, bool laneBrain, bool multiplayer) { return !homeTeam || (laneBrain && !multiplayer); }
+// The command touches neither the AI rule nor the brain policy (so nothing of it is saved or carries to another mission): it holds its own
+// level, valid only for the brain generation it was given in (a mission load bumps the generation and ends it).
+struct LaneBrain { bool on = false; int level = 0; std::uint32_t generation = 0; };
+inline LaneBrain laneBrain{};
+// False (and no change) outside the test gate and in any network mode: lockstep, legacy multiplayer.
+inline bool laneBrainCommand(bool testGate, bool networked, bool on, int level, std::uint32_t generation) {
+	if (!testGate || networked) return false;
+	laneBrain = {on, std::clamp(level, 0, kLevelCount - 1), generation};
+	return true;
+}
+inline bool laneBrainActive(std::uint32_t generation) { return laneBrain.on && laneBrain.generation == generation; }
+// Only the home commander's own units are newly admitted; another commander's units on the home team stay as before.
+constexpr bool layerDecidesFor(bool homeTeam, bool homeCommander, bool laneBrainActive, bool networked) {
+	return !homeTeam || (homeCommander && laneBrainActive && !networked);
+}
 // A lance unit is the layer's while it stands (no order) or follows the layer's own attack order; a player or commander order stays in force.
 constexpr bool lanceUnitFree(bool noOrder, bool ownAttack) { return noOrder || ownAttack; }
 
