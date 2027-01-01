@@ -582,6 +582,22 @@ int		LogisticsVariant::addComponent( LogisticsComponent* pComponent, long& xCoor
 	return retVal;
 }
 
+bool	LogisticsVariant::putBack( LogisticsComponent* pComponent, long& xCoord, long& yCoord, int location )
+{
+	if ( !pComponent || (!chassis->getPackage() && layoutState.version < 2 && !restoreLocationRecord(locationRecord())) )
+		return false;
+	if ( !addComponent( pComponent->getID(), xCoord, yCoord ) )
+		return false;
+	auto& added = components[componentCount - 1];
+	if ( location >= 0 && !pComponent->isElectronics() ) {
+		added.bodyLocation = location; added.bodySlot = 0; added.layoutHardpoint = 0;
+		while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == location && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
+		layoutState.version = 2; layoutState.edited = true;
+	}
+	if ( pComponent->isElectronics() ) layoutState.electronicsExplicit = true;
+	return true;
+}
+
 long LogisticsVariant::save( FitIniFile& file, long counter )
 {
 	const auto record = locationRecord();

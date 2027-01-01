@@ -228,6 +228,8 @@ protected:
 		int				getComponentsWithLocation( long& count, long* IDArray, long* xLocationArray, long* yLocationArray );
 		std::expected<void, int> removeComponent( long xCoord, long yCoord );
 		int				addComponent( LogisticsComponent*, long& xCoord, long& yCoord );
+		// Restores a part just taken out of this variant: no rules, the mech may already be over its limits (stock Bushwacker Prime).
+		bool			putBack( LogisticsComponent*, long& xCoord, long& yCoord, int location = -1 );
 		inline			bool canDelete( ) const { return !isDesignerMech(); }
 		void inheritProfile( const LogisticsVariant& source ) {
 			profileID = source.profileID;
