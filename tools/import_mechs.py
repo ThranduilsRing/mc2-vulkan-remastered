@@ -659,6 +659,20 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
             raise
 
 
+def clear_work(work, failed):
+    """A run removes its own temp folder; after a failed mech the .log files stay, because the result lines name them."""
+    for path in sorted(work.rglob("*"), reverse=True) if failed else ():
+        try:
+            if path.is_dir():
+                path.rmdir()   # only when no log is left in it
+            elif path.suffix != ".log":
+                path.unlink()
+        except OSError:
+            pass
+    if not failed:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", required=True, type=Path, help="your MC2 game folder (from modkit: ..)")
@@ -695,7 +709,8 @@ def main(argv=None):
     if problem:
         shutil.rmtree(work, ignore_errors=True)
         parser.error(problem)
-    atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
+    failed = []
+    atexit.register(clear_work, work, failed)  # only the folder this run made
     print(f"Work/logs: {work}", flush=True)
     print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
     recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
@@ -749,6 +764,7 @@ def main(argv=None):
         why += [(kind, f"no {GAME_NAMES[kind]} found: pass --{kind} <game folder>") for kind in offered
                 if name in offered[kind] and kind not in games]
         report.append((why[0][0] if why else next(iter(games)), name, "FAIL", "; ".join(w for _, w in why) or "not built"))
+    failed += [r for r in report if r[2] == "FAIL"]
     print("RESULT  GAME           MECH           DETAIL")
     for kind, name, result, detail in report:
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)

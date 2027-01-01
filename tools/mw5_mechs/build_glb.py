@@ -177,18 +177,56 @@ def surface_points(pos, tri, step=.02):
     return np.concatenate(out)
 
 
+def least_distance(a, b, limit):
+    """The smallest distance between two point clouds when it is at most limit, else inf. numpy only: the Python that ships in
+    the modkit holds no scipy.spatial. Points go into cells of edge limit, so only neighbour cells can hold a pair."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    low = b.min(0) - limit
+    a = a[((a >= low) & (a <= b.max(0) + limit)).all(1)]
+    if not len(a):
+        return np.inf
+    span = np.floor((b.max(0) + limit - low) / limit).astype(np.int64) + 3
+    weight = np.array([1, span[0], span[0] * span[1]])
+    def keys(points):
+        return (np.floor((points - low) / limit).astype(np.int64) + 1) @ weight
+    order = np.argsort(key := keys(a))
+    a, key, home = a[order], key[order], keys(b)
+    best = np.inf
+    for step in np.stack(np.meshgrid(*[[-1, 0, 1]] * 3), -1).reshape(-1, 3) @ weight:
+        first, last = np.searchsorted(key, home + step, "left"), np.searchsorted(key, home + step, "right")
+        rows = np.flatnonzero(last > first)
+        count = (last - first)[rows]
+        ends = np.cumsum(count)
+        start = 0
+        while start < len(rows):   # blocks of about two million pairs
+            stop = max(start + 1, int(np.searchsorted(ends, (ends[start - 1] if start else 0) + 2_000_000, "right")))
+            n, r = count[start:stop], rows[start:stop]
+            inside = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+            d = b[np.repeat(r, n)] - a[np.repeat(first[r], n) + inside]
+            best = min(best, float(np.einsum("ij,ij->i", d, d).min()))
+            start = stop
+    return best ** .5 if best <= limit * limit else np.inf
+
+
+def nearest(a, b, limit, first):
+    """least_distance, tried with small cells first: a part that touches is found without the pairs of the wide search."""
+    while first < limit:
+        if (d := least_distance(a, b, first)) <= first:
+            return d
+        first *= 2
+    return least_distance(a, b, limit)
+
+
 def part_gaps(body, parts, limit=TOUCH_M, reach=1.0):
     """Metres from each part to the body or to a part that is itself mounted (within limit of them); all are point clouds.
     Measured up to reach: a part farther away gets reach."""
-    from scipy.spatial import cKDTree
     gaps, todo, near = [reach] * len(parts), set(range(len(parts))), [body]
     while near:
-        trees = [cKDTree(points, balanced_tree=False) for points in near] if todo else []
         for i in todo:   # the wide search costs minutes on all points, so only a part that touches nothing gets it, on some of them
-            for t in trees:
-                d = t.query(parts[i], distance_upper_bound=limit)[0].min()
-                d = d if d <= limit else t.query(parts[i][::50], distance_upper_bound=reach)[0].min()
-                gaps[i] = min(gaps[i], max(float(d), 0.0))
+            for points in near:
+                d = nearest(points, parts[i], limit, limit / 8)
+                d = d if d <= limit else nearest(points, parts[i][::50], reach, limit)
+                gaps[i] = min(gaps[i], d)
         mounted = [i for i in sorted(todo) if gaps[i] <= limit]
         todo -= set(mounted)
         near = [parts[i] for i in mounted]
