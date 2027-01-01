@@ -249,6 +249,8 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			missionFile->readIdString("CSVFile", parts[i].csvFile, sizeof(parts[i].csvFile) - 1);
 			// A package chassis' number is handed out at run time and shifts with the add-ons installed: the named file decides, the number only
 			// when no installed package chassis has that name (docs/howto/add-a-mech.md).
+			// Single player only: a match keeps the file number on every PC (the registry of a visitor may not know a host's pack yet).
+			if (!MPlayer)
 			parts[i].objNumber = static_cast<unsigned long>(mc2pkg::partObjNumber(packageChassisAll(), parts[i].csvFile, static_cast<long>(parts[i].objNumber)));
 
 			result = missionFile->readIdULong("VariantNumber", parts[i].variantNum);
