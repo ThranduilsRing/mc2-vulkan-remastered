@@ -633,6 +633,12 @@ void playAndLoad(LogisticsMissionInfo& info) {
     Campaign::load(info);
 }
 
+// A campaign start as startNewCampaign does it: the file read into the object, its first open mission chosen.
+void start(LogisticsMissionInfo& info, Stage which) {
+    Campaign::init(info);
+    REQUIRE(info.setNextMission(which == Stage::B ? "mc2_11" : "m0").has_value());
+}
+
 // The save of the object, plus what the save does not carry and a new campaign still must not inherit.
 std::string observed(LogisticsMissionInfo& info) {
     Campaign::save(info);
@@ -642,7 +648,7 @@ std::string observed(LogisticsMissionInfo& info) {
 std::string startedAlone(Stage which) {
     auto files = stageFiles(which);
     LogisticsMissionInfo fresh;
-    Campaign::init(fresh);
+    start(fresh, which);
     return observed(fresh);
 }
 
@@ -652,13 +658,13 @@ std::string startedAfter(Stage first, Stage second) {
         auto files = stageFiles(first);
         if (first == Stage::A) playAndLoad(info);
         else {
-            Campaign::init(info);
+            start(info, Stage::B);
             Campaign::save(info);
             Campaign::load(info);
         }
     }
     auto files = stageFiles(second);
-    Campaign::init(info);
+    start(info, second);
     return observed(info);
 }
 }
