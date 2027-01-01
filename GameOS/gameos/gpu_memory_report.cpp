@@ -160,7 +160,7 @@ void logMission(std::string_view phase) {
         host = static_cast<int64_t>(ctx->hostMemoryUsage());
     }
 #endif
-    const int64_t commit = static_cast<int64_t>(process.pagefile), heap = mc2a_committed(), own = commit - gpu;
+    const int64_t commit = static_cast<int64_t>(process.pagefile), heap = mc2a_committed(), own = commit > 0 ? commit - gpu : kUnavailable;   // no commit figure (POSIX): unavailable, and the row expects a number
     mc2::fmt::print_out("[MEM v1] phase={} commit_mb={} ws_mb={} peak_ws_mb={} own_mb={} gpu_mb={} gpu_host_mb={} heap_mb={} other_mb={} limit_mb={} over={}\n", phase,
         mib(commit), mib(static_cast<int64_t>(process.workingSet)), mib(static_cast<int64_t>(process.peakWorkingSet)), mib(own), mib(gpu), mib(host), mib(heap),
         mib(own - host - (heap > 0 ? heap : 0)), kMissionOwnLimitMb, mib(own) > kMissionOwnLimitMb ? 1 : 0);

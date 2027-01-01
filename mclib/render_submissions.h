@@ -163,10 +163,14 @@ class gos_VERTEXManager
 		{
 			while (chunkIndex < chunks.size() && chunks[chunkIndex].capacity - chunkUsed < numVertices) { ++chunkIndex; chunkUsed = 0; }
 			if (chunkIndex < chunks.size()) return true;
-			const long capacity = std::max(numVertices, kChunkVertices);
+			// Rounded up to a power of two: a batch that grows a little every frame makes geometric, not linear, pool growth.
+			long capacity = kChunkVertices;
+			while (capacity < numVertices) capacity *= 2;
 			auto* fresh = static_cast<gos_VERTEX *>(std::calloc(static_cast<size_t>(capacity), sizeof(gos_VERTEX)));
 			if (!fresh) return false;
-			chunks.push_back({{fresh, &std::free}, capacity});
+			std::unique_ptr<gos_VERTEX[], decltype(&std::free)> owned(fresh, &std::free);
+			try { chunks.push_back({std::move(owned), capacity}); }
+			catch (const std::bad_alloc&) { return false; }
 			return true;
 		}
 

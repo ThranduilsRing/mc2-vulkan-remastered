@@ -40,3 +40,14 @@ TEST_CASE("vertex pool: the capacity is still the limit")
 	CHECK(pool.getVertexBlock(40) != nullptr);
 	CHECK(pool.getVertexBlock(1) == nullptr);
 }
+
+TEST_CASE("vertex pool: a batch that grows a little each frame does not pile up chunks")
+{
+	gos_VERTEXManager pool;
+	pool.init(32000000);
+	for (long frame = 0; frame < 500; ++frame) {
+		REQUIRE(pool.getVertexBlock(65538 + 6 * frame));
+		pool.reset();
+	}
+	CHECK(pool.storageBytes() < 16u << 20);
+}

@@ -12,6 +12,7 @@
 #! forbid smoke mode active
 # Memory of our own (without the card's share) within the limit in GameOS/gameos/gpu_memory_report.h
 #! expect \[MEM v1\] phase=mission_start
+#! expect \[MEM v1\] .* own_mb=\d
 #! forbid \[MEM v1\] .* over=1
 wait 150
 key SPACE
