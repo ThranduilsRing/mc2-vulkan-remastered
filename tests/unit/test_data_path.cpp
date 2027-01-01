@@ -6,14 +6,18 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
-#include <iterator>
 #include <set>
-#include <sstream>
 #include <vector>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
+#if defined(_WIN32)
+#include <io.h>
+#include <sys/locking.h>
+#define popen _popen
+#define pclose _pclose
+#endif
 
 namespace fs = std::filesystem;
 using mc2::platform::CaseIndex;
@@ -268,12 +272,9 @@ struct NameSets {
     {
         std::replace(name.begin(), name.end(), '\\', '/');
         while (name.rfind("./", 0) == 0) name.erase(0, 2);
-        const std::string candidates[2] = {name, from.empty() ? name : from + "/" + name};
-        for (const auto& c : candidates)
-            if (tracked.count(c)) return NameFound::Exact;
-        for (const auto& c : candidates)
-            if (trackedLower.count(lowered(c))) return NameFound::OtherCase;
-        return NameFound::Missing;
+        const std::string beside = from + "/" + name;
+        if (tracked.count(name) || tracked.count(beside)) return NameFound::Exact;
+        return trackedLower.count(lowered(name)) || trackedLower.count(lowered(beside)) ? NameFound::OtherCase : NameFound::Missing;
     }
 };
 
@@ -281,60 +282,50 @@ struct NameSets {
 std::vector<std::string> fileNamesIn(const std::string& text, bool csv)
 {
     static const std::set<std::string> endings{"png", "tga", "bmp", "jpg", "dds", "ktx2", "fit", "csv", "json", "txt", "wav", "ogg", "mp3", "bik", "glb"};
-    std::vector<std::string> values, out;
-    if (csv) {
-        std::string field;
-        for (char c : text) {
-            if (c == ',' || c == '\n' || c == '\r') { values.push_back(field); field.clear(); }
-            else if (c != '"') field += c;
-        }
-        values.push_back(field);
-    } else {
-        for (size_t open = text.find('"'); open != std::string::npos; ) {
-            const size_t close = text.find('"', open + 1);
-            if (close == std::string::npos) break;
-            if (text.find('\n', open) >= close) values.push_back(text.substr(open + 1, close - open - 1));
-            open = text.find('"', close + 1);
-        }
-    }
-    for (std::string v : values) {
-        while (!v.empty() && v.front() == ' ') v.erase(0, 1);
-        while (!v.empty() && v.back() == ' ') v.pop_back();
+    std::vector<std::string> out;
+    std::string v;
+    bool quoted = false;
+    for (char c : text + "\n") {
+        const bool quote = c == '"' && !csv;
+        if (!quote && c != '\n' && c != '\r' && !(c == ',' && csv)) { if (c != '"') v += c; continue; }
+        v.erase(0, v.find_first_not_of(' '));
+        v.erase(v.find_last_not_of(' ') + 1);
         const size_t dot = v.rfind('.');
-        if (dot == std::string::npos || dot == 0 || !endings.count(lowered(v.substr(dot + 1)))) continue;
-        if (v.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_ ./\\-") != std::string::npos) continue;
-        out.push_back(v);
+        if ((csv || (quoted && quote)) && dot != std::string::npos && dot != 0 && endings.count(lowered(v.substr(dot + 1)))
+            && v.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_ ./\\-") == std::string::npos) out.push_back(v);
+        v.clear();
+        quoted = quote && !quoted;
     }
     return out;
 }
 
-bool readAll(std::istream& in, std::string& text)
+// Not ifstream: the Windows one reports a failed read as a plain end of file, so a cut-off text looks complete.
+bool readWhole(const fs::path& path, std::string& text)
 {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    FILE* file = ec ? nullptr : std::fopen(path.string().c_str(), "rb");
+    if (!file) return false;
+    text.clear();
     char block[4096];
-    while (in.read(block, sizeof block) || in.gcount() > 0) text.append(block, static_cast<size_t>(in.gcount()));
-    return in.eof() && !in.bad();
+    for (size_t got; (got = std::fread(block, 1, sizeof block, file)) > 0; ) text.append(block, got);
+    const bool failed = std::ferror(file) != 0;
+    std::fclose(file);
+    return !failed && text.size() == size;
 }
-struct BreaksAfterOneByte : std::streambuf {
-    int_type underflow() override { if (sent++) throw std::ios_base::failure("read error"); ch = 'x'; setg(&ch, &ch, &ch + 1); return 'x'; }
-    char ch = 0; int sent = 0;
-};
 
 std::vector<std::string> trackedFiles(const std::string& root)
 {
     std::vector<std::string> files;
-    const std::string cmd = "git -C \"" + root + "\" ls-files -- data/defs data/art";
-#if defined(_WIN32)
-#define popen _popen
-#define pclose _pclose
-#endif
-    FILE* pipe = popen(cmd.c_str(), "r");
+    FILE* pipe = popen(("git -C \"" + root + "\" ls-files -- data/defs data/art").c_str(), "r");
     if (!pipe) return files;
     std::string line;
     for (int c; (c = std::fgetc(pipe)) != EOF; ) {
         if (c == '\n') { if (!line.empty()) files.push_back(line); line.clear(); }
         else if (c != '\r') line += static_cast<char>(c);
     }
-    if (pclose(pipe) != 0) files.clear();   // a failed or partial listing is no listing
+    const bool failed = std::ferror(pipe) != 0;
+    if (pclose(pipe) != 0 || failed) files.clear();  // a failed or partial listing is no listing
     return files;
 }
 } // namespace
@@ -349,12 +340,27 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "mcui_high4.PNG") == NameFound::OtherCase);
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
-    std::string text;   BreaksAfterOneByte broken;
-    std::istream stream(&broken);
-    CHECK_FALSE(readAll(stream, text));   // a read that fails in the middle of a file
-    std::istringstream whole("complete");   text.clear();
-    CHECK((readAll(whole, text) && text == "complete"));
     CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
+}
+
+TEST_CASE("data_path/2280: a file is read whole or the read fails")
+{
+    TempTree t("whole");
+    const std::string content(16384, 'x');
+    t.File("a.fit", content.c_str());
+    std::string text;
+    CHECK((readWhole(t.root / "a.fit", text) && text == content));
+    CHECK_FALSE(readWhole(t.root / "gone.fit", text));
+    CHECK_FALSE(readWhole(t.root, text));   // Linux opens a folder; only reading it fails
+#if defined(_WIN32)
+    // A lock on a late byte makes the system refuse a read after the earlier blocks arrived: a real mid-file error, not a stub.
+    FILE* holder = std::fopen((t.root / "a.fit").string().c_str(), "r+b");
+    REQUIRE(holder);
+    REQUIRE((_lseek(_fileno(holder), 12288, SEEK_SET) == 12288 && _locking(_fileno(holder), _LK_NBLCK, 1) == 0));
+    CHECK_FALSE(readWhole(t.root / "a.fit", text));
+    CHECK((!text.empty() && text.size() < content.size()));
+    std::fclose(holder);
+#endif
 }
 
 TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs and data/art name is found with the same letter case")
@@ -369,16 +375,12 @@ TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs 
         const std::string ext = lowered(file.substr(file.rfind('.') + 1));
         if (ext != "fit" && ext != "csv") continue;
         std::string text;
-        std::ifstream in(fs::path(root) / file, std::ios::binary);
-        REQUIRE_MESSAGE((in.is_open() && readAll(in, text)),"tracked file cannot be read completely: ", file);
-        const std::string dir = file.substr(0, file.rfind('/'));
+        REQUIRE_MESSAGE(readWhole(fs::path(root) / file, text), "tracked file cannot be read completely: ", file);
         for (const auto& name : fileNamesIn(text, ext == "csv")) {
             ++walked;
-            switch (sets.find(dir, name)) {
-            case NameFound::Exact: break;
-            case NameFound::Missing: ++missing; break;   // files of the original game are not in git
-            case NameFound::OtherCase: wrongCase.push_back(file + ": " + name); break;
-            }
+            const NameFound found = sets.find(file.substr(0, file.rfind('/')), name);
+            if (found == NameFound::Missing) ++missing;   // files of the original game are not in git
+            if (found == NameFound::OtherCase) wrongCase.push_back(file + ": " + name);
         }
     }
     std::printf("[2280] names walked: %zu, not found (original game files, not in git): %zu, found in another case: %zu\n", walked, missing, wrongCase.size());
