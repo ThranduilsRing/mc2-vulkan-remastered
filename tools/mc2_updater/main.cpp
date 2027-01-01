@@ -180,7 +180,10 @@ int work(const Args& a) {
             say(L"The update stopped half way. Start the game again to finish it.");
             code = 1;
         } else {
-            code = end("failed", r.reason, L"The update failed. The game is as before.");
+            // state.txt may not be writable on a full disk: this window is the sure place for the sentence
+            const bool diskFull = r.reason == up::kCannotWrite;
+            code = end("failed", r.reason, diskFull ? wide(std::string("The update failed: ") + up::kCannotWrite + ". The game is as before.").c_str()
+                                                    : L"The update failed. The game is as before.");
         }
         break;
     }

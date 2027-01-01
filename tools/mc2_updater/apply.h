@@ -196,8 +196,12 @@ inline bool syncFile(const fs::path& path) {
     return std::fclose(f) == 0 && ok;
 }
 
-// Streams one entry to `out`, checking size and CRC.
-inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path& out, std::string& error, const std::function<void(std::uint64_t)>& progress = {}) {
+// A zip that reads back wrong and a disk that refuses the data are different answers: the player downloads the zip again only for the first.
+inline const char* const kCannotWrite = "the disk is full or cannot be written: make room and choose UPDATE again";
+
+// Streams one entry to `out`, checking size and CRC. failWrite (tests): true after the bytes written so far = the output fails there.
+inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path& out, std::string& error, const std::function<void(std::uint64_t)>& progress = {},
+                         const std::function<bool(const std::string& name, std::uint64_t written)>& failWrite = {}) {
     std::ifstream in(zip, std::ios::binary);
     unsigned char local[30];
     in.seekg(z.offset);
@@ -207,20 +211,21 @@ inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path&
     std::error_code ec;
     fs::create_directories(out.parent_path(), ec);
     std::ofstream file(out, std::ios::binary | std::ios::trunc);
-    if (!file) { error = "the working folder cannot be written"; return false; }
+    if (!file) { error = kCannotWrite; return false; }
     std::vector<unsigned char> inBuf(1 << 16), outBuf(1 << 16);
     std::uint32_t crc = crc32(0L, Z_NULL, 0);
     std::uint64_t left = z.packed, written = 0;
     z_stream s{};
     if (z.method == 8 && inflateInit2(&s, -MAX_WBITS) != Z_OK) { error = "out of memory"; return false; }
-    bool ok = true, ended = z.method != 8;
+    bool ok = true, ended = z.method != 8, writeBad = false;
     const auto emit = [&](const unsigned char* p, std::size_t n) {
         crc = crc32(crc, p, static_cast<uInt>(n));
         written += n;
         file.write(reinterpret_cast<const char*>(p), static_cast<std::streamsize>(n));
+        if (!file || (failWrite && failWrite(z.name, written))) writeBad = true;
         if (progress) progress(n);
     };
-    while (ok && left > 0) {
+    while (ok && !writeBad && left > 0) {
         const auto take = static_cast<std::size_t>(std::min<std::uint64_t>(left, inBuf.size()));
         in.read(reinterpret_cast<char*>(inBuf.data()), static_cast<std::streamsize>(take));
         if (static_cast<std::size_t>(in.gcount()) != take) { ok = false; break; }
@@ -234,6 +239,7 @@ inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path&
             const int rc = inflate(&s, Z_NO_FLUSH);
             if (rc != Z_OK && rc != Z_STREAM_END && !(rc == Z_BUF_ERROR && s.avail_in == 0)) { ok = false; break; }
             emit(outBuf.data(), outBuf.size() - s.avail_out);
+            if (writeBad) break;
             if (rc == Z_STREAM_END) ended = true;
             if (written > z.size) { ok = false; break; }
             if (s.avail_out != 0 && s.avail_in == 0) break;   // wants more input
@@ -241,12 +247,21 @@ inline bool extractEntry(const fs::path& zip, const ZipEntry& z, const fs::path&
     }
     if (z.method == 8) inflateEnd(&s);
     file.close();
-    if (!ok || !ended || !file || written != z.size || crc != z.crc) {
+    if (writeBad) {   // the data was good up to the failed write: not the zip's fault
+        fs::remove(out, ec);
+        error = kCannotWrite;
+        return false;
+    }
+    if (!ok || !ended || written != z.size || crc != z.crc) {
         fs::remove(out, ec);
         error = "the update zip is damaged at " + z.name + " (CRC or size)";
         return false;
     }
-    if (!syncFile(out)) { error = "the working folder cannot be written"; return false; }
+    if (!file || !syncFile(out)) {
+        fs::remove(out, ec);
+        error = kCannotWrite;
+        return false;
+    }
     return true;
 }
 
@@ -470,6 +485,7 @@ struct Options {
     bool resumed = false;                         // state.txt said "applying" before this run: an earlier helper was cut off
     std::function<bool(int step)> beforeStep;     // tests: false = the helper is killed here
     std::function<void(double part, const std::string& text)> progress;
+    std::function<bool(const std::string& name, std::uint64_t written)> failWrite;   // tests: true = the output of the unpacking fails there
 };
 
 // A read-only file is replaced like any other: the attribute is cleared on the file that goes away (a kept copy is made first and keeps it).
@@ -803,6 +819,7 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
     if (!readZipDirectory(o.zip, entries, error)) return {Result::Failed, error};
     if (const auto why = checkNames(entries); !why.empty()) return {Result::Failed, why};
     fs::remove_all(work / "new", ec);
+    if (fs::exists(work / "new", ec) || ec) return {Result::Failed, "an earlier unpacked update cannot be removed from the working folder"};
     std::uint64_t total = 0, done = 0;
     for (const auto& z : entries) total += z.size;
     for (const auto& z : entries) {
@@ -810,7 +827,7 @@ inline Outcome unpack(const Options& o, std::vector<ZipEntry>& entries) {
         if (!extractEntry(o.zip, z, work / "new" / fromUtf8(z.name), error, [&](std::uint64_t n) {
                 done += n;
                 if (o.progress && total) o.progress(0.5 * static_cast<double>(done) / static_cast<double>(total), "Unpacking the update");
-            }))
+            }, o.failWrite))
             return {Result::Failed, error};
     }
     if (!exeHasVersion(work / "new" / "mc2.exe", o.version)) return {Result::Failed, "the mc2.exe in the update zip is not version " + o.version};
@@ -865,9 +882,13 @@ inline Outcome apply(const Options& o) {
     // The header goes first: a cut during the long unpacking leaves a journal without "begin", which the next start closes as stopped.
     fs::create_directories(work, ec);
     fs::remove(work / "journal.txt", ec);
-    if (!durableAppend(work / "journal.txt", "mc2-update-journal 1\nversion " + o.version)) return {Result::Failed, "the working folder cannot be written"};
+    if (!durableAppend(work / "journal.txt", "mc2-update-journal 1\nversion " + o.version)) {
+        fs::remove_all(work / "new", ec);   // an unpacked tree keeps a full disk full
+        return {Result::Failed, kCannotWrite};
+    }
     std::vector<ZipEntry> entries;
     if (auto u = unpack(o, entries); u.result != Result::Done) {
+        fs::remove_all(work / "new", ec);   // best effort: failing to remove is no new error
         durableAppend(work / "journal.txt", "undone");   // not a cut: a refusal or a failure, nothing changed
         return u;
     }
@@ -880,7 +901,10 @@ inline Outcome apply(const Options& o) {
     std::string text;
     for (const auto& s : j.plan)
         text += std::string(text.empty() ? "" : "\n") + "plan\t" + (s.hadOld ? "1" : "0") + "\t" + s.target + "\t" + s.source + "\t" + std::to_string(s.size) + "\t" + std::to_string(s.crc);
-    if (!text.empty() && !durableAppend(work / "journal.txt", text)) return {Result::Failed, "the working folder cannot be written"};
+    if (!text.empty() && !durableAppend(work / "journal.txt", text)) {
+        fs::remove_all(work / "new", ec);
+        return {Result::Failed, kCannotWrite};
+    }
     return runPlan(o, j);
 }
 

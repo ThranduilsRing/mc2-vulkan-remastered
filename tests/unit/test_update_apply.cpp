@@ -190,6 +190,41 @@ TEST_CASE("updater: a refused zip changes nothing in the game folder") {
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: a write that fails while unpacking says the disk, leaves no new/, and the next try completes") {
+    const auto game = scratch("writefail");
+    for (const bool deflated : {false, true}) {
+        auto o = install(game, makeZip(update, 20, 0, deflated));
+        const auto before = snapshot(game);
+        o.failWrite = [](const std::string& name, std::uint64_t) { return name == "data/a.txt"; };   // mc2.exe is already unpacked
+        const auto r = apply(o);
+        CHECK(r.result == Result::Failed);
+        CHECK(r.reason == kCannotWrite);
+        CHECK_FALSE(fs::exists(workFolder(game, "0.2.2") / "new"));
+        CHECK(fs::exists(o.zip));
+        CHECK(snapshot(game) == before);
+        o.failWrite = {};
+        CHECK(apply(o).result == Result::Done);
+        CHECK(read(game / "data/a.txt") == "a new");
+    }
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a wrong byte in a later entry is still a damaged zip, with no new/ left") {
+    const auto game = scratch("damagedlater");
+    auto zip = makeZip(update);
+    const auto at = zip.find("b new");   // the data of paks/b.mc2pak, after mc2.exe and data/ were unpacked
+    REQUIRE(at != std::string::npos);
+    zip[at + 4] = 'X';
+    auto o = install(game, zip);
+    const auto r = apply(o);
+    CHECK(r.result == Result::Failed);
+    CHECK(r.reason.find("damaged at paks/b.mc2pak") != std::string::npos);
+    CHECK_FALSE(fs::exists(workFolder(game, "0.2.2") / "new"));
+    CHECK(fs::exists(o.zip));
+    CHECK(fs::exists(workFolder(game, "0.2.2") / "journal.txt"));
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: a complete update keeps the player's files") {
     const auto game = scratch("complete");
     auto o = install(game);
