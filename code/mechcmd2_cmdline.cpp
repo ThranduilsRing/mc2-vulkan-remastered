@@ -7,6 +7,7 @@
 #include "Gates/gate_cold.h"
 #include "game_editor.h"
 
+bool dumpScriptCommands (const char* path);	// ablmc2.cpp
 
 static long textToLong (char *num)
 {
@@ -92,6 +93,11 @@ void ParseCommandLine(mc2::czstring command_line)
 	while (i<n_args)
 	{
 		if (S_stricmp(argv[i], "--editor") == 0) { game_editor::enter(); ++i; continue; }
+		if (S_stricmp(argv[i], "--dump-script-commands") == 0) {
+			// No window: write the command table into the page (ablmc2.cpp) and leave.
+			if (i + 1 >= n_args) { fputs("--dump-script-commands needs a file\n", stderr); exit(2); }
+			exit(dumpScriptCommands(argv[i + 1]) ? 0 : 1);
+		}
 		if (mc2::options::buildingArtArgument(argv[i])) { ++i; continue; }
 		if (!S_stricmp(argv[i], "-mission"))
 		{
