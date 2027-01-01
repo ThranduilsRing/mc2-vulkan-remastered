@@ -92,6 +92,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
     test_order_menu.cpp
     test_net_session.cpp
+    test_mission_start.cpp   # the start record, the mission kind, the own-files rule, the version table
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)
