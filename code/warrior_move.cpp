@@ -632,7 +632,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 				(static_cast<MoverPtr>(ramObject))->updatePathLock(false);
 			if (myVehicle->getObjectClass() != ELEMENTAL)
 				moveParams |= MOVEPARAM_AVOID_PATHLOCKS;
-			long numSteps = myVehicle->calcMovePath(moveOrders.path[pathNum], MOVEPATH_SIMPLE, start, goal, nullptr, moveParams | MOVEPARAM_STATIONARY_MOVERS);
+			long numSteps = myVehicle->calcMovePath(moveOrders.path[pathNum], MOVEPATH_SIMPLE, start, goal, nullptr, moveParams | MOVEPARAM_STATIONARY_MOVERS, false);   // a failed short search goes on to the global one; only the last leg may stop short of a crowded goal
 			if (ramObject && ramObject->isMover())
 				(static_cast<MoverPtr>(ramObject))->updatePathLock(true);
 			myVehicle->updatePathLock(true);

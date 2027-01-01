@@ -18,6 +18,7 @@
 #include "mover_internal.h"
 #include "comndr.h"
 #include "objective.h"
+#include "objective_script_bridge.h"
 #include "camera.h"
 #include "afont.h"
 #include "inifile.h"
@@ -358,6 +359,7 @@ struct Watches : GameObjectManager {
 struct MovingMech : BattleMech {
     void detachPilot() { pilot = nullptr; }
     void dropWatchID() { watchID = 0; }
+    void setWatchID(GameObjectWatchID id) { watchID = id; }
     void attach(MechWarrior& warrior) {
         pilot = &warrior;
         watchID = 1;
@@ -1779,6 +1781,53 @@ TEST_CASE("AuthoredOrderProduction/classification uses the requested buffer and 
             CHECK(world.segment());
         }
     }
+}
+
+namespace {
+struct ScriptHoldFlag : CBooleanFlagIsSet {
+    ScriptHoldFlag() : CBooleanFlagIsSet(0) { m_flagID = "mc1_script_hold"; }
+};
+}
+TEST_CASE("PathWork/unrelated parked unit preserves global detour") {
+    MovementWorld world;
+    world.saved.keep(Team::home); world.saved.keep(MPlayer);
+    Team team;
+    Team::home = &team;
+    MPlayer = nullptr;
+    auto* held = new CObjective(0);
+    held->m_conditionList.Append(new ScriptHoldFlag);
+    team.objectives.Append(held);
+    REQUIRE(objective_script_bridge::missionIsScriptHeld());
+    // An open field with a wall down column 85 that fills the whole local window (rows 60..102); the way round lies below it.
+    for (int row = 50; row <= 115; ++row)
+        for (int col = 50; col <= 115; ++col) world.cells->setPassable(row, col, true);
+    for (int row = 60; row <= 102; ++row) world.cells->setPassable(row, 85, false);
+    world.provisionPaths();
+    glm::vec3 start, goal, parkedAt;
+    land->cellToWorld(81, 81, start);
+    land->cellToWorld(81, 87, goal);
+    land->cellToWorld(80, 87, parkedAt);
+    world.mech->setPosition(start);
+    MovingPilot parkedPilot;
+    MovingMech parked;
+    parked.attach(parkedPilot);
+    parkedPilot.setVehicle(&parked);
+    parked.setPosition(parkedAt);
+    parked.setWatchID(2);
+    world.objects->entries[2] = &parked;
+    world.objects->moverList[0] = &parked;
+    world.objects->numMovers = 1;
+    auto& order = *world.pilot->getCurTacOrder();
+    order.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_MOVETO_POINT, false);
+    order.setWayPoint(0, goal);
+    long message;
+    order.execute(world.pilot.get(), message);
+    REQUIRE(world.queue->queueFront);
+    world.queue->calcPath();
+    CHECK(world.pilot->getMovePathType() == MOVEPATH_COMPLEX);
+    CHECK(world.pilot->getMoveNumGlobalSteps() > 1);
+    world.objects->numMovers = 0;
+    world.objects->entries[2] = nullptr;
 }
 
 TEST_CASE("MovementCollision/non-ground blockage defines the path end output") {
