@@ -663,6 +663,10 @@ void tick() {
 
 void draw() {
     if (!GuiRuntime::IsEditorMode() || !GuiRuntime::FrameActive()) return;
+    // ImGui closes a popup on Escape inside NewFrame, before this runs: what was open at the end of the last frame owns this Escape.
+    static bool popupOpenLastFrame = false;
+    const bool popupOwnsEscape = popupOpenLastFrame;
+    struct PopupMemory { bool& open; ~PopupMemory() { open = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel); } } popupMemory{popupOpenLastFrame};
     if (land && !terrainBeforeStroke.empty() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) finishTerrainStroke();
     editorStyle();
     if (ImGui::Begin("Tools")) {
@@ -823,8 +827,8 @@ void draw() {
         }
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
-    } else if (!ImGui::GetIO().KeyAlt && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
-               ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {   // an open list or popup takes the Escape: ImGui closes it
+    } else if (!ImGui::GetIO().KeyAlt && !ImGui::GetIO().WantTextInput && !popupOwnsEscape &&
+               ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {   // an open list or popup took the Escape: it closes only that
         if (placementArmed) placementArmed = false;
         else if (areaPick.value) areaPick = {};
         else if (waypointPick.value) waypointPick = {};
