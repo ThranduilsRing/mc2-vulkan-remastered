@@ -91,6 +91,7 @@ mc2::player::UnitIntent producePlayerIntent(MechWarrior* warrior,
 #include <vector>
 #include <string>
 #include <string_view>
+#include "techscript_events.h"
 #include <cstring>   // strncmp/strncpy used in VarStore inline methods (pulled via mech_brain_runtime.h too)
 
 class MechWarrior;        // forward decl — executeSpecialBody_Apply needs the warrior pointer
@@ -200,6 +201,7 @@ struct SpecialIndexEntry {
     //   engine blocks have exactly one overridable section).
     // Unused (parsed but ignored) when the gate is OFF.
     std::string     variantOf;
+    std::string     type;   // type= field ("MissionSpecial" runs in the mission runner); empty when absent
     // A strict file refused this Special (a line it does not understand): it never runs, and no
     // variantOf child inherits from it.
     bool            refused = false;
@@ -294,10 +296,16 @@ void executeSpecialBody_TraceOnlyChained(const BrainSpecialBody& body,
 // CALL-CHAIN-1A NOTE: TechSpecial.Call verbs in the ROOT body are dispatched for trace only
 //   (chained bodies traced without effects). Chained-effect execution is CALL-CHAIN-1B.
 // Returns true if a recognized effect was applied (caller uses to suppress synthetic HOLD).
+// warrior null: a mission Special (the mission runner); unit orders are refused there and the WORLD and CAMPAIGN bridge calls are allowed.
+// flowState: the wait latches, fired marks and bridge marks of this body when it is not the unit's own (a Special started by an event,
+//   a mission Special); null uses the unit's runtime.
+// finished: set true when the body ran to its end or to STOP, false when an unsatisfied WAIT stopped it.
 bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior, int wid,
                                VarStore* varStore = nullptr,
                                const SpecialIndex* index = nullptr,
-                               mc2::czstring callerKey = nullptr); // null means root dispatch
+                               mc2::czstring callerKey = nullptr, // null means root dispatch
+                               MechBrainRuntime* flowState = nullptr,
+                               bool* finished = nullptr);
 
 // BRAIN-DECISION-INTENT-QUEUE-1: commit all pending intents for this warrior.
 // Called right after executeSpecialBody_Apply returns, when MC2_BRAIN_INTENT_QUEUE=1.
@@ -320,14 +328,16 @@ void commitBrainIntents(MechWarrior* warrior, struct MechBrainRuntime* runtime);
 // under SpecialIndexEntry. The index is populated regardless of DISPATCH_CALL gate state
 // (build-time unconditional) — the gate controls runtime call resolution only.
 bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
-                            SpecialIndex* outIndex = nullptr);
+                            SpecialIndex* outIndex = nullptr,
+                            std::vector<techscript::TriggerDecl>* outTriggers = nullptr);
 
 // BRAIN-DISPATCH-HARNESS-1: explicit-path variant for offline harness use.
 // Directly opens fitPath (absolute or CWD-relative) without the "data/missions/" prefix logic.
 // Same parser logic as parseBrainSpecialBody; index populated if outIndex is non-null.
 // Intended for test/harness use only — game code uses parseBrainSpecialBody(missionName).
 bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outBody,
-                                    SpecialIndex* outIndex = nullptr);
+                                    SpecialIndex* outIndex = nullptr,
+                                    std::vector<techscript::TriggerDecl>* outTriggers = nullptr);
 
 // ---------------------------------------------------------------------------
 // TECHSCRIPT-DISPATCH-1D: Var.Set / Var.Get parser + handler.
@@ -393,6 +403,11 @@ struct MechBrainRuntime;
 void resetMissionSpecialCache();
 void cacheMissionSpecialBody(mc2::czstring specialFitName);
 bool applyCachedSpecialBodyToRuntime(struct MechBrainRuntime* rt);
+void cacheMissionSpecialBodyFromPath(mc2::czstring fitPath);   // for tests: the cache of an explicit file
+// The Specials and Triggers read for this mission, and whether the file is strict (the mission runner runs strict files only).
+const SpecialIndex& missionSpecialIndex();
+const std::vector<techscript::TriggerDecl>& missionTriggers();
+bool missionSpecialsStrict();
 
 // ---------------------------------------------------------------------------
 // BRAIN-OPORD-COREPATROL-1: per-tick patrol advance.

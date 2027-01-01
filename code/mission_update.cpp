@@ -31,6 +31,7 @@
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
 #include "../mclib/math/sim_fp_state.h"
+#include "techscript_mission.h"
 #include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
 #include "Gates/own/MC2_SOAK_LOSE_MISSION.h"
 
@@ -1358,6 +1359,8 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 				}
 			}
 		}
+
+		techscript::missionRunnerStep();
 
 		{ ZoneScopedN("GameLogic.Mission.RenderSnapshots"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::RenderSnapshots); ObjectManager->extractRenderSnapshots(); }
 		updateTraceHooks();

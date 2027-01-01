@@ -1033,6 +1033,16 @@
         "expected_count": 0,
         "notes": "two Specials with one key in a strict file: neither runs; the Special after `Meta { } } TechSpecial {` is still read."
       }
+    },
+    {
+      "name": "mission-runner-strict",
+      "file": "mc2_01_techscript_runner_strict_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "partial": true,
+      "notes": "read by the mission runner test (test_brain_dispatch_rows.cpp): a MissionSpecial, two Triggers that load and one refused event."
     }
   ]
 }

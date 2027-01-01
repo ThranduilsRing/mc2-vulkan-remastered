@@ -1,0 +1,46 @@
+FITini
+
+; Mission runner fixture (strict): a MissionSpecial with no unit, and Triggers that start the other Specials.
+
+TechSpecial {
+    key = "runner.mission"
+    type = "MissionSpecial"
+    Body {
+        WAIT 5
+        DO Var.Set "runner_done" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "runner.on_hit"
+    Body {
+        DO Var.Get "event.target"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "runner.on_area"
+    Body {
+        DO Var.Set "runner_area" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "runner.on_hit"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnAreaEntered"
+    run = "runner.on_area"
+    area = 2
+}
+
+Trigger {
+    event = "OnMoraleBreak"
+    run = "runner.on_hit"
+}

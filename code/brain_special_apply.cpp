@@ -403,6 +403,7 @@ bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f) {
         fsm_rt->prevState[31] = '\0';
         std::strncpy(fsm_rt->currentState, newState, 31);
         fsm_rt->currentState[31] = '\0';
+        brainStoreEvent(fsm_rt, techscript::unitEventBit(techscript::Event::OnBrainStateEnter), 0);
         mc2::fmt::print_err("[BRAIN_FSM_SETSTATE] from={} to={} wid={:d}\n", mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
