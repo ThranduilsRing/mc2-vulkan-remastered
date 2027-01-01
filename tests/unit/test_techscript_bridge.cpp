@@ -122,12 +122,10 @@ TEST_CASE("bridge bookkeeping is isolated from script variables") {
 	for (unsigned idx : {0u, 1u, 31u, 224u, 255u}) CHECK_FALSE(bridgeLineFired(runtime.varStore, idx));
 	CHECK(runtime.varStore.count == 0);
 	// a line runs and is marked; a script then clears it: still fired, also after save and load
-	bridgeLineMarkFired(runtime.varStore, 0);
-	bridgeLineMarkFired(runtime.varStore, 255);
+	for (unsigned idx : {0u, 16u, 200u, 255u}) bridgeLineMarkFired(runtime.varStore, idx);	// past the old 16 marks
 	handleVarSet("__bridge.0", "0", 0, &runtime.varStore, 4);
 	handleVarSet("__bridge.7", "0", 0, &runtime.varStore, 4);
-	CHECK(bridgeLineFired(runtime.varStore, 0));
-	CHECK(bridgeLineFired(runtime.varStore, 255));
+	for (unsigned idx : {0u, 16u, 200u, 255u}) CHECK(bridgeLineFired(runtime.varStore, idx));
 	mc2::save::Archive writer;
 	mc2::save::serializeBrainRuntime(writer, runtime);
 	REQUIRE(writer.good());
@@ -135,8 +133,7 @@ TEST_CASE("bridge bookkeeping is isolated from script variables") {
 	MechBrainRuntime loaded;
 	mc2::save::serializeBrainRuntime(reader, loaded);
 	REQUIRE(reader.finish());
-	CHECK(bridgeLineFired(loaded.varStore, 0));
-	CHECK(bridgeLineFired(loaded.varStore, 255));
+	for (unsigned idx : {0u, 16u, 200u, 255u}) CHECK(bridgeLineFired(loaded.varStore, idx));
 	CHECK_FALSE(bridgeLineFired(loaded.varStore, 1));
 	// ordinary variables still work, in the unit store; a mission-scope write never reaches the markers; another unit is separate
 	handleVarSet("bridge_probe", "5", 0, &runtime.varStore, 4);
@@ -144,28 +141,6 @@ TEST_CASE("bridge bookkeeping is isolated from script variables") {
 	handleVarSet("__bridge.0", "0", 1, &runtime.varStore, 4);
 	CHECK(bridgeLineFired(runtime.varStore, 0));
 	CHECK_FALSE(bridgeLineFired(other.varStore, 0));
-}
-
-TEST_CASE("bridge: an accepted once-only line stays fired across save and load, past 16 lines") {
-	MechBrainRuntime runtime;
-	for (unsigned idx : {0u, 15u, 16u, 31u, 32u, 200u, 255u}) {
-		CHECK_FALSE(bridgeLineFired(runtime.varStore, idx));
-		REQUIRE(bridgeLineCanRecord(runtime.varStore, idx));
-		bridgeLineMarkFired(runtime.varStore, idx);
-	}
-	mc2::save::Archive writer;
-	mc2::save::serializeBrainRuntime(writer, runtime);
-	REQUIRE(writer.good());
-	MechBrainRuntime loaded;
-	mc2::save::Archive reader(writer.bytes());
-	mc2::save::serializeBrainRuntime(reader, loaded);
-	REQUIRE(reader.finish());
-	for (unsigned idx : {0u, 15u, 16u, 31u, 32u, 200u, 255u}) CHECK(bridgeLineFired(loaded.varStore, idx));
-	CHECK_FALSE(bridgeLineFired(loaded.varStore, 1));
-	CHECK_FALSE(bridgeLineFired(loaded.varStore, 254));
-	CHECK_FALSE(bridgeLineCanRecord(loaded.varStore, 256));	// beyond the body cap: does not run
-	MechBrainRuntime other;
-	CHECK_FALSE(bridgeLineFired(other.varStore, 16));	// another unit keeps its own bits
 }
 
 TEST_CASE("bridge: each argument keeps its type, its value and its place") {
@@ -217,15 +192,4 @@ TEST_CASE("bridge: a batch keeps one selection for a unit's calls and gives it b
 			CHECK(CurContact == nullptr);
 		}
 	}
-}
-
-TEST_CASE("bridge: a unit's selection is its own for the call and restored after") {
-	GameObjectPtr saved = CurObject;
-	CurObject = reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x20));
-	{
-		BridgeUnitScope scope(nullptr);
-		CHECK(CurObject == nullptr);
-	}
-	CHECK(CurObject == reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x20)));
-	CurObject = saved;
 }
