@@ -77,7 +77,7 @@ gate_gen.py or lane_*.py describes those tools. You do not need them: use the co
 ## Rules for a change
 
 - Smallest change that does the job. One topic per commit. Do not reformat or tidy code you are not changing.
-- Vulkan only. Every shader is Slang (`shaders/vulkan/*.slang`). A page that talks about `gl...` calls or
+- Vulkan only. Every shader is Slang (`shaders/vulkan/*.slang`). A page that talks about gl-prefixed calls or
   GLSL (frag) files describes the removed OpenGL renderer.
 - Do not trade looks for speed. Make it fast first, then win the looks back on the fast path.
 - A test must fail without your change. Put it as one more row in an existing `tests/unit/test_*.cpp`; a new
