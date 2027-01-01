@@ -1,0 +1,18 @@
+FITini
+
+; order 1988: two Specials that inherit from global_specials.fit beside this file.
+
+TechSpecial {
+    key = "child.bad"
+    type = "MissionSpecial"
+    variantOf = "global.bad"
+}
+
+TechSpecial {
+    key = "child.good"
+    variantOf = "global.good"
+}
+
+Aliases {
+    bind = "LET"
+}

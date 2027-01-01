@@ -203,6 +203,7 @@ struct SpecialIndexEntry {
     // A strict file refused this Special (a line it does not understand): it never runs, and no
     // variantOf child inherits from it.
     bool            refused = false;
+    int             special = 0;   // the number of its TechSpecial block in the file: one entry for each Body of it
     BrainSpecialBody body; // verbs collected from that block's Body { DO ... } section
 };
 

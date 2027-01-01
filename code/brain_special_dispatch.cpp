@@ -1057,6 +1057,19 @@ static bool compileBrainBody(BrainSpecialBody& body, std::string_view special) {
     return false;
 }
 
+// Compiles the Specials of one file. A Body that is refused refuses its whole Special, the Bodies before it as well.
+static void compileSpecials(SpecialIndex& index) {
+    for (size_t from = 0, to = 0; from < index.size(); from = to) {
+        bool refused = index[from].refused;
+        for (; to < index.size() && index[to].special == index[from].special; ++to)
+            refused = refused || !compileBrainBody(index[to].body, index[to].key);
+        for (size_t i = from; refused && i < to; ++i) {
+            index[i].refused = true;
+            index[i].body = {};
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // BRAINSPECIAL-FLOW-WAIT-1 helpers.
 //
@@ -2997,11 +3010,10 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     SpecialIndex blocks;
     size_t chosen = 0;
     int chosenRank = -1;
-    for (RawSpecial& sp : specials) {
-        for (BrainSpecialBody& body : sp.bodies)   // the whole file is read, so every alias is known
-            if (compile && sp.state == SpecialState::Committed && !compileBrainBody(body, sp.key)) sp.state = SpecialState::Refused;
+    for (const RawSpecial& sp : specials) {
         for (const BrainSpecialBody& body : sp.bodies) {
             SpecialIndexEntry entry;
+            entry.special   = static_cast<int>(&sp - specials.data());
             entry.key       = sp.key;
             entry.alias     = sp.alias;       // BRAINSPECIAL-ALIAS-1
             entry.variantOf = sp.variantOf;   // BRAINSPECIAL-VARIANTOF-1
@@ -3019,6 +3031,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     if (blocks.empty())
         return false;
 
+    if (compile) compileSpecials(blocks);   // the whole file is read, so every alias is known
     outBody = blocks[chosen].body;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
@@ -3111,7 +3124,7 @@ static bool parseGlobalSpecials(mc2::czstring missionFitPath, SpecialIndex& gInd
         (*std::format_to_n(gpath, (sizeof(gpath)) - 1, "global_specials.fit").out = '\0');
     }
     BrainSpecialBody gBody;   // discarded — globals never provide the entry body
-    if (!parseBrainSpecialBody_RawScan(gpath, gBody, &gIndex, nullptr, false))   // appendGlobalSpecials compiles: a mission alias counts for them too
+    if (!parseBrainSpecialBody_RawScan(gpath, gBody, &gIndex, nullptr, false))   // appendGlobalSpecials has them compiled: a mission alias counts for them too
         return false;
     std::fprintf(stderr, "[BRAIN_SCOPE_GLOBAL] parsed %d global special block(s) from %s\n",
                  static_cast<int>(gIndex.size()), gpath);
@@ -3211,6 +3224,7 @@ static void resyncEntryBodyAfterVariants(BrainSpecialBody& outBody, const Specia
 static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
     if (!outIndex || gIndex.empty()) return;
     int merged = 0, shadowed = 0;
+    compileSpecials(gIndex);   // before a second Body of the same key is passed over
     for (SpecialIndexEntry& ge : gIndex) {
         if (ge.key.empty()) continue;
         if (specialIndexFind(*outIndex, ge.key)) {
@@ -3220,7 +3234,6 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
             ++shadowed;
             continue;
         }
-        if (!ge.refused) ge.refused = !compileBrainBody(ge.body, ge.key);
         outIndex->push_back(std::move(ge));
         ++merged;
     }

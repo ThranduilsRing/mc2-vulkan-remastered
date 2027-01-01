@@ -1,0 +1,25 @@
+FITini
+
+; order 1988: a second Body that cannot be read refuses the whole global Special; an alias of the mission counts in a global Body.
+
+TechSpecial {
+    key = "global.bad"
+    Body {
+        DO Unit.Retreat
+    }
+    Body {
+        IF 0
+        LET p = Position.New 1 2
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "global.good"
+    Body {
+        DO bind n=1
+        IF n
+        DO Unit.Eject
+        ENDIF
+    }
+}
