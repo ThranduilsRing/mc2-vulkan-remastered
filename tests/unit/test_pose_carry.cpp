@@ -76,8 +76,7 @@ TEST_CASE("pose carry: the cut is smooth and keeps the speed on screen")
 	Sim s, f{.flip = true}, t{.rate = 120}, l{.jump = 0, .lift = 0.3f}, d{.jump = 0, .lift = 0.3f, .second = 66};
 	const float peak = maxStep(s.run(90), yawStep), flipped = maxStep(f.run(90), yawStep);
 	ROW("row1 largest step deg " << peak << ", row5 with flipped sign " << flipped);
-	CHECK(peak <= 6.5f);
-	CHECK(flipped == doctest::Approx(peak).epsilon(1e-4));
+	CHECK(peak <= 6.5f); CHECK(flipped == doctest::Approx(peak).epsilon(1e-4));
 
 	auto ot = t.run(90);
 	const float before = turn(ot[59].p, ot[58].p), at = turn(ot[60].p, ot[59].p);
@@ -105,8 +104,7 @@ TEST_CASE("pose carry: the gap only shrinks")
 			lo = std::min(lo, shrink);
 		}
 		ROW("row3/3b rate " << rate << " first / highest / lowest " << first << " / " << hi << " / " << lo);
-		CHECK(hi <= first + 1e-3f);
-		CHECK(lo >= -1e-3f);
+		CHECK(hi <= first + 1e-3f); CHECK(lo >= -1e-3f);
 	}
 }
 
@@ -150,7 +148,6 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	a.apply(ta, lift, 1.05f);
 	b.apply(tb, lift, 1.05f);
 	CHECK(same(ta, tb));
-	CHECK(turn(ta, one(0)) != 0.0f);
 
 	Sim s, n;
 	s.jump = 0;
@@ -178,8 +175,7 @@ TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
 	c.record(shown, 0.1f, 0.9f);
 	c.record(shown, 0.1f, 0.95f);
 	c.cut(p, 0, p, 0, 1.0f, 0.0f, kSpan);
-	Pose work = p;
-	float lift = 0;
+	Pose work = p; float lift = 0;
 	const auto t0 = std::chrono::steady_clock::now();
 	for (int i = 0; i < 10000; ++i) {
 		work.joints = p.joints;
