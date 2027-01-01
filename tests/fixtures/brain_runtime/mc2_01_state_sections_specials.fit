@@ -6,9 +6,9 @@ TechSpecial {
     key = "state_sections"
     type = "MissionSpecial"
     Body {
-        Unit.InState "a"
+        DO Unit.InState "a"
         DO Unit.Eject
-        Unit.InState "b"
+        DO Unit.InState "b"
         DO Unit.Retreat
     }
 }
