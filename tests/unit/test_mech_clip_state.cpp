@@ -190,6 +190,14 @@ TEST_CASE("own-speed clock: nearest own clip, rate = speed / own speed, blend be
     CHECK(clips[1].frame(.5f) == 0);
     v.tick(g, 0);
     CHECK(v.phase(0) == v.phase(1));
+    v.tick(b, .1f);   // run alone to run+sprint starts a fade; the next clip change waits for its end
+    CHECK(v.old.a.name == "run");
+    v.tick(fast, .1f);
+    CHECK(v.gait.b.name == "sprint");
+    v.tick(fast, .1f);
+    CHECK(v.gait.a.name == "sprint");
+    v.tick({}, .1f);   // leaving the loop never waits
+    CHECK(v.gait.a.name.empty());
 }
 
 TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its mean, leaving tick globals and saves alone") {
@@ -218,12 +226,12 @@ TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its m
         REQUIRE(e.cycles.contains("atlas_moveCoreRunFwd"));
         ActorAnimState s;
         s.activeClip = a.mName.C_Str(); s.clipTimeSec = .5f;
-        s.groundSpeed = 4;
+        s.groundSpeed = 4; s.locomotion = true;
         REQUIRE(evaluateEntryActorClip(e, s, s.lastGlobals, nullptr));
         mc2::save::Archive before, after;
         before(s);
         advanceVisual(e, s, mc2clip::kGestureRun, true, 1);
-        auto draw = s; draw.presentAlpha = .5f;
+        auto draw = s; draw.presentAlpha = 1;   // the loop took over at the sim clip's phase .5
         REQUIRE(drawCycle(e, draw, {}));
         CHECK(draw.lastGlobals[0].m[3] == doctest::Approx(1));
         CHECK(draw.lastGlobals[0].m[7] == doctest::Approx(3));

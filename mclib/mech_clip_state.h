@@ -476,6 +476,10 @@ struct DrawClock {
             std::swap(next.a, next.b);
             next.weight = 1 - next.weight;
         }
+        // A clip change waits for the fade that is running: a second change would drop its half-blended pose.
+        if ((next.a.name != gait.a.name || next.b.name != gait.b.name) && !next.a.name.empty() && !gait.a.name.empty() &&
+            !old.a.name.empty() && elapsed < .15f)
+            next = gait;
         lastWeight = gait.weight;
         if (next.a.name != gait.a.name || next.b.name != gait.b.name) {
             old = gait;

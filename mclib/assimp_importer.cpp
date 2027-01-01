@@ -1072,6 +1072,19 @@ inline void aiToRowMajor(const aiMatrix4x4& M, float* out16) {
     out16[12]=M.d1; out16[13]=M.d2; out16[14]=M.d3; out16[15]=M.d4;
 }
 
+// Between the loop as made and the solved pose (start, stop, turn, slope) the drawn bones pass over in kLoopFade seconds.
+constexpr float kLoopFade = 0.2f;
+void mixBones(std::vector<mc2skel::GpuBone>& to, const std::vector<mc2skel::GpuBone>& from, float weight) {
+    for (size_t i = 0; i < std::min(to.size(), from.size()); ++i) {
+        aiVector3D sa, pa, sb, pb;
+        aiQuaternion qa, qb, q;
+        rowMajorToAi(from[i].m).Decompose(sa, qa, pa);
+        rowMajorToAi(to[i].m).Decompose(sb, qb, pb);
+        aiQuaternion::Interpolate(q, qa, qb, weight);
+        aiToRowMajor(aiMatrix4x4(sa + (sb - sa) * weight, q.Normalize(), pa + (pb - pa) * weight), to[i].m);
+    }
+}
+
 // Clip loop length in seconds, or nullopt if the scene has no such clip.
 std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip) {
     for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
@@ -1168,7 +1181,7 @@ void measureCycles(ImportedAnimEntry& e) {
 // gesture: the sim's gait; flat: straight flat ground, where the clip is drawn as made.
 void advanceVisual(const ImportedAnimEntry& e, ActorAnimState& s, int gesture, bool flat, float dt) {
     mc2clip::Gait g;
-    if (flat && s.groundSpeed > 1.0f) {
+    if (flat && s.locomotion && s.groundSpeed > 1.0f) {
         std::vector<mc2clip::Cycle> clips;
         const auto add = [&](std::string_view n) { if (const auto c = e.cycles.find(n); c != e.cycles.end()) clips.push_back(c->second); };
         if (gesture == mc2clip::kGestureReverse) add("atlas_moveCoreWalkBwd");
@@ -1186,16 +1199,18 @@ void advanceVisual(const ImportedAnimEntry& e, ActorAnimState& s, int gesture, b
     if (std::abs(g.slip) > .03f && std::abs(s.visual.gait.slip) <= .03f && mc2_diag::tagRequested("MECH_STRIDE"))
         mc2::fmt::print_err("[GAIT] {} {} speed {:.1f} beyond the clip's own rate range, slide {:.1f}%\n", e.sourcePath,
             g.a.name, s.groundSpeed, 100 * g.slip);
+    // The loop takes over at the phase the solved pose is in, so the same foot stays in front.
+    if (s.visual.gait.a.name.empty() && !g.a.name.empty() && s.durationSec > 0)
+        if (const auto c = e.cycles.find(s.activeClip); c != e.cycles.end()) {
+            s.visual.start = s.clipTimeSec / s.durationSec - c->second.left;
+            s.visual.step = 0;
+        }
     s.visual.tick(g, dt);
 }
 
 bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRotation twist) {
     const auto& v = s.visual;
-    if (v.gait.a.name.empty()) {
-        if (!v.old.a.name.empty() && s.previousClip.starts_with("atlas_moveCore"))
-            sampleCycle(e, v.old, v.oldPhase, {}, s.lastGlobals, &s.fadeSourceLocals);
-        return false;
-    }
+    if (v.gait.a.name.empty()) return false;
     auto now = v.gait, old = v.old;
     now.weight = std::lerp(v.lastWeight, now.weight, s.presentAlpha);
     float p = v.phase(s.presentAlpha), q = v.oldPhase;
@@ -1894,7 +1909,14 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
+            const auto& loop = draw.visual;
+            const float fadeSec = loop.elapsed + loop.tickSec * draw.presentAlpha;
+            thread_local std::vector<mc2skel::GpuBone> other;
             if (drawCycle(entry, draw, twist)) {
+                if (loop.old.a.name.empty() && fadeSec < kLoopFade && evaluateEntryActorClip(entry, draw, other, &twist)) {
+                    groundActorPose(entry, draw, other, draw.lastFrame, ground);
+                    mixBones(draw.lastGlobals, other, fadeSec / kLoopFade);
+                }
                 if (entry.gpuMode) {
                     buildGpuModelDelta(entry, draw, draw.lastGlobals);
                     draw.gpuLift = entry.restLift;
@@ -1907,6 +1929,9 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                         draw.presentAlpha * draw.travelStep, entry.scale);
             if (evaluateEntryActorClip(entry, draw, draw.lastGlobals, &twist)) {
                 groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
+                if (!loop.old.a.name.empty() && fadeSec < kLoopFade &&
+                    sampleCycle(entry, loop.old, loop.oldPhase + (draw.groundSpeed > 1.0f ? loop.old.hz * fadeSec : 0.0f), twist, other))
+                    mixBones(draw.lastGlobals, other, fadeSec / kLoopFade);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
                 if (ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE")) {
                     auto& audit = entry.drift[destination];
