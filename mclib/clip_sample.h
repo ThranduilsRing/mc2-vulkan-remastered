@@ -104,8 +104,8 @@ inline bool motionNode(std::string_view n) {
     };
     return same("pelvis") || same("j_pelvis");
 }
-// The key as the animator made it, with the fore and aft (+Z) travel minus its mean: the unit supplies the body's travel,
-// the clip keeps the bob, sway, crouch and lean.
+// The key as the animator made it, with the fore and aft (+Z) travel minus its mean and minus what the track gains from its
+// first to its last key (a loop must close): the unit supplies the body's travel, the clip keeps the bob, sway, crouch and lean.
 // The time mean of the curve's +Z over the key span, by the segment's own interpolation (step holds, linear trapezoid,
 // cubic Hermite integral); tangents of a cubic track are not positions.
 template<class Key>
@@ -131,6 +131,10 @@ V cyclePosition(std::span<const Key> keys, double t, double sp, V bind) {
     if (keys.empty()) return bind;
     V p = sampleVec3<Key, V>(keys, t, sp);
     p.z = p.z - static_cast<float>(meanZ<Key>(keys, sp)) + bind.z;
+    const std::size_t first = isCubic<Key>(keys) ? 1 : 0;
+    const Key &a = keys[first], &b = keys[keys.size() - 1 - first];
+    if (b.mTime > a.mTime)
+        p.z -= (b.mValue.z - a.mValue.z) * static_cast<float>((std::clamp<double>(t, a.mTime, b.mTime) - a.mTime) / (b.mTime - a.mTime) - .5);
     return p;
 }
 
