@@ -19,4 +19,4 @@ LAST: a base zip extracted over the update puts the old mc2.exe back.
 INSTALL.txt next to this file has the full steps.
 
 If the game was updated from its own UPDATE button and the new version does not start, run
-.mc2-update\X.Y.Z\mc2_updater.exe --game "<game folder>" --version X.Y.Z --undo (X.Y.Z is the new version) to put the old files back; it works until the new version has reached its main menu once.
+.mc2-update\X.Y.Z\mc2_updater.exe --game "<game folder>" --version X.Y.Z --undo (X.Y.Z is the new version) to put the old files back; it works for updates made by version 0.2.5 or later, until the new version has reached its main menu once.

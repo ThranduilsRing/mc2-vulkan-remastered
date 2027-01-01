@@ -584,7 +584,10 @@ inline bool finish(const Options& o, const Journal& j) {
             fs::create_directories(kept.parent_path(), ec);
             if (!ec && fs::exists(record)) fs::copy_file(record, kept, fs::copy_options::overwrite_existing, ec);
             else if (!ec) std::ofstream(none, std::ios::binary) << "none\n";
+            if (!ec && !syncFile(fs::exists(kept) ? kept : none)) ec = std::make_error_code(std::errc::io_error);   // flushed: a cut must not leave it empty
             if (ec || (!fs::exists(kept) && !fs::exists(none))) {
+                fs::remove(kept, ec);
+                fs::remove(none, ec);
                 writeLog(o.game, "the factory record of " + s.source + " could not be kept for the undo; the next start tries again");
                 return false;
             }
@@ -779,7 +782,14 @@ inline Outcome apply(const Options& o) {
     if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
     const fs::path work = workFolder(o.game, o.version);
     std::error_code ec;
-    if (const auto j = readJournal(work)) {
+    auto j = readJournal(work);
+    // A stopped --undo is finished first: old/ and the kept records are what it still needs, a fresh update must not drop them.
+    if (j && j->undoCut()) {
+        const auto u = undoCommitted(o);
+        if (u.result != Result::RolledBack) return u;
+        j = readJournal(work);
+    }
+    if (j) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
         // A journal without begin is a cut only for a resumed run; a fresh start drops it and begins again.
         if (!j->finished && !j->undone && (j->committed || j->begun || o.resumed)) return recover(o);

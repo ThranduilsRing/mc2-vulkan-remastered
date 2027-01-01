@@ -499,6 +499,9 @@ TEST_CASE("updater: an --undo that fails on a held file keeps old/ and is resume
     CHECK(fs::is_directory(work / "old"));
     REQUIRE(readJournal(work));
     CHECK(readJournal(work)->undoCut());
+    CHECK(apply(o).result == Result::Failed);   // a fresh update finishes the stopped undo first: old/ stays while the file is held
+    CHECK(fs::is_directory(work / "old"));
+    CHECK(readJournal(work)->undoCut());
     REQUIRE(writeState(game, "applying", "version 0.2.2"));
     const auto resume = resumeCommand(game, 1);
     REQUIRE_FALSE(resume.empty());
