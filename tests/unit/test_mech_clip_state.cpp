@@ -200,6 +200,72 @@ TEST_CASE("own-speed clock: nearest own clip, rate = speed / own speed, blend be
     CHECK(v.gait.a.name.empty());
 }
 
+TEST_CASE("draw clock: a turn broken off runs the fade back from where it was") {
+    using namespace mc2clip;
+    const Cycle run{"run", 1, 20}, walk{"walk", 1, 10};
+    const Gait g{run, run, 0, 1, 0};
+    constexpr float dt = 1 / 30.f;
+    DrawClock v;
+    for (int i = 0; i < 10; ++i) v.tick(g, dt);
+    v.tick({}, dt);
+    v.tick({}, dt);
+    const float share = 1 - v.fadeShare(1), phase = v.oldPhase + v.oldStep;   // the loop's part of the drawn pose
+    REQUIRE(share == doctest::Approx(1 - 2 * dt / kLoopFade));
+    DrawClock other = v;
+    v.tick(g, dt);
+    CHECK(v.fadeShare(0) == doctest::Approx(share));
+    CHECK(v.phase(0) == doctest::Approx(phase - std::floor(phase)));
+    other.tick({walk, walk, 0, 1, 0}, dt);   // another loop waits until the fade is over
+    CHECK(other.gait.a.name.empty());
+    for (int i = 0; i < 6; ++i) other.tick({walk, walk, 0, 1, 0}, dt);
+    CHECK(other.gait.a.name == "walk");
+    const float in = other.fadeShare(1);     // and out again while it still fades in
+    other.tick({}, dt);
+    CHECK(1 - other.fadeShare(0) == doctest::Approx(in));
+}
+
+TEST_CASE("draw clock: a fall, a death or a jump stops the loop's legs and fades with the event") {
+    using namespace imported_runtime_test;
+    ImportedAnimEntry e;
+    ActorAnimState s;
+    e.cycles["atlas_moveCoreRunFwd"] = {"atlas_moveCoreRunFwd", 1, 20};
+    s.activeClip = "atlas_moveCoreRunFwd"; s.locomotion = true; s.groundSpeed = 20;
+    for (int i = 0; i < 10; ++i) advanceVisual(e, s, mc2clip::kGestureRun, true, 1 / 30.f);
+    REQUIRE(s.visual.gait.a.name == "atlas_moveCoreRunFwd");
+    advanceVisual(e, s, mc2clip::kGestureRun, true, 1 / 30.f, "atlas_moveJumpUpStart");   // the cut wins over the gesture
+    CHECK(s.visual.gait.a.name.empty());
+    CHECK(s.visual.oldStep == 0);
+    CHECK(s.visual.fade == mc2clip::fadeDuration("atlas_moveCoreRunFwd", "atlas_moveJumpUpStart"));
+}
+
+TEST_CASE("draw: between two mixed gaits every clip keeps its share") {
+    using namespace imported_runtime_test;
+    static constexpr const char* clips[3] = {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"};
+    aiScene scene;
+    scene.mRootNode = new aiNode("Pelvis");
+    scene.mNumAnimations = 3;
+    scene.mAnimations = new aiAnimation*[3];
+    mc2clip::Cycle c[3];
+    for (int i = 0; i < 3; ++i) {
+        auto* a = scene.mAnimations[i] = new aiAnimation;
+        a->mName = clips[i]; a->mDuration = a->mTicksPerSecond = 1;
+        a->mNumChannels = 1; a->mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+        a->mChannels[0]->mNodeName = "Pelvis"; a->mChannels[0]->mNumPositionKeys = 1;
+        a->mChannels[0]->mPositionKeys = new aiVectorKey[1]{{0, {0, std::pow(10.f, float(i)), 0}}};   // 1, 10, 100
+        c[i] = {clips[i], 1, 10.f * (i + 1)};
+    }
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, {"Pelvis"});
+    ActorAnimState s;
+    s.visual.old = {c[0], c[1], .5f, 1, 0};
+    s.visual.gait = {c[1], c[2], .5f, 1, 0};
+    s.visual.lastWeight = .5f;
+    const auto height = [&](float sec) { s.visual.elapsed = sec; REQUIRE(drawCycle(e, s, {})); return s.lastGlobals[0].m[7]; };
+    CHECK(height(0) == doctest::Approx(5.5));
+    CHECK(height(.075f) == doctest::Approx((5.5 + 55) / 2));
+    CHECK(height(.15f) == doctest::Approx(55));
+}
+
 TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its mean, leaving tick globals and saves alone") {
     using namespace imported_runtime_test;
     aiScene scene;

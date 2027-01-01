@@ -460,22 +460,46 @@ inline Gait fitGait(std::span<const Cycle> clips, int primary, float speed) {
     const float rate = std::clamp(ratio, kOwnRateMin, kOwnRateMax);
     return {a, a, 0, rate / a.seconds, (speed - rate * a.speed) / speed};
 }
+// Between the loop as made and the solved pose (start, stop) the drawn bones pass over in this many seconds.
+inline constexpr float kLoopFade = 0.2f;
 struct DrawClock {
     Gait gait, old;
     float elapsed = 0, tickSec = 0, oldPhase = 0, lastWeight = 0;
+    float oldStep = 0, fade = kLoopFade;   // after the loop was left: its phase step this tick, and the length of that fade
     float start = 0, step = 0, slope = 0;
     float phase(float alpha) const {
         const float p = start + step * alpha;
         return p - std::floor(p);
     }
-    void tick(Gait next, float dt) {
+    float fadeShare(float alpha) const { return std::clamp((elapsed + tickSec * alpha) / fade, 0.0f, 1.0f); }
+    // leave: seconds the loop takes to fade if this tick leaves it; moving: the left loop's legs go on through that fade.
+    void tick(Gait next, float dt, float leave = kLoopFade, bool moving = true) {
         start = phase(1);
         elapsed += tickSec;
         tickSec = dt;
-        if (next.a.name == gait.b.name && next.b.name == gait.a.name && next.a.name != next.b.name) {
+        oldPhase += oldStep;
+        oldStep = 0;
+        const bool left = gait.a.name.empty() && !old.a.name.empty() && elapsed < fade;
+        const Gait& like = left ? old : gait;
+        if (next.a.name == like.b.name && next.b.name == like.a.name && next.a.name != next.b.name) {
             std::swap(next.a, next.b);
             next.weight = 1 - next.weight;
         }
+        // Back into the loop (or out of it again) before its fade is over: the fade runs back from the share it had.
+        if (left && !next.a.name.empty()) {
+            if (next.a.name == old.a.name && next.b.name == old.b.name) {
+                elapsed = (1 - elapsed / fade) * kLoopFade;
+                fade = kLoopFade;
+                start = oldPhase;
+                step = next.hz * dt;
+                lastWeight = old.weight;
+                gait = next;
+                old = {};
+                return;
+            }
+            next = {};   // another loop waits for the end of the fade
+        }
+        const float back = !gait.a.name.empty() && old.a.name.empty() && elapsed < fade ? 1 - elapsed / fade : 0;
         // A clip change waits for the fade that is running: a second change would drop its half-blended pose.
         if ((next.a.name != gait.a.name || next.b.name != gait.b.name) && !next.a.name.empty() && !gait.a.name.empty() &&
             !old.a.name.empty() && elapsed < .15f)
@@ -486,7 +510,10 @@ struct DrawClock {
             oldPhase = start;
             elapsed = 0;
             lastWeight = next.weight;
+            fade = next.a.name.empty() ? std::max(leave, 1e-3f) : kLoopFade;
+            if (next.a.name.empty()) elapsed = back * fade;
         }
+        if (next.a.name.empty() && moving) oldStep = old.hz * dt;
         step = next.hz * dt;
         gait = next;
     }
