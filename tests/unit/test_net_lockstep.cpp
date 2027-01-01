@@ -585,3 +585,104 @@ TEST_CASE("net 1784 a resume state from far ahead stops with the invalid-state s
     p.host.receive(a.bytes());
     CHECK(p.host.error() == "MP_DESYNC invalid resume state");
 }
+// C04 (reviews/fable-1231/2b test 2): a cut of the link at any record, 1 to 3 times, loses nothing and doubles nothing. The model is
+// the session's: records in flight are dropped, a game sends nothing between the cut and the moment it takes the new link over
+// (session.cpp `markerPending`), a paused game runs no step unless it is catching up (runtime.cpp `recoveryPaused`).
+namespace {
+struct CutSide {
+    net::Lockstep game;
+    std::deque<save::Bytes> inbox;     // an empty entry is the replaced link
+    bool marker = false;
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> asked, applied;
+    explicit CutSide(std::uint32_t slot) : game(slot) {}
+};
+struct CutMatch {
+    CutSide side[2]{CutSide{0}, CutSide{1}};
+    std::uint32_t state;
+    explicit CutMatch(std::uint32_t seed) : state(seed * 2654435761u + 1u) {}
+    std::uint32_t roll(std::uint32_t n) { state = state * 1664525u + 1013904223u; return (state >> 8) % n; }
+    void send(std::uint32_t s) {
+        for (auto& packet : side[s].game.takeOutgoing()) if (!side[s].marker) side[1 - s].inbox.push_back(std::move(packet));
+    }
+    void ask(std::uint32_t s) {
+        auto order = command(1 + roll(4));
+        const auto number = static_cast<std::uint64_t>(side[s].asked.size());
+        if (side[s].game.queue(std::move(order))) side[s].asked.emplace_back(net::peerSourceBase + s, number);
+    }
+    void cut() {
+        for (auto& s : side) {
+            s.inbox.resize(roll(static_cast<std::uint32_t>(s.inbox.size()) + 1));   // what was in flight behind this record is lost
+            s.inbox.emplace_back();
+            s.marker = true;
+        }
+    }
+    // What every frame does, also after the end of the match: take what came in, and leave the pause once both stand equal.
+    void pump(std::uint32_t s) {
+        auto& me = side[s];
+        for (auto n = roll(6); n && !me.inbox.empty(); --n) {
+            if (me.inbox.front().empty()) { me.game.beginResume(); me.marker = false; }
+            else me.game.receive(me.inbox.front());
+            me.inbox.pop_front();
+        }
+        if (me.game.resuming() && me.game.resumed()) me.game.endResume();
+    }
+    // One frame of one game. `orders`: the player may click; `until`: no step beyond it (0 = no limit).
+    void frame(std::uint32_t s, bool orders, sim::Tick until = 0) {
+        auto& me = side[s];
+        pump(s);
+        if (orders && roll(3) == 0) ask(s);                                  // while waiting, paused or before the seal
+        if (me.marker || (me.game.resuming() && !me.game.catchingUp())) { send(s); return; }
+        me.game.seal();
+        send(s);
+        if ((until && me.game.completed() >= until) || roll(4) == 0 || !me.game.ready()) return;
+        net::StateHash hash{me.game.completed() + 1};
+        for (const auto& order : me.game.beginTick()) {
+            me.applied.emplace_back(order.sourceId, order.sequence);
+            hash[1] = hash[1] * 1099511628211ull + order.sourceId * 131u + order.sequence;
+        }
+        if (orders && roll(3) == 0) ask(s);                                  // during a running step
+        me.game.finishTick(hash);
+        send(s);
+    }
+};
+}
+TEST_CASE("net lockstep: any cut of the link, 1 to 3 times at a random record, loses and doubles nothing (property)") {
+    for (std::uint32_t seed = 1; seed <= 300; ++seed) {
+        CAPTURE(seed);
+        CutMatch m(seed);
+        std::uint32_t cuts = 1 + m.roll(3);
+        for (int i = 0; i < 900; ++i) {
+            if (cuts && m.roll(220) == 0) { m.cut(); --cuts; }
+            m.frame(m.roll(2), true);
+        }
+        while (cuts--) { m.cut(); for (int i = 0; i < 40; ++i) m.frame(m.roll(2), true); }
+        // Both play on to one common last step with no new orders, then end there.
+        const auto last = (std::max)(m.side[0].game.completed(), m.side[1].game.completed()) + net::inputDelay + 4;
+        for (int i = 0; i < 4000 && (m.side[0].game.completed() < last || m.side[1].game.completed() < last || m.side[0].game.resuming() || m.side[1].game.resuming()); ++i)
+            m.frame(m.roll(2), false, last);
+        for (auto& s : m.side) {
+            REQUIRE(s.game.error() == "");
+            REQUIRE(s.game.completed() == last);
+            REQUIRE_FALSE(s.game.resuming());
+            s.game.finishMission(net::Outcome::Won);
+        }
+        if (seed % 3 == 0) m.cut();                    // the end record itself is lost on the way
+        const auto settled = [&] {
+            for (auto& s : m.side) if (!s.game.endAgreed() || s.game.resuming() || !s.inbox.empty()) return false;
+            return true;
+        };
+        for (int i = 0; i < 600 && !settled(); ++i) { const auto s = m.roll(2); m.pump(s); m.send(s); }
+        auto wanted = m.side[0].asked;
+        wanted.insert(wanted.end(), m.side[1].asked.begin(), m.side[1].asked.end());
+        std::ranges::sort(wanted);
+        for (auto& s : m.side) {
+            CHECK(s.game.error() == "");
+            CHECK(s.game.endAgreed());
+            CHECK_FALSE(s.game.resuming());
+            auto got = s.applied;
+            std::ranges::sort(got);
+            CHECK(got == wanted);                      // every accepted order, once, on both
+        }
+        CHECK(m.side[0].applied == m.side[1].applied);  // and in the same order
+    }
+}

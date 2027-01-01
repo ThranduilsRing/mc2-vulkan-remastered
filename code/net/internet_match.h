@@ -31,6 +31,8 @@ class InternetNat {
 public:
     virtual ~InternetNat() = default;
     virtual bool ready() = 0;                                  // the socket is open
+    // The socket is not open yet but is being opened (the lobby still reads the match files): Opening waits for that without a limit.
+    virtual bool opening() { return false; }
     virtual std::uint16_t localPort() = 0;                     // its UDP port
     virtual bool peerPresent() = 0;
     virtual void natStart() = 0;
@@ -74,6 +76,10 @@ public:
         std::string id, code;    // guest: one of them
     };
     static constexpr std::uint32_t listEveryMs = 10000, publicPortWaitMs = 3000, portRefreshMs = 25000, relayEveryMs = 350;
+    // Every phase either rests (Idle, Failed, Connected, Waiting with a code), waits for an answer somebody owes, or has a time limit.
+    // Opening: this long with a socket that is neither open nor being opened, then it fails with its own sentence.
+    static constexpr std::uint32_t openWaitMs = 5000;
+    static constexpr const char* openFailedText = "The connection could not be opened. Press the button again to retry.";
     InternetMatch(InternetService& service, InternetNat& nat) : service_(service), nat_(nat) {}
     void startHost(Setup setup, std::uint32_t nowMs);
     void startGuest(Setup setup, std::uint32_t nowMs);

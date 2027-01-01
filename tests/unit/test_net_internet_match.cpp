@@ -24,7 +24,8 @@ struct FakeService : InternetService {
     int calls() const { return static_cast<int>(hosts.size() + joins.size()) + lists + closes + cancels; }
 };
 struct FakeNat : InternetNat {
-    bool open = true, peer = true;
+    bool open = true, peer = true, preparing = false;
+    bool opening() override { return preparing; }
     Session::NatReport report;
     Session::MeetingReport meeting;
     std::vector<std::pair<std::uint64_t, std::vector<std::string>>> meets;
@@ -759,4 +760,111 @@ TEST_CASE("internet match: the service says relay off: no more asking, the old s
     c.step(5);
     CHECK(c.service.relayCancels >= 1); CHECK(c.nat.offers.empty()); CHECK(c.service.relays.size() == 1);
     CHECK(c.match.phase() == InternetMatch::Phase::Idle);
+}
+// C04 (reviews/fable-1231/2c test 3): the internet match can never sit still. After every step the phase rests (Idle, Failed,
+// Connected, Waiting with a code), or the list service owes an answer, or a time limit runs; and a code on the screen is one the
+// service still holds. The environment keeps its own promises: every request is answered some time, a meeting ends within its limit.
+namespace {
+struct OwingService : FakeService {
+    bool hostOwed = false, joinOwed = false, listOwed = false, open = false;   // open: the service holds the game of the shown code
+    void host(const LobbyHostRequest& r) override { FakeService::host(r); hostOwed = true; }
+    void join(const LobbyJoinRequest& r) override { FakeService::join(r); joinOwed = true; }
+    void list(std::uint32_t proto) override { FakeService::list(proto); listOwed = true; }
+    void closeHosted() override { FakeService::closeHosted(); hostOwed = open = false; }
+    void cancel() override { FakeService::cancel(); hostOwed = joinOwed = listOwed = false; }
+};
+struct Still {
+    using Phase = InternetMatch::Phase;
+    OwingService service; FakeNat nat; InternetMatch match{service, nat};
+    std::uint32_t now = 1000, since = 1000, meetingAt = 0, state;
+    std::size_t meetings = 0;
+    Phase was = Phase::Idle;
+    explicit Still(std::uint32_t seed) : state(seed * 2654435761u + 1u) { nat.open = false; nat.meeting.state = Meeting::State::Failed; }
+    std::uint32_t roll(std::uint32_t n) { state = state * 1664525u + 1013904223u; return (state >> 8) % n; }
+    const char* anyError() {
+        static constexpr const char* codes[] = {"network", "timeout", "server", "too_many", "bad_response", "full", "not_found", "old_version", "closed", "no_service"};
+        return codes[roll(10)];
+    }
+    void start() {
+        auto s = setup();
+        const auto how = roll(3);
+        if (how == 0) match.startHost(s, now);
+        else if (how == 1) { s.code = "K7QF2M"; match.startGuest(s, now); }
+        else { auto hostSetup = s; hostSetup.isPrivate = false; match.startPlayNow(s, hostSetup, now); }
+    }
+    void act() {
+        switch (roll(12)) {
+        case 0: now += 100 + roll(12000); break;
+        case 1: nat.open = true; break;
+        case 2: nat.preparing = !nat.open && roll(2); break;
+        case 3: nat.report.stunDone = true; nat.report.publicEndpoint = roll(4) ? "203.0.113.5:40000" : "203.0.113.5:40001"; break;
+        case 4:
+            if (!service.hostOwed) break;
+            service.hostOwed = false;
+            if (roll(3)) { service.events.push_back(hosted("K7QF2M")); service.open = true; }
+            else { service.events.push_back(error(anyError())); LobbyEvent closed; closed.kind = LobbyEvent::Kind::Closed; service.events.push_back(closed); }
+            break;
+        case 5:
+            if (!service.joinOwed) break;
+            service.joinOwed = false;
+            service.events.push_back(roll(3) ? joined(roll(2) ? g1 : g2) : error(anyError()));
+            break;
+        case 6: {
+            if (!service.listOwed) break;
+            service.listOwed = false;
+            LobbyEvent e = listError(anyError());
+            if (roll(4)) { e = {}; e.kind = LobbyEvent::Kind::Games; for (auto n = roll(3); n; --n) e.games.push_back({n == 1 ? "gA" : "gB", "Ann", "mc2_01", "T", "0123456789abcdef", "fedcba9876543210", 5 * n, false}); }
+            service.events.push_back(e);
+            break;
+        }
+        case 7: {
+            if (!service.open) break;   // what the running wait of an open game can bring
+            LobbyEvent e;
+            const auto what = roll(4);
+            if (what == 0) e = guests(roll(2) ? g1 : g2, "203.0.113.9:4000");
+            else if (what == 1) e = error(roll(2) ? "network" : "too_many");
+            else if (what == 2) { e.kind = LobbyEvent::Kind::Reopening; service.open = false; service.hostOwed = true; }
+            else { e.kind = LobbyEvent::Kind::Closed; service.open = false; }
+            service.events.push_back(e);
+            break;
+        }
+        case 8: if (nat.meeting.state == Meeting::State::Probing) nat.meeting.state = roll(2) ? Meeting::State::Reached : Meeting::State::Failed; break;
+        case 9: nat.peer = roll(4) != 0; break;
+        case 10: if (roll(20) == 0) match.cancel(); break;
+        default: now += 100; break;
+        }
+    }
+    void step() {
+        if (match.phase() == Phase::Idle || match.phase() == Phase::Failed || match.phase() == Phase::Connected) { if (roll(6) == 0) start(); }
+        else act();
+        if (nat.meets.size() + nat.relayMeets.size() != meetings) { meetings = nat.meets.size() + nat.relayMeets.size(); meetingAt = now; }
+        if (nat.meeting.state == Meeting::State::Probing && now - meetingAt >= Meeting::limitMs) nat.meeting.state = Meeting::State::Failed;
+        match.step(now);
+        const auto phase = match.phase();
+        if (phase != was || nat.preparing) { was = phase; since = now; }
+        const auto age = now - since;
+        bool moving = true;
+        switch (phase) {
+        case Phase::Opening: moving = age < InternetMatch::openWaitMs; break;
+        case Phase::Finding: moving = age < InternetMatch::publicPortWaitMs; break;
+        case Phase::Listing: moving = service.listOwed || age < InternetMatch::listEveryMs; break;
+        case Phase::Registering: moving = service.hostOwed; break;
+        case Phase::Joining: moving = service.joinOwed; break;
+        case Phase::Waiting: moving = !match.code().empty() || service.hostOwed; break;
+        case Phase::Meeting: moving = nat.meeting.state == Meeting::State::Probing; break;
+        default: break;
+        }
+        INFO("phase " << static_cast<int>(phase) << ", in it for " << age << " ms, status: " << match.status());
+        CHECK(moving);
+        CHECK((match.code().empty() || (service.open && (phase == Phase::Waiting || phase == Phase::Meeting))));
+        if (phase == Phase::Failed) CHECK_FALSE(match.error().empty());
+    }
+};
+}
+TEST_CASE("internet match: it never sits still and never shows a dead code (property)") {
+    for (std::uint32_t seed = 1; seed <= 400; ++seed) {
+        CAPTURE(seed);
+        Still s(seed);
+        for (int i = 0; i < 400; ++i) s.step();
+    }
 }

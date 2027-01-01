@@ -432,6 +432,10 @@ void InternetMatch::step(std::uint32_t nowMs) {
             began_ = nowMs;
             phase_ = Phase::Finding;
             status_ = "Finding your internet address ...";
+        } else if (nat_.opening()) {
+            began_ = nowMs;   // the files are still being read: the limit counts only the time nothing is being opened
+        } else if (nowMs - began_ >= openWaitMs) {
+            fail(openFailedText);
         }
         break;
     case Phase::Finding: {
