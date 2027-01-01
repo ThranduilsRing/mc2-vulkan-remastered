@@ -815,7 +815,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         if (!o.cameraGiven) o.camera = scene->camera;
     }
     if (o.anim.active()) {
-        if (!o.capture.empty() || !o.screenshot.empty() || o.sequence || o.weaponView ||
+        if (!o.screenshot.empty() || o.sequence || o.weaponView ||
             o.deformOn || !o.fx.empty() || !toy_anim::configure(o.anim, o.screenshot)) return false;
         o.headless = !o.anim.show || !o.anim.table.empty();
         o.ui = false;
