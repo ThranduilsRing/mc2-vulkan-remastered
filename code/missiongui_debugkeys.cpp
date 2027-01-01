@@ -5,6 +5,7 @@
 #include "match_keys.h"
 #include "mc2fmt.h"
 #include "wasd_layout.h"
+#include <vector>
 #include "Gates/render_options_cfg.h"
 
 
@@ -567,6 +568,20 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 		long tmp;
 		file.readIdLong( "WayPointKey", tmp );
 		WAYPOINT_KEY = gosEnum_KeyIndex( tmp );
+
+		// A command added since the block was written keeps its default unless the player's binding already uses that chord.
+		std::vector<long> held;
+		for ( int i = 0; i < rows; i++ )
+			held.push_back( commands[i].key );
+		static constexpr long kExtraModifiers[] = { SHIFT | CTRL, ALT | CTRL, ALT | SHIFT | CTRL };
+		for ( int i = rows; i < MAX_COMMAND; i++ )
+		{
+			const long key = mc2::wasdkeys::defaultGivingWay( held, WAYPOINT_KEY, commands[i].key, kExtraModifiers );
+			if ( key != commands[i].key )
+				mc2::fmt::print_err( "[KEYS v1] event=default_moved command={:d} key={:d}\n", mc2::fmt::as_i32( i ), mc2::fmt::as_i32( key ) );
+			commands[i].key = key;
+			held.push_back( key );
+		}
 
 		file.readIdBoolean( "UseLeftRightMouseProfile", useLeftRightMouseProfile );
 		return 0;

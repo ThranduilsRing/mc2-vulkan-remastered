@@ -70,6 +70,19 @@ inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { retu
 // (fewer rows) keeps its rows and the new commands keep their defaults. A newer or unreadable block keeps none.
 inline int storedKeyRows(long savedCount, int commandCount) { return savedCount > 0 && savedCount <= commandCount ? static_cast<int>(savedCount) : 0; }
 inline bool sameKey(long a, long b) { return (a & ~0x100L) == (b & ~0x100L); }
+// The key a command added after the stored block gets: its default, unless a stored row or the waypoint key already holds that chord
+// (the player's binding wins, and two commands must never fire on one chord). Then the first of `key | modifiers[n]` that is free.
+inline long defaultGivingWay(std::span<const long> stored, long waypointKey, long key, std::span<const long> modifiers) {
+	const auto taken = [&](long k) {
+		if (sameKey(waypointKey, k)) return true;
+		for (const long s : stored) if (sameKey(s, k)) return true;
+		return false;
+	};
+	if (!taken(key)) return key;
+	long last = key;
+	for (const long m : modifiers) { last = key | m; if (!taken(last)) return last; }
+	return last;
+}
 
 // A key the hotkey page must ask about: a pan letter while the layout is on, or the key of a command that has no list row
 // (hasRow[cmd] false), which the page cannot show or swap.
