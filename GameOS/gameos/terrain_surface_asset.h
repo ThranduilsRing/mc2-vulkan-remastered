@@ -46,6 +46,10 @@ std::vector<uint8_t> encodeSurfaceAsset(const SurfaceAsset& asset);
 std::optional<SurfaceAsset> loadCachedSurfaceAsset(std::string_view dir, uint64_t expectedSource);
 bool storeCachedSurfaceAsset(std::string_view dir, const SurfaceAsset& asset);
 
+// The ground materials classify the surface at no more than this side; materialSamples keeps exactly the texels that classification reads.
+inline constexpr uint32_t kMaterialSide = 1024;
+SurfaceAsset materialSamples(const SurfaceAsset& surface);
+
 // Upload-ready bytes plus the exact float samples consumed by the <=1024 material classifier.
 struct PackedSurfaceAsset {
     uint32_t width = 0, height = 0;
