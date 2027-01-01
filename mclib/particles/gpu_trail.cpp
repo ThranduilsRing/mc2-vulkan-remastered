@@ -132,6 +132,7 @@ void GpuTrailEmitter::Spawn(GpuTrailKind kind,
     }
 
     Batcher& b = Batcher::Instance();
+    const Batcher::AtShooter atShooter;
 
     if (N > 0) {
         // One group per segment; full-page UV (u0=0,v0=0,us=1,vs=1).

@@ -458,8 +458,10 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							if (rocketLanded[r]) continue;
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
 							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
-							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
-							streak(tail, rockets[r].dir, 1.6f * len, 0.3f * d, hot * flicker, 1.2f);
+							const glm::vec3 rack = mm::rocketAt(rocketInputs[r], rockets[r].index, 0.0f);   // no flame behind the rack it left
+							const float flame = mc2::fx_packet::tailFromGun(2.4f * len, tail, tail - rockets[r].dir, rack);
+							streak(tail, rockets[r].dir, flame, 0.5f * d, orange * flicker, 1.6f);
+							streak(tail, rockets[r].dir, flame / 1.5f, 0.3f * d, hot * flicker, 1.2f);
 							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
 								// The exhaust lights the young smoke around the nozzle: a dim wide warm halo (additive, so it is only visible
 								// where the scene is dark; over bright day smoke it vanishes).
@@ -599,10 +601,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			const DWORD edge = rvType->edgeAlpha << 24;
 			const DWORD core = rvType->boltAlpha << 24;
 			const auto tip = vertex(laserPosition, 0, 0, edge + rvType->frontRGB);
-			const auto left = vertex(laserVertices[0], 0, 0, edge + rvType->midEdgeRGB);
-			const auto right = vertex(laserVertices[1], 0, 0, edge + rvType->midEdgeRGB);
-			const auto tail = vertex(laserVertices[2], 0, 0, edge + rvType->backRGB);
-			const auto center = vertex(laserVertices[3], 0, 0, core + rvType->middleRGB);
+			const float full = glm::length(laserPosition - laserVertices[2]);
+			const float grown = full > 1e-3f ? mc2::fx_packet::tailFromGun(full, laserPosition, laserVertices[2], position) / full : 1.0f;
+			const auto behind = [&](const glm::vec3& p) { return laserPosition + (p - laserPosition) * grown; };
+			const auto left = vertex(behind(laserVertices[0]), 0, 0, edge + rvType->midEdgeRGB);
+			const auto right = vertex(behind(laserVertices[1]), 0, 0, edge + rvType->midEdgeRGB);
+			const auto tail = vertex(behind(laserVertices[2]), 0, 0, edge + rvType->backRGB);
+			const auto center = vertex(behind(laserVertices[3]), 0, 0, core + rvType->middleRGB);
 
 			if (useImmediate)
 			{
@@ -793,7 +798,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	 
 			const bool ppcOwn = rvType->ppcArcs && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();   // the procedural-beams option: the accepted tube replaces the stock tube trail
 			if (!MLRVertexLimitReached && !ppcOwn)
-				{ mc2_hitch2::Scope zFx("fx.gosfx"); gosEffect->Draw(&drawInfo); }
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); const mc2::particles::Batcher::AtShooter atShooter; gosEffect->Draw(&drawInfo); }
 
 			// Procedural PPC (ProceduralBeams option): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
 			if (ppcOwn)
@@ -805,11 +810,12 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const float len = glm::length(laserPosition - laserVertices[2]);
 				// Tuning as fractions of the bolt length: coreW, arcRadius, arcW, trail.
 				static constexpr std::array<float, 4> tune = {0.10f, 0.065f, 0.05f, 2.0f};
-				mc2::ppc_arcs::buildCore(mesh, head, tail, tune[0] * len, tune[3] * len, rgb);
+				const float trail = std::max(mc2::fx_packet::tailFromGun(tune[3] * len, laserPosition, laserVertices[2], position), 0.1f * len);
+				mc2::ppc_arcs::buildCore(mesh, head, tail, tune[0] * len, trail, rgb);
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
-				mc2::ppc_arcs::buildArcs(mesh, head, tail, tune[1] * len, tune[3] * 1.1f * len, tune[2] * len, 0.3f * len, 1u, rgb);
+				mc2::ppc_arcs::buildArcs(mesh, head, tail, tune[1] * len, trail * 1.1f, tune[2] * len, 0.3f * len, 1u, rgb);
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));
@@ -836,7 +842,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
  			drawInfo.m_parentToWorld = &localResult;
 	 
 			if (!MLRVertexLimitReached)
-				{ mc2_hitch2::Scope zFx("fx.gosfx"); muzzleEffect->Draw(&drawInfo); }
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); const mc2::particles::Batcher::AtShooter atShooter; muzzleEffect->Draw(&drawInfo); }
 		}
 
 		if (hitEffect && hitTarget && view.executed(2))

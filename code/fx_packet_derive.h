@@ -34,6 +34,14 @@ inline void buildProjectileVertices(glm::vec3* edge, const glm::vec3& head, cons
     edge[2] = head - direction * length;
 }
 
+// How far behind its head a bolt is drawn: `wanted`, but never back past the gun it left. A fresh bolt's full tail stuck out of the
+// shooter's back.
+inline float tailFromGun(float wanted, const glm::vec3& head, const glm::vec3& tail, const glm::vec3& gun) {
+    const glm::vec3 axis = head - tail;
+    const float len = glm::length(axis);
+    return len > 1e-3f ? std::clamp(glm::dot(head - gun, axis) / len, 0.0f, wanted) : 0.0f;
+}
+
 // One frame of a bolt's flight (WeaponBolt::update): a unit direction on the first frame, otherwise scaled by `distance`; an arcing bolt keeps `velocity.z * dt` as its height step.
 inline glm::vec3 flightStep(glm::vec3 velocity, float distance, float dt, bool arcing, bool firstFrame) {
     float height = 0.0f;

@@ -8,6 +8,8 @@
 #include <array>
 #include <cmath>
 #include "fx/fx_render.h"
+#include "../../GameOS/gameos/beam_vfx.h"
+#include "../../mclib/particles/spec.h"
 #include <optional>
 #include <filesystem>
 #include <fstream>
@@ -158,6 +160,12 @@ TEST_CASE("fx_render/shader scalar loads match the indexed packet layout") {
     CHECK(source.find("o.color = read4(b+3u)") != std::string::npos);
     CHECK(source.find("o.uv = read2(b+7u)") != std::string::npos);
     CHECK(source.find("o.flags = words[b+9u]") != std::string::npos);
+    // The lift rule: a flare on the surface it hit clears it by four times its size, anything at the shooter by 3 units at most.
+    CHECK(source.find("SHOOTER_LIFT = " + std::to_string(mc2::beam_vfx::kShooterLift).substr(0, 3) + ";") != std::string::npos);
+    CHECK(source.find("AT_SHOOTER = " + std::to_string(mc2::particles::kGpuParticleAtShooter) + "u;") != std::string::npos);
+    CHECK(mc2::beam_vfx::flareLift(20.0f, false) == 80.0f);
+    CHECK(mc2::beam_vfx::flareLift(20.0f, true) == 3.0f);
+    CHECK(mc2::beam_vfx::flareLift(0.5f, true) == 2.0f);
     CHECK(offsetof(fx::RenderVertex, color) / 4 == 3);
     CHECK(offsetof(fx::RenderVertex, uv) / 4 == 7);
     CHECK(offsetof(fx::RenderVertex, flags) / 4 == 9);
