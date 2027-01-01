@@ -39,7 +39,18 @@
       "Weapon_Mech_COR_Torso_Left_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Left_EH2_Laser_SKM",
       "Weapon_Mech_COR_Torso_Right_BH1_AC20_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_BH1_AC20_SKM",
       "Weapon_Mech_COR_Torso_Right_MH1_Missile10_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_MH1_Missile10_SKM",
-      "Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM"
+      "Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM",
+      "Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM",
+      "Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM",
+      "Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM",
+      "Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM",
+      "Weapon_Mech_COR_Torso_Right_MB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_MB1_Blank_SKM",
+      "Weapon_Mech_COR_Torso_Center_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Center_GB1_Blank_SKM",
+      "Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM",
+      "Weapon_Mech_COR_B_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_B_Left_GB1_Blank_SKM",
+      "Weapon_Mech_COR_Forearm_Left_GB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_GB2_Blank_SKM",
+      "Weapon_Mech_COR_Forearm_Left_BB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_BB1_Blank_SKM",
+      "Weapon_Mech_COR_Forearm_Left_BB3_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_BB3_Blank_SKM"
     }
   },
   "clips": {
@@ -223,6 +234,83 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Torso_Right_MB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Torso_Center_GB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_B_Left_GB1_Blank_SKM",
+      "bone": "Upperarm_Left",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Left_GB2_Blank_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Left_BB1_Blank_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_COR_Forearm_Left_BB3_Blank_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
     }
   ]
 }

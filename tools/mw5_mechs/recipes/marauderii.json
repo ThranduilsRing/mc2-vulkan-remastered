@@ -39,7 +39,9 @@
       "Weapon_Mech_MAD_Forearm_Right_EH1_PPC_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Forearm_Right_EH1_PPC_SKM",
       "Weapon_Mech_MAD_Forearm_Right_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Forearm_Right_EH2_Laser_SKM",
       "Weapon_Mech_MAD_Forearm_Left_EH1_PPC_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Forearm_Left_EH1_PPC_SKM",
-      "Weapon_Mech_MAD_Forearm_Left_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Forearm_Left_EH2_Laser_SKM"
+      "Weapon_Mech_MAD_Forearm_Left_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_MAD_Torso_Left_MH2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Torso_Left_MH2_Blank_SKM",
+      "Weapon_Mech_MAD_Torso_Right_MH2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Weapons/Weapon_Mech_MAD_Torso_Right_MH2_Blank_SKM"
     }
   },
   "clips": {
@@ -223,6 +225,20 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_MAD_Torso_Left_MH2_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_MAD_Torso_Right_MH2_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }
