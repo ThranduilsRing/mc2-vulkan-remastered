@@ -124,4 +124,13 @@ inline bool otherPresetScene(const std::vector<Format>& colour, Format sceneColo
     return isSceneColour && !(colour[0] == sceneColor && colour[1] == sceneNormal);
 }
 
+// What start() does with a recipe list. Skip: a list recorded on another graphics chip is not replayed (Intel's compiler crashes on it, 0xC0000374); this session's list replaces it at the next save.
+// Trusted: this device's own list, structure check only. Validate: a list of an older build, or the shipped seed, goes through validate(); the seed comes from another PC, so on Intel (0x8086) it is skipped too.
+enum class ListUse { Trusted, Validate, Skip };
+inline ListUse listUse(bool seed, bool stale, uint64_t listCapsHash, uint64_t deviceCapsHash, uint32_t vendorId) {
+    if (seed) return vendorId == 0x8086u ? ListUse::Skip : ListUse::Validate;
+    if (stale) return ListUse::Validate;
+    return listCapsHash == deviceCapsHash ? ListUse::Trusted : ListUse::Skip;
+}
+
 }  // namespace mc2vk::warm

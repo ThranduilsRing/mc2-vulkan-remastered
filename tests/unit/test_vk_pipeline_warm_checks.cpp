@@ -199,3 +199,13 @@ TEST_CASE("start filter: only a scene pass of the other preset's formats is left
     CHECK_FALSE(otherPresetScene<int>({kBgra8}, kB10g11r11, kRgba8, sceneColour));
     CHECK_FALSE(otherPresetScene<int>({kBgra8, kRgba8}, kB10g11r11, kRgba8, sceneColour));
 }
+
+TEST_CASE("list use: own list trusted, foreign list skipped, seed validated except on Intel") {
+    constexpr uint32_t kIntel = 0x8086, kNvidia = 0x10DE;
+    CHECK(listUse(false, false, 7, 7, kNvidia) == ListUse::Trusted);
+    CHECK(listUse(false, false, 7, 8, kNvidia) == ListUse::Skip);
+    CHECK(listUse(false, false, 7, 8, kIntel) == ListUse::Skip);
+    CHECK(listUse(false, true, 0, 8, kNvidia) == ListUse::Validate);   // a list of an older build
+    CHECK(listUse(true, false, 7, 8, kNvidia) == ListUse::Validate);
+    CHECK(listUse(true, false, 7, 7, kIntel) == ListUse::Skip);
+}

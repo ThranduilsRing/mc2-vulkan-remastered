@@ -363,7 +363,7 @@ constexpr uint32_t kVersion = 2;
 struct Device {
     VkPhysicalDevice phys = VK_NULL_HANDLE; DeviceCaps caps; uint64_t capsHash = 0; bool set = false;
     uint32_t maxPush = 128, maxSets = 4, maxPerStageSampled = 16, maxPerStageSampledUab = 0;
-    VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
+    uint32_t vendorId = 0; VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
 };
 Device& device() { static auto* d = new Device; return *d; }
 // The stage list shape a replay indexes (checked for every recipe, also one this device recorded: the file is still just bytes).
@@ -846,7 +846,7 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
     vkGetPhysicalDeviceProperties2(physical, &p2);
     d.maxPush = p2.properties.limits.maxPushConstantsSize; d.maxSets = p2.properties.limits.maxBoundDescriptorSets;
     d.maxPerStageSampled = p2.properties.limits.maxPerStageDescriptorSampledImages; d.maxPerStageSampledUab = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
-    d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
+    d.vendorId = p2.properties.vendorID; d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
     uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
     h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
 }
@@ -920,7 +920,12 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
                 mc2::fmt::safe(pass ? "" : ec ? " (could not be moved)" : " (moved to .bad)"));
         }
         if (!capsHash) continue;
-        const bool trusted = !pass && !stale && *capsHash == device().capsHash;
+        const ListUse use = listUse(pass != 0, stale, *capsHash, device().capsHash, device().vendorId);
+        if (use == ListUse::Skip) {
+            std::fprintf(stderr, "[VK_PIPE_WARM] recipe list not replayed: %s\n", pass ? "shipped seed on Intel graphics" : "recorded on another graphics chip or driver");
+            continue;
+        }
+        const bool trusted = use == ListUse::Trusted;
         for (auto& e : raw) {
             if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
             if (!pass && !stale) userPriority.emplace(e->key, e->prio);
