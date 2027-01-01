@@ -715,6 +715,9 @@ if(MC2_MULTIPLAYER)
 else()
     list(APPEND SOURCES "code/multplyr_null.cpp")
 endif()
+# Editor panels: a new panel is a new file here (game_editor_internal.h).
+file(GLOB _editor_panel_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/code/editor_panels/*.cpp")
+list(APPEND SOURCES ${_editor_panel_sources})
 include_directories(
     ${COMMON_INCLUDE_DIRS}
     ./mclib

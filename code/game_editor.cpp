@@ -2,6 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "game_editor_internal.h"
 #include "menu_save.h"
 #include "Gates/gate_cold.h"
 #include "diagnostic_trace.h"
@@ -44,44 +45,17 @@
 extern float zoomMax;
 
 namespace game_editor {
+using namespace detail;
 namespace {
 using namespace editor::document;
-std::unique_ptr<MissionDocument> document;
-std::unique_ptr<CommandHistory> history;
-std::unordered_map<std::uint64_t, GameObject*> objects;
-std::unordered_map<std::uint64_t, std::int64_t> sceneTeams;
-EntityId selected;
-Transform draft;
-std::uint64_t revision = ~std::uint64_t{};
-bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
-bool objectivesOpen = false;
-bool missionSettingsOpen = false;
-bool lightingOpen = false, lightingReload = false, todEdited = false;
-std::array<char, 512 * 1024 + 1> todDraft{};
-std::map<std::string, float> sunEdits;
-bool placementOpen = false, placementArmed = false;
-std::optional<ObjectCatalog> placementCatalog;
-std::optional<PlacementPolicy> placementPolicy;
-const CatalogEntry* placementEntry = nullptr;
-int placementPlayer = 0;
-unsigned placementVariant = 0;
-char placementSearch[80]{};
-NodeId areaPick;
-bool reload = false, revertRequested = false, confirmStock = false, stockThenExit = false;
-bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 ExitConfirmation exitConfirmation;
-bool sceneKeyboard = false;
-bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
-std::string status;
 mc2::missions::Mission saveMission;
 constexpr std::array<std::string_view, 4> missionExtensions{".fit", ".pak", "_ai.fit", "_specials.fit"};
-char saveAsName[80]{};
-bool confirmGrid = false, gridAsked = false, gridThenExit = false, confirmOpen = false;
-std::string openChoice, openRequested, replaceArmed;
-std::vector<std::string> openList;
-
-bool saveUnverified = false;
+}
+namespace detail {
 bool hasEdits() { return document && (document->modified() || saveUnverified || todEdited || !sunEdits.empty()); }
+}
+namespace {
 // A release install keeps its stock data (the object catalog, text tables) only inside the mounted paks/*.mc2pak archives.
 // The portable resolver indexes loose files and FST archives, so without this it finds no catalog and no nav-marker object ids.
 // Mods stay with the resolver's own mod layers.
@@ -367,6 +341,8 @@ void logSelection() {
         }
 }
 
+}
+namespace detail {
 void select(EntityId id) {
     selected = id;
     for (const auto& [key, object] : objects) object->setSelected(key == id.value);
@@ -374,12 +350,13 @@ void select(EntityId id) {
     logSelection();
 }
 void focus() { inspector = true; focusInspector = true; }
-EntityId waypointPick;
 void result(std::expected<void, LoadError> edit) {
     status = edit ? "Applied" : edit.error().reason;
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
 }
+}
+namespace {
 void drawPlacement() {
     if (ImGui::Begin("Place Tool", &placementOpen)) {
         if (!placementPolicy || !placementCatalog) {
@@ -588,6 +565,8 @@ void drawNavigation(const Entity& entity, std::optional<PatrolPath>& route) {
         result(history->setPatrolPath(std::span{&entity.id, 1}, route));
     }
 }
+}
+namespace detail {
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
     if (auto* number = std::get_if<std::int64_t>(&value)) {
@@ -613,248 +592,14 @@ std::optional<editor::document::Scalar> editValue(std::string_view label, editor
     text = buffer.data();
     return value;
 }
-
-void drawMissionSettings() {
-    ImGui::SetNextWindowSize(ImVec2(520, 640), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Mission Settings", &missionSettingsOpen)) {
-        for (const auto& spec : missionSettingFields()) {
-            const auto* field = document->find("MissionSettings", spec.key);
-            editor::document::Scalar value = std::int64_t{static_cast<std::int64_t>(spec.minimum)};
-            if (spec.prefix == "st") value = std::string{};
-            else if (spec.prefix == "b") value = false;
-            else if (spec.prefix == "f") value = spec.minimum;
-            if (field && field->value.size() == 1) {
-                const auto& authored = field->value[0];
-                if (authored.index() == value.index()) value = authored;
-                else if (const auto* number = std::get_if<std::int64_t>(&authored)) {
-                    if (spec.prefix == "f") value = static_cast<double>(*number);
-                    else if (spec.prefix == "b") value = *number != 0;
-                }
-            }
-            std::optional<editor::document::Scalar> changed;
-            if (spec.key == "Blurb" || spec.key == "Blurb2") {
-                auto text = std::get<std::string>(value);
-                std::erase(text, '\r');
-                std::array<char, objectiveTextLimit + 1> buffer{};
-                if (text.size() < buffer.size()) {
-                    std::ranges::copy(text, buffer.begin());
-                    if (ImGui::InputTextMultiline(spec.label.data(), buffer.data(), buffer.size(), ImVec2(0, 75),
-                            ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue))
-                        changed = std::string(buffer.data());
-                } else ImGui::TextWrapped("%s", text.c_str());
-            } else changed = editValue(spec.label, std::move(value));
-            if (changed) {
-                auto edit = history->setMissionSetting(spec.key, std::move(*changed));
-                reload |= edit.has_value();
-                result(std::move(edit));
-            }
-        }
-    }
-    ImGui::End();
+std::vector<Panel>& panelList() {
+    static std::vector<Panel> list{objectivesPanel, missionPanel, lightingPanel};
+    return list;
 }
-
-void drawLighting() {
-    ImGui::SetNextWindowSize(ImVec2(500, 815), ImGuiCond_FirstUseEver);
-    if (ImGui::Begin("Lighting and Time of Day", &lightingOpen)) {
-        std::string_view section;
-        for (const auto& spec : lightingFields()) {
-            if (section != spec.section) {
-                section = spec.section;
-                ImGui::SeparatorText(section == "Cameras" ? "Sun, Ambient and Fog" :
-                    section == "TheSky" ? "Sky" : "Water");
-            }
-            const editor::document::Field* field = nullptr;
-            if (!spec.dayKey.empty() && document->find(spec.section, "DayToNightTime"))
-                field = document->find(spec.section, spec.dayKey);
-            if (!field) field = document->find(spec.section, spec.key);
-            double value = spec.key == "SkyNumber" ? mission->theSkyNumber : 0.0;
-            if (field && field->value.size() == 1) {
-                if (const auto* real = std::get_if<double>(&field->value[0])) value = *real;
-                if (const auto* integer = std::get_if<std::int64_t>(&field->value[0]))
-                    value = spec.alphaByte ? (*integer >> 24) & 255 : *integer;
-            }
-            auto sun = visualTuning_sunValue(spec.sunKey);
-            if (const auto edit = sunEdits.find(std::string(spec.sunKey)); edit != sunEdits.end()) {
-                const auto& [editKey, editValue] = *edit;
-                (void)editKey;
-                sun = editValue;
-            }
-            if (sun) value = *sun;
-            std::optional<editor::document::Scalar> changed;
-            if (spec.key == "FogColor") {
-                const auto rgb = static_cast<unsigned>(value);
-                float color[] = {((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f};
-                if (ImGui::ColorEdit3(spec.label.data(), color, ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_NoInputs)) {
-                    const auto byte = [](float channel) { return std::lround(channel * 255.f); };
-                    changed = std::int64_t{(byte(color[0]) << 16) | (byte(color[1]) << 8) | byte(color[2])};
-                }
-            } else {
-                changed = editValue(spec.label, spec.prefix == "f" ? editor::document::Scalar{value} :
-                    editor::document::Scalar{static_cast<std::int64_t>(value)});
-            }
-            if (!changed) continue;
-            const double number = spec.prefix == "f" ? std::get<double>(*changed) : std::get<std::int64_t>(*changed);
-            if (sun) {
-                const auto minimum = spec.sunKey == "sunPitch" ? 26.0 : spec.minimum;
-                if (std::isfinite(number) && number >= minimum && number <= spec.maximum)
-                    sunEdits[std::string(spec.sunKey)] = static_cast<float>(number);
-                else status = "Lighting value out of range";
-            } else {
-                auto edit = history->setLighting(spec.key, number);
-                reload |= edit.has_value();
-                result(std::move(edit));
-            }
-        }
-        ImGui::SeparatorText("Time of Day");
-        ImGui::TextWrapped("Save to apply the curve. Missions using the same scenario script share its lighting profile.");
-        if (ImGui::Button("New Curve") && !todDraft[0]) {
-            std::strcpy(todDraft.data(), R"({"start":0,"rate":0,"keys":[{"t":0,"sunPitch":30},{"t":1,"sunPitch":60}]})");
-            todEdited = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Clear Curve") && todDraft[0]) { todDraft[0] = '\0'; todEdited = true; }
-        todEdited |= ImGui::InputTextMultiline("Curve JSON", todDraft.data(), todDraft.size(), ImVec2(0, 115));
-    }
-    ImGui::End();
+void registerPanel(const Panel& panel) { panelList().push_back(panel); }
+const std::vector<Panel>& panels() { return panelList(); }
 }
-
-void drawConditions(const editor::document::Objective& objective, std::size_t list) {
-    const auto schema = conditionSchema();
-    static std::array<ConditionSpecies, 2> choices{ConditionSpecies::elapsed, ConditionSpecies::elapsed};
-    auto& species = choices[list / 2];
-    const auto chosen = std::ranges::find(schema, species, &ConditionSpec::species);
-    if (ImGui::BeginCombo("Condition type", chosen->name.data(), ImGuiComboFlags_HeightLargest)) {
-        for (const auto& spec : schema)
-            if (ImGui::Selectable(spec.name.data(), species == spec.species)) species = spec.species;
-        ImGui::EndCombo();
-    }
-    const auto spec = std::ranges::find(schema, species, &ConditionSpec::species);
-    ImGui::BeginDisabled(spec->reference && !document->entity(selected));
-    const bool added = ImGui::Button("Add condition");
-    ImGui::EndDisabled();
-    if (spec->reference) ImGui::TextWrapped("Select the target in the scene or outliner.");
-    if (added) {
-        result(history->addObjectiveCondition(objective.section, list, species,
-            spec->reference ? std::optional{selected} : std::nullopt).transform([](NodeId) {}));
-        return;
-    }
-    for (const auto& entry : objective.entries[list]) {
-        const auto current = std::get_if<ConditionSpecies>(&entry.species);
-        const auto info = current ? std::ranges::find(schema, *current, &ConditionSpec::species) : schema.end();
-        ImGui::PushID(std::to_string(entry.section.value).c_str());
-        if (!ImGui::TreeNode("##condition", "%s", info != schema.end() ? info->name.data() : "Legacy condition")) {
-            ImGui::PopID();
-            continue;
-        }
-        bool edited = false;
-        if (ImGui::Button("Delete condition")) {
-            result(history->deleteObjectiveEntry(entry.section));
-            edited = true;
-        } else {
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!current || *current == species || !entry.policy.empty() ||
-                (spec->reference && !document->entity(selected)));
-            const bool changeType = ImGui::Button("Use condition type above");
-            ImGui::EndDisabled();
-            if (changeType) {
-                result(history->changeObjectiveCondition(entry.section, species,
-                    spec->reference ? std::optional{selected} : std::nullopt).transform([](NodeId) {}));
-                edited = true;
-            }
-            if (!edited && info != schema.end() && info->reference) {
-                if (entry.reference.target)
-                    ImGui::Text("Target ID %llu", static_cast<unsigned long long>(entry.reference.target->value));
-                else ImGui::TextUnformatted(entry.reference.reason.data());
-                ImGui::BeginDisabled(!document->entity(selected));
-                const bool retarget = ImGui::Button("Use selected object");
-                ImGui::EndDisabled();
-                if (retarget) {
-                    result(history->resolveObjectiveEntry(entry.section, selected, true));
-                    edited = true;
-                }
-            }
-            if (!edited && entry.policy.empty()) {
-                const auto fields = objectivePayloadSchema(entry);
-                if (std::ranges::any_of(fields, [](const auto& field) { return field.key == "TargetCenterX"; })) {
-                    if (ImGui::Button("Pick center on map")) { areaPick = entry.section; placementArmed = false; waypointPick = {}; }
-                    if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
-                }
-                for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
-                    auto value = editValue(fields[i].key, entry.payload[i]);
-                    if (!value) continue;
-                    result(history->setObjectivePayload(entry.section, fields[i].key, std::move(*value)));
-                    edited = true;
-                    break;
-                }
-            }
-        }
-        ImGui::TreePop();
-        ImGui::PopID();
-        if (edited) return;
-    }
-}
-
-void drawObjectives() {
-    static NodeId selection;
-    static int team = 0;
-    const auto previous = selection;
-    if (ImGui::SliderInt("Team", &team, 0, 7)) areaPick = {};
-    if (ImGui::Button("Add objective")) {
-        auto added = history->addObjective(team);
-        if (added) selection = *added;
-        result(std::move(added).transform([](NodeId) {}));
-    }
-    const auto label = [](const editor::document::Objective& objective) {
-        const auto* title = document->objectiveScalar(objective.section, "Title");
-        return std::to_string(objective.exportedIndex + 1) + ". " +
-            (title ? std::get<std::string>(title->value) : std::string{});
-    };
-    const auto* objective = document->objective(selection);
-    if (objective && objective->team != static_cast<unsigned>(team)) objective = nullptr;
-    if (ImGui::BeginCombo("Objective", objective ? label(*objective).c_str() : "Select objective")) {
-        for (const auto& item : document->objectives()) {
-            if (item.team != static_cast<unsigned>(team)) continue;
-            ImGui::PushID(std::to_string(item.section.value).c_str());
-            if (ImGui::Selectable(label(item).c_str(), selection == item.section)) {
-                selection = item.section;
-                objective = &item;
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-    if (selection != previous || !objective) areaPick = {};
-    if (!objective) return;
-    if (ImGui::Button("Delete objective")) {
-        result(history->deleteObjective(selection));
-        areaPick = {};
-        return;
-    }
-    const auto* priority = document->objectiveScalar(selection, "Priority");
-    bool primary = priority && std::get<std::int64_t>(priority->value) == 1;
-    if (ImGui::Checkbox("Primary objective", &primary)) {
-        result(history->setObjectiveScalar(selection, "Priority", std::int64_t{primary ? 1 : 2}));
-        return;
-    }
-    for (auto key : {"Title", "Description"}) {
-        if (const auto* field = document->objectiveScalar(selection, key)) {
-            if (auto value = editValue(key, field->value)) {
-                ObjectiveTextDraft text;
-                text.literal = std::get<std::string>(std::move(*value));
-                result(history->setObjectiveText(selection, key, text));
-                return;
-            }
-        }
-    }
-    for (const auto list : {std::size_t{0}, std::size_t{2}}) {
-        if (!ImGui::CollapsingHeader(list ? "Failure conditions" : "Success conditions")) continue;
-        ImGui::PushID(static_cast<int>(list));
-        const auto before = document->revision();
-        drawConditions(*objective, list);
-        ImGui::PopID();
-        if (before != document->revision()) return;
-    }
-}
+namespace {
 
 enum class TerrainBrush { select, raise, lower, flatten, smooth, paint };
 TerrainBrush terrainBrush = TerrainBrush::select;
@@ -1013,6 +758,8 @@ void settleTerrainStroke() {
     if (land && land->mapData && !terrainBeforeStroke.empty()) finishTerrainStroke();
 }
 
+}
+namespace detail {
 void sync() {
     if (revision == document->revision()) return;
     for (const auto& [id, object] : objects) {
@@ -1028,6 +775,8 @@ void sync() {
     if (const auto* entity = document->entity(selected)) draft = {entity->position, entity->rotation};
     logSelection();
 }
+}
+namespace {
 void bind() {
     areaPick = {};
     waypointPick = {};
@@ -1073,6 +822,8 @@ void bind() {
         }
     }
     revision = ~std::uint64_t{};
+    for (const auto& panel : panels())
+        if (panel.sceneLoaded) panel.sceneLoaded();
 }
 void load() {
     if (mapPending(recoverMaps(), missionName)) {
@@ -1302,19 +1053,21 @@ void tick() {
             std::fprintf(stderr, "Editor pause check: frames=%u paused=%d turn=%ld time=%.3f\n",
                 frames, time == scenarioTime && epoch == turn, turn, scenarioTime);
     }
+    for (const auto& panel : panels())
+        if (panel.tick) panel.tick();
 }
 
 void draw() {
     if (!GuiRuntime::IsEditorMode() || !GuiRuntime::FrameActive()) return;
     if (land && !terrainBeforeStroke.empty() && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) finishTerrainStroke();
+    editorStyle();
     if (ImGui::Begin("Tools")) {
         ImGui::TextUnformatted("Mission Editor | simulation paused");
         ImGui::Text("Mission: %s%s", document ? saveMission.name.c_str() : missionName, hasEdits() ? " *" : "");
         if (ImGui::Button("Inspector")) focus();
         ImGui::SameLine();
-        if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
-        if (ImGui::Button("Mission Settings")) missionSettingsOpen = !missionSettingsOpen;
-        if (ImGui::Button("Lighting")) lightingOpen = !lightingOpen;
+        for (const auto& panel : panels())
+            if (panel.draw && panel.open && ImGui::Button(panel.name)) *panel.open = !*panel.open;
         if (document && ImGui::Button("Place Tool")) {
             placementOpen = !placementOpen;
             if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
@@ -1403,6 +1156,8 @@ void draw() {
         }
         ImGui::Checkbox("Grid", &grid);
         ImGui::Checkbox("Passability", &passability);
+        for (const auto& panel : panels())
+            if (panel.draw && !panel.open && ImGui::CollapsingHeader(panel.name)) panel.draw();
         if (document && land && ImGui::CollapsingHeader("Terrain editing")) drawTerrainTools();
         ImGui::RadioButton("Move", !rotate); if (ImGui::IsItemClicked()) rotate = false;
         ImGui::RadioButton("Yaw", rotate); if (ImGui::IsItemClicked()) rotate = true;
@@ -1472,14 +1227,8 @@ void draw() {
     }
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
-    if (missionSettingsOpen) drawMissionSettings();
-    if (lightingOpen && document) drawLighting();
-    if (objectivesOpen) {
-        ImGui::SetNextWindowSize(ImVec2(430, 520), ImGuiCond_FirstUseEver);
-        if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
-        ImGui::End();
-    }
-    if (!objectivesOpen) areaPick = {};
+    for (const auto& panel : panels())
+        if (panel.draw && panel.open && *panel.open) panel.draw();
     if (ImGui::Begin("Scene Outliner")) {
         ImGui::Text("Objects: %zu", document->entities().size());
         ImGuiListClipper clipper;
@@ -1566,7 +1315,18 @@ void draw() {
     const long pickX = static_cast<long>((io.MousePos.x - x) * (viewMulX > 0 ? viewMulX / w : 1.f));
     const long pickY = static_cast<long>((io.MousePos.y - y) * (viewMulY > 0 ? viewMulY / h : 1.f));
     if (scene && !io.WantCaptureMouse) {
-        if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        bool panelClick = false;
+        if (!placementArmed && !areaPick.value && !waypointPick.value && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            for (const auto& panel : panels()) {
+                glm::vec3 hit;
+                if (panel.sceneClick && eye->pickTerrainRay(pickX, pickY, hit, nullptr, true) &&
+                        panel.sceneClick(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left))) {
+                    panelClick = true;
+                    break;
+                }
+            }
+        if (panelClick) {
+        } else if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true)) placeObject(hit);
         } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
