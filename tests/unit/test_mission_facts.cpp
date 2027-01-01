@@ -109,19 +109,8 @@ TEST_CASE("Mission facts: an array goes on over the next lines and alternatives 
 }
 
 TEST_CASE("Mission facts: a patrol in the part, an escort and its target, are protected; a plain unit is not") {
-    const auto f = read("t", "[Parts]
-ul NumParts = 4
-[Warrior2]
-st Type = Escort
-st Target = Warrior3
-[Part1]
-" + part(10, 1, 1, 1, 0, 0) + "ul OrderType = 3
-
-[Part2]
-" +
-                                 part(10, 1, 1, 2, 5, 5) + "[Part3]
-" + part(10, 1, 1, 3, 9, 9) + "[Part4]
-" + part(10, 1, 1, 4, 19, 19), typesRead);
+    const auto f = read("t", "[Parts]\nul NumParts = 4\n[Warrior2]\nst Type = Escort\nst Target = Warrior3\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) +
+                                 "ul OrderType = 3\n\n[Part2]\n" + part(10, 1, 1, 2, 5, 5) + "[Part3]\n" + part(10, 1, 1, 3, 9, 9) + "[Part4]\n" + part(10, 1, 1, 4, 19, 19), typesRead);
     CHECK((f.units[0].bindings & bit(Binding::Route)) != 0);
     CHECK((f.units[1].bindings & bit(Binding::Escort)) != 0);
     CHECK((f.units[2].bindings & bit(Binding::Escort)) != 0);
