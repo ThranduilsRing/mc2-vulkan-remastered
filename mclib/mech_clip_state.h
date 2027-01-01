@@ -408,7 +408,7 @@ struct Cycle {
     std::string_view name;
     float seconds = 0, speed = 0, left = 0;   // left: the phase at which the left foot is furthest forward
     bool back = false;   // a forward clip played backward: a reverse gait
-    bool bare = false;   // the clip moves no pelvis: its stance needs the grounding solver, as the solved pose has
+    bool bare = false;   // the clip has no pelvis motion: the draw sets the body down on its lowest sole
     bool same(const Cycle& c) const { return name == c.name && back == c.back; }
     float frame(float phase) const {
         const float p = (back ? -phase : phase) + left;
@@ -420,6 +420,7 @@ struct Gait {
     Cycle a, b;
     float weight = 0, hz = 0, slip = 0;   // slip: share of the ground speed the drawn clip does not cover
     bool same(const Gait& g) const { return a.same(g.a) && b.same(g.b); }
+    float bare(float w) const { return std::lerp(float(a.bare), float(b.bare), w); }
 };
 // A clip within this ratio of the ground speed plays at rate = ratio, alone.
 inline constexpr float kOwnRateLo = 0.8f, kOwnRateHi = 1.25f, kOwnRateMax = 1.6f, kOwnRateMin = 0.1f;
@@ -478,6 +479,19 @@ struct DrawClock {
     float phase(float alpha) const {
         const float p = start + step * alpha;
         return p - std::floor(p);
+    }
+    // The share of the gait playing now in the drawn loops, the outgoing pose has the rest; 1 once that blend is over.
+    float gaitShare(float alpha) const {
+        const float in = std::max((elapsed + tickSec * alpha) / .15f, 0.0f);
+        return old.a.name.empty() || in >= 1 || 1 - underSolved < 1e-6f ? 1.0f : in / (1 - underSolved * (1 - in));
+    }
+    // The share of clips without pelvis motion in the outgoing pose and in the drawn loops: each counts by what is seen of it.
+    float outgoingBare() const {
+        const float loops = 1 - underSolved;
+        return loops < 1e-6f ? 0.0f : ((loops - underShare) * old.bare(old.weight) + underShare * under.bare(under.weight)) / loops;
+    }
+    float drawnBare(float alpha) const {
+        return std::lerp(outgoingBare(), gait.bare(std::lerp(lastWeight, gait.weight, alpha)), gaitShare(alpha));
     }
     float fadeShare(float alpha) const { return std::clamp((elapsed + tickSec * alpha) / fade, 0.0f, 1.0f); }
     // leave: seconds the loop takes to fade if this tick leaves it; moving: the left loop's legs go on through that fade.
