@@ -57,3 +57,26 @@ TEST_CASE("content_limit/NumOverlays read from a buffer: -1 and 2147483647") {
     CHECK(count(Kind::Texture) == 2);
     resetMission();
 }
+
+// Unsigned counts of the mission and game system files, read from a buffer as the loaders read them.
+static unsigned long readCheckedULong(const char* line, const char* key, unsigned long high) {
+    const std::string text = std::string("FITini\r\n[Main]\r\n") + line + "\r\nFITend\r\n";
+    FitIniFile file;
+    REQUIRE(file.open(text.c_str(), static_cast<int>(text.size())) == NO_ERR);
+    REQUIRE(file.seekBlock("Main") == NO_ERR);
+    unsigned long n = 0;
+    REQUIRE(file.readIdULong(key, n) == NO_ERR);
+    return limit<unsigned long>(n, 0, high, Kind::MissionData, "mission.fit", key);
+}
+
+TEST_CASE("content_limit/NumParts, MaxRainDrops, MaxTreeLOSBlock, NumRandomRPbuildings read from a buffer") {
+    resetMission();
+    CHECK(readCheckedULong("ul NumParts = 12", "NumParts", 4096) == 12);
+    CHECK(count(Kind::MissionData) == 0);
+    CHECK(readCheckedULong("ul NumParts = 4000000000", "NumParts", 4096) == 4096);
+    CHECK(readCheckedULong("ul MaxRainDrops = 100000", "MaxRainDrops", 500) == 500);
+    CHECK(readCheckedULong("ul MaxTreeLOSBlock = 4000000000", "MaxTreeLOSBlock", 4096) == 4096);
+    CHECK(readCheckedULong("ul NumRandomRPbuildings = 99999", "NumRandomRPbuildings", 4096) == 4096);
+    CHECK(count(Kind::MissionData) == 4);
+    resetMission();
+}
