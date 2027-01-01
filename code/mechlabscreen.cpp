@@ -653,7 +653,7 @@ void MechLabScreen::begin()
 
 
 	varName = variantList.EditBox().entry();
-	enteredVarName = varName;
+	if ( !resumed ) enteredVarName = varName;	// a resumed lab keeps the variant it first opened with
 	if ( !resumed )
 		undoHistory.reset( snapshot() );	// UNDO goes back to this state at most
 	addPreview = AddPreview{};

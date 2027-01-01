@@ -589,9 +589,12 @@ bool	LogisticsVariant::putBack( LogisticsComponent* pComponent, long& xCoord, lo
 	if ( !addComponent( pComponent->getID(), xCoord, yCoord ) )
 		return false;
 	auto& added = components[componentCount - 1];
-	if ( location >= 0 && !pComponent->isElectronics() ) {
-		added.bodyLocation = location; added.bodySlot = 0; added.layoutHardpoint = 0;
-		while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == location && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
+	// Without a body location (grid view) the part takes the mount addComponent would choose, never the legacy round-robin left leg.
+	const auto mount = location >= 0 ? std::optional<int>{location} : chassis->getPackage() ? std::optional<int>{} : stockWeaponLocation(pComponent);
+	if ( mount ) {
+		const int where = *mount;
+		added.bodyLocation = where; added.bodySlot = 0; added.layoutHardpoint = 0;
+		while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == where && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
 		layoutState.version = 2; layoutState.edited = true;
 	}
 	if ( pComponent->isElectronics() ) layoutState.electronicsExplicit = true;
