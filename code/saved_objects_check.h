@@ -122,9 +122,10 @@ bool checkWarriors(File& file, long firstPacket, long teamPacket, bool staticVal
             continue;
         }
         mc2::save::Bytes pilot(pilotSize);
-        MechWarriorData data{};
+        // Decoded into a scratch record that is dropped unread; its destructor is never run (MovePath::destroy is the engine's).
+        union Scratch { Scratch() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); } ~Scratch() {} MechWarriorData data; } scratch;
         SavedQueueTargets targets;
-        if (file.readPacket(packet, pilot.data()) != pilotSize || !mc2::save::decodeWarriorRecord(pilot, data, targets)) return false;
+        if (file.readPacket(packet, pilot.data()) != pilotSize || !mc2::save::decodeWarriorRecord(pilot, scratch.data, targets)) return false;
     }
     return true;
 }
