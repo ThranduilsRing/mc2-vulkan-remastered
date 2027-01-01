@@ -212,4 +212,11 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives no
     }
     loadGames(tableFile("modstext", R"([{"key": "x2", "title": "T", "brings": "mechs", "mods": "x2_a"}])"));
     CHECK(noRows());
+    loadGames(tableFile("brings", R"([{"key": "x2", "title": "T", "brings": "both", "mods": []}])"));
+    CHECK(noRows());
+    loadGames(tableFile("shown", R"([{"key": "x2", "title": "T", "brings": "mechs", "shown": "no", "mods": []}])"));
+    CHECK(noRows());
+    loadGames(tableFile("bom", std::string("\xEF\xBB\xBF") + kitTable));   // the scripts accept a byte order mark, so the window must too
+    CHECK_FALSE(damaged());
+    CHECK(games().size() == 4);
 }

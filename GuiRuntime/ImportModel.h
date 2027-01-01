@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,7 +29,9 @@ inline bool damaged() { return gameTable().damaged; }
 inline void loadGames(const std::filesystem::path& file) {
     GameTable table;
     std::ifstream in(file, std::ios::binary);   // data-path-seam: the kit's own table next to the importer
-    const auto json = in.is_open() ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json();
+    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (body.starts_with("\xEF\xBB\xBF")) body.erase(0, 3);   // the importer scripts read a byte order mark too
+    const auto json = in.is_open() ? nlohmann::json::parse(body, nullptr, false) : nlohmann::json();
     bool good = json.is_array() && !json.empty();
     std::vector<Game> rows;
     std::vector<std::string> seen;   // the key names the importer's log and work folder: one plain, unique name per game
@@ -36,11 +39,12 @@ inline void loadGames(const std::filesystem::path& file) {
         const auto text = [&](const char* name) { return row.is_object() && row.contains(name) && row[name].is_string(); };
         if (!text("key") || !text("title") || !text("brings") || !row.contains("mods") || !row["mods"].is_array()) { good = false; break; }
         const auto key = row["key"].get<std::string>();
-        auto lower = key;
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (key.empty() || !std::isalnum(static_cast<unsigned char>(key[0])) || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; }) ||
-            std::find(seen.begin(), seen.end(), lower) != seen.end()) { good = false; break; }
-        seen.push_back(lower);
+        const auto plain = [](unsigned char c) { return std::islower(c) || std::isdigit(c); };   // the scripts' pattern [a-z0-9][a-z0-9_-]*
+        const auto brings = row["brings"].get<std::string>();
+        if (key.empty() || !plain(key[0]) || !std::all_of(key.begin(), key.end(), [&](unsigned char c) { return plain(c) || c == '_' || c == '-'; }) ||
+            std::find(seen.begin(), seen.end(), key) != seen.end() || (brings != "campaign" && brings != "mechs") ||
+            (row.contains("shown") && !row["shown"].is_boolean())) { good = false; break; }
+        seen.push_back(key);
         std::string mods;
         for (const auto& id : row["mods"]) {
             if (!id.is_string()) { good = false; break; }
