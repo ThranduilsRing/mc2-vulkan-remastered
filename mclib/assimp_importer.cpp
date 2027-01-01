@@ -907,7 +907,8 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     float cutAge = 0, cutFade = 0;           // seconds since the last cut, and how long its fade takes
     struct Hold {                            // of a drawn actor: what it showed last, and what the running cut fades from
         std::vector<mc2skel::GpuBone> shown, from;
-        std::optional<float> lift, liftFrom;
+        struct Height { float pose, slope; };   // gpuLift and the ground's fallenLift
+        std::optional<Height> lift, liftFrom;
         unsigned tick = 0, cut = 0;
         float in = 1;
     } hold;
@@ -1958,7 +1959,7 @@ void beginHold(ActorAnimState& s) {
     if (h.cut != s.cut) {
         const bool seen = s.tick - h.tick <= 6;   // a mech that was not drawn for 0.2 s has nothing to go on from
         h.from = seen ? h.shown : decltype(h.from){};
-        h.liftFrom = seen ? h.lift : std::optional<float>{};
+        h.liftFrom = seen ? h.lift : decltype(h.lift){};
         h.cut = s.cut;
     }
     h.tick = s.tick;
@@ -1986,6 +1987,7 @@ bool poseLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::Loca
         : 1 - v.underSolved * (1 - std::clamp((v.elapsed + v.tickSec * s.presentAlpha) / .15f, 0.0f, 1.0f));
     thread_local std::vector<mc2skel::GpuBone> solved;
     if (fade < 1 && solvedPose(e, s, solved, twist, ground)) mixBones(s.lastGlobals, solved, fade);
+    if (fade >= 1) s.hold.shown.clear();   // only the loop is seen: a later cut has no such pose to go on from
     return true;
 }
 
@@ -2014,7 +2016,7 @@ float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
         offset[i] = ground.under(ground.ctx, &low[i].x);
         height[i] = low[i].y - low[0].y;
     }
-    return s.hold.in * mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
+    return mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
 }
 }
 
@@ -2034,9 +2036,15 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             draw.hold = std::move(hold);
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
             beginHold(draw);
-            const auto heldLift = [&] {   // the height passes over with the pose
-                if (draw.hold.in < 1 && draw.hold.liftFrom) draw.gpuLift = std::lerp(*draw.hold.liftFrom, draw.gpuLift, draw.hold.in);
-                draw.hold.lift = draw.gpuLift;
+            const auto holdHeight = [&] {   // the height passes over with the pose
+                auto& h = draw.hold;
+                float slope = ground ? ground->fallenLift : 0.0f;
+                if (h.in < 1 && h.liftFrom) {
+                    draw.gpuLift = std::lerp(h.liftFrom->pose, draw.gpuLift, h.in);
+                    slope = std::lerp(h.liftFrom->slope, slope, h.in);
+                }
+                if (ground) ground->fallenLift = slope;
+                h.lift = {draw.gpuLift, slope};
             };
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
@@ -2044,7 +2052,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                 if (entry.gpuMode) {
                     buildGpuModelDelta(entry, draw, draw.lastGlobals);
                     if (!entry.grounding.legs[0].sole.empty() && !entry.grounding.legs[1].sole.empty()) draw.gpuLift = entry.restLift;
-                    heldLift();
+                    holdHeight();
                 } else rebakeImportedPresentation(entry, draw.lastGlobals);
                 continue;
             }
@@ -2106,8 +2114,10 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     }
                 }
             }
-            if (entry.gpuMode) buildGpuModelDelta(entry, draw, draw.lastGlobals);
-            else rebakeImportedPresentation(entry, draw.lastGlobals);
+            if (entry.gpuMode) {
+                buildGpuModelDelta(entry, draw, draw.lastGlobals);
+                holdHeight();
+            } else rebakeImportedPresentation(entry, draw.lastGlobals);
         }
     }
 }
