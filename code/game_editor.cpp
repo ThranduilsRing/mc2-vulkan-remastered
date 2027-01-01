@@ -241,9 +241,10 @@ std::set<std::string> recoverMaps() {
     modMission.modId = mc2::gate::str<"MC2_ACTIVE_MOD">();
     std::vector<std::filesystem::path> directories{install / "data" / "missions"};
     if (!modMission.modId.empty()) directories.push_back(mc2::missions::overridePath(install, modMission, ".fit").parent_path());
-    std::set<std::string> pendingStems;
+    std::set<std::string> pendingStems, installPending;
     bool touched = false;
     for (const auto& directory : directories) {
+        const bool isInstall = directory == directories.front();
         std::set<std::string> stems;
         std::error_code ec;
         for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
@@ -254,9 +255,16 @@ std::set<std::string> recoverMaps() {
             touched = true;
             if (!MissionDocument::recover(directory / (stem + ".fit"))) {
                 std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
-                pendingStems.insert(mc2::vfs::key(stem));
+                (isInstall ? installPending : pendingStems).insert(mc2::vfs::key(stem));
             }
         }
+    }
+    // An install map's pending repair does not concern a map of the same name that the active mod supplies whole and intact.
+    for (const auto& stem : installPending) {
+        std::error_code ec;
+        const bool modSupplies = directories.size() > 1 && !pendingStems.contains(stem) &&
+            std::filesystem::exists(directories[1] / (stem + ".fit"), ec) && std::filesystem::exists(directories[1] / (stem + ".pak"), ec);
+        if (!modSupplies) pendingStems.insert(stem);
     }
     if (touched) mc2::vfs::invalidate();
     return pendingStems;
@@ -1188,8 +1196,9 @@ void reloadScene(std::string_view name) {
 
 void enter(bool menu) {
     // The map's repair comes first: a scene must not load a half-saved map (its FIT may be missing), so a map still pending does not start.
-    if (recoveryPending(recoverMaps(), missionName[0] ? std::string_view(missionName) : std::string_view("mc2_01"))) {
-        std::fprintf(stderr, "[EDITOR_ENTER v1] refused: an earlier save of %s is still being finished\n", missionName[0] ? missionName : "mc2_01");
+    // The mission to start is not known yet (a later -mission argument picks it), so every map must be clear, not only the default one.
+    if (const auto stuck = recoverMaps(); !stuck.empty()) {
+        std::fprintf(stderr, "[EDITOR_ENTER v1] refused: an earlier save of %s is still being finished\n", stuck.begin()->c_str());
         return;
     }
     GuiRuntime::SetEditorMode(true);

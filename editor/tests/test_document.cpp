@@ -561,7 +561,9 @@ TEST_CASE("document/a map another program is saving or repairing is left alone")
     }
     CHECK(MissionDocument::read(dir / "m.fit", dir / "m.pak", {}));
     CHECK(countNamed(dir, ".stage.") == 0);
-    CHECK(countNamed(dir, "save.lock") == 0);
+#ifdef _WIN32
+    CHECK(countNamed(dir, "save.lock") == 0);   // Windows deletes the lock file on close; POSIX keeps it so the lock is never split over two files
+#endif
     fs::remove_all(dir);
 }
 
