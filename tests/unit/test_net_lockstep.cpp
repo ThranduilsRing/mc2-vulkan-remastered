@@ -467,6 +467,14 @@ TEST_CASE("net ABL camera advances scripted goals only at fixed ticks") {
     CHECK(camera.position.value.x == 0);
 }
 
+TEST_CASE("net ABL a script never answers from this PC alone in a match") {
+    for (bool local : {false, true}) {
+        CHECK(net::matchAnswer(true, local, false) == false);    // mw4event: the same on both PCs whatever each save holds
+        CHECK(net::matchAnswer(false, local, false) == local);   // solo play keeps the campaign's answer
+    }
+    CHECK(net::matchAnswer(true, 7L, 0L) == 0L);
+}
+
 TEST_CASE("net ABL callout start and completion share a simulation clock") {
     net::ScriptCallout callout;
     CHECK(callout.start(0, 0, false));

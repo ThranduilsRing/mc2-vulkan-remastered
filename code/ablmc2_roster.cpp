@@ -2,6 +2,7 @@
 #include <iterator>
 #include "math/sim_math.h"
 #include "net/runtime.h"
+#include "net/script_view.h"
 #include "../mclib/script_music.h"
 // ABL native bindings: text messages, teleport, roster/pilot operations, campaign globals, strike toggles, radius counts, omni stubs, trigger areas and off-map queries.
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
@@ -1292,5 +1293,7 @@ void execSetKeepMoving (void) {
 void execMW4Event (void) {
 	const char* name = ABLi_popCharPtr();
 	const auto* data = LogisticsData::instance;
-	ABLi_pushBoolean(name && data && data->hasCampaignRules() && data->campaignInfo().linear().saveExtra && data->extra.mw4Events.contains(name));
+	// The events are this PC's campaign save, which stays loaded through a match and which the other PC does not have.
+	const bool recorded = name && data && data->hasCampaignRules() && data->campaignInfo().linear().saveExtra && data->extra.mw4Events.contains(name);
+	ABLi_pushBoolean(mc2::net::matchAnswer(mc2::net::active(), recorded, false));
 }

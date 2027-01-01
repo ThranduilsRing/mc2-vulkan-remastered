@@ -69,4 +69,10 @@ struct ScriptCallout {
     }
 };
 inline ScriptCallout scriptCallout;
+
+// What a script function may answer from this PC alone (its campaign save, a local file, a memory address): in a match never
+// the local value, because the other PC has another one and the script would take another branch there. Every such function
+// answers through this, so the rule has one place and one test.
+template<typename T>
+constexpr T matchAnswer(bool inMatch, T local, T stock) { return inMatch ? stock : local; }
 } // namespace mc2::net
