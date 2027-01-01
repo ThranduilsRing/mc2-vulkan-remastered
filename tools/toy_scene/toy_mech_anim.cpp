@@ -403,17 +403,17 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
         std::string magic;
         int w, h, maxval;
         if (!(in >> magic >> w >> h >> maxval) || magic != "P6" || maxval != 255 ||
-            w <= 0 || h <= 0 || w > 16384 || h > 16384) return false;
+            w <= 0 || h <= 0 || w > 16384 || h > 16384) return fail("capture: bad ppm header");
         in.get();
         const size_t width = size_t(w) * opt.strip, bytes = width * h * 6;
         if (bytes > 512u * 1024 * 1024) return fail("reduce --res or strip length");
         if (!index) sheet.resize(bytes);
-        if (sheet.size() != bytes) return false;
+        if (sheet.size() != bytes) return fail("capture: sheet size");
         // Both PPMs are bottom-up. Game above authored, phase increases to the right.
         for (int y = 0; y < h; ++y) {
             size_t row = y + (index < opt.strip ? h : 0);
             auto* dest = sheet.data() + 3 * (row * width + (index % opt.strip) * w);
-            if (!in.read(reinterpret_cast<char*>(dest), 3 * w)) return false;
+            if (!in.read(reinterpret_cast<char*>(dest), 3 * w)) return fail(("capture: short read at index " + std::to_string(index)).c_str());
         }
         if (index + 1 < count()) return true;
         in.close();
@@ -421,7 +421,8 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
         out << "P6\n" << width << ' ' << 2 * h << "\n255\n";
         out.write(reinterpret_cast<const char*>(sheet.data()), bytes);
         out.close();
-        return out && encode(ppm, output.string() + "-strip.png");
+        if (!out) return fail("capture: sheet write");
+        return encode(ppm, output.string() + "-strip.png") || fail("capture: png encode");
     };
     bool saved = save();
     std::error_code ec;
