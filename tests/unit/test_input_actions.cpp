@@ -20,7 +20,7 @@ struct Sim {
     bool shift = false;
     void keys(int key = 0, int status = 0, bool lost = false) {
         r.beginFrame();
-        if (lost) r.focusLost();
+        if (lost) return r.focusLost();   // production polls no keys while unfocused
         r.poll([&](int k) { return k == key ? status : 0; }, shift);
     }
     void push(L layers) { for (const Layer& l : layers) r.push(l); }
