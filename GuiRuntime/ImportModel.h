@@ -44,7 +44,7 @@ inline void loadGames(const std::filesystem::path& file) {
         const auto key = row["key"].get<std::string>();
         auto lower = key;
         std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (key.empty() || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; }) ||
+        if (key.empty() || !std::isalnum(static_cast<unsigned char>(key[0])) || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; }) ||
             std::find(seen.begin(), seen.end(), lower) != seen.end()) { good = false; break; }
         seen.push_back(lower);
         std::string mods;

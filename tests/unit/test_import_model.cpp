@@ -206,7 +206,7 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives th
     CHECK(fallbackRows());
     loadGames(tableFile("nomods", "[" + fifth + R"(,{"key": "x2", "title": "T", "brings": "mechs"}])"));
     CHECK(fallbackRows());
-    for (const char* key : {"", "a/b", "..", "mw4\\u0000x", "MC1"}) {   // a key names a log file and a work folder; "MC1" repeats mc1 on Windows
+    for (const char* key : {"", "a/b", "..", "--find", "mw4\\u0000x", "MC1"}) {   // a key names a log file and a work folder; "MC1" repeats mc1 on Windows
         const std::string good(kitTable);
         loadGames(tableFile("badkey", good.substr(0, good.rfind(']')) + R"(,{"key": ")" + key + R"(", "title": "T", "brings": "mechs", "mods": []}])"));
         CHECK(fallbackRows());
