@@ -33,6 +33,7 @@ void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
 void testTerminalRow();
+void testCoopSeats();
 void testImportedFiles();
 void testUserDirectoryLifecycle();
 void testResumeMarker();
@@ -145,6 +146,7 @@ TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation ti
 TEST_CASE("NetRuntime/1784 a gap that is open stops the game before a step, Leave and the expiry work in it, and the end waits") { net::testResumeGap(); }
 TEST_CASE("NetRuntime/1784 the marker of a replaced link before the first step makes the gate and starts the resume") { net::testResumeMarker(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
+TEST_CASE("NetRuntime/co-op seats: agreed from the parts, forgotten by every endMission, a gate needs them") { net::testCoopSeats(); }
 TEST_CASE("NetRuntime/converted game files require identical installs before transfer") { net::testImportedFiles(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {

@@ -2,6 +2,7 @@
 #include "internet_match.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
+#include "../unit_owner.h"
 #include "Platform/FileSystem.hpp"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
@@ -49,6 +50,7 @@ bool mc2UnitProfileDataEnabled();   // unitprofile.cpp
 namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
+bool coopMatch = false;   // set only between missions; cleared where the match's other state is
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this kind of computer yet.";
 std::uint32_t rosterTargetCount = 0;
@@ -628,6 +630,7 @@ MissionOrigin missionOrigin() { return origin; }
 bool& lobbyVisible() { return coopOpen; }
 void onLobbyStart(void (*hook)()) { lobbyStartHook = hook; }
 void endMission() {
+    mc2::owner::matchSeats() = {};   // before the switch: every way out forgets the seats, so a solo mission hashes {0, none}
     mc2::options::matchSettings.reset();
     // takeLobbyStart precedes destruction of the empty front-end Mission object.
     switch (missionOrigin()) {
@@ -653,6 +656,7 @@ void endMission() {
     if (!keepRoom) { clearMatchData(); matchRulesSet = false; }
     gate.reset();
     enabled = hosting = false;
+    coopMatch = false;
     endpoint.clear();
     orderQueue = nullptr;
     delayed.clear();
@@ -1152,6 +1156,19 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
     return queue.submit(std::move(order), validator);
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
+bool coopSeats() { return coopMatch; }
+void agreeSeats(std::uint32_t partCommanderMask) {
+    if (!coopSeats()) return;
+    mc2::owner::Seats seats;
+    if (!mc2::owner::pairSeats(partCommanderMask, seats)) stop("This mission cannot be played in co-op: it has no free commander.");
+    mc2::owner::matchSeats() = seats;
+}
+namespace {
+std::unique_ptr<Lockstep> makeGate() {
+    if (coopSeats() && mc2::owner::matchSeats().commander[1] == mc2::owner::none) fail("co-op seats not set before the first step");
+    return std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+}
+}
 void missionLoadCheckpoint() {
     if (session && !gate) session->loadCheckpoint();
 }
@@ -1321,7 +1338,7 @@ bool prepareTick(bool due) {
     for (const auto& packet : packets) {
         if (packet.empty()) {
             // The replacement can be proven before the first step: the gate is made here, the marker is its first input.
-            if (!gate && session->connected() && !missionHandshakePending) gate = std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+            if (!gate && session->connected() && !missionHandshakePending) gate = makeGate();
             if (gate) acceptPacket(packet);
             continue;
         }
@@ -1351,13 +1368,13 @@ bool prepareTick(bool due) {
                     trace << std::dec << '\n' << std::flush;
                     fail("MP input before LOADED barrier");
                 }
-                gate = std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+                gate = makeGate();
             }
             gate->receive(packet);
         }
     }
     if (!gate && session->connected() && !missionHandshakePending) {
-        gate = std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+        gate = makeGate();
     }
     if (gate && !hadGate) {
         lastProgress = std::chrono::steady_clock::now();
@@ -2308,6 +2325,43 @@ void testTerminalRow() {
     endMission();
     missionEnded(true); // Not enabled: nothing is written.
     CHECK_FALSE(trace.is_open());
+}
+void testCoopSeats() {
+    using mc2::owner::Seats;
+    struct Cleanup { ~Cleanup() { endMission(); status = 0; } } cleanup;
+    const auto stopReasonOf = [](auto&& call) { try { call(); } catch (const SessionStopped& stopped) { return stopped.reason; } return std::string(); };
+    endMission();
+    coopMatch = true;
+    agreeSeats(0x03);
+    CHECK((mc2::owner::matchSeats().commander == std::array<std::int32_t, 2>{0, 3}));
+    mc2::owner::matchSeats() = {};
+    CHECK(stopReasonOf([] { agreeSeats(0xff); }) == "This mission cannot be played in co-op: it has no free commander.");
+    CHECK(mc2::owner::matchSeats() == Seats{});
+    coopMatch = false;
+    agreeSeats(0x03);
+    CHECK(mc2::owner::matchSeats() == Seats{});
+    // Every way out of endMission forgets the seats, the early returns included.
+    const Seats both{{0, 3}};
+    for (const auto from : {MissionOrigin::None, MissionOrigin::Lobby, MissionOrigin::CommandLine}) {
+        origin = from; fromLobby = from == MissionOrigin::Lobby;
+        mc2::owner::matchSeats() = both;
+        endMission();
+        CHECK(mc2::owner::matchSeats() == Seats{});
+    }
+    mc2::owner::matchSeats() = both;
+    endMission();
+    beginMission("mc2_01", 12345);
+    CHECK(mc2::owner::matchSeats() == Seats{});
+    endMission();
+    // The gate is not made for a co-op mission without a guest.
+    std::vector<save::Bytes> sent;
+    session = std::make_unique<RecordedSession>(sent);
+    coopMatch = true;
+    CHECK(stopReasonOf([] { makeGate(); }) == "co-op seats not set before the first step");
+    session = std::make_unique<RecordedSession>(sent);
+    coopMatch = true;
+    mc2::owner::matchSeats() = both;
+    CHECK(makeGate());
 }
 void testMissionLifecycle() {
     if constexpr (!simulationTarget) {

@@ -32,6 +32,23 @@ TEST_CASE("unit owner: the guest's commander is free of parts and of script iden
     CHECK(pairSeats(0x07, seats)); CHECK(seats.commander[0] == 0); CHECK(seats.commander[1] == 3); CHECK(seats.valid());
 }
 
+TEST_CASE("unit owner: the table reaches the guest, and only the guest's id and the ones between are added") {
+    const auto check = [](std::uint32_t mask, int authoredLast) {
+        Seats seats; REQUIRE(pairSeats(mask, seats));
+        const int guest = seats.commander[1];
+        CHECK(lastCommander(authoredLast, seats) >= guest);
+        CHECK(addedForCoop(guest, authoredLast, seats));
+        for (int id = 0; id < commanderCount; ++id)
+            CHECK(addedForCoop(id, authoredLast, seats) == (id == guest || (id > authoredLast && id <= guest)));
+        for (int id = 0; id <= authoredLast; ++id) CHECK(addedForCoop(id, authoredLast, seats) == (id == guest));
+    };
+    for (auto mask : stockMasks) check(mask, 2);
+    check(0x0f, 3); check(0x2b, 5);
+    const Seats solo;
+    CHECK(lastCommander(5, solo) == 5);
+    for (int id = -1; id < commanderCount; ++id) CHECK_FALSE(addedForCoop(id, 5, solo));
+}
+
 TEST_CASE("unit owner: both PCs agree who is a player, and each player unit is mine on exactly one of them") {
     Seats seats; REQUIRE(pairSeats(0x03, seats));
     for (int commander = -2; commander <= commanderCount; ++commander) {

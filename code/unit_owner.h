@@ -50,6 +50,17 @@ constexpr bool pairSeats(std::uint32_t partCommanderMask, Seats& seats) {
     return true;
 }
 
+// The commander table of a co-op mission reaches the authored last id, or the guest's when that is higher.
+constexpr int lastCommander(int authoredLast, const Seats& seats) {
+    return seats.commander[1] > authoredLast ? seats.commander[1] : authoredLast;
+}
+// A commander the load creates for the guest: the guest's own id, and the ids above the authored last that lie below it.
+constexpr bool addedForCoop(int commander, int authoredLast, const Seats& seats) {
+    const int guest = seats.commander[1];
+    if (guest == none) return false;
+    return commander == guest || (commander > authoredLast && commander <= guest);
+}
+
 // The seats of the running mission. Written only between missions, from the deployment both PCs agreed on.
 inline Seats& matchSeats() { static Seats seats; return seats; }
 inline bool isPlayer(int commanderId) { return matchSeats().isPlayer(commanderId); }

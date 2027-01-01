@@ -10,6 +10,7 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "net/script_view.h"
 #include "match_keys.h"
 #include "Gates/render_options.h"
@@ -570,6 +571,7 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 	auto& maxCommanderID = f.maxCommanderID;
 	maxTeamID = -1;
 	maxCommanderID = -1;
+	std::uint32_t partCommanderMask = 0;   // bit n: a part names commander n
 	if (loadType == MISSION_LOAD_MP_LOGISTICS) {
 		for (long i = 0; i < MAX_MC_PLAYERS; i++) {
 			if (MPlayer->playerInfo[i].team > maxTeamID)
@@ -653,6 +655,7 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 				commanderID = static_cast<char>(boundedCommander);
 
 				mission_commander_team::notePartTeam(f.commanderPartTeam, commanderID, teamID);
+				if (commanderID >= 0) partCommanderMask |= 1u << commanderID;
 				maxCommanderID = std::max<long>(maxCommanderID, commanderID);
 				maxTeamID = std::max<long>(maxTeamID, teamID);
 			}
@@ -676,11 +679,14 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 	const bool missionHasNoParts = (maxTeamID < 0) || (maxCommanderID < 0);
 	maxTeamID = std::max<long>(maxTeamID, 0);
 	maxCommanderID = std::max<long>(maxCommanderID, 0);
+	if (!missionHasNoParts) mc2::net::agreeSeats(partCommanderMask);
 	for (int i = 0; i <= maxTeamID; i++) {
 		Team::teams[i] = new Team;
 		Team::teams[i]->init(i);
 	}
-	for (int i = 0; i <= maxCommanderID; i++) {
+	// maxCommanderID stays the authored limit: commandersToLoad is read with it.
+	const int lastCreatedCommander = mc2::owner::lastCommander(static_cast<int>(maxCommanderID), mc2::owner::matchSeats());
+	for (int i = 0; i <= lastCreatedCommander; i++) {
 		Commander::commanders[i] = new Commander;
 		Commander::commanders[i]->setId(i);
 	}
@@ -766,6 +772,10 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			}
 		}
 		Commander::commanders[0]->setTeam(Team::home);
+		// An id above the authored limit never passes the loop above, and a guest id in a gap must not depend on unusedIdentity.
+		for (int i = 0; i <= lastCreatedCommander; i++)
+			if (mc2::owner::addedForCoop(i, static_cast<int>(maxCommanderID), mc2::owner::matchSeats()))
+				Commander::commanders[i]->setTeam(Team::teams[0]);
 	}
 }
 
