@@ -127,7 +127,7 @@ TEST_CASE("Mission facts: a failure condition binds like a goal and a mech stand
 }
 
 TEST_CASE("Mission facts: script calls and group asks come from code, and an unread script frees nobody") {
-    const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"Own\"\n[Commander0Group:0]\nl[1] Mates = 1\n[Commander0Group:1]\nl[1] Mates = 2\n");
+    const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"PBrain\"\n[Commander0Group:0]\nl[1] Mates = 1\n[Commander0Group:1]\nl[1] Mates = 2\n");
     Inputs in = types;
     in.readFile = [](std::string_view) -> std::optional<std::string> {
         return std::string("/* getTacOrder(1) */ initOrders; // hide(2)\nx = \"show(3)\"; move(4); // PlayerLance0\nstatus(PlayerLance0 + 1);");
