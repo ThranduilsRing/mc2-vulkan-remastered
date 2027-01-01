@@ -1005,6 +1005,23 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
+	// A bank read again may number its tunes differently: ask for this screen's tune anew, never carry the old number. Runs before
+	// every early return (the career hub overlay) and again right after a switch that leaves the menu (the Solo briefing).
+	static unsigned s_bankReloadsSeen = 0;
+	auto retuneAfterBank = [this]
+	{
+		if (!soundSystem || soundSystem->bankReloadCount() == s_bankReloadsSeen)
+			return;
+		s_bankReloadsSeen = soundSystem->bankReloadCount();
+		musicStarted = false;
+		if (!introMovie)
+		{
+			musicStarted = true;
+			soundSystem->setMusicVolume( prefs.MusicVolume );
+			soundSystem->playDigitalMusic(tuneId);
+		}
+	};
+	retuneAfterBank();
     if (mc2::career::previewOpen && CareerDialog::instance())
     {
         CareerDialog::instance()->update();
@@ -1294,13 +1311,6 @@ void MainMenu::update()
 		return;
 	}
 
-	// A bank read again may number its tunes differently: ask for this screen's tune anew, never carry the old number.
-	static unsigned s_bankReloadsSeen = 0;
-	if (soundSystem && soundSystem->bankReloadCount() != s_bankReloadsSeen)
-	{
-		s_bankReloadsSeen = soundSystem->bankReloadCount();
-		musicStarted = false;
-	}
 	if (!musicStarted)
 	{
 		musicStarted = true;
@@ -1595,6 +1605,7 @@ void MainMenu::update()
 					std::string pack, stem;
 					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
 					switchModLayers( PlayerFrontEnd::rulesLayers( prefs.gameRules, soloLayers( pack ) ), mechlopedia );	// a stock row plays on the session's layers + the MODS rows' add-ons
+					retuneAfterBank();
 					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;

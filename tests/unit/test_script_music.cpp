@@ -464,4 +464,12 @@ TEST_CASE("Match voice: speechEndsAt and pendingCount name what the diagnostic l
 	CHECK(voice.speechEndsAt() == 0.0);
 }
 
+TEST_CASE("Bank reload: the outgoing bank's script music request is retired before any script can ask")
+{
+	const auto body = scriptSoundBody("mclib/soundsys.cpp", "void SoundSystem::reloadForModLayers");
+	const auto stop = body.find("scriptMusic.stop()");
+	REQUIRE(stop != std::string::npos);
+	CHECK(body.find("init(\"sound\")") < stop);
+}
+
 #endif

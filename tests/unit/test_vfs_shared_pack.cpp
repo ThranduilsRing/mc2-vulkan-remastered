@@ -16,6 +16,7 @@
 #include <iterator>
 #include <span>
 #include <string>
+#include <tuple>
 #include <vector>
 #ifdef _WIN32
 #include <process.h>
@@ -97,6 +98,31 @@ TEST_CASE("vfs/shared mod pack: a mod mounts only the units it lists, beside its
     CHECK(read("data/art/abc.tga") == "abc");
     CHECK(read("data/art/clash.tga") == "C");
     CHECK(!readable("data/art/common.tga"));  // c never held common.tga: shared-1 is not mounted for it
+}
+
+TEST_CASE("sound bank sources follow the readable archive across a mod switch") {
+    Scratch s;
+    for (const char* id : {"a", "b", "c"}) fs::create_directories(fs::path("mods") / id / "data");
+    pack("mods/a/mod.mc2pak", {{"data/sound/sound.snd", "A"}, {"data/sound/betty.pak", "A"}});
+    pack("mods/b/mod.mc2pak", {{"data/sound/sound.snd", "B"}});   // the same member name in another archive
+    auto where = [](const char* key) {
+        std::string archive, member;
+        const bool present = mc2::vfs::probeSource(key, archive, member);
+        return std::make_tuple(present, archive, member);
+    };
+    s.activate("a");
+    const auto a = where("data/sound/sound.snd");
+    CHECK(std::get<0>(a));
+    CHECK(std::get<2>(a) == "data/sound/sound.snd");
+    CHECK(where("data/sound/sound.snd") == a);   // unchanged source: equal
+    CHECK(std::get<0>(where("data/sound/betty.pak")));
+    s.activate("b");
+    const auto b = where("data/sound/sound.snd");
+    CHECK(std::get<0>(b));
+    CHECK(b != a);                               // same member, another archive
+    CHECK(!std::get<0>(where("data/sound/betty.pak")));   // a genuine miss is its own value
+    s.activate("a");
+    CHECK(where("data/sound/sound.snd") == a);   // the reverse switch
 }
 
 TEST_CASE("vfs/shared mod pack: an all-shared mod has no mod.mc2pak and still resolves its files") {

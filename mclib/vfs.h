@@ -147,6 +147,9 @@ struct OpenedFile {
 // probeOnly reports an indexed pak hit through layer, pakMember and packedLoose without decoding: "member present", not "open succeeds".
 // Loose probes still return an owned fd; callers must close it.
 OpenedFile openRead(const char* path, const char* req = nullptr, bool probeOnly = false);
+// The archive and member that openRead serves `path` from right now, or false for a miss (a packed hit has no descriptor, so
+// OpenedFile::found() cannot tell it from a miss). Two packs holding the same member name give different archives.
+bool probeSource(const char* path, std::string& archive, std::string& member);
 // A file created under data/ after the index was built joins the loose mount (writes stay physical).
 void noteWrite(std::string_view path);
 // Write guard (mod VFS design section 6.3, always on): a CREATE under the stock data/ tree while MC2_ACTIVE_MOD is set logs one

@@ -42,7 +42,6 @@
 #include "sound_bank_source.h"
 #include "fst_hash.h"
 #include "vfs.h"
-#include "Platform/NativeFile.hpp"
 #include "Gates/render_options.h"
 
 bool objectiveObservationEnabled();
@@ -129,7 +128,6 @@ void SoundSystem::destroy (void)
 
 }
 
-//---------------------------------------------------------------------------
 // The sound bank cannot be used as found: keep nothing of it, so every playback path sees an empty bank and stays silent.
 bool SoundSystem::bankUnreadable ()
 {
@@ -146,7 +144,6 @@ bool SoundSystem::bankUnreadable ()
 	return false;
 }
 
-//---------------------------------------------------------------------------
 // The four files behind the bank as File::open would read them now.
 static mc2::SoundBankSources currentBankSources ()
 {
@@ -157,19 +154,11 @@ static mc2::SoundBankSources currentBankSources ()
 	{
 		std::string path = std::string(dirs[i]) + names[i];
 		fst_normalize_loose_key_inplace(path.data());
-		mc2::vfs::OpenedFile opened = mc2::vfs::openRead(path.c_str(), nullptr, true);
-		if (opened.fd != -1)
-			mc2::platform::CloseLooseFile(opened.fd);
-		if (!opened.found())
-			continue;
-		sources[i].present = true;
-		sources[i].archive = opened.layer + "|" + opened.owner + "|" + opened.physicalPath;
-		sources[i].member = opened.pakMember.empty() && opened.fstMember >= 0 ? std::to_string(opened.fstMember) : opened.pakMember;
+		sources[i].present = mc2::vfs::probeSource(path.c_str(), sources[i].archive, sources[i].member);
 	}
 	return sources;
 }
 
-//---------------------------------------------------------------------------
 // Reads the bank again when another layer now serves one of its files. Only between missions: the pilots' radios borrow the packet files.
 void SoundSystem::reloadForModLayers ()
 {
@@ -180,6 +169,7 @@ void SoundSystem::reloadForModLayers ()
 	SoundSystem::destroy();
 	init();
 	init("sound");
+	scriptMusic.stop();		// a script (and a save) must not see the outgoing bank's tune number
 	bankReloads++;
 	MC2_LOG(Audio, Info, "sound bank read again for the mod layers: {} sound bites", numSoundBites);
 }
@@ -209,7 +199,6 @@ long SoundSystem::init (mc2::czstring soundFileName)
 	return(NO_ERR);
 }
 
-//---------------------------------------------------------------------------
 bool SoundSystem::readBank (mc2::czstring soundFileName)
 {
 	{

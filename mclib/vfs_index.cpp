@@ -1028,7 +1028,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 		for (size_t i = 0; i < chain.size() && !done; ++i) {
 			const Entry& e = chain[i];
 			if (e.provider == Provider::Pak || e.pak) {
-				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; r.pakMember = e.member(); done = true; continue; }
+				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; r.pakMember = e.member(); r.physicalPath = e.pak->path(); done = true; continue; }
 				if (const auto* pe = e.pak->find(e.member())) r.pakBytes = e.pak->read(*pe);
 				if (r.pakBytes && legacyLogicalKey(e.member()) != e.member()) {
 					auto fn = g_legacyKtx2.load();
@@ -1069,6 +1069,19 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 		EmitResolveRecord(k.c_str(), req ? req : path, r.layer.c_str(), r.physicalPath.c_str(), nullptr);
 	}
 	return r;
+}
+
+bool probeSource(const char* path, std::string& archive, std::string& member)
+{
+	OpenedFile opened = openRead(path, nullptr, true);
+	if (opened.fd != -1) mc2::platform::CloseLooseFile(opened.fd);
+	archive.clear();
+	member.clear();
+	if (opened.layer.empty()) return false;
+	archive = opened.layer + "|" + opened.owner + "|" + opened.physicalPath;
+	if (opened.fst) archive += "|" + std::to_string(reinterpret_cast<uintptr_t>(opened.fst));
+	member = opened.fst ? std::to_string(opened.fstMember) : opened.pakMember;
+	return true;
 }
 
 void noteWrite(std::string_view path)
