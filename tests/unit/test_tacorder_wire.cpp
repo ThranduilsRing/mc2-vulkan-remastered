@@ -102,3 +102,12 @@ TEST_CASE("tacorder_wire: refit_move_stage advances in range even while the truc
 	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, false, false) == R::Repath);
 	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, false, true) == R::GiveUp);
 }
+
+TEST_CASE("tacorder_wire: the truck opens at any refit distance under the refit range, and stays shut when it does not refit") {
+	using R = tw::RefitMove;
+	// 149 world units is under refitRange (150) but over the old 128 opening limit: the truck stops here and must still open
+	CHECK(tw::refit_move_stage(149.0f, 150.0f, 0, false, false) == R::Advance);
+	CHECK(tw::refit_truck_opens(7, true));
+	CHECK(!tw::refit_truck_opens(7, false));
+	CHECK(!tw::refit_truck_opens(0, true));
+}
