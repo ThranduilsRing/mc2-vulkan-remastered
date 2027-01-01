@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in warrior_internal.h.
 #include "warrior_internal.h"
 #include "mc2_debug_out.h"
+#include "jump_target.h"
 
 
 // QUEUED PLAYER ORDERS routines
@@ -182,26 +183,23 @@ void MechWarrior::unlockTacOrderQueue (void) {
 
 long MechWarrior::getTacOrderQueue (QueuedTacOrderPtr list) {
 
-	long numQueuedOrders = 0;
-	if (curPlayerOrderFromQueue) {
+	const bool running = curPlayerOrderFromQueue;
+	if (running) {
 		// First queued order just given, so begin executing it immediately...
 		list[0].point = tacOrder[ORDERSTATE_PLAYER].getWayPoint(0);
 		list[0].packedData[0] = tacOrder[ORDERSTATE_PLAYER].data[0];
 		list[0].packedData[1] = tacOrder[ORDERSTATE_PLAYER].data[1];
-		numQueuedOrders = 1;
 	}
 
-	if (numTacOrdersQueued > 0) {
-		for (long i = 0; i < numTacOrdersQueued; i++) {
-			list[i + 1].point = tacOrderQueue[i].point;
-			list[i + 1].tactic = tacOrderQueue[i].tactic;
-			list[i + 1].packedData[0] = tacOrderQueue[i].packedData[0];
-			list[i + 1].packedData[1] = tacOrderQueue[i].packedData[1];
-			numQueuedOrders += numTacOrdersQueued;
-		}
+	for (long i = 0; i < numTacOrdersQueued; i++) {
+		const long slot = tacQueueSlot(running, i);
+		list[slot].point = tacOrderQueue[i].point;
+		list[slot].tactic = tacOrderQueue[i].tactic;
+		list[slot].packedData[0] = tacOrderQueue[i].packedData[0];
+		list[slot].packedData[1] = tacOrderQueue[i].packedData[1];
 	}
 
-	return(numQueuedOrders);
+	return(tacQueueCount(running, numTacOrdersQueued));
 }
 
 long compareTacOrderId (long id1, long id2) {

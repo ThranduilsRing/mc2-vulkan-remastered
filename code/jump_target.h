@@ -22,6 +22,10 @@ inline glm::vec3 jumpTakeoff(bool queuing, bool hasQueueEnd, const glm::vec3& qu
     return queuing && hasQueueEnd ? queueEnd : position;
 }
 
+// Layout of MechWarrior::getTacOrderQueue's list: the running queued order (when there is one) at 0, the waiting ones right behind it.
+inline long tacQueueSlot(bool running, long waitingIndex) { return waitingIndex + (running ? 1 : 0); }
+inline long tacQueueCount(bool running, long waiting) { return (running ? 1 : 0) + (waiting > 0 ? waiting : 0); }
+
 // `list` is scratch for the pilot's queue (getTacOrderQueue fills it: the running queued order first, then the waiting ones).
 template <class Pilot, class Queued>
 glm::vec3 jumpTakeoffOf(Pilot& pilot, bool queuing, const glm::vec3& position, Queued* list)

@@ -45,9 +45,26 @@ TEST_CASE("jump takeoff: queue end only when queuing, the running order when the
     CHECK(jumpTakeoff(true, true, end, here) == end);
     CHECK(jumpTakeoff(false, true, end, here) == here);   // an unqueued order clears the queue: it starts from the unit
     CHECK(jumpTakeoff(true, false, end, here) == here);
+    // A pilot filled the way getTacOrderQueue does (same slot and count helpers), across queue states.
     struct Q { glm::vec3 point; };
-    struct Pilot { long getTacOrderQueue(Q* list) { list[0].point = {100, 0, 0}; list[1].point = {900, 0, 0}; return 2; } } pilot;
-    Q list[4];
-    CHECK(jumpTakeoffOf(pilot, true, here, list) == glm::vec3(900, 0, 0));
-    CHECK(jumpTakeoffOf(pilot, false, here, list) == here);
+    struct Pilot {
+        bool running;
+        long waiting;
+        long getTacOrderQueue(Q* list) {
+            if (running)
+                list[0].point = {100, 0, 0};
+            for (long i = 0; i < waiting; ++i)
+                list[tacQueueSlot(running, i)].point = {200.0f + 100.0f * i, 0, 0};
+            return tacQueueCount(running, waiting);
+        }
+    };
+    for (const bool running : {false, true})
+        for (long waiting = 0; waiting <= 16; ++waiting) {
+            Pilot pilot{running, waiting};
+            Q list[17];
+            const glm::vec3 want = waiting ? glm::vec3(200.0f + 100.0f * (waiting - 1), 0, 0) : running ? glm::vec3(100, 0, 0) : here;
+            CHECK(tacQueueCount(running, waiting) <= 17);
+            CHECK(jumpTakeoffOf(pilot, true, here, list) == want);
+            CHECK(jumpTakeoffOf(pilot, false, here, list) == here);
+        }
 }
