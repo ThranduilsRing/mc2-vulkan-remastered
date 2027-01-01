@@ -95,7 +95,7 @@ LocalTRS sampleTRS(const aiNodeAnim* ch, double t,
 aiVector3D cyclePos(const LocalRotation* extra, const aiNodeAnim* ch, double t, const aiAnimation* a, aiVector3D pos) {
     if (!extra || !extra->cycleMotion || !ch || !clip::motionNode(ch->mNodeName.C_Str())) return pos;
     const double sp = 1.0 / (a->mTicksPerSecond ? a->mTicksPerSecond : 1000.0);
-    return clip::cyclePosition<aiVectorKey, aiVector3D>({ch->mPositionKeys, ch->mNumPositionKeys}, t, sp, pos);
+    return clip::cyclePosition<aiVectorKey, aiVector3D>({ch->mPositionKeys, ch->mNumPositionKeys}, t, sp, pos, a->mDuration);
 }
 
 // Map node name -> parent node name across the whole tree.

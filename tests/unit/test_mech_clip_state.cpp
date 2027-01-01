@@ -2065,3 +2065,61 @@ TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is
         if (part.gesture == kGestureWalk && part.ticks == 30) CHECK(last[3].m[7] == doctest::Approx(1));   // the walk stands
     }
 }
+
+// ---- the all-mech check's pure measuring (tools/toy_scene/mech_check_measure.h) ----
+#include "../../tools/toy_scene/mech_check_measure.h"
+namespace {
+// Two feet walking at 60 units/s for 60 pictures: each stands (h 0, moving back) for 30 and swings (z forward, height amp * arc) for 30.
+void walkingFeet(std::vector<mc2check::FootSample> feet[2], float amp) {
+    for (int side = 0; side < 2; ++side) {
+        feet[side].clear();
+        for (int i = 0; i < 60; ++i) {
+            const int k = (i + 30 * side) % 60;
+            feet[side].push_back(k < 30 ? mc2check::FootSample{-float(k), 0.f}
+                                        : mc2check::FootSample{-30.f + float(k - 30), amp * std::sin(3.14159265f * float(k - 30) / 30)});
+        }
+    }
+}
+struct TPic { float z; struct { std::vector<float> sole[2]; } frame; };
+std::vector<TPic> standingPics(float heel, float slide, float travel) {
+    std::vector<TPic> pics;
+    for (int k = 0; k < 12; ++k) {
+        TPic p{travel * float(k), {}};
+        for (int side = 0; side < 2; ++side) p.frame.sole[side] = {slide * float(k), 0, 0, slide * float(k), heel, 5};   // toe, heel
+        pics.push_back(p);
+    }
+    return pics;
+}
+const auto kAt = [](const TPic& p, int side, size_t i) { return mc2check::P2{p.frame.sole[side][3 * i], p.frame.sole[side][3 * i + 2] + p.z}; };
+mc2check::Contacts contactsOf(const std::vector<TPic>& pics, bool requireFlat) {
+    return mc2check::trackContacts(pics, 0, pics.size() - 1, 1.f / 60, 6.f, 15.f, 100.f, requireFlat, kAt);
+}
+}  // namespace
+
+TEST_CASE("mech check: swing penetration retains signed height")
+{
+    std::vector<mc2check::FootSample> feet[2];
+    walkingFeet(feet, -20.f);   // both feet swing under the ground, at different phases
+    const auto under = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    CHECK(under.error.empty());
+    CHECK(under.swingLow < -10.f);
+    CHECK(under.own == doctest::Approx(60.f));
+    walkingFeet(feet, 20.f);   // a valid swing above the ground
+    const auto above = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    CHECK(above.error.empty());
+    CHECK(above.swingLow >= -1.f);
+    for (int side = 0; side < 2; ++side) for (auto& f : feet[side]) f = {f.z, 0.f};   // no swing at all
+    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f).error.empty());
+}
+
+TEST_CASE("mech check: missing flat contact is an error")
+{
+    CHECK_FALSE(contactsOf(standingPics(10.f, 0, 0), true).errors.empty());       // the toe stands, the heel is up: no flat contact
+    CHECK(contactsOf(standingPics(10.f, 0, 0), true).slipFlat < 0);                // unavailable stays unavailable
+    CHECK_FALSE(contactsOf(standingPics(1.f, 0, 100.f), true).errors.empty());     // the body runs on, the sole does not: all rejected
+    const auto still = contactsOf(standingPics(1.f, 0, 0), true);
+    CHECK(still.errors.empty());
+    CHECK(still.slipFlat == doctest::Approx(0.0));
+    CHECK(contactsOf(standingPics(1.f, 0.3f, 0), true).slipFlat > 2.0);           // a sliding flat foot is measured
+    CHECK(contactsOf(standingPics(10.f, 0, 0), false).errors.empty());            // a run is judged by its push-off contact
+}

@@ -127,15 +127,17 @@ double meanZ(std::span<const Key> k, double sp) {
     return sum / span;
 }
 template<class Key, class V>
-V cyclePosition(std::span<const Key> keys, double t, double sp, V bind) {
+V cyclePosition(std::span<const Key> keys, double t, double sp, V bind, double duration) {
     if (keys.empty()) return bind;
     V p = sampleVec3<Key, V>(keys, t, sp);
     p.z = p.z - static_cast<float>(meanZ<Key>(keys, sp)) + bind.z;
     const std::size_t first = isCubic<Key>(keys) ? 1 : 0;
     const Key &a = keys[first], &b = keys[keys.size() - 1 - first];
     if (b.mTime > a.mTime) {
-        // A STEP track never reaches its last key inside the loop: it holds the one before, so that is what it gains.
-        const bool held = first == 0 && keys.size() >= 2 && static_cast<int>(keys[keys.size() - 2].mInterpolation) == kStep;
+        // A STEP track whose last key is the wrap point never reaches it inside the loop: it holds the one before, so that is
+        // what it gains. When the animation runs on past the last key (duration in key time units), that key is reached and held.
+        const bool held = first == 0 && keys.size() >= 2 && duration <= b.mTime &&
+                          static_cast<int>(keys[keys.size() - 2].mInterpolation) == kStep;
         const float gain = (held ? keys[keys.size() - 2].mValue.z : b.mValue.z) - a.mValue.z;
         p.z -= gain * static_cast<float>((std::clamp<double>(t, a.mTime, b.mTime) - a.mTime) / (b.mTime - a.mTime) - .5);
     }

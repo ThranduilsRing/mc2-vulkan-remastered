@@ -179,7 +179,7 @@ aiVector3D cyclePos(const mc2skel::LocalRotation* extra, const ClipRec& rc, int 
     thread_local std::vector<Key> keys;
     keys.clear();
     for (const auto& k : ch.pos) keys.push_back({k.time, {k.v[0], k.v[1], k.v[2]}, k.interp});
-    return mc2skel::clip::cyclePosition<Key, aiVector3D>(keys, ct.t, ct.sp, pos);
+    return mc2skel::clip::cyclePosition<Key, aiVector3D>(keys, ct.t, ct.sp, pos, rc.duration);
 }
 }  // namespace
 

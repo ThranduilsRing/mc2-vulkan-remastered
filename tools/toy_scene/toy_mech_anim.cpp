@@ -1,4 +1,5 @@
 #include "toy_mech_anim.h"
+#include "mech_check_measure.h"
 #ifdef ENABLE_ASSIMP_IMPORTER
 // Linked in place of mclib's importer object for this executable only.
 #include "mclib/assimp_importer.cpp"
@@ -278,6 +279,7 @@ struct Limits {
     float loopCm = 1, loopDeg = 1;                  // the loop's two ends, every bone
     float rateLow = 0.8f, rateHigh = 1.25f, rateFlag = 1.6f;
     float ownSpeedPercent = 5;                      // the stored own speed against the flat foot of the clip
+    float pushCm = 10;                              // the sole of a foot that is not flat (run), against the ground
     float swingBelowCm = 10;                        // a swinging foot below the ground
     float flatCm = 6;                               // a foot is flat while its highest sole point is this near the ground
     float seconds = 120;                            // the whole roster
@@ -334,11 +336,7 @@ struct Source {
     float swingLow = 0;                 // lowest point of a swinging foot, cm
     float loopCm = 0, loopDeg = 0;      // the loop's last picture against its first, worst bone
 };
-float percentile(std::vector<float> v, float q) {
-    if (v.empty()) return 0;
-    std::sort(v.begin(), v.end());
-    return v[std::min(v.size() - 1, static_cast<size_t>(q * static_cast<float>(v.size())))];
-}
+using mc2check::percentile;
 Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
     Source s;
     const auto seconds = entryClipDurationSec(e, clip);
@@ -365,10 +363,9 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
     const std::string key(clip);
     s.stored = e.ownSpeed.contains(key) ? e.ownSpeed.at(key) * e.scale : 0.0f;
     if (e.grounding.legs[0].sole.empty() || e.grounding.legs[1].sole.empty()) { s.error = "no legs"; return s; }
-    // Sole points of every picture of the loop: height above the lowest point of the clip when it has no pelvis track, else above the rest floor.
+    // Sole points of every picture of the loop.
     std::vector<std::vector<glm::vec3>> pts[2];
     std::vector<mc2skel::GpuBone> first, last;
-    float floorY = 1e30f;
     for (int i = 0; i < n; ++i) {
         if (!sampleCycle(e, {c, c}, float(i) / n, {}, g) || g.size() <= 1) { s.error = "loop cannot be sampled"; return s; }
         if (i == 0) first = g;
@@ -380,7 +377,6 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
                 row.emplace_back((m[0] * p.local.x + m[1] * p.local.y + m[2] * p.local.z + m[3]) * e.scale,
                                  (m[4] * p.local.x + m[5] * p.local.y + m[6] * p.local.z + m[7]) * e.scale,
                                  (m[8] * p.local.x + m[9] * p.local.y + m[10] * p.local.z + m[11]) * e.scale);
-                floorY = std::min(floorY, row.back().y);
             }
         }
     }
@@ -390,38 +386,19 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
         s.loopCm = std::max(s.loopCm, std::sqrt((a[3] - b[3]) * (a[3] - b[3]) + (a[7] - b[7]) * (a[7] - b[7]) + (a[11] - b[11]) * (a[11] - b[11])) * e.scale * kCm);
         s.loopDeg = std::max(s.loopDeg, turnDegrees(jointTurn(a), jointTurn(b)));
     }
-    const float lift = -floorY;   // the clip's own ground: its lowest sole point, not the engine's guess
-    const float dt = *seconds / n, flat = kLimits.flatCm * 0.01f * kMetre;
-    std::vector<float> speeds;
-    struct Swing { float z, h; };
-    std::vector<std::vector<Swing>> feet(2);
+    // The lowest sole point of each foot in every picture; the ground is where the feet stand (plateau), never the clip's minimum.
+    std::vector<mc2check::FootSample> feet[2];
     for (int side = 0; side < 2; ++side)
         for (int i = 0; i < n; ++i) {
-            float low = 1e30f, z = 0;
-            for (const auto& p : pts[side][size_t(i)]) if (p.y + lift < low) { low = p.y + lift; z = p.z; }
             if (pts[side][size_t(i)].empty()) { s.error = "no sole points"; return s; }
-            feet[side].push_back({z, low});
+            mc2check::FootSample f{0, 1e30f};
+            for (const auto& p : pts[side][size_t(i)]) if (p.y < f.h) f = {p.z, p.y};
+            feet[side].push_back(f);
         }
-    // The foot is on the ground while its lowest sole point is within the flat limit (a run never sets the whole sole down).
-    std::vector<bool> flatFrame[2];
-    for (int side = 0; side < 2; ++side)
-        for (int i = 0; i < n; ++i) flatFrame[side].push_back(feet[side][size_t(i)].h <= flat);
-    for (int side = 0; side < 2; ++side)
-        for (int i = 0; i < n; ++i) {
-            const int j = (i + 1) % n;
-            if (flatFrame[side][size_t(i)] && flatFrame[side][size_t(j)]) speeds.push_back(-(feet[side][size_t(j)].z - feet[side][size_t(i)].z) / dt);
-        }
-    if (speeds.size() < 3) { s.error = "no flat foot in the clip"; return s; }
-    s.own = percentile(speeds, 0.5f);
-    s.swingLow = 1e30f;
-    for (int side = 0; side < 2; ++side)
-        for (int i = 0; i < n; ++i) {
-            const int j = (i + 1) % n;
-            const float back = -(feet[side][size_t(j)].z - feet[side][size_t(i)].z) / dt;
-            const bool swinging = !flatFrame[side][size_t(i)] && (s.own >= 0 ? back < 0.5f * s.own : back > 0.5f * s.own);
-            if (swinging) s.swingLow = std::min(s.swingLow, feet[side][size_t(i)].h * kCm);
-        }
-    if (s.swingLow > 1e29f) s.swingLow = 0;
+    const auto measured = mc2check::measureSourceFeet(feet, *seconds / n, kLimits.flatCm * 0.01f * kMetre);
+    if (!measured.error.empty()) { s.error = measured.error; return s; }
+    s.own = measured.own;
+    s.swingLow = measured.swingLow * kCm;
     s.ok = true;
     return s;
 }
@@ -527,48 +504,14 @@ Measure analyse(const Row& row, const std::vector<Pic>& pics, const ImportedAnim
     m.rate = rates.empty() ? 0 : percentile(rates, 0.5f);
     m.rateMax = rates.empty() ? 0 : *std::max_element(rates.begin(), rates.end());
     // The standing sole points: within 15 cm of the ground and moving back against the body with the body's speed (or still, when it is).
-    struct Track { bool on = false; glm::vec2 start; };
-    std::vector<Track> tracks[2];
     const auto at = [&](const Pic& pic, int side, size_t i) {
         const auto& s = pic.frame.sole[side];
         const glm::vec3 v = mc2ground::yawBody({s[3 * i], 0, s[3 * i + 2]}, pic.heading);
-        return glm::vec2(v.x, v.z + pic.z);
+        return mc2check::P2{v.x, v.z + pic.z};
     };
-    m.low = 1e30; m.high = -1e30;
-    for (size_t k = k0 + 1; k <= k1; ++k) {
-        const auto &a = pics[k - 1], &b = pics[k];
-        for (int side = 0; side < 2; ++side) {
-            const size_t n = b.frame.sole[side].size() / 3;
-            if (n == 0 || a.frame.sole[side].size() != b.frame.sole[side].size()) { m.errors.push_back("no sole points"); return m; }
-            tracks[side].resize(n);
-            float lowest = 1e30f, highest = -1e30f;
-            bool any = false;
-            std::vector<bool> stands(n);
-            const float vb = (b.z - a.z) / dt;
-            for (size_t i = 0; i < n; ++i) {
-                const float ha = a.frame.sole[side][3 * i + 1], hb = b.frame.sole[side][3 * i + 1];
-                lowest = std::min(lowest, hb); highest = std::max(highest, hb);
-                bool st;
-                if (std::abs(vb) > 0.1f * kMetre) st = (-(b.frame.sole[side][3 * i + 2] - a.frame.sole[side][3 * i + 2]) / dt) / vb >= 0.5f &&
-                                                       (-(b.frame.sole[side][3 * i + 2] - a.frame.sole[side][3 * i + 2]) / dt) / vb <= 1.5f;
-                else st = glm::length(at(b, side, i) - at(a, side, i)) / dt <= 0.3f * kMetre;
-                stands[i] = st && ha <= kNear && hb <= kNear;
-                any = any || stands[i];
-            }
-            const bool isFlat = highest <= flat;
-            for (size_t i = 0; i < n; ++i) {
-                auto& tr = tracks[side][i];
-                if (!stands[i]) { tr.on = false; continue; }
-                if (!tr.on) { tr.on = true; tr.start = at(a, side, i); }
-                const double d = glm::length(at(b, side, i) - tr.start);
-                (isFlat ? m.slipFlat : m.slipPush) = std::max(isFlat ? m.slipFlat : m.slipPush, d);
-            }
-            if (any) { m.standing = true; m.low = std::min<double>(m.low, lowest); m.high = std::max<double>(m.high, lowest); }
-        }
-    }
-    if (!m.standing) { m.errors.push_back("no standing sole found"); m.low = m.high = 0; }
-    m.slipFlat = std::max(0.0, m.slipFlat);
-    m.slipPush = std::max(0.0, m.slipPush);
+    const auto contacts = mc2check::trackContacts(pics, k0, k1, dt, flat, kNear, kMetre, std::string_view(row.name) != "run", at);
+    m.slipFlat = contacts.slipFlat; m.slipPush = contacts.slipPush; m.low = contacts.low; m.high = contacts.high; m.standing = contacts.standing;
+    for (const auto& error : contacts.errors) m.errors.push_back(error);
     // The references from the clips themselves.
     float ref = 0;
     for (const auto& name : clips) {
@@ -635,6 +578,7 @@ std::vector<std::string> checkMech(const fs::path& file, int& passes) {
             if (m.rateMax > kLimits.rateFlag) m.faults.push_back("rate_max " + number(m.rateMax));
         }
         if (m.errors.empty()) {
+            if (m.slipPush * kCm > kLimits.pushCm) m.faults.push_back("pushoff " + number(m.slipPush * kCm, 1) + "cm");
             if (m.slipFlat * kCm > kLimits.slipCm || slipPct > kLimits.slipPercent) m.faults.push_back("slip " + number(m.slipFlat * kCm, 1) + "cm/" + number(slipPct, 1) + "%");
             if (m.low * kCm < -kLimits.soleCm || m.high * kCm > kLimits.soleCm) m.faults.push_back("sole " + number(m.low * kCm, 1) + ".." + number(m.high * kCm, 1) + "cm");
             if (m.step > kLimits.stepMultiple * m.stepRef + kLimits.stepNoiseDeg) m.faults.push_back("joint_step " + number(m.step, 1) + "deg");
@@ -647,8 +591,8 @@ std::vector<std::string> checkMech(const fs::path& file, int& passes) {
         for (const auto& s : m.faults) why += (why.empty() ? "" : "; ") + s;
         clean = clean && status == "pass";
         const bool src = m.haveSource;
-        out.push_back(mech + "\t" + name + "\t" + m.clip + "\t" + number(m.slipFlat * kCm, 1) + "\t" + (slipPct >= 0 ? number(slipPct, 1) : "-") + "\t" +
-            number(m.slipPush * kCm, 1) + "\t" + number(m.low * kCm, 1) + "\t" + number(m.high * kCm, 1) + "\t" + number(m.step, 1) + "\t" + number(m.stepRef, 1) + "\t" +
+        out.push_back(mech + "\t" + name + "\t" + m.clip + "\t" + (m.slipFlat >= 0 ? number(m.slipFlat * kCm, 1) : "-") + "\t" + (slipPct >= 0 ? number(slipPct, 1) : "-") + "\t" +
+            (m.slipPush >= 0 ? number(m.slipPush * kCm, 1) : "-") + "\t" + number(m.low * kCm, 1) + "\t" + number(m.high * kCm, 1) + "\t" + number(m.step, 1) + "\t" + number(m.stepRef, 1) + "\t" +
             (src ? number(m.source.loopCm) : "-") + "\t" + (src ? number(m.source.loopDeg) : "-") + "\t" + number(m.rate) + "\t" + number(m.rateMax) + "\t" +
             (src && m.source.stored > 0 ? number(100 * (m.source.stored / std::abs(m.source.own) - 1), 1) : "-") + "\t" + (src ? number(m.source.swingLow, 1) : "-") + "\t" + status + "\t" + why);
     }

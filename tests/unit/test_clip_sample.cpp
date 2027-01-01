@@ -77,7 +77,7 @@ TEST_CASE("clip sample: CUBICSPLINE quaternion stays unit length")
 TEST_CASE("clip sample: cycle position centers supported interpolation modes")
 {
     const auto z = [](const std::vector<VKey>& k, double t) {
-        return cyclePosition<VKey, V3>(std::span<const VKey>(k.data(), k.size()), t, 0.001, V3()).z;
+        return cyclePosition<VKey, V3>(std::span<const VKey>(k.data(), k.size()), t, 0.001, V3(), k.empty() ? 0.0 : k.back().mTime).z;
     };
     // Two constant z=10 cubic keys with zero tangents: the tangents are not positions, the mean is 10.
     CHECK(z({{0, V3(), kCubic}, {0, V3(0, 0, 10), kCubic}, {0, V3(), kCubic},
@@ -97,4 +97,21 @@ TEST_CASE("clip sample: cycle position centers supported interpolation modes")
     // STEP keys 0, 6, 10: the track holds 6 until its last key, so the loop gains 6, not 10, and does not jump where it wraps.
     const std::vector<VKey> stepEnd = {{0, V3(0, 0, 0), kStep}, {1000, V3(0, 0, 6), kStep}, {2000, V3(0, 0, 10), kStep}};
     CHECK(z(stepEnd, 1999.0) == doctest::Approx(z(stepEnd, 0)).epsilon(0.01));
+}
+
+TEST_CASE("clip sample: STEP channel ends before animation wrap")
+{
+    const auto z = [](const std::vector<VKey>& k, double t, double duration) {
+        return cyclePosition<VKey, V3>(std::span<const VKey>(k.data(), k.size()), t, 0.001, V3(), duration).z;
+    };
+    // Keys 0, 6, 10 in a 3 s animation: the last key is reached at 2 s and held, so the loop gains 10 and closes.
+    const std::vector<VKey> shorter = {{0, V3(0, 0, 0), kStep}, {1000, V3(0, 0, 6), kStep}, {2000, V3(0, 0, 10), kStep}};
+    CHECK(z(shorter, 2999.0, 3000) == doctest::Approx(z(shorter, 0, 3000)).epsilon(0.01));
+    // A channel as long as the animation holds the key before the last.
+    CHECK(z(shorter, 1999.0, 2000) == doctest::Approx(z(shorter, 0, 2000)).epsilon(0.01));
+    // A constant STEP channel stays put, and LINEAR ignores the duration.
+    const std::vector<VKey> constant = {{0, V3(0, 0, 5), kStep}, {2000, V3(0, 0, 5), kStep}};
+    CHECK(z(constant, 1500, 3000) == doctest::Approx(z(constant, 0, 3000)));
+    const std::vector<VKey> lin = {{0, V3(0, 0, 0), kLinear}, {1000, V3(0, 0, 4), kLinear}};
+    CHECK(z(lin, 700, 1000) == doctest::Approx(z(lin, 700, 3000)));
 }
