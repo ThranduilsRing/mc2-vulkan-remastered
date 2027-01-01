@@ -1,6 +1,7 @@
 #include "../../tests/unit/doctest.h"
 #include "TestInputs.h"
 #include "CommandHistory.h"
+#include "MissionCheck.h"
 #include "../../code/brain_missionfit_oporbd.h"
 
 #include <algorithm>
@@ -801,4 +802,129 @@ TEST_CASE("document/stock corpus requires exactly 24 unchanged pairs and a negat
         ++count;
     }
     CHECK(count == 24);
+}
+
+namespace {
+// fit() with a player Part, its Player0 team and a low Water level; each flag removes one piece so one rule can be built.
+std::string checkFit(bool player = true, bool team = true, const char* water = "-5.0")
+{
+    auto text = fit();
+    if (player) text.replace(text.find("ul Pilot = 2"), 12, "ul Pilot = 2\r\nc CommanderID = 0\r\nb PlayerPart = TRUE");
+    text.insert(text.find("[Warriors]"), std::string(team ? "[Player0]\r\nul DefaultTeam = 0\r\n" : "") +
+        "[Water]\r\nf Elevation = " + water + "\r\n");
+    return text;
+}
+MissionDocument checkDocument(const std::string& text)
+{
+    auto loaded = MissionDocument::decode(text, pak(), "check-fixture", {});
+    REQUIRE(loaded.has_value());
+    return std::move(*loaded);
+}
+EntityId firstUnit(const MissionDocument& doc)
+{
+    const auto found = std::ranges::find_if(doc.entities(), [](const Entity& e) { return !e.packetRecord; });
+    REQUIRE(found != doc.entities().end());
+    return found->id;
+}
+std::vector<std::string> sentences(const MissionDocument& doc)
+{
+    std::vector<std::string> list;
+    for (const auto& fault : checkMission(doc)) list.push_back(fault.sentence);
+    return list;
+}
+BuildingPlacement checkBuilding(std::uint32_t parent = 0xffffffffU)
+{
+    BuildingPlacement building;
+    building.objectNumber = 7; building.transform = {{40, 40, 0}, 0}; building.parentCell = parent;
+    return building;
+}
+}
+
+TEST_CASE("check/clean fixture gives an empty list") {
+    auto doc = checkDocument(checkFit());
+    CHECK(checkMission(doc).empty());
+}
+
+TEST_CASE("check/each rule fires once on a built fault") {
+    using Kind = Fault::Kind;
+    SUBCASE("a: condition without a target") {
+        auto text = checkFit();
+        text.replace(text.find("NumObjectives = 0"), 17, "NumObjectives = 1");
+        text.insert(text.find("FITend"), "[Objective0]\r\nul NumConditions = 1\r\nul NumActions = 0\r\n"
+            "[Objective0Condition0]\r\nst ConditionSpeciesString = \"DestroySpecificStructure\"\r\nf PositionX = 50.0\r\nf PositionY = 50.0\r\n");
+        auto doc = checkDocument(text);
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].kind == Kind::error); CHECK(list[0].objective == doc.objectives()[0].section);
+        CHECK(list[0].sentence.starts_with("Objective 1 has a condition without a target"));
+    }
+    SUBCASE("b: link to a missing building") {
+        auto doc = checkDocument(checkFit()); CommandHistory history(doc);
+        const auto id = history.insertBuilding(checkBuilding((1U << 16) | 1U)); REQUIRE(id);
+        std::size_t found{};
+        for (const auto& fault : checkMission(doc)) if (fault.kind == Kind::error && fault.entity == *id) {
+            ++found; CHECK(fault.sentence.starts_with("A building is linked to a controller that is gone"));
+        }
+        CHECK(found == 1);
+    }
+    SUBCASE("c: unit off the map") {
+        auto doc = checkDocument(checkFit()); CommandHistory history(doc);
+        const auto id = firstUnit(doc); REQUIRE(history.transform(id, {{5000, 0, 0}, 0}));
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].kind == Kind::error); CHECK(list[0].entity == id); CHECK(list[0].sentence.starts_with("A unit stands off the map"));
+    }
+    SUBCASE("d: unit under water is a warning") {
+        auto doc = checkDocument(checkFit(true, true, "10.0"));
+        const auto list = checkMission(doc);
+        REQUIRE(!list.empty());
+        for (const auto& fault : list) {
+            CHECK(fault.kind == Kind::warning); CHECK(fault.entity.has_value());
+            CHECK(fault.sentence.starts_with("A unit stands under water"));
+        }
+    }
+    SUBCASE("e: player unit without a team") {
+        auto doc = checkDocument(checkFit(true, false));
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].kind == Kind::error); CHECK(list[0].entity.has_value());
+        CHECK(list[0].sentence.starts_with("A player unit has no valid team"));
+    }
+    SUBCASE("f: no player unit") {
+        auto doc = checkDocument(checkFit(false));
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].kind == Kind::error); CHECK(list[0].sentence.starts_with("Nobody can play this mission"));
+    }
+    SUBCASE("g: stale movement data") {
+        auto doc = checkDocument(checkFit()); CommandHistory history(doc);
+        REQUIRE(history.insertBuilding(checkBuilding()));
+        REQUIRE(doc.needsMapRebuild());
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].kind == Kind::warning); CHECK(list[0].sentence.starts_with("The path grid and small map"));
+    }
+}
+
+TEST_CASE("check/list is stable") {
+    auto doc = checkDocument(checkFit()); CommandHistory history(doc);
+    const auto first = sentences(doc);
+    CHECK(sentences(doc) == first);
+    REQUIRE(history.transform(firstUnit(doc), {{5000, 0, 0}, 0}));
+    CHECK(sentences(doc) != first);
+    REQUIRE(history.undo());
+    CHECK(sentences(doc) == first);
+}
+
+TEST_CASE("check/stock mc2_01 gives no ERROR" * doctest::test_suite("stock-fixture")) {
+    const auto& inputs = editor::tests::inputs();
+    if (inputs.stockDirectory.empty()) { MESSAGE("--stock-dir required for stock mc2_01 check"); return; }
+    auto doc = MissionDocument::read(inputs.stockDirectory / "mc2_01.fit", inputs.stockDirectory / "mc2_01.pak", {}, inputs.markerObjects);
+    REQUIRE(doc);
+    std::size_t warnings{};
+    for (const auto& fault : checkMission(*doc)) {
+        if (fault.kind == Fault::Kind::warning) { ++warnings; MESSAGE("warning: " << fault.sentence); }
+        else FAIL("stock mission called broken: " << fault.sentence);
+    }
+    MESSAGE("mc2_01 warnings: " << warnings);
 }
