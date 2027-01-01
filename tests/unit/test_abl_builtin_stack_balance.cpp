@@ -1091,6 +1091,6 @@ TEST_CASE("ABL command page: the names between the markers are the names in the 
 	const auto listed = names(page.substr(from, to - from), std::regex("\n\\| `([^`]+)` \\|"));
 	const auto registered = names(slurp("code/ablmc2.cpp"), std::regex("(?:ABLi_addFunction|mc2x)\\(\"([^\"]+)\""));
 	REQUIRE(registered.size() > 300);
-	INFO("run mc2.exe --dump-script-commands > rows.txt in an installed game and paste the rows between the markers");
+	INFO("run MC2_LOG=1 mc2.exe --dump-script-commands > rows.txt in an installed game and paste the lines that begin with a bar between the markers");
 	CHECK(listed == registered);
 }

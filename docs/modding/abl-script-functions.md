@@ -96,7 +96,7 @@ signatures. Mission variables, functions and library members take precedence ove
 
 ## Every command
 
-The game prints each row itself. After adding a command, run `mc2.exe --dump-script-commands > rows.txt` in an installed game (the switch needs an installed game: it starts no window and reads the game data) and paste the rows between the two marker comments. Names are lower case as registered; scripts are not case sensitive.
+The game prints each row itself. After adding a command, run `MC2_LOG=1 mc2.exe --dump-script-commands > rows.txt` in an installed game (the switch needs an installed game: it starts no window and reads the game data; without `MC2_LOG=1` the game sends its output to nowhere), keep the lines of rows.txt that begin with `|`, and paste them between the two marker comments. Names are lower case as registered; scripts are not case sensitive.
 
 <!-- script-commands:begin -->
 | Command | Parameters | Returns | Order |
