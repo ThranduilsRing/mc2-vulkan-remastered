@@ -218,3 +218,12 @@ TEST_CASE("LogisticsUI/component rows: more than 64 different components in one 
     CHECK(box.rows.back()->text == "1/1 64 (M)");
     CHECK(box.rows.back()->color == 0xff4da6ff);
 }
+
+#include "../../code/mechlab_rows.h"
+TEST_CASE("LogisticsUI/mech lab: the empty jump jet slot stays drawn after the jets are removed (#58)") {
+    using mc2::mechlab_rows::showEmptyJumpJetSlot;
+    CHECK(showEmptyJumpJetSlot(false, true, false));        // jets removed: the empty slot shows
+    CHECK_FALSE(showEmptyJumpJetSlot(false, true, true));   // jets installed: they draw themselves
+    CHECK_FALSE(showEmptyJumpJetSlot(false, false, false)); // chassis takes no jets
+    CHECK_FALSE(showEmptyJumpJetSlot(true, true, false));   // location view blanks the page
+}
