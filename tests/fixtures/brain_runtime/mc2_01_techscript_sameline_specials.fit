@@ -30,7 +30,7 @@ TechSpecial { key = "one" flags { x = true } Body { DO OPORD.CoreGuard } } TechS
 TechSpecial {
     key  = "mission.mc2_01.scenario_main"
     Body {
-        IF x {
+        WHILE x {
             DO Brain.CorePower false
         } ELSE {
         }

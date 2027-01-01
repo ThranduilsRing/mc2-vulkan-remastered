@@ -7,7 +7,7 @@ TechSpecial {
     type = "MissionSpecial"
     Body {
         Unit.InState "a"
-        DO OPORD.CoreGuard
+        DO Unit.Eject
         Unit.InState "b"
         DO Unit.Retreat
     }
