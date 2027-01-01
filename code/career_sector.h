@@ -163,10 +163,12 @@ inline std::expected<SectorClock, std::string> readClock(std::string_view fitTex
     return c;
 }
 
-// The calendar date of a career day (day 0 = 1 January of StartYear; every month has MonthDays days).
+// The calendar date of a career day (day 0 = 1 January of StartYear; every month has MonthDays days; earlier days count back).
 inline Date dateOfDay(const SectorClock& clock, long day) {
-    const long months = day / clock.monthDays;
-    return {clock.startYear + months / sector_detail::monthsPerYear, months % sector_detail::monthsPerYear + 1, day % clock.monthDays + 1};
+    const auto floorDiv = [](long a, long b) { return a / b - (a % b < 0 ? 1 : 0); };
+    const long months = floorDiv(day, clock.monthDays);
+    const long year = floorDiv(months, sector_detail::monthsPerYear);
+    return {clock.startYear + year, months - year * sector_detail::monthsPerYear + 1, day - months * clock.monthDays + 1};
 }
 // The row whose span holds the day; a later row wins where rows overlap. nullptr when none does.
 inline const HolderRow* holderOn(const SectorSystem& system, long day, const SectorClock& clock) {
