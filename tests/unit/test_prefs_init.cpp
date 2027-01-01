@@ -110,4 +110,16 @@ TEST_CASE("an existing options.cfg keeps the owner's UseNonWeaponEffects value")
 	CHECK(d.get("orgprefs.cfg") == owner);
 }
 
+TEST_CASE("a missing prefs.cfg is created empty and the start goes on; an existing one is kept") {
+	Dir d;
+	CHECK_FALSE(d.has("prefs.cfg"));
+	CHECK(mc2::prefs::initPreferences(d.p));
+	REQUIRE(d.has("prefs.cfg"));
+	CHECK(d.get("prefs.cfg").empty());
+	d.put("prefs.cfg", "MINE\n");
+	mc2::prefs::initPreferences(d.p);
+	CHECK(d.get("prefs.cfg") == "MINE\n");
+	CHECK(d.has("options.cfg"));
+}
+
 }
