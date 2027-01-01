@@ -31,10 +31,7 @@ TEST_CASE("content_limit/the message names file and key, once") {
 
 // The count goes through the same read and check the loaders use.
 static long readCheckedCount(const char* line, const char* key) {
-    const std::string text = std::string("FITini
-[Main]
-") + line + "
-";
+    const std::string text = std::string("FITini\r\n[Main]\r\n") + line + "\r\n";
     FitIniFile file;
     REQUIRE(file.open(text.c_str(), static_cast<int>(text.size())) == NO_ERR);
     REQUIRE(file.seekBlock("Main") == NO_ERR);
