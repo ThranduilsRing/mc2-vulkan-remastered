@@ -689,6 +689,8 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	std::string savedBoundaryFor;
 	file.readIdLong( "PurchaseFilesAtMissionStart", savedBoundary );
 	savedBoundaryFor = objective_text::readPlain( file, "PurchaseFilesFor" ).value_or( std::string() );
+	// A save with a Playthrough was written by a game that repaired the list when it loaded it: the list is complete as it stands.
+	const bool listIsComplete = !objective_text::readPlain( file, "Playthrough" ).value_or( std::string() ).empty();
 
 	if ( NO_ERR == file.seekBlock( "AdditionalPurchaseFiles" ) )
 	{
@@ -715,6 +717,7 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 	// Bonus tech of the stock missions this save has already passed: an older save, or one that jumped stages, may not hold it.
 	// A mission skipped after a loss (item 1196) passed nothing: its bonus file is not handed out.
 	// A rules-switch scratch save was just written from the live campaign: it holds exactly the awards earned, so nothing is reconstructed.
+	// A save with a Playthrough key (since 12-30) already had its list repaired at the load before: a missed technology objective stays missed.
 	if ( !mc2::rules_switch::tolerantLoad() )
 	{
 		const auto skipped = [this]( std::string_view fileName ) {
@@ -731,8 +734,9 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file, const mc
 		const bool keepBoundary = savedBoundary >= 0 && savedBoundary <= std::ssize( additionalPurchaseFiles ) &&
 			!savedBoundaryFor.empty() && mc2::str::iequals( savedBoundaryFor, currentMissionName );
 		// A passed mission's file joins the part held before this mission, so a skip keeps it.
-		for ( const auto& path : mc2purchase::missingBonusFiles( passed, held, missionPath,
-				[]( const std::string& p ) { return fileExists( p.c_str() ) != 0; } ) )
+		const std::vector<std::string> missing = listIsComplete ? std::vector<std::string>()
+			: mc2purchase::missingBonusFiles( passed, held, missionPath, []( const std::string& p ) { return fileExists( p.c_str() ) != 0; } );
+		for ( const auto& path : missing )
 		{
 			auto pfName = std::make_unique_for_overwrite<char[]>( path.size() + 1 );
 			strcpy( pfName.get(), path.c_str() );
