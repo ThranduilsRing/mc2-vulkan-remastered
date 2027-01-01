@@ -96,6 +96,7 @@ add_executable(mc2_tests
     test_net_session.cpp
     test_mission_start.cpp   # the start record, the mission kind, the own-files rule, the version table
     test_mission_start_check.cpp   # the one check of the agreed lance list
+    test_career_remix.cpp   # the career planner: swaps toward a target battle value, against an exhaustive oracle
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)
