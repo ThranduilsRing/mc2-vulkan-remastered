@@ -170,3 +170,10 @@ TEST_CASE("autosave: the options row maps to a mode and a period") {
     autosave::applyOption(0);
     CHECK(autosave::currentMode() == autosave::Mode::Off);
 }
+
+TEST_CASE("autosave: a running mission writes no slot while no menu loads them") {
+    autosave::applyOption(2);
+    CHECK(autosave::currentMode() == autosave::Mode::Timed);   // the option still holds
+    CHECK(autosave::missionMode() == autosave::Mode::Off);
+    autosave::applyOption(0);
+}

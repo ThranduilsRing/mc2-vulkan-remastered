@@ -81,6 +81,10 @@ TEST_CASE("components/launcher size aliases use the base model art") {
     CHECK(launcherIcon("mcl_mc_gaussrifle.tga") == nullptr);
 }
 
+TEST_CASE("components/a part left out for want of a picture is named with its mech") {
+    CHECK(mc2::components::leftOutPartLine("Marauder", 124).find("mech Marauder carries part 124") != std::string::npos);
+}
+
 TEST_CASE("components/reset ignores stale storage and preserves unmapped live items") {
     struct Item { unsigned char masterID; };
     struct Slot { bool clearOut; };

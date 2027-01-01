@@ -261,6 +261,7 @@ public:
 	bool				inStock( const LogisticsVariant* v ) const;
 	long				dropBonus() const;
 	long				repairCost( const LogisticsMech& mech ) const;
+	long long			repairAll();	// 0 = every damaged unit repaired; else the whole price, which the money does not cover (nothing changed)
 	bool				repair( LogisticsMech& mech, std::string_view system = {}, int percent = 100 );	// false = too expensive
 	bool				saveExtra( FitIniFile& file );
 	void				readExtra( FitIniFile& file );
@@ -276,7 +277,7 @@ public:
 	std::string			movePart( LogisticsMech* from, LogisticsMech* to, int id, long slot );
 	const LogisticsMissionInfo&	campaignInfo() const { return *missionInfo; }
 	std::expected<void, int> purchaseMech( LogisticsVariant* pVar );
-	std::expected<void, int> sellMech( LogisticsMech* pVar );
+	std::expected<void, int> sellMech( LogisticsMech* pVar, bool playerSale = true );	// playerSale false: a roster rewrite (purchase cancel) that restores the units itself, so the last-unit rule does not apply
 	int					getEncyclopediaMechs( const LogisticsVariant**, int& count );
 	int					getHelicopters( const LogisticsVariant**, int& count );
 	

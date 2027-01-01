@@ -42,77 +42,78 @@
       "Weapon_Mech_TDR_Torso_Right_MH2_Missile2_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Torso_Right_MH2_Missile2_SKM",
       "Weapon_Mech_TDR_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_TDR_Forearm_Left_BH1_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH1_MG_SKM",
-      "Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM"
+      "Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM",
+      "Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM"
     }
   },
   "clips": {
-    "Stand": "thunderbolt_moveCoreIdle",
-    "WalkForward_Straight": "thunderbolt_moveCoreWalkFwd",
-    "RunForward_Straight": "thunderbolt_moveCoreRunFwd",
-    "WalkBackward_Straight": "thunderbolt_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "thunderbolt_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "thunderbolt_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "thunderbolt_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "thunderbolt_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "thunderbolt_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "thunderbolt_moveCoreIdle": "feet",
-    "thunderbolt_moveCoreWalkFwd": "feet",
-    "thunderbolt_moveCoreRunFwd": "feet",
-    "thunderbolt_moveCoreWalkBwd": "feet",
-    "thunderbolt_moveCoreWalkLimpFwdLeft": "feet",
-    "thunderbolt_moveCoreWalkLimpFwdRight": "feet",
-    "thunderbolt_moveCoreTurnLeftIdle": "feet",
-    "thunderbolt_moveCoreTurnRightIdle": "feet",
-    "thunderbolt_hitReactKnockdownInpl": "body",
-    "thunderbolt_downedIdle": "body",
-    "thunderbolt_deathKnockdown": "body",
-    "thunderbolt_deathIdle": "body",
-    "thunderbolt_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "thunderbolt_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "thunderbolt_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "thunderbolt_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "thunderbolt_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "thunderbolt_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "thunderbolt_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "thunderbolt_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "thunderbolt_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "thunderbolt_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "thunderbolt_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "thunderbolt_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]
@@ -161,7 +162,7 @@
   },
   "cockpit": {
     "bone": "j_COCKPIT",
-    "drop_glass": false,
+    "drop_glass": true,
     "glass": {
       "tile": "auto",
       "albedo_linear": [
@@ -253,6 +254,13 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }

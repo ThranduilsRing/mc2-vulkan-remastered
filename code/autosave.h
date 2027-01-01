@@ -59,4 +59,9 @@ Mode modeFromOption(int option);
 double intervalFromOption(int option);   // seconds of mission time between timed saves (300 for options 2 and below, 600 for 3)
 void applyOption(int option);            // setMode + setIntervalSeconds
 
+// The mode a running mission acts on. No menu loads the in-mission slots yet, so a mission writes none (the option keeps its campaign
+// saves); the load menu turns this on.
+inline constexpr bool kMissionWritesSlots = false;
+inline Mode missionMode() { return kMissionWritesSlots ? currentMode() : Mode::Off; }
+
 } // namespace autosave

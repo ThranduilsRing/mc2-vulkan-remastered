@@ -24,13 +24,11 @@
       "/Game/DLC7/Objects/Mechs/CLANS/_Common/SkinMaterials/ClanMech_Default_MTI.ClanMech_Default_MTI"
     ],
     "textures": {
-      "mask": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/firemoth_Body_Default_MSK.firemoth_Body_Default_MSK",
-      "normal": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/firemoth_Body_NRM.firemoth_Body_NRM",
+      "mask": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/FireMoth_Body_Default_MSK.FireMoth_Body_Default_MSK",
+      "normal": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/FireMoth_Body_NRM.FireMoth_Body_NRM",
       "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
       "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
-      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR",
-      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/firemoth_body_metalID.firemoth_body_metalID",
-      "wear": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Textures/firemoth_Body_Wear_MSK.firemoth_Body_Wear_MSK"
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
     },
     "cockpit": {
       "hull": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/FMT_TP_Cockpit_DM0",
@@ -40,77 +38,78 @@
       "Weapon_Mech_FMT_Forearm_Right_MH1_Missile6_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Forearm_Right_MH1_Missile6_SKM",
       "Weapon_Mech_FMT_Forearm_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Forearm_Left_EH1_Laser_SKM",
       "Weapon_Mech_FMT_Torso_Right_MH1_Missile4_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Torso_Right_MH1_Missile4_SKM",
-      "Weapon_Mech_FMT_Forearm_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Forearm_Left_EH2_Laser_SKM"
+      "Weapon_Mech_FMT_Forearm_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_FMT_Torso_Right_Blank_SKM": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Weapons/Weapon_Mech_FMT_Torso_Right_Blank_SKM"
     }
   },
   "clips": {
-    "Stand": "firemoth_moveCoreIdle",
-    "WalkForward_Straight": "firemoth_moveCoreWalkFwd",
-    "RunForward_Straight": "firemoth_moveCoreRunFwd",
-    "WalkBackward_Straight": "firemoth_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "firemoth_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "firemoth_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "firemoth_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "firemoth_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "firemoth_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "firemoth_moveCoreIdle": "feet",
-    "firemoth_moveCoreWalkFwd": "feet",
-    "firemoth_moveCoreRunFwd": "feet",
-    "firemoth_moveCoreWalkBwd": "feet",
-    "firemoth_moveCoreWalkLimpFwdLeft": "feet",
-    "firemoth_moveCoreWalkLimpFwdRight": "feet",
-    "firemoth_moveCoreTurnLeftIdle": "feet",
-    "firemoth_moveCoreTurnRightIdle": "feet",
-    "firemoth_hitReactKnockdownInpl": "body",
-    "firemoth_downedIdle": "body",
-    "firemoth_deathKnockdown": "body",
-    "firemoth_deathIdle": "body",
-    "firemoth_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "firemoth_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "firemoth_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "firemoth_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "firemoth_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "firemoth_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "firemoth_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "firemoth_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "firemoth_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "firemoth_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "firemoth_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "firemoth_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]
@@ -159,7 +158,7 @@
   },
   "cockpit": {
     "bone": "j_COCKPIT",
-    "drop_glass": false,
+    "drop_glass": true,
     "glass": {
       "tile": "auto",
       "albedo_linear": [
@@ -215,6 +214,13 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_FMT_Torso_Right_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }

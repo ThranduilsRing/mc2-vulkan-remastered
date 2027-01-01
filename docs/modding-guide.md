@@ -72,6 +72,10 @@ The source repository has two more:
 - `mods/my-explosions/`: the effect worked example. One file, `data/effects/defs/Fireball.fxdef.json`, retunes the stock `Fireball` explosion. See [modding-effects.md](modding-effects.md).
 - `mods/modern-tree-pack-v1/`: source only, not usable. It is the recipe for modern tree models cooked through the asset pipeline; its cooked meshes and third-party source models are not in the repository.
 
+## Ground picture
+
+A mission's ground file (`<mission>.biome.fit`, block `[TerrainMaterials]`) may set `b SharpColor = true` together with `AuthoredOnly`: the ground picture is then drawn without the roughly 10 m blur, so streets of an imported city map stay sharp. The switch applies to that mission only.
+
 ## Debug keys
 
 The player panels (Graphics Options, Renderer Features, Object Inspector, Frame Inspector, Tune Mode) open with Ctrl+Shift chords; see [howto/editors/debug-tools.md](howto/editors/debug-tools.md).
@@ -196,6 +200,13 @@ MC2 uses two coordinate spaces that must not be mixed.
 - **Conversion:** `MC2.x = -Stuff.x`, `MC2.y = Stuff.z`, `MC2.z = Stuff.y`.
 
 A wrong conversion usually draws nothing at all, because the geometry lands outside the view. If objects vanish or a shadow map is empty, check the conversion first.
+
+## Campaign file keys: last unit and finished campaigns
+
+Two optional boolean keys in the `[Linear]` block of a campaign file (both default off):
+
+- `KeepLastUnit`: the last unit you own cannot be sold ("Keep at least one unit."). A campaign with `PackageLab` keeps this rule without the key.
+- `ArchiveWhenFinished`: a save written after the last group is an archive and is refused on load. A save whose campaign file has gained a group since is still opened. The mod id `mw4_campaign` keeps this rule without the key.
 
 ## Related
 

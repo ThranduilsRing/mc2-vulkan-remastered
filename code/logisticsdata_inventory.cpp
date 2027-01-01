@@ -216,10 +216,23 @@ bool LogisticsData::repair( LogisticsMech& m, std::string_view system, int perce
 	return true;
 }
 
-std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
+long long LogisticsData::repairAll()
+{
+	long long total = 0;
+	for ( LogisticsMech* m : getInventory() )
+		if ( m->damage.any() ) total += repairCost( *m );
+	if ( !cheatInfiniteMoney() && total > getCBills() ) return total;	// too little money: nothing is repaired and nothing is paid
+	for ( LogisticsMech* m : getInventory() )
+		if ( m->damage.any() ) repair( *m );
+	return 0;
+}
+
+std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar, bool playerSale )
 {
 	if ( !pVar )
 		return std::unexpected(-1);
+	if ( playerSale && missionInfo->keepsLastUnit() && instance->getInventory().size() <= 1 )	// the units the player sees: hidden foot infantry is not one to keep
+		return std::unexpected(-1);	// "Keep at least one unit."
 
 	// Newest first: the last copy of the variant that is not in the force group is the one that is sold.
 	for ( auto iter = instance->inventory.rbegin(); iter != instance->inventory.rend(); ++iter )

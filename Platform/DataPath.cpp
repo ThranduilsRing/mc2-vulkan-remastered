@@ -21,6 +21,15 @@ std::string FoldAscii(std::string_view s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return out;
 }
+std::string SwapAsciiCase(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        else if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return out;
+}
 #ifdef PLATFORM_WINDOWS
 constexpr bool kStatIsCaseExact = false;
 #else
@@ -142,7 +151,14 @@ std::string CaseIndex::Resolve(std::string_view input)
         if (lost || name.empty() || name == "." || name == "..") { result /= part; continue; }
         // Exact spelling wins by stat, but only where stat is case-exact: NTFS answers for any casing, so there the cached listing
         // supplies the on-disk spelling and Resolve returns the same canonical path on every platform.
-        if (kStatIsCaseExact && fs::exists(result / part, ec)) { result /= part; continue; }
+        // A case-insensitive disk under a POSIX system (macOS) also answers for the other spelling: then the listing decides.
+        const bool exact = kStatIsCaseExact && fs::exists(result / part, ec);
+        if (exact) {
+            // Only when the other spelling is the very same file does the disk fold case; a distinct alias keeps the exact spelling.
+            const std::string swapped = SwapAsciiCase(name);
+            const bool folds = swapped != name && fs::equivalent(result / part, result / swapped, ec);
+            if (!folds) { result /= part; continue; }
+        }
         const auto* names = Names(result, name, Refresh::Never);
         // A cached hit must still exist, a cached miss must still be a miss.
         if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
@@ -150,6 +166,7 @@ std::string CaseIndex::Resolve(std::string_view input)
         else if (!names)
             names = Names(result, name, Refresh::IfChanged);
         if (names && names->size() == 1) { result /= names->front(); continue; }
+        if (exact) { result /= part; continue; } // real aliases, or no listing: the spelling that exists as asked
         lost = true; // unmatched, or case aliases: never guess between them
         result /= part;
     }

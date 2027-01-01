@@ -92,8 +92,33 @@ TEST_CASE("data_path/index never guesses between case aliases")
     t.File("Data/Foo.txt", "upper");
     t.File("Data/foo.txt", "lower");
     CaseIndex index;
+    if (fs::exists(t.root / "Data/FOO.TXT")) {
+        // a disk that ignores case (macOS default) holds one file, not two: the listing names it, whatever the spelling asked
+        const fs::path only = index.Resolve((t.root / "Data/FOO.txt").generic_string());
+        CHECK(fs::equivalent(only, t.root / "Data/foo.txt"));
+        CHECK(fs::path(only).filename() == "Foo.txt");
+        return;
+    }
     CHECK(index.Resolve((t.root / "Data/FOO.txt").generic_string()) == (t.root / "Data/FOO.txt").generic_string());
     CHECK(fs::path(index.Resolve((t.root / "data/Foo.txt").generic_string())).filename() == "Foo.txt");
+}
+
+TEST_CASE("data_path/index keeps the exact spelling of an alias added after the listing was cached")
+{
+    TempTree t("alias_late");
+    t.File("Data/bar.txt", "lower");
+    fs::create_directories(t.root / "Data/sub");
+    if (fs::exists(t.root / "Data/BAR.TXT")) return;   // a disk that ignores case cannot hold aliases
+    CaseIndex index{std::chrono::milliseconds(0)};
+    const auto at = [&](const char* rel) { return (t.root / rel).generic_string(); };
+    CHECK(index.Resolve(at("Data/bar.txt")) == at("Data/bar.txt"));   // caches the Data listing with one name
+    CHECK(index.Resolve(at("Data/sub/n.txt")) == at("Data/sub/n.txt"));
+    t.File("Data/Bar.txt", "upper");                                  // the alias arrives, the cached listing is stale
+    fs::create_directories(t.root / "Data/Sub");
+    CHECK(index.Resolve(at("Data/Bar.txt")) == at("Data/Bar.txt"));
+    CHECK(index.Resolve(at("Data/bar.txt")) == at("Data/bar.txt"));
+    CHECK(index.Resolve(at("Data/Sub/n.txt")) == at("Data/Sub/n.txt"));   // a new child goes to the directory asked for
+    CHECK(index.Resolve(at("Data/sub/n.txt")) == at("Data/sub/n.txt"));
 }
 #endif
 

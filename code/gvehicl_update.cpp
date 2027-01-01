@@ -1015,7 +1015,7 @@ void GroundVehicle::Load (GroundVehicleData *data)
 	battleRating 			 = data->battleRating;        	
 													 
 	descID 					 = data->descID;
-	displayDescID = PlayerFrontEnd::activeModId() == "mw4_campaign" ? mc2::names::displaySlot(descID, name) : 0;
+	displayDescID = PlayerFrontEnd::activeModId() == "mw4_campaign" || PlayerFrontEnd::activeModId() == "mc1_campaign" ? mc2::names::displaySlot(descID, name) : 0;
 													 
 	timeInCurrent 			 = data->timeInCurrent;       		
 													 

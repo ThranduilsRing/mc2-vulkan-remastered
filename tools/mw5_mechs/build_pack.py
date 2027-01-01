@@ -49,7 +49,7 @@ def write_glb(path, doc, binary):
 # New chassis inherit the nearest-tonnage MC2 variant, including its lab grid.
 TONNAGE = dict(dervish=55, champion=60, crusader=65, direwolf=100, executioner=95,
                gargoyle=80, longbow=85, puma=35, warhawk=85,
-               corsair=40, hatamotochi=35, marauderii=100, mauler=90, nightstar=95, roughneck=70, firemoth=20,
+               corsair=95, hatamotochi=80, marauderii=100, mauler=90, nightstar=95, roughneck=65, firemoth=20,
                hellbringer=65, mistlynx=25, nova=50, viper=40)
 DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadowcat',
               centurion='enfield', champion='vulture', cicada='shayu', commando='anubis',
@@ -62,8 +62,8 @@ DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadow
               annihilator='atlas', banshee='bloodasp', battlemaster='zeus', blackknight='madcat', cataphract='thor',
               dervish='ryoken', enforcer='enfield', grasshopper='thor', griffin='menshen', hatchetman='shadowcat',
               kingcrab='atlas',
-              corsair='shayu', hatamotochi='cougar', kintaro='menshen', marauderii='atlas', mauler='cyclops', nightstar='atlas',
-              phoenixhawk='shadowcat', roughneck='thor', spider='werewolf', stalker='zeus', thunderbolt='catapult',
+              corsair='bloodasp', hatamotochi='zeus', kintaro='menshen', marauderii='atlas', mauler='cyclops', nightstar='atlas',
+              phoenixhawk='shadowcat', roughneck='catapult',spider='werewolf', stalker='zeus', thunderbolt='catapult',
               trebuchet='enfield', wolverine='ryoken', firemoth='uller', hellbringer='jaegermech', mistlynx='flea',
               nova='starslayer', viper='shayu')
 
@@ -117,13 +117,18 @@ def logistics(recipe, inst, out, loadout=None):
     donor = host if host in stock else DONORS[host]
     rows = [r[:] for r in stock[donor]]
     rows = rows[:116]  # One donor loadout, with the imported chassis' own identity.
+    donor_tons = float(rows[2][4])
+    if tons and host not in stock:
+        rows[2][4] = f'{tons:g}'  # the pack's own csv carries the chassis' tonnage; the stock donor file stays as it is
     name = {'madcat': 'Timber Wolf', 'uller': 'Kit Fox', 'ryoken': 'Stormcrow',
                      'thor': 'Summoner', 'vulture': 'Mad Dog', 'puma': 'Adder',
                      'jaegermech': 'JagerMech', 'direwolf': 'Dire Wolf',
                      'maddog': 'Mad Dog', 'timberwolf': 'Timber Wolf',
                      'shadowhawk': 'Shadow Hawk', 'shadowcat': 'Shadow Cat',
                      'blackknight': 'Black Knight', 'urbanmech': 'UrbanMech',
-                     'bushwacker': 'Bushwacker'}.get(host, family.title())
+                     'bushwacker': 'Bushwacker', 'kingcrab': 'King Crab', 'marauderii': 'Marauder II',
+                     'phoenixhawk': 'Phoenix Hawk', 'hatamotochi': 'Hatamoto-Chi', 'firemoth': 'Fire Moth',
+                     'mistlynx': 'Mist Lynx'}.get(host, family.title())
     name = 'MW5 ' + name  # Owner 11-25: keep the MW5 tag so imports read apart from stock; never a donor variant name.
     rows[2][1], rows[8][1], rows[9][1], rows[10][1] = name, stem, stem + 'walk', stem + '_bay'
     # Stable pack string range, separate from the BT2018 range.
@@ -217,7 +222,7 @@ def logistics(recipe, inst, out, loadout=None):
     report = out / 'content' / (stem + '.json')
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(dict(chassis=recipe['chassis_id'], donor=donor, tonnage=tons,
-                                     donor_tonnage=float(rows[2][4]), stats='stock' if host in stock else 'nearest-tonnage donor',
+                                     donor_tonnage=donor_tons, stats='stock' if host in stock else 'nearest-tonnage donor',
                                      variants=[name],
                                      fire_points=sources, layout='MC2 donor grid'), indent=2) + '\n')
     render_icons.build_icons(tgl / (stem + '.glb'), stem, out / 'data/art')
@@ -322,6 +327,8 @@ def main():
     a.mod_id = a.mod_id or recipe["mod"]["id"]
     inst = Path(a.install)
     host = inst / "data" / "tgl" / (dict(jaegermech='jaegermech3').get(host_name, host_name) + '.ini')
+    if not host.is_file() and host_name in DONORS:   # a chassis MC2 never had takes its donor's appearance ini
+        host = host.with_name(dict(jaegermech='jaegermech3').get(DONORS[host_name], DONORS[host_name]) + '.ini')
     if not host.is_file():
         sys.exit(f"stock {host_name}.ini not found as a loose file: {host}")
     out = inst / "mods" / a.mod_id

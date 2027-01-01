@@ -190,7 +190,9 @@ void CancelProcess(ChildProcess& child) {
 
 #include "../VulkanHost.hpp"
 
-bool mc2::platform::AllowOffscreenPresentFallback() { return true; }
+bool gos_NoUserPresentRequested();
+// Offscreen is for test runs (Xvfb); a player whose card cannot show the window gets the error, not a black window.
+bool mc2::platform::AllowOffscreenPresentFallback() { return gos_NoUserPresentRequested(); }
 void mc2::platform::LogLoadedGraphicsModules() {}
 #include "../NativeFile.hpp"
 #include <chrono>

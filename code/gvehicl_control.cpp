@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include "gvehicl_internal.h"
+#include "tacorder_wire.h"
 
 
 
@@ -321,18 +322,11 @@ long GroundVehicle::updateAnimations (void)
 					{
 						appearance->setGesture(1);
 					}
-					
-					if (refitBuddyWID)
-					{
-						GameObjectPtr refitMech = ObjectManager->getByWatchID(refitBuddyWID);
-						glm::vec3 distance;
-						distance = refitMech->getPosition() - getPosition();
-						float dist = glm::length(distance);
-						if (refitting && dist <= 128.0f)
-							appearance->setGesture(3);
-					}
+
+					if (tacorder_wire::refit_truck_opens(refitBuddyWID, refitting))
+						appearance->setGesture(3);
 					break;
-					
+
 				case 0:			//Standing, if moving now, change.
 					if (velocityMag > (dynamics.max.groundVehicle.speed * 0.5f))
 					{
@@ -343,17 +337,10 @@ long GroundVehicle::updateAnimations (void)
 						appearance->setGesture(1);
 					}
 					
-					if (refitBuddyWID)
-					{
-						GameObjectPtr refitMech = ObjectManager->getByWatchID(refitBuddyWID);
-						glm::vec3 distance;
-						distance = refitMech->getPosition() - getPosition();
-						float dist = glm::length(distance);
-						if (refitting && dist <= 128.0f)
-							appearance->setGesture(3);
-					}
+					if (tacorder_wire::refit_truck_opens(refitBuddyWID, refitting))
+						appearance->setGesture(3);
 					break;
-					
+
 				case 1:			//We are walking.  If we have stopped moving or are running, change.
 					if (velocityMag == 0.0f)
 					{
@@ -364,17 +351,10 @@ long GroundVehicle::updateAnimations (void)
 						appearance->setGesture(2);
 					}
 					
-					if (refitBuddyWID)
-					{
-						GameObjectPtr refitMech = ObjectManager->getByWatchID(refitBuddyWID);
-						glm::vec3 distance;
-						distance = refitMech->getPosition() - getPosition();
-						float dist = glm::length(distance);
-						if (refitting && dist <= 128.0f)
-							appearance->setGesture(3);
-					}
+					if (tacorder_wire::refit_truck_opens(refitBuddyWID, refitting))
+						appearance->setGesture(3);
 					break;
-					
+
 				case 3:			//Repairing.  Check if done repairing.  If so, switch to stand.
 					if (!appearance->getInTransition())
 					{

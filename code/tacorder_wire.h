@@ -122,4 +122,9 @@ constexpr RefitMove refit_move_stage(float distance, float range, long stepsLeft
 	return RefitMove::Wait;
 }
 
+// The truck opens (crane, sparks, sound) whenever it refits: `refitting` is set only in stages 2 and 3, which refit_move_stage enters in range, so no second distance test.
+constexpr bool refit_truck_opens(uint32_t refitBuddyWID, bool refitting) {
+	return refitBuddyWID != 0 && refitting;
+}
+
 } // namespace tacorder_wire

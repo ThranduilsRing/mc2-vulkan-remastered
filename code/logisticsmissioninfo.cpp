@@ -109,6 +109,8 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 		Linear& l = linearRules;
 		file.readIdBoolean( "VehiclesOnce", l.vehiclesOnce );
 		file.readIdLong( "BonusPer5Tons", l.bonusPer5Tons );
+		file.readIdBoolean( "KeepLastUnit", l.keepLastUnit );
+		file.readIdBoolean( "ArchiveWhenFinished", l.archiveWhenFinished );
 		file.readIdBoolean( "SaveExtra", l.saveExtra );
 		if ( l.saveExtra )
 		{

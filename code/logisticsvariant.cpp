@@ -501,6 +501,12 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 		if ( NO_ERR == file->readLong( offset + i, 5, componentID ) && componentID != 0xff )
 		{
 			LogisticsComponent* pComp = LogisticsData::instance->getComponent(componentID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( !pComp && mc2::components::weaponsWithoutPicture().count( static_cast<int>( componentID ) ) )
+			{
+				static std::set<std::pair<std::string, long>> told;
+				if ( told.emplace( variantName, componentID ).second )
+					mc2::fmt::print_out( "{}\n", mc2::components::leftOutPartLine( variantName, static_cast<int>( componentID ) ) );
+			}
 			if ( pComp && pComp->getComponentWidth() > 0 && pComp->getComponentHeight() > 0 )
 			{
 				file->readLong( offset + i, 4, yLocs[componentCount] );

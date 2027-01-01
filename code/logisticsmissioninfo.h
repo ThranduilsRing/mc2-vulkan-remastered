@@ -134,11 +134,14 @@ class LogisticsMissionInfo
 			bool vehiclesOnce = false, saveExtra = false, damage = false, wounds = false, stock = false;
 			bool packageLab = false;  // Count loose weapons separately, retain package mounts and mass rules.
 			bool partStore = false;   // PartStore: the company has a store of parts and a 'Mech takes any part its weight allows (needs SaveExtra)
+			bool keepLastUnit = false;         // KeepLastUnit: the last unit cannot be sold (packageLab counts as on)
+			bool archiveWhenFinished = false;  // ArchiveWhenFinished: a save of a finished campaign is an archive and is not continued
 			std::string startParts;   // StartParts = "2 SR Missile Pack, 1 Laser": what the store holds at the start of the campaign
 			long bonusPer5Tons = 0, healRested = 0, healUsed = 0;
 			mc2::extra::Rates repair;
 		};
 		const Linear&		linear() const { return linearRules; }
+		bool				keepsLastUnit() const { return linearRules.keepLastUnit || linearRules.packageLab; }
 		int					getPlaces() const;		// drop places of the current mission, at most 12
 
 		// The game rules this campaign / skirmish plays under (code/game_rules.h). clear() resets them to today's behaviour; load() restores

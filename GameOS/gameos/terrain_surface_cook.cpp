@@ -130,10 +130,10 @@ constexpr float kOffsets[9][2] = {{0,0}, {kBlur,0}, {-kBlur,0}, {0,kBlur}, {0,-k
                                  {kDiag,kDiag}, {-kDiag,kDiag}, {kDiag,-kDiag}, {-kDiag,-kDiag}};
 struct AxisSample { uint32_t lo, hi; float t; };
 using AxisSamples = std::array<AxisSample, 9>;
-AxisSamples axisSamples(float uv, uint32_t extent, size_t axis) {
+AxisSamples axisSamples(float uv, uint32_t extent, size_t axis, bool sharp) {
     AxisSamples samples{};
     for (size_t k = 0; k < samples.size(); ++k) {
-        const float p = (uv + kOffsets[k][axis]) * static_cast<float>(extent) - 0.5f;
+        const float p = (uv + (sharp ? 0.0f : kOffsets[k][axis])) * static_cast<float>(extent) - 0.5f;
         const int i = static_cast<int>(std::floor(p));
         samples[k] = {static_cast<uint32_t>(std::clamp(i, 0, static_cast<int>(extent) - 1)),
                       static_cast<uint32_t>(std::clamp(i + 1, 0, static_cast<int>(extent) - 1)), p - static_cast<float>(i)};
@@ -250,6 +250,7 @@ uint64_t surfaceCookSourceHash(const SurfaceCookInput& in) {
     for (uint32_t word : {SurfaceAsset::kEvaluator, in.colorWidth, in.colorHeight, in.outputWidth, in.outputHeight,
                           static_cast<uint32_t>(in.followCoast), static_cast<uint32_t>(in.staticBreakup)}) hashWord(hash, word);
     for (float value : {in.topLeftX, in.topLeftY, in.worldSpan}) hashWord(hash, std::bit_cast<uint32_t>(value));
+    if (in.sharp) hashWord(hash, 0x50524853u); // only then: every blurred cook keeps its key
     if (!in.rgba.empty()) {
         hashWord(hash, 0x41424752u); // RGBA byte source, distinct from a caller's linear float source
         hashWord(hash, static_cast<uint32_t>(in.srgb));
@@ -298,7 +299,7 @@ SurfaceColor followCoast(const SurfaceCookInput& in, SurfaceColor base, float u,
 } // namespace
 
 SurfaceColor evaluateSurfaceMacro(const SurfaceCookInput& in, float u, float v) {
-    auto color = followCoast(in, filteredColor(in, axisSamples(u,in.colorWidth,0),axisSamples(v,in.colorHeight,1)),u,v);
+    auto color = followCoast(in, filteredColor(in, axisSamples(u,in.colorWidth,0,in.sharp),axisSamples(v,in.colorHeight,1,in.sharp)),u,v);
     if (in.staticBreakup) color[3] = evaluateSurfaceBreakup(in.topLeftX + u * in.worldSpan, in.topLeftY - v * in.worldSpan);
     return color;
 }
@@ -541,9 +542,9 @@ std::optional<SurfaceAsset> cookSurface(const SurfaceCookInput& in, const Surfac
     candidate.macroColor.resize(static_cast<size_t>(candidate.width) * candidate.height);
     std::vector<AxisSamples> xs(candidate.width), ys(candidate.height);
     for (uint32_t x=0; x<candidate.width; ++x)
-        xs[x]=axisSamples((static_cast<float>(x)+0.5f)/static_cast<float>(candidate.width),in.colorWidth,0);
+        xs[x]=axisSamples((static_cast<float>(x)+0.5f)/static_cast<float>(candidate.width),in.colorWidth,0,in.sharp);
     for (uint32_t y=0; y<candidate.height; ++y)
-        ys[y]=axisSamples((static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height),in.colorHeight,1);
+        ys[y]=axisSamples((static_cast<float>(y)+0.5f)/static_cast<float>(candidate.height),in.colorHeight,1,in.sharp);
     const auto rowsScalar = [&](uint32_t first, uint32_t end) {
         for (uint32_t y=first; y<end; ++y)
             for (uint32_t x=0; x<candidate.width; ++x) {

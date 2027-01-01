@@ -69,7 +69,7 @@ inline constexpr Row kRows[] = {
     {Section::AccessVisual, "Map colours", "Friend and foe colours on the tactical map for colour-blind players. Stock is the original red / green / blue. Applies at once.", Ctl::Choice, "IffPalette", nullptr, &RenderOptions::iffPalette, nullptr, nullptr, 0, 4, {"Stock", "Deuteranopia", "Protanopia", "Tritanopia"}},
     {Section::AccessVisual, "Map shapes", "Marks enemy blips on the tactical map with a diamond and neutral ones with a bar, so they read without colour. Applies at once.", Ctl::Check, "IffShapes", &RenderOptions::iffShapes},
     {Section::Display, "Remastered buildings (experimental)", "Experimental add-on, off by default. Loads the Remastered Buildings add-on when it is installed in mods/; restart the game after changing it.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
-    {Section::Display, "Trees", "Remastered: real leaves, needs ray tracing and a fast card (about RTX 3080, RTX 4070, RX 7800 XT). Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
+    {Section::Quality, "Trees", "Remastered: real leaves, needs ray tracing and a fast card (about RTX 3080, RTX 4070, RX 7800 XT). Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
     {Section::Display, "High-detail trees", "Full leaves and needles on trees. Needs Trees: Remastered and Ray-traced sun shadows and a card with plenty of video memory. Applies after a restart.", Ctl::Check, "RestoredLeaves", &RenderOptions::restoredLeaves},
     {Section::Display, "Menu style", "Main-menu frame and buttons: Classic art, or rebuilt with a painted-metal material (clean or worn). Applies after a restart.", Ctl::Choice, "MenuStyle", nullptr, &RenderOptions::menuStyle, nullptr, nullptr, 0, 3, {"Classic", "Remastered: clean", "Remastered: worn"}},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar. Applied when you press ACCEPT.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
@@ -159,10 +159,10 @@ inline constexpr Row kRows[] = {
     {Section::AccessControls, "Speak focused item (prototype)", "With Keyboard menus on, names the framed button each time the frame moves. Prototype: the name is written to the log; spoken output comes later. Applies at once.", Ctl::Check, "ScreenReader", &RenderOptions::screenReader},
 };
 // Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
-// The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need
+// The menu planet is switched off in the menu code; a running mission writes no Autosave files while no menu loads them (autosave::kMissionWritesSlots; the saved value stays); the menu styles need
 // art under data/art/ui/menu_remastered/ that a release may not carry.
-inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent, int autosave = 0) {
-    return key == "AnimatedMenuPlanet" || (key == "Autosave" && autosave == 0) || (key == "MenuStyle" && !menuStyleArtPresent);
+inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent) {
+    return key == "AnimatedMenuPlanet" || key == "Autosave" || (key == "MenuStyle" && !menuStyleArtPresent);
 }
 
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
@@ -262,7 +262,7 @@ inline void resetQualityEffects(RenderOptions& r) {
     const RenderOptions d;
     for (const Row& row : kRows) {
         if (row.section != Section::Quality && row.section != Section::Effects) continue;
-        if (rowUnavailable(row.key, true, 1)) continue;
+        if (rowUnavailable(row.key, true)) continue;
         if (row.rb) r.*row.rb = d.*row.rb;
         if (row.ri) r.*row.ri = d.*row.ri;
         if (row.rf) r.*row.rf = d.*row.rf;

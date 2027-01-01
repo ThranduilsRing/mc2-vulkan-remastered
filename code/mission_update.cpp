@@ -25,6 +25,7 @@
 #include <string>
 #include "mission_shot.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "../GameOS/gameos/gos_smoke.h"
 #include "mc2fmt.h"
 #include "autosave.h"
 #include "sim_render_hooks.h"
@@ -299,11 +300,11 @@ void Mission::updateTickClock(bool advanceTime) {
 	// Skipped for multiplayer, a frozen/paused sim (menu) and ticks that do not advance mission time (briefing/cutscene run no mission ticks).
 	// The trigger commits only on a written slot (a failed save retries) and re-arms per mission; the overlap worker never writes:
 	// overlapKick hands a due tick to Main.
-	if (autosave::currentMode() != autosave::Mode::Off)
+	if (autosave::missionMode() != autosave::Mode::Off)
 	{
 		const bool blocked = !advanceTime || mc2::net::active() || MPlayer || mc2SimTickFrozen(missionInterface);
 		const double now = static_cast<double>(scenarioTime);
-		if (autosave::beginTick(s_autosave, this, autosave::currentMode(), now, autosave::currentIntervalSeconds(), blocked, mc2::overlap::onSimWorker()))
+		if (autosave::beginTick(s_autosave, this, autosave::missionMode(), now, autosave::currentIntervalSeconds(), blocked, mc2::overlap::onSimWorker()))
 		{
 			const bool wrote = autosave::writeNext(savePath, [this](std::string_view path) {
 				save(std::string(path).c_str());
@@ -556,7 +557,7 @@ void Mission::updateTermination() {
 	if (!neverEndingStory && terminationCounterStarted) 
 	{
 		if (missionTerminationTime <= actualTime) {
-			if (ControlGui::instance->resultsDone() || stuckBlack) {
+			if (SmokeMode::state().headless || ControlGui::instance->resultsDone() || stuckBlack) {   // without a window nothing draws the results, so they never finish
 				scenarioResult = terminationResult;
 
 				if ( !scenarioResult )
@@ -1449,7 +1450,7 @@ void Mission::overlapKick()
 		return;
 	// An autosave is due at a tick boundary: that tick runs on Main (the save is not worker-safe).
 	const auto autosaveDue = [this] {
-		return autosave::wouldWrite(s_autosave, this, autosave::currentMode(), static_cast<double>(scenarioTime), autosave::currentIntervalSeconds(), false);
+		return autosave::wouldWrite(s_autosave, this, autosave::missionMode(), static_cast<double>(scenarioTime), autosave::currentIntervalSeconds(), false);
 	};
 	if (MPlayer || mc2::net::active() || mc2SimTickFrozen(missionInterface) || mc2::observation::bridgePaused() || loadInMissionSave || saveInMissionSave ||
 	    LastTimeGetTime == 0xffffffff || turn != s_turnAfterLastPass || autosaveDue())

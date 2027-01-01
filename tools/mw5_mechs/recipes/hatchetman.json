@@ -2,7 +2,7 @@
   "schema": "mw5-mech-recipe/1",
   "family": "hatchetman",
   "chassis_id": "mw5:hatchetman",
-  "requires_dlc": false,
+  "requires_dlc": true,
   "extraction": {
     "mesh": "/Game/DLC3/Objects/Mechs/Hatchetman/Model/Body/Hatchetman_SKM.Hatchetman_SKM",
     "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
@@ -42,73 +42,73 @@
     }
   },
   "clips": {
-    "Stand": "hatchetman_moveCoreIdle",
-    "WalkForward_Straight": "hatchetman_moveCoreWalkFwd",
-    "RunForward_Straight": "hatchetman_moveCoreRunFwd",
-    "WalkBackward_Straight": "hatchetman_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "hatchetman_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "hatchetman_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "hatchetman_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "hatchetman_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "hatchetman_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "hatchetman_moveCoreIdle": "feet",
-    "hatchetman_moveCoreWalkFwd": "feet",
-    "hatchetman_moveCoreRunFwd": "feet",
-    "hatchetman_moveCoreWalkBwd": "feet",
-    "hatchetman_moveCoreWalkLimpFwdLeft": "feet",
-    "hatchetman_moveCoreWalkLimpFwdRight": "feet",
-    "hatchetman_moveCoreTurnLeftIdle": "feet",
-    "hatchetman_moveCoreTurnRightIdle": "feet",
-    "hatchetman_hitReactKnockdownInpl": "body",
-    "hatchetman_downedIdle": "body",
-    "hatchetman_deathKnockdown": "body",
-    "hatchetman_deathIdle": "body",
-    "hatchetman_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "hatchetman_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "hatchetman_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "hatchetman_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "hatchetman_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "hatchetman_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "hatchetman_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "hatchetman_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "hatchetman_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "hatchetman_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "hatchetman_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "hatchetman_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]
@@ -151,13 +151,13 @@
       "anim_dir": ".",
       "textures": "cooked",
       "loadout": "loadout.json",
-      "attachments": [],
+      "attachments": [{"source": "/Game/DLC3/Objects/Weapons/Melee/Model/Weapon_Melee_Medium_Hatchet_SKM", "bone": "Forearm_Right"}],
       "normal_source": "native:Hatchetman_Body_NRM"
     }
   },
   "cockpit": {
     "bone": "j_COCKPIT",
-    "drop_glass": false,
+    "drop_glass": true,
     "glass": {
       "tile": "auto",
       "albedo_linear": [
@@ -176,7 +176,7 @@
   },
   "variant": "HCT-3F",
   "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_Laser", "Melee_Medium_Hatchet", "Torso_Right_BH1_AC10"],
-  "left_out": {},
+  "left_out": {"Melee_Medium_Hatchet": "shown as a visible part (mc2.model.attachments), it fires nothing"},
   "loadout": [
     {
       "node": "weapon_0",
@@ -201,15 +201,6 @@
       "mesh": "Weapon_Mech_HCT_Forearm_Left_EH1_Laser_SKM",
       "bone": "Forearm_Left",
       "type": 4,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_3",
-      "mesh": "Weapon_Melee_Medium_Hatchet_SKM",
-      "bone": "Forearm_Right",
-      "type": 0,
       "fires": [
         "Fire00"
       ]

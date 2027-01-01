@@ -1344,7 +1344,7 @@ void OptionsGraphics::drawPanel()
 						continue;   // no tree models installed: the option would change nothing
 					if (std::string_view(row.key) == "RestoredLeaves" && !ModelOverrideRegistry::instance().resolve("snag", "pine"))
 						continue;   // the new trees are not installed
-					if (gp::rowUnavailable(row.key, menuStyleArtPresent(), openOpts.autosave))
+					if (gp::rowUnavailable(row.key, menuStyleArtPresent()))
 						continue;   // cannot work in this install: not offered, the saved value stays
 					beginRow(row.label, row.help);
 					// A changed row says when it takes effect (only while it differs from the value the screen opened with).

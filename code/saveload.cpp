@@ -844,6 +844,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		f.sections.find(mc2::save::tagWatchList) != nullptr,
 		f.sections.find(mc2::save::tagObjectSlots) != nullptr)) {
 		mc2::fmt::print_err("[SAVE v1] event=reject reason={} file={}\n", *why, mc2::fmt::safe(loadFileName));
+		f.incompatibleSave = true;
 		return true;
 	}
 	// Commander packets immediately follow the object slots and watch list.
@@ -860,6 +861,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	}
 	if (!mc2::save::unitMarksAcceptable(f.sections)) {
 		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}\n", mc2::fmt::safe(loadFileName));
+		f.incompatibleSave = true;
 		return true;
 	}
 	long teamPacket = -1;
@@ -877,6 +879,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	loadFile.seekPacket(currentPacket);
 	if (!homesValid) {
 		mc2::fmt::print_err("[SAVE v1] event=reject reason={} file={}\n", warriorsBad ? "warrior_packets" : "home_identity", mc2::fmt::safe(loadFileName));
+		f.incompatibleSave = true;
 		return true;
 	}
 	return false;

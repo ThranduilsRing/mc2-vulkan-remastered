@@ -1067,8 +1067,8 @@ private:
 				// MW4 pays the contract on a hidden goal. A visible secondary can be worth zero.
 				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
-				// A result row shows what the payout rules credit (the same scaling endMission applies).
-				const int shown = result ? mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier ) : o->ResourcePoints();
+				// Every row shows what the payout rules credit (the same scaling endMission applies).
+				const int shown = mc2::rules::payoutScaled( o->ResourcePoints(), result ? mc2::rules::current().cbillMultiplier : LogisticsData::instance->rules().cbillMultiplier );	// before the mission: the multiplier its start publishes
 				if ( done ) reward_ += shown;
 				Row& r = objectives_.emplace_back();
 				r.objective = objectives_.size();
@@ -1405,15 +1405,15 @@ private:
 		}
 		else if ( verb == "repairall" )
 		{
-			for ( LogisticsMech* m : ld->getInventory() )
-				if ( m->damage.any() && !ld->repair( *m ) ) note_ = "The money is not enough for every repair.";
+			if ( const long long total = ld->repairAll() )
+				note_ = "Repairing everything costs " + std::to_string( total ) + ", you have " + std::to_string( ld->getCBills() ) + ". Nothing was repaired.";
 			reselect();
 		}
 		else if ( verb == "sell" )
 		{
 			if ( !selected_.mech ) note_ = "Select a unit you own.";
 			else if ( selected_.mech->getForceGroup() ) note_ = "Remove this unit from its group first.";
-			else if ( ld->campaignInfo().linear().packageLab && ld->getInventory().size() <= 1 ) note_ = "Keep at least one unit.";
+			else if ( ld->campaignInfo().keepsLastUnit() && ld->getInventory().size() <= 1 ) note_ = "Keep at least one unit.";
 			else if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )

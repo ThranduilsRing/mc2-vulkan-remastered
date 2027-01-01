@@ -164,3 +164,26 @@ TEST_CASE("surface asset: resolved stock FST and loose inputs give the same comp
     mc2terrain::setSurfaceMissionCook({});
     CHECK(mc2terrain::surfaceMissionCook().empty());
 }
+
+TEST_CASE("surface cook: sharp colour changes the keys and the pixels, and the vector path agrees with the scalar one") {
+    std::vector<mc2terrain::SurfaceColor> colors(16);
+    for (size_t i = 0; i < colors.size(); ++i) colors[i] = {(i % 4) == 1 ? 1.0f : 0.0f, 0.25f, float(i) / 16.0f, 1};
+    mc2terrain::SurfaceCookInput in;
+    in.color = colors; in.colorWidth = in.colorHeight = 4; in.outputWidth = in.outputHeight = 16;
+    in.topLeftX = -128; in.topLeftY = 128; in.worldSpan = 256; in.staticBreakup = true;
+    auto sharp = in; sharp.sharp = true;
+    CHECK(mc2terrain::surfaceCookSourceHash(sharp) != mc2terrain::surfaceCookSourceHash(in));
+    auto blurredAgain = in; blurredAgain.sharp = false;
+    CHECK(mc2terrain::surfaceCookSourceHash(blurredAgain) == mc2terrain::surfaceCookSourceHash(in));
+    const std::vector<uint8_t> atlas(16, 71);
+    CHECK(mc2terrain::packedSurfaceSourceHash(sharp, atlas, 146) != mc2terrain::packedSurfaceSourceHash(in, atlas, 146));
+    const auto blurred = mc2terrain::cookSurface(in), crisp = mc2terrain::cookSurface(sharp);
+    REQUIRE(blurred.has_value()); REQUIRE(crisp.has_value());
+    CHECK(blurred->macroColor != crisp->macroColor);
+    // A map distant from the origin takes the scalar breakup path (colour is independent of the breakup alpha).
+    auto distant = sharp; distant.topLeftX = 2.0e7f;
+    const auto scalar = mc2terrain::cookSurface(distant);
+    REQUIRE(scalar.has_value());
+    for (size_t i = 0; i < scalar->macroColor.size(); ++i)
+        for (size_t c = 0; c < 3; ++c) CHECK(scalar->macroColor[i][c] == crisp->macroColor[i][c]);
+}
