@@ -86,6 +86,27 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
 }
 
+TEST_CASE("ppc arcs: the width of an arc on screen is limited near the eye") {
+    using namespace mc2::ppc_arcs;
+    const float rgb[3] = {0.2f, 0.4f, 1.0f}, eye[3] = {0, 0, 0};
+    static Mesh m;
+    for (float dist : {3.0f, 10.0f, 40.0f, 400.0f}) {
+        const float head[3] = {dist + 200, 0, 0}, tail[3] = {dist, 0, 0};   // bolt flying away from the eye, 200 long, 20 wide arcs
+        buildArcs(m, head, tail, 13, 220, 20, 60, 1u, rgb, eye);
+        REQUIRE(m.numVerts == kArcVerts);
+        for (unsigned i = 0; i < m.numVerts; i += 2) {
+            float w = 0, mid[3];
+            for (int a = 0; a < 3; ++a) { w += (m.position[i + 1][a] - m.position[i][a]) * (m.position[i + 1][a] - m.position[i][a]); mid[a] = 0.5f * (m.position[i][a] + m.position[i + 1][a]); }
+            const float d = std::sqrt(mid[0] * mid[0] + mid[1] * mid[1] + mid[2] * mid[2]);
+            CHECK(std::sqrt(w) <= kMaxArcAngle * d * 1.5f + 1e-4f);   // the spiral offset moves a point off the axis by at most its own (also scaled) radius
+        }
+    }
+    const float farHead[3] = {6200, 0, 0}, farTail[3] = {6000, 0, 0};
+    buildArcs(m, farHead, farTail, 13, 220, 20, 60, 1u, rgb, eye);
+    CHECK(std::sqrt((m.position[1][0] - m.position[0][0]) * (m.position[1][0] - m.position[0][0]) + (m.position[1][1] - m.position[0][1]) * (m.position[1][1] - m.position[0][1]) +
+                    (m.position[1][2] - m.position[0][2]) * (m.position[1][2] - m.position[0][2])) == doctest::Approx(20.0f));   // far away: the approved width
+}
+
 TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each ribbon marked with its foreshortening") {
     using namespace mc2::beam_vfx;
     float edge[2][2][2][3] = {};

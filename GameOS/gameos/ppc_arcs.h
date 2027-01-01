@@ -47,8 +47,19 @@ inline bool makeFrame(Frame& f, const float head[3], const float tail[3]) {
     return true;
 }
 
+// Near the eye a fixed world width fills the window: a ribbon may be at most `kMaxAngle` (its width over its distance, about 1.1 degrees
+// for the arcs) wide. Returns the factor (<= 1) that keeps `width` at `p` under that; 1 with no eye given.
+inline constexpr float kMaxArcAngle = 0.02f, kMaxCoreAngle = 0.04f;
+inline float nearScale(const float* eye, const float p[3], float width, float maxAngle) {
+    if (!eye || !(width > 0.0f)) return 1.0f;
+    const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2];
+    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    return std::min(1.0f, maxAngle * dist / width);
+}
+
 // Core: crossed ribbons, `width` world units across, from just ahead of the head back to `trail` units behind it.
-inline void buildCore(Mesh& m, const float head[3], const float tail[3], float width, float trail, const float rgb[3]) {
+// `eye` (MC2 world, may be null) limits the width on screen near the camera.
+inline void buildCore(Mesh& m, const float head[3], const float tail[3], float width, float trail, const float rgb[3], const float* eye = nullptr) {
     m.numVerts = m.numIndices = 0;
     Frame f;
     if (!makeFrame(f, head, tail)) return;
@@ -63,8 +74,11 @@ inline void buildCore(Mesh& m, const float head[3], const float tail[3], float w
         for (int a = 0; a < 3; ++a) side[a] = f.u[a] * ca + f.w[a] * sa;
         for (unsigned s = 0; s < 4; ++s)
             for (unsigned e = 0; e < 2; ++e, ++n) {
+                float c[3];
+                for (int a = 0; a < 3; ++a) c[a] = head[a] - f.dir[a] * at[s];
+                const float w = width * nearScale(eye, c, width, kMaxCoreAngle);
                 for (int a = 0; a < 3; ++a) {
-                    m.position[n][a] = head[a] - f.dir[a] * at[s] + side[a] * width * (e ? 0.5f : -0.5f);
+                    m.position[n][a] = c[a] + side[a] * w * (e ? 0.5f : -0.5f);
                     m.color[n][a] = rgb[a];
                 }
                 m.color[n][3] = alpha[s];
@@ -87,7 +101,7 @@ inline void buildCore(Mesh& m, const float head[3], const float tail[3], float w
 // head (they wrap the bolt) and open up behind it. The jitter is re-hashed every `jitterStep` units of bolt travel, so the arcs
 // crackle as the bolt flies with no stored state. `ribbonWidth` is the world width of each arc (the shader draws a thin core in it).
 inline void buildArcs(Mesh& m, const float head[3], const float tail[3], float radius, float trail, float ribbonWidth,
-                      float jitterStep, uint32_t seed, const float rgb[3]) {
+                      float jitterStep, uint32_t seed, const float rgb[3], const float* eye = nullptr) {
     m.numVerts = m.numIndices = 0;
     Frame f;
     if (!makeFrame(f, head, tail)) return;
@@ -108,14 +122,18 @@ inline void buildArcs(Mesh& m, const float head[3], const float tail[3], float r
             const uint32_t hp = h0 * 31u + i * 2654435761u + slice * 40503u;
             const float jr = 0.45f + 1.1f * hash01(hp), ja = (hash01(hp + 17u) - 0.5f) * 2.2f;   // radial and angular jag
             const float theta = theta0 + kTwoPi * turns * sr + ja;
-            const float r = radius * env * jr;
-            const float ct = std::cos(theta) * r, st = std::sin(theta) * r;
             const float along = trail * sr;
+            // Near the eye both the ribbon and the spiral it rides shrink together, so the arcs stay a thin crackle instead of a white area.
+            float axisPt[3];
+            for (int a = 0; a < 3; ++a) axisPt[a] = head[a] - f.dir[a] * along;
+            const float nearK = nearScale(eye, axisPt, ribbonWidth, kMaxArcAngle);
+            const float r = radius * env * jr * nearK;
+            const float ct = std::cos(theta) * r, st = std::sin(theta) * r;
             const float* side = (arc & 1u) ? f.w : f.u;
             const float fade = (1.0f - 0.6f * s) * std::min(1.0f, 4.0f * s + 0.6f);
             for (unsigned e = 0; e < 2; ++e, ++n) {
                 for (int a = 0; a < 3; ++a) {
-                    m.position[n][a] = head[a] - f.dir[a] * along + f.u[a] * ct + f.w[a] * st + side[a] * ribbonWidth * (e ? 0.5f : -0.5f);
+                    m.position[n][a] = head[a] - f.dir[a] * along + f.u[a] * ct + f.w[a] * st + side[a] * ribbonWidth * nearK * (e ? 0.5f : -0.5f);
                     m.color[n][a] = rgb[a];
                 }
                 m.color[n][3] = fade;
