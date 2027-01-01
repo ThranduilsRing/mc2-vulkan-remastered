@@ -20,22 +20,26 @@ ls=$(git ls-files)
 for f in AGENTS.md docs/SOURCE-MAP.md; do
     [ -f "$f" ] || fail "$f missing"
     if grep -qE '[A-Z]:/' "$f"; then fail "$f holds a drive path"; fi
-    case "$f" in docs/*) d=docs/ ;; *) d= ;; esac
-    # every backticked token or link target that looks like a repo path must be tracked
-    paths=$({ grep -o '`[^`]*`' "$f" | tr -d '`'
-              grep -o '](\([^)]*\))' "$f" | sed 's/^](//; s/)$//'; } |
-            grep -E '^[A-Za-z0-9_./#-]+$' | grep -E '/|\.(md|py|sh|txt|json|yaml|cpp|h|slang|bat)($|#)' |
-            sed 's/#.*//' | sort -u || true)
-    for p in $paths; do
-        case "$p" in http*|/*) continue ;; esac
-        p=${p#../}
-        ok=
-        for c in "$p" "$d$p"; do
-            c=${c%/}
-            if echo "$ls" | grep -qxF -- "$c" || echo "$ls" | grep -qF -- "$c/" || echo "$ls" | grep -q -- "/$c$"; then ok=1; break; fi
-        done
-        [ -n "$ok" ] || fail "$f names a path not in git ls-files: $p"
-    done
+    # every link target (whatever it looks like) and every backticked path-like token must be tracked:
+    # whole path components only, a folder matches as a prefix, * is a glob, ../ and ./ are dropped
+    { grep -o '](\([^)]*\))' "$f" | sed 's/^](//; s/)$//; s/#.*//' | grep -vE '^(https?:|mailto:|$)' || true
+      grep -o '`[^`]*`' "$f" | tr -d '`' | grep -E '^[A-Za-z0-9_./*-]+$' |
+          grep -E '/|\.(md|py|sh|txt|json|yaml|cpp|hpp|h|slang|bat)$' || true; } | sort -u > "$f.paths.tmp"
+    missing=$(echo "$ls" | awk -v pf="$f.paths.tmp" '
+        { files[NR] = $0 }
+        END {
+            while ((getline p < pf) > 0) {
+                while (p ~ /^\.\.?\//) sub(/^\.\.?\//, "", p)
+                sub(/\/$/, "", p)
+                if (p == "" || p ~ /^\//) continue
+                re = p; gsub(/[.]/, "[.]", re); gsub(/\*/, "[^/]*", re)
+                re = "(^|/)" re "(/|$)"; hit = 0
+                for (i = 1; i <= NR; i++) if (files[i] ~ re) { hit = 1; break }
+                if (!hit) print p
+            }
+        }')
+    rm -f "$f.paths.tmp"
+    [ -z "$missing" ] || fail "$f names paths not in git ls-files: $(echo $missing)"
 done
 
 lines=$(grep -c "" AGENTS.md)
