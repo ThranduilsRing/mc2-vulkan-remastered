@@ -114,7 +114,7 @@ TEST_CASE("hard sources: the 16 level halves each layer alone, rounding at every
     const int side = 128, grid = 2, tile = 64;
     std::vector<uint8_t> atlas(size_t(side) * side * 4);
     for (int y = 0; y < side; ++y)
-        for (int x = 0; x < side; ++x) atlas[(size_t(y) * side + x) * 4 + 3] = uint8_t((x * 37 + y * 91) & 255);
+        for (int x = 0; x < side; ++x) atlas[(size_t(y) * side + x) * 4 + 3] = uint8_t(((uint32_t(x) * 2654435761u ^ uint32_t(y) * 40503u) * 2246822519u) >> 24);
     const auto layers = mc2terrain::cementAtlasToLayers(atlas.data(), side, grid, 4);
     const std::vector<uint8_t> layer3(layers.begin() + size_t(3) * tile * tile * 4, layers.begin() + size_t(4) * tile * tile * 4);
     const auto level = halveToLevel(layer3, tile, mc2tex::boxDownsampleRgba8);
