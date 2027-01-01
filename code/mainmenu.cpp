@@ -648,18 +648,12 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file, mc2::rules::GameR
 static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
 {
 	const auto recordedRules = mc2::rules::readFit(file);
-	const auto layers0 = saveLayers(file, recordedRules);
+	const auto layers = saveLayers(file, recordedRules);
 	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
-	// An add-on of the rules whose folder is gone does not refuse the load by itself: the load below refuses when the company owns a chassis,
-	// variant or part of it, else it is dropped from the rules in memory once the save is loaded. The file is never written here.
-	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers0.mod, ruleModNeedsFolder, missingPackOf, packFolderGone );
-	auto layers = layers0;
-	if ( missing.empty() && !gone.empty() )
-	{
-		auto kept = recordedRules;   // a gone id is never mounted either
-		mc2::rules::dropMods( kept, gone );
-		layers = saveLayers( file, kept );
-	}
+	// A save that names a deleted add-on stays refused: its equipment ordinals, pilots and variants cannot be proven unneeded once the pack is
+	// gone (1960 follow-up). New starts no longer record such an id (dropUninstalledRuleMods), so a new save never locks.
+	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers.mod, ruleModNeedsFolder, missingPackOf, packFolderGone );
+	if ( missing.empty() && !gone.empty() ) missing = gone.front();
 	if ( !missing.empty() )
 	{
 		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
@@ -698,14 +692,6 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 		}
 	}
 	if (loaded) mc2::career::previewNotice().clear();
-	if (loaded && !gone.empty())
-	{
-		// The company's own rules too, or the next mission start and the next save put the id back.
-		mc2::rules::GameRules kept = LogisticsData::instance->rules();
-		if (mc2::rules::dropMods(kept, gone)) LogisticsData::instance->setRules(kept);
-		kept = mc2::rules::current();
-		if (mc2::rules::dropMods(kept, gone)) mc2::rules::publish(kept);
-	}
 	return loaded;
 }
 
