@@ -64,6 +64,12 @@ TEST_CASE("TechScript scan: no block loses what follows it") {
     CHECK(said("2 lines were not understood"));
 }
 
+TEST_CASE("TechScript scan: no block loses what follows it, quoted arguments in a strict file") {
+    const std::string read = readSpecials("sameline", true);
+    CAPTURE(read);
+    CHECK(read.find(" br}ackets:Var.Set [a}b] 1|TechSpecial.Call [c{;d]|WAIT_UNTIL [e}f] 1|Var.Get \"g}h\"|OPORD.CoreGuard unclosed: last:Unit.Eject") != std::string::npos);
+}
+
 TEST_CASE("TechScript strictness follows file ownership, never in a network match") {
     techScriptStrictFiles().clear();
     s_capableFile = "data/missions/a_specials.fit";
