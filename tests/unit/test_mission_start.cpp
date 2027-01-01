@@ -59,7 +59,6 @@ TEST_CASE("mission kind: every rule answers for old packs exactly as the mod nam
         CHECK(k.has(Rule::MechSalvageOnly) == mc1);                        // campaign_hud.cpp:476
         CHECK(k.has(Rule::ServiceShell) == mc1);                           // campaign_shell.cpp, menu_save.h, userinput.cpp
         CHECK(k.has(Rule::OtherGameCampaign) == (mc1 || mw4));             // campaign_choices.h:29
-        CHECK(kind::mounted(id) == k);   // nothing is mounted here: the engine's answer is the legacy one
     }
 }
 

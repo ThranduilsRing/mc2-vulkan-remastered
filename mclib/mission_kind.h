@@ -76,7 +76,7 @@ constexpr Kind of(std::string_view modId, Declared&& declared) {
 
 // The kind of a mounted mod: its declaration, else its legacy id (mclib/vfs.cpp; one lock). The ONE source of a mission's kind is
 // the mounted CAMPAIGN mod (PlayerFrontEnd::activeModId), also for a mission that a dependency supplies: that is what the name tests read.
-Kind mounted(std::string_view modId);
+Kind mounted(std::string_view modId);   // declared only: the body (mclib/vfs.cpp) comes with 2140; nobody calls it yet
 
 // Packs of importers older than the "own_files" declaration: the list net/runtime.cpp held, and mw4_battles, which the
 // same MechWarrior 4 converter writes from the player's install and which that list had missed.
