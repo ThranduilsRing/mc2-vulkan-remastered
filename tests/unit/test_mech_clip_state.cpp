@@ -1984,16 +1984,16 @@ void standOn(imported_runtime_test::ImportedAnimEntry& e) {   // the soles of le
 
 TEST_CASE("own-speed fallback measures the played pelvis motion") {
     using namespace imported_runtime_test;
-    const auto ramp = [](float from, float to) { return std::vector<aiVectorKey>{{0, {0, 10, from}}, {1, {0, 10, to}}}; };
+    const auto sway = [](float from, float to) { return std::vector<aiVectorKey>{{0, {0, 10, from}}, {.5, {0, 10, to}}, {1, {0, 10, from}}}; };
     aiScene scene;
-    legScene(scene, {{"atlas_moveCoreWalkFwd", ramp(0, .75f)}, {"atlas_moveCoreWalkBwd", ramp(.75f, 0)}, {"atlas_moveCoreRunFwd", {}}});
+    legScene(scene, {{"atlas_moveCoreWalkFwd", sway(0, .75f)}, {"atlas_moveCoreWalkBwd", sway(.75f, 0)}, {"atlas_moveCoreRunFwd", {}}});
     ImportedAnimEntry e;
     e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
     REQUIRE(e.plan != nullptr);
     // What the import measured on the pose with the pelvis held still (measureClipStrides).
     for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreWalkBwd", "atlas_moveCoreRunFwd"}) e.strideSpeed[clip] = 2;
     measureCycles(e);
-    const float played = 2 * .75f * 29 / 30;   // both feet ride the pelvis over the 29 steps of the 30 samples
+    const float played = 2 * .75f;   // both feet ride the pelvis
     CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == doctest::Approx(played));
     CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
     CHECK(e.cycles.at("atlas_moveCoreRunFwd").speed == 2);   // nothing played: the import's number stays
@@ -2044,7 +2044,10 @@ TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is
     struct Part { int gesture, ticks; float speed; };
     for (const Part& part : {Part{2, 10, 0}, {kGestureWalk, 30, 4}, {kGestureRun, 2, 8}, {kGestureHitFront, 10, 8}, {kGestureRun, 2, 8},
                              {kGestureWalk, 30, 4}, {kGestureRun, 30, 8}, {kGestureWalk, 2, 4}, {kGestureHitFront, 10, 4}, {kGestureRun, 30, 8},
-                             {2, 10, 0}, {kGestureHitFront, 2, 0}, {kGestureFallForward, 10, 0}}) {
+                             {2, 10, 0}, {kGestureHitFront, 2, 0}, {kGestureFallForward, 10, 0}, {2, 12, 0}, {kGestureWalk, 6, 14}, {kGestureJump, 10, 14}}) {
+        // From here the walk has a foot lock: both feet stay back in the world. The pack has no jump clip: the walk stays, its lock goes.
+        if (part.ticks == 12) e.plants["atlas_moveCoreWalkFwd"] = {std::vector(2, std::array{glm::vec3(1, 1, 0), glm::vec3(-1, 1, 0)}),
+            std::vector(2, std::array{true, true}), std::vector(2, std::array{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)})};
         motion.gestureId = part.gesture; motion.gestureSpeed = part.speed;
         for (int t = 0; t < part.ticks; ++t) {
             motion.py -= part.speed / 30;
@@ -2054,7 +2057,7 @@ TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is
                 const auto now = drawnAt(e, before, s, alpha);
                 CAPTURE(part.gesture); CAPTURE(t); CAPTURE(alpha);
                 // The slowest fade carries 2 units in 0.15 s; what a snap loses is those 2 units in one picture.
-                for (size_t b = 0; b < now.size() && !last.empty(); ++b) CHECK(std::abs(now[b].m[7] - last[b].m[7]) < 0.5f);
+                for (size_t b = 0; b < now.size() && !last.empty(); ++b) CHECK(std::max(std::abs(now[b].m[7] - last[b].m[7]), std::abs(now[b].m[11] - last[b].m[11])) < 0.5f);
                 last = now;
             }
         }
