@@ -1,0 +1,2 @@
+# Cases that need game data and are not in tests/unit/box_exclude.txt. One pattern per line, # reason after it.
+node coverage: every weapon of every stock mech variant* # reads the stock variants (FXTEST_SRCDATA)
