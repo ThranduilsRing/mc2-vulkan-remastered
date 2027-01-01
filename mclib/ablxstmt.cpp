@@ -473,12 +473,13 @@ void execActualParams (SymTableNodePtr routineIdPtr) {
 
 //***************************************************************************
 
+// Only the top level of a routine stops at a state change (stock corebrain and 189 community brains rely on it); nested lists run on.
 // Runs statements up to endToken. False: a return ended the routine, and the caller has to leave at once too.
 static bool execStatementsUntil (TokenCodeType endToken) {
 
 	while (g_ablExec->codeToken != endToken) {
 		execStatement();
-		if (g_ablExec->ExitWithReturn || g_ablExec->NewStateSet)
+		if (g_ablExec->ExitWithReturn)
 			return(false);
 	}
 	return(true);
@@ -660,7 +661,7 @@ void execIfStatement (void) {
 		if ((g_ablExec->codeToken != TKN_END_IF) && (g_ablExec->codeToken != TKN_ELSE))
 			do {
 				execStatement();
-				if (g_ablExec->ExitWithReturn || g_ablExec->NewStateSet)
+				if (g_ablExec->ExitWithReturn)
 					return;
 			} while ((g_ablExec->codeToken != TKN_END_IF) && (g_ablExec->codeToken != TKN_ELSE));
 		
@@ -685,7 +686,7 @@ void execIfStatement (void) {
 			if (g_ablExec->codeToken != TKN_END_IF)
 				do {
 					execStatement();
-					if (g_ablExec->ExitWithReturn || g_ablExec->NewStateSet)
+					if (g_ablExec->ExitWithReturn)
 						return;
 				} while (g_ablExec->codeToken != TKN_END_IF);
 		}

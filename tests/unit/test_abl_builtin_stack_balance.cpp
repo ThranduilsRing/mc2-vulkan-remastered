@@ -691,7 +691,8 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(result == 7);
 
     const std::string fsm = "fsm m : integer;\nvar static integer a;\n";
-    CHECK(play(fsm + "state done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nif (a == 0) then trans done; a = 1; endif;\nendstate;\nendfsm.\n", 1) == 2);
+    CHECK(play(fsm + "state done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nif (a == 0) then trans done; a = 1; endif;\nendstate;\nendfsm.\n", 1) == 3);   // the rest of the block runs, then the new state
+    CHECK(play(fsm + "function f;\ncode\nif (a == 0 and 1 == 1) then trans done; a = 1; endif;\nendfunction;\nstate done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nf;\nendstate;\nendfsm.\n", 1) == 3);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntransback;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntrans nowhere;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state first;\ncode\na = 1;\nendstate;\nendfsm.\n") == 0);
