@@ -190,6 +190,7 @@ void Mission::initTeamRelations(MissionLoadType loadType) {
 	mc2::render_view::resetClock();   // the previous mission's clock must not outlive its mission
 	resetCombatClock();
 	terminationCounterStarted = 0;
+	battleResultPrinted = false;
 	// A forced outcome belongs only to the mission that requested it.
 	forcedTerminationResult = mis_PLAYING;
 }

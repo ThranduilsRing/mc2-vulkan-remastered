@@ -27,6 +27,7 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/gos_smoke.h"
 #include "mc2fmt.h"
+#include "battle_result.h"
 #include "autosave.h"
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
@@ -523,6 +524,29 @@ void Mission::updateTraceHooks() {
 		auditMoverCoherence(scenarioTime, missionInterface);
 }
 
+bool Mission::battleResultPrinted = false;
+
+void Mission::printBattleResult(double time, int result) {
+	if (!SmokeMode::state().enabled || battleResultPrinted)
+		return;
+	battleResultPrinted = true;
+	std::vector<mc2::battle_result::UnitState> units;
+	for (long t = 0; t < Team::numTeams; ++t) {
+		Team* team = Team::teams[t];
+		if (!team)
+			continue;
+		for (long i = 0; i < team->getRosterSize(); ++i) {
+			MoverPtr unit = team->getMover(i);
+			if (!unit)
+				continue;
+			units.push_back({static_cast<int>(t), static_cast<int>(unit->getCommanderId()), unit->getExists() != 0,
+				unit->isDisabled() != 0, unit->isDestroyed() != 0, unit->getTotalEffectiveness()});
+		}
+	}
+	const auto rows = mc2::battle_result::sides(units);
+	mc2::fmt::print_err("{}\n", mc2::battle_result::line(SmokeMode::state().mission, SmokeMode::state().seed, time, result, rows));
+}
+
 // Decide whether the mission is over and start the termination countdown.
 void Mission::updateTermination() {
 	const auto oldTermination = terminationResult;
@@ -572,6 +596,7 @@ void Mission::updateTermination() {
 							scenarioResult = mis_PLAYER_LOST_BIG;
 					}
 				}
+				printBattleResult(scenarioTime, static_cast<int>(scenarioResult));
 
 			}
 			else if (!MPlayer) {

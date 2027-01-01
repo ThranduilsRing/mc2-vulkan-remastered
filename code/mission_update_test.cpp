@@ -770,6 +770,7 @@ void Mission::updateMissionTest(bool report) {
             if (!unit->getExists() || unit->isDisabled() || unit->isDestroyed()) ++losses;
             else ++survivors;
         }
+        printBattleResult(scenarioTime, static_cast<int>(result));
         mc2::fmt::print_err("[MISSION_VERDICT v1] verdict={} passed={} failed={} pending={} time={:.2f} enemies={} reacted={} disabled_or_dead={} damaged={} destroyed={} losses={} survivors={}\n",
             won ? "PASS" : timeout ? "TIMEOUT" : "FAIL", passed, failed, pending, scenarioTime, test.enemies.size(),
             std::ranges::count(test.enemies, true, &MissionTestState::Enemy::moved),

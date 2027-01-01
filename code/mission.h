@@ -398,6 +398,9 @@ private:
 	public:								
 
 		static bool						terminationCounterStarted;
+		// Smoke runs only; not saved. One result record per mission, whichever path ends it first.
+		static bool						battleResultPrinted;
+		static void						printBattleResult (double time, int result);
 		static unsigned long			terminationResult;
 
 		// GAMEPLAY-DRIVER-2 (MC2_UI_COMMAND_FILE `end_mission` verb): force the
