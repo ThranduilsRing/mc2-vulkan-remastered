@@ -333,8 +333,9 @@ Split commit: `708c5e445`.
 | Piece | What it holds |
 |---|---|
 | `objmgr.cpp` | keeps the manager lifecycle, the object getters and render |
-| `objmgr_io.cpp` | GameObjectManager: terrain-object counting, loading and geometry finalise, and the object CopyTo / CopyFrom / Save / Load. |
+| `objmgr_io.cpp` | GameObjectManager: the object CopyTo / CopyFrom / Save / checkSavedObjects / Load and the animation-state save and restore. |
 | `objmgr_misc.cpp` | GameObjectManager: mover lists, object types, part ids, collision lists, captures, effects spawn and appearance-only update. |
+| `objmgr_mission_objects.cpp` | GameObjectManager: what builds the map's objects at mission start (counting, loading, static prop registration, shadow casters) and the load-time prewarms. |
 | `objmgr_pick.cpp` | GameObjectManager: object / mover lookup by id, cell and mouse, and the terrain-object pick. |
 | `objmgr_update.cpp` | GameObjectManager: GameObjectManager::update with its GOM_UPDATE_COST spans, in-view conflation probe, GPU-cull record and static-skip gates. |
 | `objmgr_internal.h` | shared include bundle, extern globals and declarations of the pieces |

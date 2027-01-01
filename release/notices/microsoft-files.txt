@@ -284,6 +284,7 @@ code/objmgr.cpp
 code/objmgr.h
 code/objmgr_internal.h
 code/objmgr_io.cpp
+code/objmgr_mission_objects.cpp
 code/objmgr_misc.cpp
 code/objmgr_pick.cpp
 code/objmgr_update.cpp

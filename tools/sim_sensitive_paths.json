@@ -30,6 +30,7 @@
     "code/mission_movers.cpp",
     "code/saveload*",
     "code/objmgr_io.cpp",
+    "code/objmgr_mission_objects.cpp",
     "code/sim_identity.*",
     "code/tick_commit*",
     "code/appearance_owner.h",

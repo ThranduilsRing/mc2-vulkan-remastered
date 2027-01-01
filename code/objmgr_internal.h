@@ -1,4 +1,4 @@
-// Shared surface of the objmgr.cpp translation units (objmgr.cpp, objmgr_{io,update,pick,misc}.cpp).
+// Shared surface of the objmgr.cpp translation units (objmgr.cpp, objmgr_{io,mission_objects,update,pick,misc}.cpp).
 //
 // objmgr.cpp keeps the manager lifecycle, the object getters and render; the rest of GameObjectManager is split by
 // responsibility (see DOC in each piece).
@@ -41,6 +41,7 @@
 #include "brain_special_dispatch.h"  // BRAIN-COMMIT-PHASE-1: commitAllBrainIntents
 #include "warrior.h"                 // BRAIN-COMMIT-PHASE-1: MechWarrior, getBrainRuntime
 #include <atomic>
+#include <span>
 extern std::atomic<int> g_workerResubmitCalls;  // FRAME-JOBS-2D: msl.cpp
 
 #ifndef OBJMGR_H
@@ -163,6 +164,9 @@ extern long tempNumSpecialAreas;
 extern GameObjectManagerPtr ObjectManager;
 extern GameObjectPtr* collisionList;
 extern long numCollidables;
+
+// Defined in objmgr_mission_objects.cpp (mission start); objmgr_io.cpp calls it again after a load.
+void assignNearestPowerSupply(GameObjectPtr object, std::span<BuildingPtr> generators);
 
 // R3: PartId -> slot hints (ascending). Lives here, not in objmgr.h, so the widely included header stays free of it.
 struct GameObjectManager::PartIdIndex {

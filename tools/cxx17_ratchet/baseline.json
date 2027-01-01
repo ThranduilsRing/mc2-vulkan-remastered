@@ -2198,6 +2198,9 @@
   "code/objmgr_misc.cpp": {
    "LG03": 1
   },
+  "code/objmgr_mission_objects.cpp": {
+   "LG06": 1
+  },
   "code/objmgr_pick.cpp": {},
   "code/objmgr_update.cpp": {
    "LG08": 1

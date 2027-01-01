@@ -542,6 +542,7 @@ set(SOURCES
     "code/mover_path.cpp"
     code/objmgr.cpp
     "code/objmgr_io.cpp"
+    "code/objmgr_mission_objects.cpp"
     "code/objmgr_update.cpp"
     "code/render_view.cpp"
     "code/objmgr_pick.cpp"
