@@ -1605,6 +1605,9 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
     s.natPump();
     s.monitor(enet_time_get());
     if (!s.error.empty()) return;
+    // A visitor that broke off inside ENet's own handshake never sent a goodbye the host can match (no peer id yet): its place
+    // would be held for ENet's default 30 s. The lobby frees it after 5 s, as the resume path does after 3.
+    if (!s.signedLink && s.halfOpenVisitor()) enet_peer_timeout(&s.host->peers[0], 8, 5000, 5000);
     ENetEvent event{};
     // Nonblocking, bounded work; frames and the owner desktop keep running during a stall.
     for (unsigned count = 0; count < 128; ++count) {
