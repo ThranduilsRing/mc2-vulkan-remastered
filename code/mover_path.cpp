@@ -439,15 +439,17 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	}
 	if (moveParams & MOVEPARAM_RANDOM_OPTIMAL)
 		for (long i = 0; i < numOptimalIncrements; i++) {
-			long r = goalCell[0] - mapCellUL[0] + optimalCells[optimalCellRange][i][0];
-			long c = goalCell[1] - mapCellUL[1] + optimalCells[optimalCellRange][i][1];
+			const auto ring = mc2::attack_goal::optimalRingCell(goalCell, mapCellUL, optimalCells[optimalCellRange][i][0], optimalCells[optimalCellRange][i][1]);
+			long r = ring.row;
+			long c = ring.col;
 			if (inMapBounds(r, c, GOALMAP_CELL_DIM, GOALMAP_CELL_DIM))
 				goalMap[goalMapRowStart[r] + c] += (500 + RandomNumber(40) * 5);
 		}
 	else
 		for (long i = 0; i < numOptimalIncrements; i++) {
-			long r = goalCell[0] - mapCellUL[0] + optimalCells[optimalCellRange][i][0];
-			long c = goalCell[1] - mapCellUL[1] + optimalCells[optimalCellRange][i][1];
+			const auto ring = mc2::attack_goal::optimalRingCell(goalCell, mapCellUL, optimalCells[optimalCellRange][i][0], optimalCells[optimalCellRange][i][1]);
+			long r = ring.row;
+			long c = ring.col;
 			if (inMapBounds(r, c, GOALMAP_CELL_DIM, GOALMAP_CELL_DIM))
 				goalMap[goalMapRowStart[r] + c] += 500;
 		}

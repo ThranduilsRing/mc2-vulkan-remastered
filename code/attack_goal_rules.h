@@ -26,6 +26,13 @@ constexpr bool forceNewCell(float rangeDelta, bool weaponsInRange) {
     return !(rangeDelta > 0.0f && weaponsInRange);
 }
 
+// Goal-map row and column of an optimal-ring offset around the goal cell. Each axis uses its own origin: the row the row
+// origin, the column the column origin (a goal whose row and column origin differ once took both from the row origin).
+struct GoalMapCell { long row; long col; };
+constexpr GoalMapCell optimalRingCell(const int goalCell[2], const int mapCellUL[2], long offsetRow, long offsetCol) {
+    return { goalCell[0] - mapCellUL[0] + offsetRow, goalCell[1] - mapCellUL[1] + offsetCol };
+}
+
 inline float maneuverRange(float distance, float preferred, float minimum, float maximum,
                            float enemyRange, float step, bool hot) {
     const float ideal = maximum > enemyRange + step ? std::max(preferred, enemyRange + step) : preferred;

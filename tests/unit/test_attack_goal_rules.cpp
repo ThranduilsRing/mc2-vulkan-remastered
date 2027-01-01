@@ -45,6 +45,14 @@ TEST_CASE("attack goal: a unit already in weapon range keeps its cell on a too-f
     CHECK(forceNewCell(-40.0f, true));        // too close: back off
 }
 
+TEST_CASE("attack goal: a ring cell takes its row from the row origin and its column from the column origin") {
+    const int goalCell[2] = {120, 340};
+    const int mapCellUL[2] = {90, 300};   // row and column origin differ
+    const GoalMapCell c = optimalRingCell(goalCell, mapCellUL, 3, -4);
+    CHECK(c.row == 120 - 90 + 3);
+    CHECK(c.col == 340 - 300 - 4);
+}
+
 TEST_CASE("combat maneuver holds a range band and adjusts to range advantage and heat") {
     CHECK(maneuverRange(106, 100, 30, 150, 160, 10, false) == 116);
     CHECK(maneuverRange(104, 100, 30, 150, 145, 10, false) == 104);
