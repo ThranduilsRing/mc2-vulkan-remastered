@@ -1405,15 +1405,15 @@ private:
 		}
 		else if ( verb == "repairall" )
 		{
-			for ( LogisticsMech* m : ld->getInventory() )
-				if ( m->damage.any() && !ld->repair( *m ) ) note_ = "The money is not enough for every repair.";
+			if ( const long total = ld->repairAll() )
+				note_ = "Repairing everything costs " + std::to_string( total ) + ", you have " + std::to_string( ld->getCBills() ) + ". Nothing was repaired.";
 			reselect();
 		}
 		else if ( verb == "sell" )
 		{
 			if ( !selected_.mech ) note_ = "Select a unit you own.";
 			else if ( selected_.mech->getForceGroup() ) note_ = "Remove this unit from its group first.";
-			else if ( ld->campaignInfo().linear().packageLab && ld->getInventory().size() <= 1 ) note_ = "Keep at least one unit.";
+			else if ( ld->campaignInfo().keepsLastUnit() && ld->getInventory().size() <= 1 ) note_ = "Keep at least one unit.";
 			else if ( ld->sellMech( selected_.mech ) ) { selected_ = {}; lastMech_ = nullptr; }
 		}
 		else if ( verb == "deploy" && selected_.mech && !selected_.mech->getForceGroup() )

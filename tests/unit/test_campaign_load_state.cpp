@@ -585,3 +585,22 @@ TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed
     CHECK(snapshot < byName);
     CHECK(body.find("snap.pilotFile") != std::string::npos);   // the same name alone would take a destroyed or captured mech's snapshot
 }
+
+TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are read, default off, PackageLab keeps the last unit; sell, archive and repair all follow them") {
+    Campaign c;
+    LogisticsMissionInfo plain;
+    Campaign::init(plain);
+    CHECK_FALSE(plain.keepsLastUnit());
+    CHECK_FALSE(plain.linear().archiveWhenFinished);
+    writeText(kCampaign, "[Linear]\r\nb KeepLastUnit = TRUE\r\nb ArchiveWhenFinished = TRUE\r\n[Campaign]\r\nst CampaignName = \"cls\"\r\nl GroupCount = 1\r\nl CBills = 1000\r\n"
+                         "[Group0]\r\nl NumberToComplete = 1\r\nl MissionCount = 1\r\n[Group0Mission0]\r\nst FileName = \"m0\"\r\nb Mandatory = TRUE\r\n");
+    LogisticsMissionInfo keyed;
+    Campaign::init(keyed);
+    CHECK(keyed.keepsLastUnit());
+    CHECK(keyed.linear().archiveWhenFinished);
+    // the rule sits in sellMech itself (both screens), the archive key beside the mod id, and repair all prices first
+    CHECK(between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::sellMech(", "Newestfirst").find("keepsLastUnit()&&instance->inventory.size()<=1") != std::string::npos);
+    CHECK(readSource("code/logisticsdata_save.cpp").find("probe.linear().archiveWhenFinished||") != std::string::npos);
+    const std::string all = between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::repairAll()", "LogisticsData::sellMech(");
+    CHECK(all.find("total>getCBills()") < all.find("repair(*m)"));
+}
