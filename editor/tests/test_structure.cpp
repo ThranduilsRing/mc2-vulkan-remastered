@@ -3,6 +3,7 @@
 #include "CommandHistory.h"
 #include "MissionCheck.h"
 #include "../../code/brain_missionfit_oporbd.h"
+#include "../../mclib/road_tiles.h"
 
 #include <algorithm>
 #include <bit>
@@ -946,4 +947,26 @@ TEST_CASE("check/ambiguous target and map edges") {
     CHECK(faults(-128, 128) == 0); CHECK(faults(127.5, -127.5) == 0); CHECK(faults(0, 0) == 0);
     CHECK(faults(128, 0) == 1); CHECK(faults(0, -128) == 1); CHECK(faults(128, -128) == 1); CHECK(faults(-129, 0) == 1);
     CHECK(faults(127.99999, 0) == 1); CHECK(faults(0, -127.99999) == 1); CHECK(faults(127.99999, -127.99999) == 1);
+}
+
+TEST_CASE("road tiles/the piece of a tile follows from its four neighbours")
+{
+    using namespace mc2::road;
+    // Every set of neighbours gives a piece of the 15, and a piece gives its set back (0 and 15 share piece 6).
+    for (unsigned sides = 0; sides < 16; ++sides) {
+        const int piece = roadPiece(sides);
+        REQUIRE((piece >= 0 && piece < 15));
+        CHECK(roadSides(piece) == (sides == 0 ? 15u : sides));
+    }
+    for (int piece = 0; piece < 15; ++piece) CHECK(roadPiece(roadSides(piece)) == piece);
+    // The numbers of the old editor: straight up-down 0, right-left 1, corners up-left 2, down-left 3, right-down 4, up-right 5.
+    CHECK(roadPiece(roadSidesFromNeighbours(true, false, true, false)) == 0);
+    CHECK(roadPiece(roadSidesFromNeighbours(false, true, false, true)) == 1);
+    CHECK(roadPiece(roadSidesFromNeighbours(true, false, false, true)) == 2);
+    CHECK(roadPiece(roadSidesFromNeighbours(false, false, true, true)) == 3);
+    CHECK(roadPiece(roadSidesFromNeighbours(false, true, true, false)) == 4);
+    CHECK(roadPiece(roadSidesFromNeighbours(true, true, false, false)) == 5);
+    CHECK(roadPiece(roadSidesFromNeighbours(false, false, false, false)) == 6);
+    CHECK(roadSides(-1) == 0);
+    CHECK(roadSides(15) == 0);
 }
