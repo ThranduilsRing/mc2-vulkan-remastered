@@ -2,7 +2,13 @@
 #include "doctest.h"
 #include "Platform/DataPath.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstdio>
+#include <iterator>
+#include <set>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -239,4 +245,143 @@ TEST_CASE("data_path/stock message: an update zip alone or base part 1 alone nam
     }
     CHECK(mc2::platform::MissingStockFiles(update.root).size() == 3);
     CHECK(mc2::platform::MissingStockFiles(part1.root).size() == 2); // data/tgl/128 or loose.mc2pak, and sound.mc2pak: the part-2 content
+}
+
+// 2280: every file that the data names exists with the same letter case (Linux and Mac find a wrong case first).
+namespace {
+enum class NameFound { Exact, OtherCase, Missing };
+
+std::string lowered(std::string s)
+{
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+struct NameSets {
+    std::set<std::string> tracked, trackedLower, baseNames, baseNamesLower;
+    explicit NameSets(const std::vector<std::string>& files)
+    {
+        for (const auto& f : files) {
+            tracked.insert(f); trackedLower.insert(lowered(f));
+            const std::string base = f.substr(f.rfind('/') + 1);
+            baseNames.insert(base); baseNamesLower.insert(lowered(base));
+        }
+    }
+    // tracked paths are relative to the checkout root; `from` is the directory of the file that names `name`.
+    NameFound find(const std::string& from, std::string name) const
+    {
+        std::replace(name.begin(), name.end(), '\\', '/');
+        while (name.rfind("./", 0) == 0) name.erase(0, 2);
+        const std::string candidates[2] = {name, from.empty() ? name : from + "/" + name};
+        const bool bare = name.find('/') == std::string::npos;
+        for (const auto& c : candidates)
+            if (tracked.count(c)) return NameFound::Exact;
+        if (bare && baseNames.count(name)) return NameFound::Exact;
+        for (const auto& c : candidates)
+            if (trackedLower.count(lowered(c))) return NameFound::OtherCase;
+        if (bare && baseNamesLower.count(lowered(name))) return NameFound::OtherCase;
+        return NameFound::Missing;
+    }
+};
+
+// The values of a .fit (quoted strings) or .csv (comma fields) that end in a file ending.
+std::vector<std::string> fileNamesIn(const std::string& text, bool csv)
+{
+    static const std::set<std::string> endings{"png", "tga", "bmp", "jpg", "dds", "ktx2", "fit", "csv", "json", "txt", "wav", "ogg", "mp3", "bik", "glb"};
+    std::vector<std::string> values, out;
+    if (csv) {
+        std::string field;
+        for (char c : text) {
+            if (c == ',' || c == '\n' || c == '\r') { values.push_back(field); field.clear(); }
+            else if (c != '"') field += c;
+        }
+        values.push_back(field);
+    } else {
+        for (size_t open = text.find('"'); open != std::string::npos; ) {
+            const size_t close = text.find('"', open + 1);
+            if (close == std::string::npos) break;
+            if (text.find('\n', open) >= close) values.push_back(text.substr(open + 1, close - open - 1));
+            open = text.find('"', close + 1);
+        }
+    }
+    for (std::string v : values) {
+        while (!v.empty() && v.front() == ' ') v.erase(0, 1);
+        while (!v.empty() && v.back() == ' ') v.pop_back();
+        const size_t dot = v.rfind('.');
+        if (dot == std::string::npos || dot == 0 || !endings.count(lowered(v.substr(dot + 1)))) continue;
+        if (v.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_ ./\\-") != std::string::npos) continue;
+        out.push_back(v);
+    }
+    return out;
+}
+
+std::vector<std::string> trackedFiles(const std::string& root)
+{
+    std::vector<std::string> files;
+    const std::string cmd = "git -C \"" + root + "\" ls-files -- data/defs data/art";
+#if defined(_WIN32)
+    FILE* pipe = _popen(cmd.c_str(), "r");
+#else
+    FILE* pipe = popen(cmd.c_str(), "r");
+#endif
+    if (!pipe) return files;
+    std::string line;
+    for (int c; (c = std::fgetc(pipe)) != EOF; ) {
+        if (c == '\n') { if (!line.empty()) files.push_back(line); line.clear(); }
+        else if (c != '\r') line += static_cast<char>(c);
+    }
+#if defined(_WIN32)
+    _pclose(pipe);
+#else
+    pclose(pipe);
+#endif
+    return files;
+}
+} // namespace
+
+TEST_CASE("data_path/2280: a name is found exactly, found in another letter case, or not found")
+{
+    const NameSets sets({"data/art/gui/MCUI_High4.png", "data/defs/ui/page.fit"});
+    CHECK(sets.find("data/defs/ui", "data/art/gui/MCUI_High4.png") == NameFound::Exact);
+    CHECK(sets.find("data/defs/ui", "data\\art\\gui\\MCUI_High4.png") == NameFound::Exact);
+    CHECK(sets.find("data/defs/ui", "MCUI_High4.png") == NameFound::Exact);
+    CHECK(sets.find("data/defs/ui", "page.fit") == NameFound::Exact);
+    CHECK(sets.find("data/defs/ui", "data/art/gui/mcui_high4.png") == NameFound::OtherCase);
+    CHECK(sets.find("data/defs/ui", "Data/Art/gui/MCUI_High4.png") == NameFound::OtherCase);
+    CHECK(sets.find("data/defs/ui", "mcui_high4.PNG") == NameFound::OtherCase);
+    CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
+    const auto names = fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\nd = \"z.TGA\"\n", false);
+    REQUIRE(names.size() == 2);
+    CHECK(names[0] == "x/Y.png");
+    CHECK(names[1] == "z.TGA");
+    CHECK(fileNamesIn("a,b.png, \"c.fit\",d\n", true).size() == 2);
+}
+
+TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs and data/art name is found with the same letter case")
+{
+    const std::string root = MC2_REPO_ROOT;
+    const std::vector<std::string> files = trackedFiles(root);
+    if (files.empty()) { MESSAGE("no git checkout here: the tracked files cannot be listed"); return; }
+    const NameSets sets(files);
+    size_t walked = 0, missing = 0;
+    std::vector<std::string> wrongCase;
+    for (const auto& file : files) {
+        const std::string ext = lowered(file.substr(file.rfind('.') + 1));
+        if (ext != "fit" && ext != "csv") continue;
+        std::ifstream in(fs::path(root) / file, std::ios::binary);
+        if (!in) continue;
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::string dir = file.substr(0, file.rfind('/'));
+        for (const auto& name : fileNamesIn(text, ext == "csv")) {
+            ++walked;
+            switch (sets.find(dir, name)) {
+            case NameFound::Exact: break;
+            case NameFound::Missing: ++missing; break;   // files of the original game are not in git
+            case NameFound::OtherCase: wrongCase.push_back(file + ": " + name); break;
+            }
+        }
+    }
+    std::printf("[2280] names walked: %zu, not found (original game files, not in git): %zu, found in another case: %zu\n", walked, missing, wrongCase.size());
+    CHECK(walked > 0);
+    for (const auto& w : wrongCase) CHECK_MESSAGE(false, w);
 }
