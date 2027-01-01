@@ -3,20 +3,32 @@
 #include "mission_facts_game.h"
 #include "mission_facts.h"
 #include "objmgr.h"
+#include "mission.h"
+#include "package_chassis.h"
+#include "net/runtime.h"
+#include "../mclib/paths.h"
 #include "mc2fmt.h"
 #include "../mclib/file.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
+#include <cmath>
 #include <cstdio>
 
 namespace mc2::facts {
 
 namespace {
 
-TypeInfo typeOf(std::uint32_t objectNumber) {
+// The object number the loader really gives a part: a package chassis is found by the name in the file (single player only).
+unsigned long resolvedNumber(unsigned long number, std::string_view csvFile) {
+	if (MPlayer || mc2::net::active() || !ObjectTypeManager::objectFile) return number;
+	return static_cast<unsigned long>(mc2pkg::partObjNumber(packageChassisAll(), csvFile, static_cast<long>(number)));
+}
+
+TypeInfo typeOf(Mission& mission, std::uint32_t objectNumber, std::string_view csvFile) {
 	TypeInfo info;
 	if (!ObjectManager) return info;
-	const ObjectTypePtr type = ObjectManager->getObjectType(static_cast<ObjectTypeNumber>(objectNumber));
+	const unsigned long number = resolvedNumber(objectNumber, csvFile);
+	const ObjectTypePtr type = ObjectManager->getObjectType(static_cast<ObjectTypeNumber>(number));
 	if (!type) return info;
 	switch (type->getObjectTypeClass()) {
 		case BATTLEMECH_TYPE: info.moverClass = MoverClass::Mech; break;
@@ -24,26 +36,40 @@ TypeInfo typeOf(std::uint32_t objectNumber) {
 		case ELEMENTAL_TYPE: info.moverClass = MoverClass::Vehicle; break;
 		default: info.moverClass = MoverClass::Other; break;
 	}
-	info.known = true;
+	// The weight is the loaded unit's own: a part of this number stands in the mission.
+	for (long i = 1; i <= mission.getNumParts(); i++) {
+		const GameObjectPtr object = mission.getPartObject(i);
+		if (object && mission.getPart(i)->objNumber == number) {
+			info.tons = static_cast<std::uint32_t>(std::lround(object->getTonnage()));
+			info.known = true;
+			break;
+		}
+	}
 	return info;
 }
 
-std::optional<std::string> readBrain(std::string_view name) {
-	File file;
-	const std::string path(name);
-	if (file.open(path.c_str()) != NO_ERR) return std::nullopt;
-	std::string text(static_cast<size_t>(file.getLength()), '\0');
-	if (file.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size())) != static_cast<long>(text.size())) return std::nullopt;
-	return text;
+// The loader looks for a brain in the warriors folder and for the mission's own script in the missions folder.
+std::optional<std::string> readScript(std::string_view name) {
+	const std::string file(name);
+	for (const char* folder : {warriorPath, missionPath}) {
+		File opened;
+		FullPathFileName path;
+		path.init(folder, file.c_str(), "");
+		if (opened.open(path) != NO_ERR) continue;
+		std::string text(static_cast<size_t>(opened.getLength()), '\0');
+		if (opened.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size())) == static_cast<long>(text.size())) return text;
+	}
+	return std::nullopt;
 }
 
 }   // namespace
 
-void reportLoadedMission(std::string_view mission, const std::string& fitText) {
+void reportLoadedMission(Mission& loaded, const std::string& fitText) {
+	const std::string_view mission = loaded.getMissionFileName();
 	if (!mc2_diag::tagRequested("MISSION_INIT") || fitText.empty()) return;
 	Inputs inputs;
-	inputs.type = [](std::uint32_t number, std::string_view) { return typeOf(number); };
-	inputs.readFile = readBrain;
+	inputs.type = [&loaded](std::uint32_t number, std::string_view csv) { return typeOf(loaded, number, csv); };
+	inputs.readFile = readScript;
 	const Facts facts = read(mission, fitText, inputs);
 
 	std::uint32_t free = 0, fixed = 0, unknown = 0, enemyFree = 0, enemies = 0;

@@ -1005,7 +1005,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 	MCTimeCommanderLoad=x1-x;
 #endif
 
-	mc2::facts::reportLoadedMission(missionFileName, authoredMissionText);
+	mc2::facts::reportLoadedMission(*this, authoredMissionText);
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;
