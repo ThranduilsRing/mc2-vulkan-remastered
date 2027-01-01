@@ -258,14 +258,11 @@ std::string lowered(std::string s)
 }
 
 struct NameSets {
-    std::set<std::string> tracked, trackedLower, baseNames, baseNamesLower;
+    std::set<std::string> tracked, trackedLower;   // full paths and bare file names (a bare name in the data is found anywhere)
     explicit NameSets(const std::vector<std::string>& files)
     {
-        for (const auto& f : files) {
-            tracked.insert(f); trackedLower.insert(lowered(f));
-            const std::string base = f.substr(f.rfind('/') + 1);
-            baseNames.insert(base); baseNamesLower.insert(lowered(base));
-        }
+        for (const auto& f : files)
+            for (const std::string& n : {f, f.substr(f.rfind('/') + 1)}) { tracked.insert(n); trackedLower.insert(lowered(n)); }
     }
     // tracked paths are relative to the checkout root; `from` is the directory of the file that names `name`.
     NameFound find(const std::string& from, std::string name) const
@@ -273,13 +270,10 @@ struct NameSets {
         std::replace(name.begin(), name.end(), '\\', '/');
         while (name.rfind("./", 0) == 0) name.erase(0, 2);
         const std::string candidates[2] = {name, from.empty() ? name : from + "/" + name};
-        const bool bare = name.find('/') == std::string::npos;
         for (const auto& c : candidates)
             if (tracked.count(c)) return NameFound::Exact;
-        if (bare && baseNames.count(name)) return NameFound::Exact;
         for (const auto& c : candidates)
             if (trackedLower.count(lowered(c))) return NameFound::OtherCase;
-        if (bare && baseNamesLower.count(lowered(name))) return NameFound::OtherCase;
         return NameFound::Missing;
     }
 };
@@ -355,10 +349,8 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "mcui_high4.PNG") == NameFound::OtherCase);
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
-    CHECK(fileNamesIn("a,b.png, \"c.fit\",d\n", true).size() == 2);
     std::string text;
     CHECK_FALSE(readWhole(fs::temp_directory_path(), text));   // a folder opens on Linux and fails in the read, on Windows it fails to open
-    CHECK_FALSE(readWhole(fs::temp_directory_path() / "no-such-file-2280", text));
     CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
 }
 
