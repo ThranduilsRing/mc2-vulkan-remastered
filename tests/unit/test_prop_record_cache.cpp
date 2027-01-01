@@ -1,4 +1,5 @@
 #include "RenderCore/PropRecordCache.h"
+#include "RenderCore/PropListRoute.h"
 #include "doctest.h"
 #include <array>
 #include <optional>
@@ -267,4 +268,39 @@ TEST_CASE("prop_record_cache: each retired frame slot catches up independently")
     CHECK(slots[0] == reload);
     CHECK(slots[1] != reload); // other in-flight slot keeps its old buffers
     CHECK(slots[1] == initial);
+}
+
+TEST_CASE("prop_record_cache: a window coming and going in one of two runs of a type changes topology and only that run's fringe rows") {
+    std::vector<float> hot(12u * 2u, 0.0f);
+    hot[7] = 1.0f;   // type 0 has a crown
+    std::vector<GpuStaticPropInstance> inst(4);
+    for (auto& i : inst) { std::memset(&i, 0, sizeof(i)); i.typeID = 0; }
+    const PropInstanceRun runs[2] = {{0, 0, 2}, {0, 2, 2}};   // two runs of one type, equal counts
+    auto drops = [&](const PropInstanceRun& run) {
+        return PropList::runDropsFringe(true, std::span<const float>(hot), run.typeID,
+            std::span<const GpuStaticPropInstance>(inst.data() + run.first, run.count));
+    };
+    PropTypeGeneration types;
+    auto update = [&] {
+        return types.updateRuns(runs, [&](const PropInstanceRun& run) { return PropList::runKey(run.typeID, 0, drops(run)); });
+    };
+    auto fringeRows = [&](const PropInstanceRun& run) {
+        return std::array<uint32_t, 2>{drops(run) ? PropList::kNoList : PropList::routeFringe(1, false, false),
+                                       drops(run) ? PropList::kNoList : PropList::routeFringe(2, false, false)};
+    };
+    update();
+    const uint64_t topology = types.topology;
+    const auto before0 = fringeRows(runs[0]), before1 = fringeRows(runs[1]);
+    update();
+    CHECK(types.topology == topology);   // nothing moved
+    inst[3].flags = 2u;   // a window appears in the second run
+    update();
+    CHECK(types.topology != topology);
+    CHECK(fringeRows(runs[0]) == before0);
+    CHECK(fringeRows(runs[1]) != before1);
+    const uint64_t withWindow = types.topology;
+    inst[3].flags = 0u;   // and goes
+    update();
+    CHECK(types.topology != withWindow);
+    CHECK(fringeRows(runs[1]) == before1);
 }

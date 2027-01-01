@@ -1,5 +1,6 @@
 #include "RenderCore/PropListRoute.h"
 #include "doctest.h"
+#include <vector>
 
 TEST_CASE("prop_list_route: opaque packets split by double-sidedness, alpha packets go to core") {
     using namespace PropList;
@@ -42,4 +43,26 @@ TEST_CASE("prop_list_route: only alpha-tested packets of tier 0 get a fringe or 
     CHECK(routeFringe(2, false, true) == kNoList);
     CHECK_FALSE(tierSkipsFringe(0));
     CHECK(tierSkipsFringe(1));
+}
+
+TEST_CASE("prop_list_route: a crown without a window drops its fringe and late rows") {
+    using namespace PropList;
+    CHECK(crownDropsFringe(true, 1.0f, false));
+    CHECK(crownDropsFringe(true, -4097.0f, false));    // the turned form is a tree too
+    CHECK_FALSE(crownDropsFringe(true, -4096.0f, false));   // exactly -4096 is no crown
+    CHECK_FALSE(crownDropsFringe(true, 0.0f, false));
+    CHECK_FALSE(crownDropsFringe(false, 1.0f, false));   // no table on the card: the shader sees no crown
+    CHECK_FALSE(crownDropsFringe(true, 1.0f, true));     // a window is no tree
+    // A type outside the table, or one whose entry is cut short, has no crown.
+    std::vector<float> hot(12u * 2u, 0.0f);
+    hot[12u * 1u + 7u] = 2.0f;
+    CHECK(canopyYOfType(hot, 1) == 2.0f);
+    CHECK(canopyYOfType(hot, 2) == 0.0f);
+    CHECK(canopyYOfType(std::span<const float>(hot.data(), 12u * 1u + 11u), 1) == 0.0f);
+    struct Inst { uint32_t flags; };
+    const Inst plain[2] = {{0}, {1}}, windowed[2] = {{0}, {2}};
+    CHECK(runDropsFringe<Inst>(true, hot, 1, plain));
+    CHECK_FALSE(runDropsFringe<Inst>(true, hot, 1, windowed));
+    CHECK_FALSE(runDropsFringe<Inst>(true, hot, 0, plain));
+    CHECK_FALSE(runDropsFringe<Inst>(true, hot, 2, plain));
 }

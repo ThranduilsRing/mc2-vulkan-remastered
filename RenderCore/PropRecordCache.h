@@ -120,7 +120,10 @@ struct PropTypeGeneration {
         runTypes.resize(runs.size());
         runCounts.resize(runs.size());
         for (size_t i = 0; i < runs.size(); ++i) {
-            const uint64_t key = identity(runs[i].typeID);
+            // An identity that takes the run also sees its instances' side; one that takes the type alone is unchanged.
+            uint64_t key;
+            if constexpr (std::is_invocable_v<Identity, const PropInstanceRun&>) key = identity(runs[i]);
+            else key = identity(runs[i].typeID);
             topologyChanged |= runTypes[i] != key;
             populationChanged |= runCounts[i] != runs[i].count;
             runTypes[i] = key;

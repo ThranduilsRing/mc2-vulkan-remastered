@@ -2137,6 +2137,7 @@ struct PropRecordIn {
     ColorPropIsland* s; VkCommandBuffer cb; int w, h; uint32_t par;
     uint32_t nDyn; const uint32_t* dynOffsets; const Mc2GroundLightingFrame* ground;
     bool hzbCulled; uint32_t instanceCount; std::span<const PropInstanceRun> runs; const float* clip;
+    const GpuStaticPropInstance* instances;
 };
 // The props LOAD pass: colour0 + normal + object id (a NULL view while the id buffer is off) + shared depth/stencil, all LOAD then STORE. The
 // memory barrier is the external dependency of the VkRenderPass this replaced. Both the main pass and the late fringe pass use it. The views
@@ -2411,6 +2412,8 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
             if (tid < s->typeRuns.size()) {
                 const TypeRun& tr = s->typeRuns[tid];
                 PropRunRow rr{i, instCount, {}, {}};
+                const bool dropsFringe = PropList::runDropsFringe(s->hotReady, s->hotCpu, tid,
+                    std::span<const GpuStaticPropInstance>(in.instances + i, instCount));
                 for (uint32_t list = 0; list < kListCount; ++list) rr.range[list][0] = static_cast<uint32_t>(s->cmdScratch[list].size());
                 bool counted = false;
                 // Opaque core list: the type's packets before its first alpha-testable one. The rest of the type stays in the
@@ -2455,7 +2458,9 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
                     // PROP-COVERAGE-1 pass 1 re-draws only the packets with the per-packet alpha-test bit with the fringe pipeline,
                     // after every core is in the depth buffer; alphaTest == 2 packets wait for the late pass. Opaque packets of an
                     // alpha-ON type (trunks) get no fringe row (PropList::routeFringe).
-                    if (const uint32_t list = PropList::routeFringe(row.alphaTest, dbl != 0, mc2_static_prop_lod_skips_late(tid) != 0); list != PropList::kNoList) {
+                    if (const uint32_t list = dropsFringe ? PropList::kNoList
+                            : PropList::routeFringe(row.alphaTest, dbl != 0, mc2_static_prop_lod_skips_late(tid) != 0);
+                        list != PropList::kNoList) {
                         row.fringe |= 1;
                         s->cmdScratch[list].push_back(cmd); s->pktScratch[list].push_back(row);
                         ++rr.range[list][1];
@@ -2815,9 +2820,11 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const double instanceUploadUs = usSince(tInstanceUpload0);
 
     const std::span<const PropInstanceRun> runs(feed.runs, feed.runCount);
-    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); mc2_hitch2::Scope typeScope("props.typeGen"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
-            return (static_cast<uint64_t>(type) << 32) |
-                static_cast<uint32_t>(GpuStaticPropRegistry::getRecipeIndexForType(type));
+    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); mc2_hitch2::Scope typeScope("props.typeGen"); return s->typeSource.updateRuns(runs, [&](const PropInstanceRun& run) {
+            // The fringe decision is part of the key: a table, a map change or a window that comes or goes rebuilds the lists.
+            return PropList::runKey(run.typeID, static_cast<uint32_t>(GpuStaticPropRegistry::getRecipeIndexForType(run.typeID)),
+                PropList::runDropsFringe(s->hotReady, s->hotCpu, run.typeID,
+                    std::span<const GpuStaticPropInstance>(static_cast<const GpuStaticPropInstance*>(feed.instances112) + run.first, run.count)));
         }); }();
     s->recordKey = {typeGeneration, s->materialGeneration, s->resourceGeneration};
     { ZoneScopedN("VKIsl.Props.Samplers"); mc2_hitch2::Scope samplerScope("props.samplers"); cp_refresh_samplers(s); }
@@ -3073,7 +3080,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
         mc2_hitch2::Scope recScope("props.recordProps");
-        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs, feed.worldToClipGL}, typeRunsRec, record, target)) {
+        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs, feed.worldToClipGL, static_cast<const GpuStaticPropInstance*>(feed.instances112)}, typeRunsRec, record, target)) {
             if (s->bufferRefused) {   // a refused allocation is retried next frame: the reset buffers are recreated by the upload block, which must run again
                 s->bufferRefused = false;
                 s->lateCount[0] = s->lateCount[1] = 0;
