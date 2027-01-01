@@ -51,20 +51,20 @@ MechCommander 2 Remastered is a free, rebuilt game engine for the 2001 tactical 
 | Make a mod | Start with the modding guide | [Modding guide](docs/modding-guide.md), [Modding](#modding) |
 | Build it yourself | Clone the repo and build with Ninja | [Build it yourself](#build-it-yourself) |
 
-## New in 0.2.4
+## New in 0.2.5
 
-A quick fix after 0.2.3: the orange move markers are drawn cleanly on large screens and can be turned off, and **UPDATE** replaces the old tree files. The rest came with 0.2.3:
+Fixes for many faults players and our own checks found, and a much better import of mechs from your own games:
 
-- **Sharper plants:** fir needles stay sharp up close, and ferns and bushes no longer look blocky.
-- **Worn airfields and calmer water:** the old airfield of mission 1 looks used, lakes lie calm and rivers flow gently.
-- **Community campaigns:** script repairs for 42 missions, and guns, turrets and bunkers have their textures.
-- **Safer saves:** two companies with the same name no longer overwrite each other's saves.
-- **Mods and Update** are buttons of the main menu.
-- **Steadier internet matches:** short connection breaks no longer end a match. Both players need 0.2.4.
+- **29 more MechWarrior 5 mechs**, 77 in all, each with its own cockpit in pilot mode.
+- **Imported mechs walk and run** with their own animations and stand on the ground.
+- **Repair truck, mech lab, pilot screen, hotkeys:** they work as they should again.
+- **Shots** no longer show through the mech that fires them.
+- **Less memory:** missions need several hundred megabytes less.
+- **Internet matches:** both players need 0.2.5.
 
 [0.2.2](docs/release-notes/0.2.2.md) brought the high-resolution trees, the new ground, internet co-op, the update button and the MIT license for our own code.
 
-Weak graphics cards start with the old trees and ground; you can turn the new ones on in the graphics options. All changes, fixes and known issues are in the [0.2.4](docs/release-notes/0.2.4.md) and [0.2.3 notes](docs/release-notes/0.2.3.md).
+Weak graphics cards start with the old trees and ground; you can turn the new ones on in the graphics options. All changes, fixes and known issues are in the [0.2.5](docs/release-notes/0.2.5.md), [0.2.4](docs/release-notes/0.2.4.md) and [0.2.3 notes](docs/release-notes/0.2.3.md).
 
 ## What is new against the original
 
@@ -81,18 +81,18 @@ Weak graphics cards start with the old trees and ground; you can turn the new on
 - A Mods button on the main menu, community campaigns in an optional download, and an experimental import tool for your own MechCommander 1 or MechWarrior 4: Mercenaries campaigns and for BattleTech (2018) or MechWarrior 5 mechs (Windows).
 - Linux and Apple Silicon Mac packages (experimental).
 
-More in the [0.2.4](docs/release-notes/0.2.4.md), [0.2.3](docs/release-notes/0.2.3.md), [0.2.2](docs/release-notes/0.2.2.md) and [0.2.0 release notes](docs/release-notes/0.2.0.md) and the [engine details](#details) below.
+More in the [0.2.5](docs/release-notes/0.2.5.md), [0.2.4](docs/release-notes/0.2.4.md), [0.2.3](docs/release-notes/0.2.3.md), [0.2.2](docs/release-notes/0.2.2.md) and [0.2.0 release notes](docs/release-notes/0.2.0.md) and the [engine details](#details) below.
 
 ## Install
 
 **Windows**
 
 1. Download `mc2-base-pt1.zip` and `mc2-base-pt2.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest). For the community campaigns, also download `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip`.
-2. Download `mc2-update-0.2.4.zip` from the same page.
+2. Download `mc2-update-0.2.5.zip` from the same page.
 3. Extract the zips into one new, empty folder, in that order, with the update last. Do not use Program Files.
 4. Run `mc2.exe`. The first start compiles shaders, so it takes longer than later starts.
 
-Already on 0.2.2 or 0.2.3? Choose **UPDATE** in the main menu. On 0.2.0 or 0.2.1, extract only `mc2-update-0.2.4.zip` into your install folder. Check every download against `SHA256SUMS.txt`.
+Already on 0.2.2, 0.2.3 or 0.2.4? Choose **UPDATE** in the main menu. On 0.2.0 or 0.2.1, extract only `mc2-update-0.2.5.zip` into your install folder. Check every download against `SHA256SUMS.txt`.
 
 **Linux and macOS (experimental):** also download `mc2-linux-x86_64.tar.gz` or `mc2-macos-arm64.zip` from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest), not from an older page; its install guide says which other zips you need. macOS needs Apple Silicon and macOS 26 or newer. Linux needs Ubuntu 24.04 or newer; it has been tried on a Steam Deck and in a virtual machine.
 
