@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
 #include "../../GuiRuntime/PlayerSettings.h"
+#include "../../GuiRuntime/ModsModel.h"
 #include "../../mclib/campaign_mod_catalogue.h"
 #include <filesystem>
 #include <fstream>
@@ -399,6 +400,9 @@ TEST_CASE("campaign menu/a layer switch applies the mounted layers' mod.json set
     CHECK(refused.size() == 5);
     CHECK(!modMaySet("MC2_COMMAND_REPLAY_RECORD"));
     CHECK(!modMaySet("MC2_VK_PRESENT_DUMP_PPM"));
+    for (const auto& row : modsmodel::listPacks(root, ""))   // the MODS window names each refused key of a mod
+        if (row.id == "wild") CHECK(row.note.find("MC2_VK_PRESENT_DUMP_PPM") != std::string::npos);
+        else if (row.id == "addon") CHECK(row.note.find("MC2_N") == std::string::npos);   // a non-string value is no request
     CHECK(layerEnv(root, "", "").empty());          // stock
     fs::remove_all(root.parent_path());
 }

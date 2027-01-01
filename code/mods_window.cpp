@@ -322,6 +322,7 @@ void drawWindow() {
         ImGui::Indent();
         if (row.status.empty()) ImGui::TextUnformatted("Ready");
         else ImGui::TextWrapped("Problem: %s", row.status.c_str());
+        if (!row.note.empty()) ImGui::TextWrapped("%s", row.note.c_str());
 #ifdef _WIN32
         importpage::drawRowSwitch(row);
 #endif

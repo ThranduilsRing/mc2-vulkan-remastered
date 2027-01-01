@@ -16,6 +16,7 @@ constexpr const char* kTextureGroup = "texture-quality";
 
 struct PackRow {
     std::string id, name, kind, group, status;   // status is empty for a usable pack, else the player-facing problem text
+    std::string note;                            // settings of the pack's "env" block that mods may not set (the pack still works)
     bool enabled = false;
     bool texture() const { return group == kTextureGroup; }
     // Only a pack with no validation problem and an id that stays one ModDeps entry may be picked (a comma would split into two dependencies).
@@ -57,6 +58,10 @@ inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std
         row.group = text("radioGroup");
         row.enabled = contains(deps, id);
         row.status = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
+        if (object.contains("env") && object["env"].is_object())
+            for (const auto& [key, value] : object["env"].items())
+                if (key.starts_with("MC2_") && value.is_string() && !modMaySet(key))
+                    row.note += (row.note.empty() ? "Ignored setting (mods may not set it): " : ", ") + key;
         rows.push_back(std::move(row));
     }
     return rows;

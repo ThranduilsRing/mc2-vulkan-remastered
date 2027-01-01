@@ -109,10 +109,7 @@ void setEnv(std::string_view key, std::string_view value) {
 void applyLayerEnv() {
     std::vector<std::string> refused;
     const auto settings = layerEnv("mods", activeModId(), activeModDeps(), &refused);
-    for (const auto& key : refused) {
-        std::printf("[mod] setting %s ignored: a mod may not set it\n", key.c_str());
-        error += (error.empty() ? "" : " ") + std::string("A mod asked for ") + key + ", which mods may not set; ignored.";
-    }
+    for (const auto& key : refused) std::printf("[mod] setting %s ignored: a mod may not set it (the MODS window names it)\n", key.c_str());
     for (const auto& [key, value] : settings) {
         if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
             if (const auto& [name, saved] = *inherited; saved) continue;
