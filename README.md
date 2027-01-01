@@ -11,7 +11,7 @@
 
 **MechCommander 2, rebuilt on a new Vulkan engine. Same missions, same rules, free to play.**
 
-[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.4.md) · [Known issues](docs/release-notes/0.2.4.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions) · [Discord](https://discord.gg/wgVhNPrkc)
+[Download](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest) · [Install guide](docs/STARTER-GUIDE.md) · [What's new](docs/release-notes/0.2.5.md) · [Known issues](docs/release-notes/0.2.5.md#known-issues) · [Modding](#modding) · [Build it yourself](#build-it-yourself) · [Discussions](https://github.com/ThranduilsRing/mc2-vulkan-remastered/discussions) · [Discord](https://discord.gg/wgVhNPrkc)
 
 </div>
 
