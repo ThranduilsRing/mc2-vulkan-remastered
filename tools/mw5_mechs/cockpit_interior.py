@@ -151,7 +151,9 @@ def slot_materials(native):
                 textures[role] = files[leaf]
         scalars = {s["ParameterInfo"]["Name"]: s["ParameterValue"] for s in m.get("scalars", [])}
         parent = (m.get("parent") or "").lower()
+        plastic = next((v["ParameterValue"] for v in m.get("vectors") or [] if v["ParameterInfo"]["Name"] == "Plastic_Color"), None)
         out.append({"name": asset.rsplit(".", 1)[-1], "textures": textures, "scalars": scalars,
+                    "plastic": [plastic[c] for c in "RGB"] if plastic else [0.1, 0.1, 0.1],
                     "alpha": "MASK" if any(k in parent for k in MASKED_PARENTS) else "OPAQUE",
                     "base_material": bool(m.get("baseMaterial"))})
     return out
@@ -318,8 +320,10 @@ def write_reader_glb(native, cfg, out_glb, slots=None):
 
     for i, s in enumerate(slots):
         cut = s["alpha"] == "MASK"
-        pbr = {"baseColorFactor": [1, 1, 1, 1] if "alb" in s["textures"] else [0.1, 0.1, 0.1, 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}
-        if "alb" in s["textures"]:
+        # Rubber_Dash_CLR (the Atlas hoods) is an all-black picture: the material's own colour parameter carries the paint
+        painted = "alb" in s["textures"] and any(hi for _, hi in Image.open(native / s["textures"]["alb"]).convert("RGB").getextrema())
+        pbr = {"baseColorFactor": [1, 1, 1, 1] if painted else [*s.get("plastic", [0.1, 0.1, 0.1]), 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}
+        if painted:
             pbr["baseColorTexture"] = texture(s["textures"]["alb"], cut, MAX_PX["alb"])
         mat = {"name": s["name"], "pbrMetallicRoughness": pbr, "alphaMode": "BLEND" if cut else "OPAQUE"}
         if "ems" in s["textures"]:
@@ -333,6 +337,14 @@ def write_reader_glb(native, cfg, out_glb, slots=None):
         a, c = sec["firstIndex"], sec["indexCount"]
         prims.append({"attributes": attrs, "indices": g.accessor(outward(indices[a:a + c]), 5125, "SCALAR", 34963),
                       "material": sec["material"]})
+    for quad in cfg.get("seal_eye_m", []):   # a dark strip behind a crack between two parts of the game's own mesh, seen from both sides
+        p = np.asarray(quad, np.float32)
+        seal = {"POSITION": g.accessor(p, 5126, "VEC3", 34962, True), "TEXCOORD_0": g.accessor(np.zeros((4, 2), np.float32), 5126, "VEC2", 34962),
+                "NORMAL": g.accessor(np.tile(np.array([0, 0, -1], np.float32), (4, 1)), 5126, "VEC3", 34962)}
+        prims.append({"attributes": seal, "indices": g.accessor(np.array([0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2], np.uint32), 5125, "SCALAR", 34963),
+                      "material": len(materials)})
+    if cfg.get("seal_eye_m"):
+        materials.append({"name": "seal", "pbrMetallicRoughness": {"baseColorFactor": [0.04, 0.04, 0.035, 1], "metallicFactor": 0.0}, "alphaMode": "OPAQUE"})
     manifest = {"attach_bone": BONE, "scale": cfg["scale"], "offset_cm": cfg["offset_cm"], "camera_cm": cfg["camera_cm"],
                 "yaw_deg": cfg.get("yaw_deg", 0.0), "eye_in_bone_m": eye_in_bone(cfg).tolist(), "frame": "eye, +Z forward, +Y up, +X left",
                 "slots": manifest_slots, "glass": False, "local_only": True}

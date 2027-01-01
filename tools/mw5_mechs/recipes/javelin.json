@@ -156,7 +156,9 @@
     "glass": "/Game/Objects/Mechs/Javelin/Model/Cockpit/Javelin_CockpitGlass_STM.Javelin_CockpitGlass_STM",
     "scale": 0.35,
     "offset_cm": [1.2329, 30, 11],
-    "camera_cm": [0, 0, 1]
+    "camera_cm": [0, 0, 1],
+    "seal_eye_m": [[[0.2854, 0.1034, 0.34], [0.2818, 0.1034, 0.34], [0.2647, 0.0213, 0.34], [0.2611, 0.0213, 0.34]],
+                   [[-0.2854, 0.1034, 0.34], [-0.2818, 0.1034, 0.34], [-0.2647, 0.0213, 0.34], [-0.2611, 0.0213, 0.34]]]
   },
   "cockpit": {
     "bone": "j_COCKPIT",
