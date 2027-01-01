@@ -234,6 +234,18 @@ void BuildColormapAtlas() {
             atlasSizeCapture = img.width;
             atlasBuilt = true;
             keepColormapAtlas(std::span<const uint8_t>(img.pixels.data(), mip0Bytes), img.width, img.height, img.vkFormat);
+            if (mc2terrain::TerrainFieldStore* store = gos_TerrainFieldStore()) {
+                // The card's copy is made from these bytes; a late reader reads the same file again (whole level of the same size and format, or nothing).
+                store->setColormapAtlasReload([path = std::string(tcm->ktx2ColormapPath), width = img.width, height = img.height, format = img.vkFormat, mip0Bytes]()
+                        -> std::shared_ptr<const std::vector<uint8_t>> {
+                    RenderCore::KtxImage again;
+                    if (!RenderCore::ktxLoadRgba8(path.c_str(), again) || !again.isCompressed || again.vkFormat != format ||
+                        again.width != width || again.height != height) return nullptr;
+                    const size_t level0 = (again.mipCount > 1 && again.mipByteOffsets.size() > 1) ? static_cast<size_t>(again.mipByteOffsets[1]) : again.pixels.size();
+                    if (level0 != mip0Bytes || again.pixels.size() < level0) return nullptr;
+                    return std::make_shared<const std::vector<uint8_t>>(again.pixels.begin(), again.pixels.begin() + static_cast<std::ptrdiff_t>(level0));
+                });
+            }
 
             mc2::fmt::print_out("[COLORMAP] retained {:d}x{:d} BC7 format={:d} bytes={:d}\n", img.width, img.height, img.vkFormat, mip0Bytes);
 

@@ -184,9 +184,9 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
     // island so it can copy-once import the colormap and sample the REAL base color.
     {
         const mc2terrain::ColormapAtlas& cm = fields->colormapAtlas();
-        const bool have = !cm.bytes.empty();
-        out->colormapBytes     = have ? cm.bytes.data() : nullptr;
-        out->colormapByteCount = have ? cm.bytes.size() : 0;
+        const bool have = cm.version != 0;   // a dropped atlas keeps its size and version: it is on the card, not missing or new
+        out->colormapBytes     = cm.bytes.empty() ? nullptr : cm.bytes.data();
+        out->colormapByteCount = cm.bytes.size();
         out->colormapWidth     = have ? cm.width : 0;
         out->colormapHeight    = have ? cm.height : 0;
         out->colormapVkFormat  = have ? cm.vkFormat : 0;

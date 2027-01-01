@@ -261,7 +261,27 @@ bool TerrainFieldStore::setColormapAtlas(std::span<const uint8_t> bytes, int wid
     colormapAtlas_.height = height;
     colormapAtlas_.vkFormat = vkFormat;
     colormapAtlas_.version = nextVersion();
+    colormapAtlas_.byteCount = bytes.size();
+    colormapAtlas_.reload = nullptr;
     return true;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> ColormapAtlas::get() const {
+    if (!bytes.empty()) return std::shared_ptr<const std::vector<uint8_t>>(std::shared_ptr<void>(), &bytes);   // a view of the held bytes, no copy
+    if (!reload) return nullptr;
+    auto again = reload();   // the same file again: a whole level or nothing
+    if (!again || again->size() != byteCount) return nullptr;
+    return again;
+}
+
+void TerrainFieldStore::setColormapAtlasReload(ColormapReload reload) { colormapAtlas_.reload = std::move(reload); }
+
+void TerrainFieldStore::dropColormapAtlasBytes() {
+    if (!colormapAtlas_.reload || colormapAtlas_.bytes.empty()) return;
+    const size_t freed = colormapAtlas_.bytes.size();
+    std::vector<uint8_t>().swap(colormapAtlas_.bytes);
+    MC2_LOG(Core, Info, "[TERRAIN_FIELDS v1] colormap atlas bytes dropped: {:d} MB freed, version {:d}",
+            mc2::fmt::as_size(freed >> 20), mc2::fmt::as_size(static_cast<size_t>(colormapAtlas_.version)));
 }
 
 static bool allHeightsOne(std::span<const uint8_t> rgba) {

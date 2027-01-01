@@ -323,12 +323,28 @@ mc2terrain::EarlyCookSlot& early_colormap_slot() {
 }
 
 void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if (!feed.colormapBytes || feed.colormapVersion == 0) return;                          // atlas not built yet -> stay olive
+    if (feed.colormapVersion == 0) return;                                                 // atlas not built yet -> stay olive
     const std::array<float, 9> params = colormap_cook_params(feed);
     if (feed.colormapVersion == s->colormapVersionImported && s->colormapReady &&
         feed.shoreFieldVersion == s->colormapShoreVersionImported && params == s->colormapCookParams) return;
     s->colormapReady = false; // a failed mission replacement must never reuse the previous mission's color
     s->colormapBreakup = false;
+
+    // A dropped atlas (the card had it, the bytes went) is read from its file again for this import: the whole level or nothing.
+    std::shared_ptr<const std::vector<uint8_t>> reloaded;
+    const uint8_t* atlasBytes = feed.colormapBytes;
+    size_t atlasByteCount = feed.colormapByteCount;
+    if (!atlasBytes) {
+        auto* store = gos_TerrainFieldStore();
+        if (store && store->colormapAtlas().version == feed.colormapVersion) reloaded = store->colormapAtlas().get();
+        if (!reloaded) {
+            vlog("COLORMAP-BASE: the dropped colormap atlas could not be read again; staying on the fallback colour.");
+            return;
+        }
+        atlasBytes = reloaded->data();
+        atlasByteCount = reloaded->size();
+    }
+    const std::span<const uint8_t> atlasSpan(atlasBytes, atlasByteCount);
 
     // Consume exactly the atlas selected by the existing stock/mod import path. The cache is optional;
     // missing/stale cooks regenerate from these same bytes, including BC7's original sampling space.
@@ -343,7 +359,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         uint64_t key = 0;
         {
             MC2_LOAD_SCOPE("cook.terrain.macroKey");
-            key = mc2terrain::packedSurfaceSourceHash(input, atlas.bytes, atlas.vkFormat);
+            key = mc2terrain::packedSurfaceSourceHash(input, atlasSpan, atlas.vkFormat);
         }
         // A cook started while the mission loaded is taken only when its key is this one; any other result is dropped, the cook runs below.
         std::optional<mc2terrain::EarlyCookResult> early;
@@ -363,10 +379,10 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         if (early && early->cooked) { cooked = std::move(early->cooked); cookOrigin = early->origin; }
         std::vector<uint8_t> decoded;
         if (!packed && !cooked) {
-            input.rgba = atlas.bytes;
+            input.rgba = atlasSpan;
             if (atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm || atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb) {
                 MC2_LOAD_SCOPE("decode.terrain.macroAtlas");
-                decoded = mc2tex::decodeBc7(atlas.bytes, input.colorWidth, input.colorHeight);
+                decoded = mc2tex::decodeBc7(atlasSpan, input.colorWidth, input.colorHeight);
                 input.rgba = decoded;
             }
             graphics::loading_work([&] {
@@ -424,6 +440,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                              static_cast<unsigned>(atlas.vkFormat), atlas.width, atlas.height, n ? sum[0] / n : 0.0, n ? sum[1] / n : 0.0, n ? sum[2] / n : 0.0,
                              input.srgb ? "R8G8B8A8_SRGB" : "R8G8B8A8_UNORM");
                     }
+                    fields->dropColormapAtlasBytes();   // the card has it and the shore mask of this mission is worked in; a late import reads the file again
                     return;
                 }
             }
@@ -444,8 +461,8 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             return;
         }
     }
-    if (upload_colormap_image(s, fmt, static_cast<uint32_t>(feed.colormapWidth), static_cast<uint32_t>(feed.colormapHeight), feed.colormapBytes,
-                              static_cast<VkDeviceSize>(feed.colormapByteCount))) {
+    if (upload_colormap_image(s, fmt, static_cast<uint32_t>(feed.colormapWidth), static_cast<uint32_t>(feed.colormapHeight), atlasBytes,
+                              static_cast<VkDeviceSize>(atlasByteCount))) {
         s->colormapVersionImported = feed.colormapVersion;
         s->colormapShoreVersionImported = feed.shoreFieldVersion;
         s->colormapCookParams = params;

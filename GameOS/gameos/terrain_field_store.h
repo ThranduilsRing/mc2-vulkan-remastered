@@ -34,6 +34,10 @@ struct ColormapAtlas {
     int height = 0;
     uint32_t vkFormat = 0;
     uint64_t version = 0;
+    size_t byteCount = 0;   // what the level was, kept after the bytes are dropped
+    std::function<std::shared_ptr<const std::vector<uint8_t>>()> reload;   // reads the same file again; empty = the bytes are never dropped
+    // The whole level: the held bytes, else read again (and then only held by the caller). Null when a reread does not match what was uploaded.
+    std::shared_ptr<const std::vector<uint8_t>> get() const;
 };
 
 // Validated RGBA8 slot upload, including the synthesized normal for an absent cliff slot.
@@ -149,6 +153,10 @@ public:
     // that is not one level of that format at that size.
     bool setColormapAtlas(std::span<const uint8_t> bytes, int width, int height, uint32_t vkFormat);
     const ColormapAtlas& colormapAtlas() const { return colormapAtlas_; }
+    // The card has the atlas: let go of the CPU bytes (size, format and version stay). Ignored without a reload (an RGBA8 atlas has no file).
+    using ColormapReload = std::function<std::shared_ptr<const std::vector<uint8_t>>()>;
+    void setColormapAtlasReload(ColormapReload reload);   // after the matching setColormapAtlas: the file that made the bytes, read again
+    void dropColormapAtlasBytes();
 
     // Every layer must be BC7 UNORM, square, the same size and mip-complete; otherwise the previous array is cleared.
     bool setMaterialNormals(std::span<const RenderCore::KtxImage> layers);

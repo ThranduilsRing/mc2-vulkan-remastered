@@ -264,6 +264,29 @@ TEST_CASE("terrain field store: the colormap atlas keeps RGBA8 or BC7 level 0 an
     CHECK(store.colormapAtlas().width == 5);
 }
 
+TEST_CASE("terrain field store: a dropped colormap atlas keeps size and version, reloads whole, refuses another size, and never drops without a file") {
+    mc2terrain::TerrainFieldStore store;
+    const std::vector<uint8_t> bc7(2 * 1 * 16, 9);
+    REQUIRE(store.setColormapAtlas(bc7, 5, 4, mc2terrain::ColormapAtlas::kBc7Unorm));
+    store.dropColormapAtlasBytes();   // no file: kept
+    CHECK(store.colormapAtlas().bytes == bc7);
+    const uint64_t v = store.colormapAtlas().version;
+    size_t reads = 0;
+    std::vector<uint8_t> file = bc7;
+    store.setColormapAtlasReload([&]() { ++reads; return std::make_shared<const std::vector<uint8_t>>(file); });
+    store.dropColormapAtlasBytes();
+    const auto& a = store.colormapAtlas();
+    CHECK(a.bytes.empty());
+    CHECK((a.width == 5 && a.height == 4 && a.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm && a.version == v));
+    CHECK(*a.get() == bc7);
+    CHECK(reads == 1);
+    file.push_back(1);   // a file of another size
+    CHECK(a.get() == nullptr);
+    store.setColormapAtlas(bc7, 5, 4, mc2terrain::ColormapAtlas::kBc7Unorm);   // a new atlas forgets the file
+    store.dropColormapAtlasBytes();
+    CHECK_FALSE(store.colormapAtlas().bytes.empty());
+}
+
 TEST_CASE("terrain fields: source sidecars own their bytes and survive caller reuse") {
     mc2terrain::TerrainFieldStore store;
     std::vector<uint8_t> rgba(16, 37);
