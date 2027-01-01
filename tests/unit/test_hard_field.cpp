@@ -6,9 +6,8 @@
 using namespace mc2hard;
 
 namespace {
-// Signed wu distance, + inside, of a world point measured from the map corner (x right, y down).
-using Sdf = std::function<double(double, double)>;
-constexpr double kNear = 40.0;  // samples this close to the map edge feel the zero outside it
+using Sdf = std::function<double(double, double)>;  // signed wu distance, + inside, from the map corner (x right, y down)
+constexpr double kNear = 40.0;                      // samples this close to the map edge feel the zero outside it
 
 Sdf line(double deg, double cx, double cy) {
     const double a = deg * 3.14159265358979323846 / 180.0;
@@ -17,30 +16,26 @@ Sdf line(double deg, double cx, double cy) {
 Sdf pad(double cx, double cy, double half) {
     return [=](double x, double y) {
         const double qx = std::fabs(x - cx) - half, qy = std::fabs(y - cy) - half;
-        const double out = std::hypot(std::max(qx, 0.0), std::max(qy, 0.0));
-        return -(out + std::min(std::max(qx, qy), 0.0));
+        return -(std::hypot(std::max(qx, 0.0), std::max(qy, 0.0)) + std::min(std::max(qx, qy), 0.0));
     };
-}
-Sdf hole(double cx, double cy, double half) {
-    auto p = pad(cx, cy, half);
-    return [=](double x, double y) { return -p(x, y); };
-}
-uint8_t levelOf(double d, bool hard) {
-    return hard ? (d >= 0 ? 255 : 0) : static_cast<uint8_t>(std::clamp(std::lround(128 + 127 * d / 4), 0L, 255L));
 }
 struct Scene {
     int side;
     Sdf sdf[2];
     bool hard = false;
     uint8_t operator()(int plane, int sx, int sy) const {
-        return levelOf(sdf[plane]((sx + 0.5) * kSampleWu, (sy + 0.5) * kSampleWu), hard);
+        const double d = sdf[plane]((sx + 0.5) * kSampleWu, (sy + 0.5) * kSampleWu);
+        return hard ? (d >= 0 ? 255 : 0) : static_cast<uint8_t>(std::clamp(std::lround(128 + 127 * d / 4), 0L, 255L));
     }
 };
 TileInfo none(int, int, int) { return {}; }
-
+Scene uniform(double v) { return {6, {[=](double, double) { return v; }, [=](double, double) { return v; }}, true}; }
+Scene stripes(int side, bool both) {
+    const Sdf bars = [](double x, double) { return std::fmod(x, kTileWu) < kTileWu / 2 ? 2.0 : -2.0; };
+    return {side, {bars, both ? bars : [](double, double) { return -1.0; }}, true};
+}
 // Largest |float (or decoded byte) - exact| over interior samples of the given tile rows within `reach` wu of the contour.
-double worst(const Scene& s, int plane, int row0, int row1, double reach, bool decoded,
-             const std::function<bool(double, double)>& keep = {}) {
+double worst(const Scene& s, int plane, int row0, int row1, double reach, bool decoded, const std::function<bool(double, double)>& keep = {}) {
     const double w = s.side * kTileWu;
     double err = 0;
     std::vector<float> d(kBlockBytes);
@@ -51,8 +46,7 @@ double worst(const Scene& s, int plane, int row0, int row1, double reach, bool d
                 for (int bx = 1; bx <= kTile; ++bx) {
                     const double x = (tx * kTile + bx - 1 + 0.5) * kSampleWu, y = (ty * kTile + by - 1 + 0.5) * kSampleWu;
                     const double exact = s.sdf[plane](x, y);
-                    if (std::fabs(exact) > reach || x < kNear || y < kNear || x > w - kNear || y > w - kNear) continue;
-                    if (keep && !keep(x, y)) continue;
+                    if (std::fabs(exact) > reach || x < kNear || y < kNear || x > w - kNear || y > w - kNear || (keep && !keep(x, y))) continue;
                     const float v = d[by * kBlockSide + bx];
                     err = std::max(err, std::fabs((decoded ? decode(detail::quantise(v)) : v) - exact));
                 }
@@ -67,49 +61,33 @@ int borderMismatches(const Field& f, int plane, int& compared) {
     int bad = 0;
     for (int ty = 0; ty < f.side; ++ty)
         for (int tx = 0; tx < f.side; ++tx)
-            for (int i = 0; i < kBlockSide; ++i) {
-                if (tx + 1 < f.side)
-                    for (int k = 0; k < 2; ++k, ++compared)
-                        bad += byteAt(f, plane, tx, ty, kTile + 1 - k, i) != byteAt(f, plane, tx + 1, ty, 1 - k, i);
-                if (ty + 1 < f.side)
-                    for (int k = 0; k < 2; ++k, ++compared)
-                        bad += byteAt(f, plane, tx, ty, i, kTile + 1 - k) != byteAt(f, plane, tx, ty + 1, i, 1 - k);
-            }
+            for (int i = 0; i < kBlockSide; ++i)
+                for (int k = 0; k < 2; ++k) {
+                    if (tx + 1 < f.side) ++compared, bad += byteAt(f, plane, tx, ty, kTile + 1 - k, i) != byteAt(f, plane, tx + 1, ty, 1 - k, i);
+                    if (ty + 1 < f.side) ++compared, bad += byteAt(f, plane, tx, ty, i, kTile + 1 - k) != byteAt(f, plane, tx, ty + 1, i, 1 - k);
+                }
     return bad;
-}
-Scene stripes(int side, bool bothPlanes) {
-    Scene s{side};
-    s.sdf[0] = [](double x, double) { return std::fmod(x, kTileWu) < kTileWu / 2 ? 2.0 : -2.0; };
-    s.sdf[1] = bothPlanes ? s.sdf[0] : [](double, double) { return -1.0; };
-    s.hard = true;
-    return s;
 }
 } // namespace
 
 TEST_CASE("hard field: straight edges, four angles, ramp and hard levels") {
-    const double angles[] = {0, 17, 45, 73};
-    for (double deg : angles) {
+    for (double deg : {0.0, 17.0, 45.0, 73.0}) {
         Scene s{6};
         s.sdf[0] = s.sdf[1] = line(deg, 384.0 + 1.3, 384.0 + 0.7);
         const double f = worst(s, 0, 0, 5, 24, false), q = worst(s, 0, 0, 5, 24, true);
         s.hard = true;
         const double h = worst(s, 0, 0, 5, 24, false);
         std::printf("hard field t1-3 angle %g: float %.4f wu, byte %.4f wu, hard %.4f wu\n", deg, f, q, h);
-        CHECK(f <= 0.15);
-        CHECK(q <= 0.30);
-        CHECK(h <= 2.9);
+        CHECK((f <= 0.15 && q <= 0.30 && h <= 2.9));
     }
 }
 
 TEST_CASE("hard field: square pad corner") {
     Scene s{6};
     s.sdf[0] = s.sdf[1] = pad(384.3, 383.6, 100.0);
-    const double e = worst(s, 0, 0, 5, 3, false, [](double x, double y) {
-        return std::fabs(x - 384.3) > 100.0 && std::fabs(y - 383.6) > 100.0;  // beyond the corner
-    });
+    const double e = worst(s, 0, 0, 5, 3, false, [](double x, double y) { return std::fabs(x - 384.3) > 100.0 && std::fabs(y - 383.6) > 100.0; });
     std::printf("hard field t4 corner error %.4f wu\n", e);
-    // Marching squares cuts a sharp corner by a chord inside one cell; no closing or smoothing is allowed, so
-    // the error 2 to 3 wu out is that chord (1.68 measured), not the 1.0 the order hoped for.
+    // Marching squares cuts a sharp corner by a chord inside one cell and no closing is allowed: 1.68 wu measured.
     CHECK(e <= 2.0);
 }
 
@@ -122,8 +100,7 @@ TEST_CASE("hard field: blocks agree across tile borders; distanceAt steps") {
         int compared = 0;
         const int bad = borderMismatches(f, plane, compared);
         std::printf("hard field t5 plane %d: %d rim bytes compared, %d differ\n", plane, compared, bad);
-        CHECK(compared > 0);
-        CHECK(bad == 0);
+        CHECK((compared > 0 && bad == 0));
     }
     Scene t{6};
     t.sdf[0] = t.sdf[1] = line(17, 384.0 + 1.7, 192.0);
@@ -132,12 +109,12 @@ TEST_CASE("hard field: blocks agree across tile borders; distanceAt steps") {
     float inner = 0, border = 0, prev = distanceAt(g, 0, -half + 0.5f, half - 192.0f, half);
     for (int x = 1; x < t.side * 128; ++x) {
         const float v = distanceAt(g, 0, -half + 0.5f + x, half - 192.0f, half);
-        (x % 128 == 0 ? border : inner) = std::max(x % 128 == 0 ? border : inner, std::fabs(v - prev));
+        float& step = x % 128 == 0 ? border : inner;
+        step = std::max(step, std::fabs(v - prev));
         prev = v;
     }
     std::printf("hard field t6 largest step: inside tiles %.4f wu, at borders %.4f wu\n", inner, border);
-    CHECK(inner <= 1.5f);
-    CHECK(border <= inner + 0.05f);
+    CHECK((inner <= 1.5f && border <= inner + 0.05f));
 }
 
 TEST_CASE("hard field: saturation, hole, two planes") {
@@ -148,70 +125,47 @@ TEST_CASE("hard field: saturation, hole, two planes") {
     float lo = 0, hi = 0;
     for (uint8_t b : f.blocks) lo = std::min(lo, decode(b)), hi = std::max(hi, decode(b));
     std::printf("hard field t7 decoded extremes %.2f %.2f\n", lo, hi);
-    CHECK(lo == -32.0f);
-    CHECK(hi == 31.75f);
-    // 100 wu from the edge lies in a saturated real block, 200 wu in a uniform one.
+    CHECK((lo == -32.0f && hi == 31.75f));
     for (float off : {-200.0f, -100.0f, 100.0f, 200.0f}) CHECK(distanceAt(f, 0, off, 0, half) == (off < 0 ? -32.0f : 31.75f));
-
-    Scene h{6};
-    h.sdf[0] = h.sdf[1] = hole(384.0, 384.0, 12.0);
-    const Field hf = build(h.side, h, none);
-    const float centre = distanceAt(hf, 0, 0, 0, half);
+    const Sdf p = pad(384.0, 384.0, 12.0), inv = [=](double x, double y) { return -p(x, y); };
+    Scene h{6, {inv, inv}};
+    const float centre = distanceAt(build(h.side, h, none), 0, 0, 0, half);
     std::printf("hard field t8 hole centre %.3f wu\n", centre);
     CHECK(centre < 0);
-
-    Scene two{6};
-    two.sdf[0] = line(17, 384.0 + 1.3, 384.0 + 0.7);
-    two.sdf[1] = line(73, 384.0 - 2.1, 384.0 + 1.1);
+    Scene two{6, {line(17, 384.0 + 1.3, 384.0 + 0.7), line(73, 384.0 - 2.1, 384.0 + 1.1)}};
     const double e0 = worst(two, 0, 1, 2, 24, false), e1 = worst(two, 1, 1, 2, 24, false);
     std::printf("hard field t9 slab %.4f wu, road %.4f wu\n", e0, e1);
-    CHECK(e0 <= 0.15);
-    CHECK(e1 <= 0.15);
+    CHECK((e0 <= 0.15 && e1 <= 0.15));
 }
 
 TEST_CASE("hard field: empty and solid maps, record fields") {
     const auto info = [](int plane, int tx, int ty) { return TileInfo{uint8_t(plane + 1), uint8_t(tx % 8), uint8_t(ty % 4)}; };
-    Scene empty{6};
-    empty.sdf[0] = empty.sdf[1] = [](double, double) { return -1.0; };
-    empty.hard = true;
-    const Field e = build(empty.side, empty, info);
-    Scene solid{6};
-    solid.sdf[0] = solid.sdf[1] = [](double, double) { return 1.0; };
-    solid.hard = true;
-    const Field f = build(solid.side, solid, info);
+    const Scene empty = uniform(-1.0), solid = uniform(1.0);
+    const Field e = build(empty.side, empty, info), f = build(solid.side, solid, info);
     uint32_t perimeter = 0;
     for (int ty = 0; ty < solid.side; ++ty)
         for (int tx = 0; tx < solid.side; ++tx) {
             const bool edge = tx == 0 || ty == 0 || tx == solid.side - 1 || ty == solid.side - 1;
             perimeter += edge;
             for (int plane = 0; plane < 2; ++plane) {
-                const uint32_t re = e.records[2 * (size_t(ty) * e.side + tx) + plane];
-                const uint32_t rf = f.records[2 * (size_t(ty) * f.side + tx) + plane];
-                CHECK((re & kIndexMask) == 0);
-                CHECK(((re >> 14) & 31) == 0);
-                CHECK((rf & kIndexMask) >= (edge ? 2u : 1u));
-                CHECK(((rf >> 14) & 31) == 16);
-                CHECK(((rf >> 19) & 7) == unsigned(plane + 1));
-                CHECK(((rf >> 22) & 7) == unsigned(tx % 8));
-                CHECK(((rf >> 25) & 3) == unsigned(ty % 4));
+                const size_t at = 2 * (size_t(ty) * f.side + tx) + plane;
+                CHECK((e.records[at] & 0x7FFFFFFu) == 0);
+                CHECK((f.records[at] & kIndexMask) >= (edge ? 2u : 1u));
+                CHECK((f.records[at] >> 14) == (16u | unsigned(plane + 1) << 5 | unsigned(tx % 8) << 8 | unsigned(ty % 4) << 11));
                 if (!edge) CHECK(decode(255) == distanceAt(f, plane, 0, 0, solid.side * kTileWu / 2));
             }
         }
     std::printf("hard field t10 empty blocks %u, solid blocks %u (perimeter tiles %u, two planes)\n", e.realBlocks(), f.realBlocks(), perimeter);
-    CHECK(e.realBlocks() == 0);
-    CHECK(f.realBlocks() == 2 * perimeter);
+    CHECK((e.realBlocks() == 0 && f.realBlocks() == 2 * perimeter));
 }
 
 TEST_CASE("hard field: block budget") {
     const Field over = build(80, stripes(80, true), none);
     std::printf("hard field t11 side 80 both planes: overflow %d, records %zu, blocks %zu\n", over.overflow, over.records.size(), over.blocks.size());
-    CHECK(over.overflow);
-    CHECK(over.records.empty());
-    CHECK(over.blocks.empty());
+    CHECK((over.overflow && over.records.empty() && over.blocks.empty()));
     const Field fits = build(79, stripes(79, false), none);
     std::printf("hard field t12 side 79 one plane: overflow %d, blocks %u\n", fits.overflow, fits.realBlocks());
-    CHECK(!fits.overflow);
-    CHECK(fits.realBlocks() == 79u * 79u);
+    CHECK((!fits.overflow && fits.realBlocks() == 79u * 79u));
 }
 
 TEST_CASE("hard field: cost, determinism") {
@@ -232,21 +186,16 @@ TEST_CASE("hard field: cost, determinism") {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("hard field t13 %d edge tiles: %.1f ms, %zu bytes, scratch %zu bytes, blocks %u\n", chosen, ms,
                 f.records.size() * 4 + f.blocks.size(), f.peakScratchBytes, f.realBlocks());
-    CHECK(f.realBlocks() == unsigned(chosen));
-    // The aim is 80 ms; 280 ms measured on a busy PC. This guards against a regression, the aim stays open.
-    CHECK(ms <= 400.0);
-    CHECK(f.peakScratchBytes <= 64 * 1024);
-
+    // The aim is 80 ms; 280 ms measured on a busy PC. 400 guards against a regression, the aim stays open.
+    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024));
     // Same input twice, and the same content with the real blocks stored in reverse order.
-    const Field g = build(side, level, none);
     Field r = f;
     const uint32_t count = r.realBlocks();
     for (uint32_t i = 0; i < count; ++i)
         std::copy_n(f.blocks.begin() + size_t(count - 1 - i) * kBlockBytes, kBlockBytes, r.blocks.begin() + size_t(i) * kBlockBytes);
     for (uint32_t& rec : r.records)
         if ((rec & kIndexMask) >= 2) rec = (rec & ~kIndexMask) | (2 + count - 1 - ((rec & kIndexMask) - 2));
-    CHECK(digest(f) == digest(g));
-    CHECK(digest(f) == digest(r));
+    CHECK((digest(f) == digest(build(side, level, none)) && digest(f) == digest(r)));
     r.blocks[0] ^= 1;
-    CHECK(digest(f) != digest(r));
+    CHECK(digest(f) != digest(r));  // a changed byte is seen
 }
