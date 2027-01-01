@@ -98,12 +98,13 @@ TEST_CASE("Career blocks: a state past a bound is invalid and nothing is written
     refused("twin", [](State& s) { s.blocks.push_back({"a", 1, {}}); s.blocks.push_back({"a", 1, {}}); });
     refused("order", [](State& s) { s.blocks.push_back({"b", 1, {}}); s.blocks.push_back({"a", 1, {}}); });
     refused("dupkey", [](State& s) { s.blocks.push_back({"a", 1, {{"k", "1"}, {"k", "2"}}}); });
-    refused("big", [](State& s) {   // past what an older build can keep raw
-        for (int i = 0; i < 5; ++i) {
-            s.blocks.push_back({std::format("b{}", i), 1, {}});
-            for (int j = 0; j < 512; ++j) s.blocks[i].rows.push_back({std::format("key{}", j), std::string(500, 'x')});
-        }
-    });
+    State big = company();   // every bound kept, but past what an older build can keep raw: refused at write
+    for (int i = 0; i < 5; ++i) {
+        big.blocks.push_back({std::format("b{}", i), 1, {}});
+        for (int j = 0; j < 512; ++j) big.blocks[i].rows.push_back({std::format("key{}", j), std::string(500, 'x')});
+    }
+    CHECK(valid(big));
+    CHECK(saved("bigraw", big, Save::io_error).find("[Career]") == std::string::npos);
 }
 
 TEST_CASE("Career blocks: a v4 file that holds fewer blocks than it counts is refused whole") {
