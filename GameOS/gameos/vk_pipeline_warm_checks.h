@@ -105,4 +105,23 @@ template<class MapEntry> inline bool specializationFits(const std::vector<MapEnt
 // An attachment reference names an attachment of the pass, or none (VK_ATTACHMENT_UNUSED).
 inline constexpr bool attachmentFits(uint32_t index, size_t attachments) { return index == ~0u || index < attachments; }
 
+// A dynamic viewport or scissor is set per draw and the driver ignores the value in the create info, so a recipe must not key on it
+// (VK_DYNAMIC_STATE_VIEWPORT = 0, VK_DYNAMIC_STATE_SCISSOR = 1).
+template<class State, class Viewport, class Rect>
+inline void dropDynamicViewportState(const std::vector<State>& dynamics, std::vector<Viewport>& viewports, std::vector<Rect>& scissors) {
+    for (const State d : dynamics) {
+        if (static_cast<int>(d) == 0) viewports.clear();
+        if (static_cast<int>(d) == 1) scissors.clear();
+    }
+}
+// The start filter: a scene pass (colour + normal) whose colour is one of the presets' scene formats but not this run's pair belongs to another preset.
+// It stays in the record file and is not queued; a later change of the preset replays it on demand.
+template<class Format>
+inline bool otherPresetScene(const std::vector<Format>& colour, Format sceneColor, Format sceneNormal, std::initializer_list<Format> sceneColourFormats) {
+    if (colour.size() != 2) return false;
+    bool isSceneColour = false;
+    for (const Format f : sceneColourFormats) isSceneColour = isSceneColour || colour[0] == f;
+    return isSceneColour && !(colour[0] == sceneColor && colour[1] == sceneNormal);
+}
+
 }  // namespace mc2vk::warm

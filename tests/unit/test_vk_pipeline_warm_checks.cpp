@@ -169,3 +169,33 @@ TEST_CASE("warm recipes: empty binding flags are never chained; a recorded defer
     CHECK(warm.find("origCreateSet = nullptr; origDestroySet = nullptr; origCreateLayout = nullptr; origDestroyLayout = nullptr; origCreatePass = nullptr; origDestroyPass = nullptr;") != std::string::npos);
     CHECK(warm.find("[VK_BG_PIPE v1] hook install skipped: missing Vulkan entry point") != std::string::npos);
 }
+
+TEST_CASE("recipe key: a dynamic viewport or scissor value is dropped, a static one stays") {
+    // VK_DYNAMIC_STATE_VIEWPORT = 0, VK_DYNAMIC_STATE_SCISSOR = 1. Two window sizes must give one recipe when both states are dynamic.
+    struct Rect { int w, h; };
+    std::vector<Rect> vpA{{854, 480}}, scA{{854, 480}}, vpB{{1920, 1080}}, scB{{1920, 1080}};
+    const std::vector<int> both{0, 1}, viewportOnly{0}, none;
+    dropDynamicViewportState(both, vpA, scA);
+    dropDynamicViewportState(both, vpB, scB);
+    CHECK(vpA.empty()); CHECK(scA.empty()); CHECK(vpB.empty()); CHECK(scB.empty());
+    std::vector<Rect> vp{{1, 1}}, sc{{2, 2}};
+    dropDynamicViewportState(viewportOnly, vp, sc);
+    CHECK(vp.empty()); CHECK(sc.size() == 1);   // a static scissor still makes the window size part of the key
+    std::vector<Rect> vp2{{1, 1}}, sc2{{2, 2}};
+    dropDynamicViewportState(none, vp2, sc2);
+    CHECK(vp2.size() == 1); CHECK(sc2.size() == 1);
+}
+
+TEST_CASE("start filter: only a scene pass of the other preset's formats is left out of the queue") {
+    constexpr int kRgba16f = 97, kB10g11r11 = 122, kRgba8 = 37, kBgra8 = 44;   // any distinct format values
+    const std::initializer_list<int> sceneColour{kRgba16f, kB10g11r11};
+    // High run: RGBA16F + RGBA8.
+    CHECK_FALSE(otherPresetScene<int>({kRgba16f, kRgba8}, kRgba16f, kRgba8, sceneColour));
+    CHECK(otherPresetScene<int>({kB10g11r11, kRgba8}, kRgba16f, kRgba8, sceneColour));
+    // Low run: the RGBA16F set is the other preset's.
+    CHECK_FALSE(otherPresetScene<int>({kB10g11r11, kRgba8}, kB10g11r11, kRgba8, sceneColour));
+    CHECK(otherPresetScene<int>({kRgba16f, kRgba8}, kB10g11r11, kRgba8, sceneColour));
+    // A pass that is not a scene pass (one attachment, a swapchain format) is always queued.
+    CHECK_FALSE(otherPresetScene<int>({kBgra8}, kB10g11r11, kRgba8, sceneColour));
+    CHECK_FALSE(otherPresetScene<int>({kBgra8, kRgba8}, kB10g11r11, kRgba8, sceneColour));
+}

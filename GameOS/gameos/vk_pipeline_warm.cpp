@@ -32,6 +32,7 @@ double startup_elapsed();
 
 namespace mc2vk::warm {
 namespace {
+VkFormat g_sceneColor = VK_FORMAT_UNDEFINED, g_sceneNormal = VK_FORMAT_UNDEFINED; bool g_sceneFormatsSet = false;   // setSceneFormats()
 // ---- byte archive: one symmetric routine both writes and reads ----
 struct Ar {
     bool writing; std::vector<uint8_t>* buf; size_t pos = 0; bool bad = false;
@@ -205,6 +206,8 @@ void clearTrailingPadding(auto& object, const auto& last) {
 }
 
 void normalizeGraphicsState(Entry& e) {
+    // A dynamic viewport or scissor is set per draw: the driver ignores the create-info value, so the key must too (no window-size-bound recipes).
+    dropDynamicViewportState(e.dynamics, e.viewports, e.scissors);
     clearPaddingBetween(e.vi, e.vi.sType, e.vi.pNext);
     clearPaddingBetween(e.vi, e.vi.vertexAttributeDescriptionCount, e.vi.pVertexAttributeDescriptions);
     clearPaddingBetween(e.ia, e.ia.sType, e.ia.pNext);
@@ -816,7 +819,12 @@ void firstBound(uint64_t key) {
     if (previous == p.userPriority.end() || previous->second == UINT64_MAX) p.changed = true;
 }
 std::vector<IslandStats> islandStats() { Pool& p = pool(); std::lock_guard l(p.m); return p.islands; }
-Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
+Stats stats() {
+    Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st;
+    s.manifest = 0;   // the jobs that are or were queued; a deferred recipe (other preset, on demand) is not work of this start
+    for (const Job& j : p.jobs) s.manifest += j.slot.state != ReplaySlot<VkPipeline>::State::Dormant;
+    return s;
+}
 
 // Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
 static unsigned usableCores() {
@@ -882,6 +890,8 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
     p.cv.notify_all();
 }
 
+void setSceneFormats(VkFormat color, VkFormat normal) { g_sceneColor = color; g_sceneNormal = normal; g_sceneFormatsSet = true; }
+
 void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry, bool awaitScene) {
     Pool& p = pool();
     p.startedAt = startup_elapsed(); p.drainedLogged = false;
@@ -894,7 +904,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
     std::vector<std::unique_ptr<Entry>> loaded;
-    uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0;
+    uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0, otherPresetKept = 0;
     std::map<std::string, uint32_t> reasons;
     std::unordered_set<uint64_t> freshKeys;
     std::unordered_map<uint64_t, uint64_t> userPriority;
@@ -949,9 +959,12 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
                 }
                 continue;
             }
+            const bool otherPreset = !e->compute && g_sceneFormatsSet &&
+                otherPresetScene<VkFormat>(e->formats, g_sceneColor, g_sceneNormal, {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32});
             p.byKey[e->key] = p.jobs.size();
             p.jobs.push_back(Job{std::move(e), {}, stale, -1, {}, true});
-            p.work.push_back(&p.jobs.back());
+            if (otherPreset) { p.jobs.back().slot.defer(); ++otherPresetKept; }
+            else p.work.push_back(&p.jobs.back());
         }
     }
     // Workers leave two cores to the game; with two or fewer cores one below-normal worker still compiles ahead of first use.
@@ -966,7 +979,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     p.st.workers = static_cast<uint32_t>(p.threads.size());
     if (workers) startup_phase("shader_workers_started");
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
-        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, p.st.workers);
+        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u other_preset_kept=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size() - otherPresetKept, fromUser, fromSeed, fromOlderBuild, dropped, otherPresetKept, p.st.workers);
 }
 void stop() {
     Pool& p = pool();

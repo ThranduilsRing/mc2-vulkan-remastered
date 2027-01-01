@@ -86,6 +86,15 @@
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
 #include "vk_island_fail_policy.h"
+// The screen passes draw to the whole target; viewport and scissor are dynamic so their pipelines carry no window size.
+static void setFullTarget(VkCommandBuffer cb, int width, int height)
+{
+    const VkViewport vp{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
+    const VkRect2D sc{{0, 0}, {static_cast<uint32_t>(width), static_cast<uint32_t>(height)}};
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdSetScissor(cb, 0, 1, &sc);
+}
+
 
 // Both screenfx entry points share one VkPostScreenFx, so they share one failure count, and both run in one frame
 // (gos_postprocess.cpp endScene): a Retry waits for the next frame instead of the second entry point spending it at once.
@@ -699,11 +708,12 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             VkPipelineInputAssemblyStateCreateInfo ia{};
             ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
             ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-            VkViewport vp{0.0f, 0.0f, static_cast<float>(s->width), static_cast<float>(s->height), 0.0f, 1.0f};
-            VkRect2D sc{{0, 0}, {static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height)}};
-            VkPipelineViewportStateCreateInfo vps{};
+            VkPipelineViewportStateCreateInfo vps{};   // dynamic: every draw sets the full target (setFullTarget), so no window size is in the pipeline
             vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-            vps.viewportCount = 1; vps.pViewports = &vp; vps.scissorCount = 1; vps.pScissors = &sc;
+            vps.viewportCount = 1; vps.scissorCount = 1;
+            const VkDynamicState dynStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+            VkPipelineDynamicStateCreateInfo dsci{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+            dsci.dynamicStateCount = 2; dsci.pDynamicStates = dynStates;
             VkPipelineRasterizationStateCreateInfo rs{};
             rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
             rs.polygonMode = VK_POLYGON_MODE_FILL;
@@ -739,6 +749,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             gp.pRasterizationState = &rs;
             gp.pMultisampleState = &ms;
             gp.pColorBlendState = &cb;
+            gp.pDynamicState = &dsci;
             gp.layout = layout;
             gp.renderPass = pass ? pass : s->rpass.get();
             gp.subpass = 0;
@@ -956,6 +967,7 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     // hands them over in DEPTH_STENCIL_READ_ONLY (its render pass final layout) and the descriptors name that layout (VUID-vkCmdDraw-None-09600
     // if a barrier assumed the attachment layout). Their visibility comes from the shadow render pass's external dependency.
     auto resolveDraw = [&](VkPipeline pipe) {
+        setFullTarget(cb, s->width, s->height);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shadowPlayout.get(), 0, 1, &frame.shadowSet, 0, nullptr);
         if (useSun) {
@@ -984,6 +996,7 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
         gpuScope.end();
     } else {
         MC2_VK_GPU_SCOPE(softenScope, cb, "VKIsl.Post.ShadowSoften");
+        setFullTarget(cb, s->width, s->height);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->softenPipe.get());
         const VkDescriptorSet softenSets[2] = {frame.shadowSet, s->termSet};
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->softenPlayout.get(), 0, 2, softenSets, 0, nullptr);
@@ -1133,6 +1146,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
     {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.CloudShore");
+        setFullTarget(cb, s->width, s->height);
         if (wantCloud) {
             mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->cloudPipe.get());
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->cloudPlayout.get(), 0, 1, &frame.cloudSet, 0, nullptr);
