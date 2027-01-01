@@ -150,8 +150,8 @@ namespace {
 const char* const kitTable = R"json([
   {"key": "mc1", "title": "MechCommander Gold (both campaigns)", "script": "convert_game.py", "brings": "campaign", "converter": "mc1", "shown": true, "files": ["MISSION.FST"], "needs_gb": 8, "minutes": "20 to 60", "mods": ["mc1_campaign"]},
   {"key": "mw4", "title": "MechWarrior 4: Mercenaries", "script": "convert_game.py", "brings": "campaign", "converter": "mw4", "shown": true, "files": ["RESOURCE/core.mw4"], "needs_gb": 12, "minutes": "20 to 60", "mods": ["mw4_mechs", "mw4_objects", "mw4_vehicles", "mw4_campaign"]},
-  {"key": "bt2018", "title": "BattleTech (2018)", "script": "import_mechs.py", "brings": "mechs", "flag": "--bt", "shown": true, "files": ["BattleTech_Data"], "needs_gb": 10, "minutes": "", "mods": []},
-  {"key": "mw5", "title": "MechWarrior 5: Mercenaries", "script": "import_mechs.py", "brings": "mechs", "flag": "--mw5", "shown": true, "files": ["MW5Mercs/Content/Paks"], "needs_gb": 10, "minutes": "", "mods": []}
+  {"key": "bt2018", "title": "BattleTech (2018)", "script": "import_mechs.py", "brings": "mechs", "flag": "--bt", "shown": true, "files": ["BattleTech_Data"], "needs_gb": 10, "minutes": "", "mods": ["bt2018_mechs"]},
+  {"key": "mw5", "title": "MechWarrior 5: Mercenaries", "script": "import_mechs.py", "brings": "mechs", "flag": "--mw5", "shown": true, "files": ["MW5Mercs/Content/Paks"], "needs_gb": 10, "minutes": "", "mods": ["mw5_mechs"]}
 ])json";
 fs::path tableFile(const char* name, const std::string& text) {
     const auto file = scratch(name).parent_path() / "games.json";
