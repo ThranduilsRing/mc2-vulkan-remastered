@@ -125,10 +125,10 @@
     "Calf_Right": "j_RCalf",
     "Foot0_Right": "j_RFoot",
     "Torso_Pitch": "j_Spine2",
-    "Cockpit": "j_COCKPIT"
+    "COCKPIT": "j_COCKPIT"
   },
   "keep_bones": [
-    "Cockpit",
+    "COCKPIT",
     "Pelvis",
     "Root",
     "Torso_Animation",
