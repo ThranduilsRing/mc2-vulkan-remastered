@@ -1773,6 +1773,8 @@ target_sources(mc2_tests PRIVATE test_brain_dispatch_rows.cpp brain_dispatch_stu
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 
+target_sources(mc2_tests PRIVATE test_hard_field.cpp)
+
 target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
 
 # PERF-54: exercise the production pure predicate and depth recipe overrides offline.
