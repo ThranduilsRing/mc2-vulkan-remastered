@@ -2,6 +2,7 @@
 // UI-free model behind the Mods window's "Import from another game" page: the importer's command line, its progress lines and
 // the ModDeps edit. The importer itself is modkit/tools/import_game.py.
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -36,9 +37,16 @@ inline void loadGames(const std::filesystem::path& file) {
     const auto json = in.is_open() ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json();
     bool good = json.is_array() && !json.empty();
     std::vector<Game> rows;
+    std::vector<std::string> seen;   // the key names the importer's log and work folder: one plain, unique name per game
     if (good) for (const auto& row : json) {
         const auto text = [&](const char* name) { return row.is_object() && row.contains(name) && row[name].is_string(); };
         if (!text("key") || !text("title") || !text("brings") || !row.contains("mods") || !row["mods"].is_array()) { good = false; break; }
+        const auto key = row["key"].get<std::string>();
+        auto lower = key;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (key.empty() || !std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; }) ||
+            std::find(seen.begin(), seen.end(), lower) != seen.end()) { good = false; break; }
+        seen.push_back(lower);
         std::string mods;
         for (const auto& id : row["mods"]) {
             if (!id.is_string()) { good = false; break; }
@@ -46,7 +54,7 @@ inline void loadGames(const std::filesystem::path& file) {
             mods += id.get<std::string>();
         }
         if (!good) break;
-        rows.push_back({row["key"].get<std::string>(), row["title"].get<std::string>(), mods, row["brings"].get<std::string>(), !row.contains("shown") || row["shown"] != false});
+        rows.push_back({key, row["title"].get<std::string>(), mods, row["brings"].get<std::string>(), !row.contains("shown") || row["shown"] != false});
     }
     if (good) table.rows = std::move(rows);
     else table.fallback = true;

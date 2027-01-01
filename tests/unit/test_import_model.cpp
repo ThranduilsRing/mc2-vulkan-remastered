@@ -176,11 +176,10 @@ TEST_CASE("import: the kit's games table gives the rows the window had built in"
         CHECK(got.key == four[i].key);
         CHECK(got.brings == four[i].brings);
         CHECK(got.shown == four[i].shown);
-        CHECK_FALSE(got.title.empty());
-        for (size_t at = 0, next; at < four[i].mods.size(); at = next + 1) {
-            next = std::min(four[i].mods.find(',', at), four[i].mods.size());
-            CHECK((std::string(",") + got.mods + ",").find("," + four[i].mods.substr(at, next - at) + ",") != std::string::npos);
-        }
+        const char* const titles[] = {"MechCommander Gold (both campaigns)", "MechWarrior 4: Mercenaries", "BattleTech (2018)", "MechWarrior 5: Mercenaries"};
+        const char* const mods[] = {"mc1_campaign", "mw4_mechs,mw4_objects,mw4_vehicles,mw4_campaign", "bt2018_mechs", "mw5_mechs"};
+        CHECK(got.title == titles[i]);
+        CHECK(got.mods == mods[i]);
     }
     using V = std::vector<std::string>;
     for (const auto& g : four) {
@@ -193,6 +192,7 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives th
     const std::string fifth = R"({"key": "x1", "title": "Another Game", "brings": "campaign", "mods": ["x1_a", "x1_b"]})";
     loadGames(tableFile("five", "[" + fifth + "," + std::string(kitTable).substr(1)));
     CHECK_FALSE(fallbackUsed());
+    CHECK(games().size() == fallbackGames().size() + 1);
     const auto& row = games().front();
     CHECK(row.title == "Another Game");
     CHECK(row.mods == "x1_a,x1_b");
@@ -206,6 +206,11 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives th
     CHECK(fallbackRows());
     loadGames(tableFile("nomods", "[" + fifth + R"(,{"key": "x2", "title": "T", "brings": "mechs"}])"));
     CHECK(fallbackRows());
+    for (const char* key : {"", "a/b", "..", "mw4\\u0000x", "MC1"}) {   // a key names a log file and a work folder; "MC1" repeats mc1 on Windows
+        const std::string good(kitTable);
+        loadGames(tableFile("badkey", good.substr(0, good.rfind(']')) + R"(,{"key": ")" + key + R"(", "title": "T", "brings": "mechs", "mods": []}])"));
+        CHECK(fallbackRows());
+    }
     loadGames(tableFile("modstext", R"([{"key": "x2", "title": "T", "brings": "mechs", "mods": "x2_a"}])"));
     CHECK(fallbackRows());
 }
