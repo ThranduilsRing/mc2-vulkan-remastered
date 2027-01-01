@@ -12,7 +12,10 @@
 #include "../mclib/mission_kind.h"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mc2::facts {
@@ -30,6 +33,9 @@ enum class Binding : std::uint16_t {
     Escort = 1 << 5,
     Route = 1 << 6,         // an authored route or a brain with its own places
     ScriptZone = 1 << 7,    // it starts inside a zone a script asks about
+    Dormant = 1 << 8,       // not active or not existing at the start: a reinforcement a script or trigger wakes
+    Capturable = 1 << 9,
+    SpecialBrain = 1 << 10, // a brain other than the default one
 };
 
 struct Unit {
@@ -50,16 +56,38 @@ struct Unit {
 // table is on main every command counts as unknown, which is the honest answer.
 struct ScriptUse { std::uint32_t world = 0, show = 0, local = 0, campaign = 0, refusedInCoop = 0, unknown = 0; };
 
+// A goal that names a unit by the place where it stands (code/objective.cpp readUnit). matches = how many parts stand there.
+struct Goal {
+    std::uint32_t team = 0, index = 0, condition = 0;
+    std::string species;
+    float x = 0, y = 0;
+    std::uint32_t matches = 0;                  // 0 = the reference finds nothing: the mission is reported; >1 = ambiguous, all are protected
+    std::uint32_t unit = 0;                     // the part the engine binds (the first in part order), 0 = none
+};
+
 struct Facts {
     std::string mission;
     mc2::kind::Kind kind;               // kind::mounted of the mounted campaign mod: the same one source the start record uses
     std::vector<Unit> units;            // one per part, in part order
     std::uint32_t commanders = 0;       // bit per commander id that owns a part
     std::uint32_t dropWeight = 0;       // tons, as authored (a campaign's purchased capacity is the host's to add)
+    std::vector<Goal> goals;
     ScriptUse scripts;
     std::vector<std::string> files;     // every file the reader opened for this mission, sorted: what a fingerprint must cover
     std::vector<std::string> unknown;   // what could not be decided from the files, one line each
     save::Digest digest{};              // of everything above: two PCs with the same files agree on it
 };
+
+// What only the object files can tell (the reader stays engine-free): the mover class and the tonnage of an object number.
+struct TypeInfo { MoverClass moverClass = MoverClass::Other; std::uint32_t tons = 0; bool known = false; };
+
+struct Inputs {
+    mc2::kind::Kind kind{};
+    std::function<TypeInfo(std::uint32_t objectNumber, std::string_view csvFile)> type;   // empty = every type is unknown
+    std::function<std::optional<std::string>(std::string_view name)> readFile;            // brain scripts (<brain>.abl); empty = scripts unread
+};
+
+// The one reader: the mission's .fit text to Facts. The same call serves the offline tool and the game's loader path.
+Facts read(std::string_view mission, std::string_view fitText, const Inputs& inputs);
 
 }   // namespace mc2::facts

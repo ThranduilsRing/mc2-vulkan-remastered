@@ -104,6 +104,8 @@ add_executable(mc2_tests
     test_career_remix.cpp   # the career planner: swaps toward a target battle value, against an exhaustive oracle
     test_career_threat.cpp   # the threat level of a star system: pure rules and the data file
     test_career_zones.cpp   # career War Zones: which systems are at war, three offers per zone
+    test_mission_facts.cpp   # 2036: the one reader of a mission (units, goals, groups, squads, digest)
+    ${MC2_WORKTREE_ROOT}/code/mission_facts.cpp
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)
