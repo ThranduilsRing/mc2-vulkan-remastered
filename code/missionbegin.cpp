@@ -1973,6 +1973,7 @@ const char* MissionBegin::update()
 		// walk). Briefing video is already gated by MC2_BOOT_TO_BAY
 		// (controlgui playMovie), so widening here adds no video block.
 		bool soakForceNext = false;
+		if ( SmokeMode::state().headless ) animJustBegun = false;	// only the draw clears it, and nothing draws without a window
 		if ( s_soakAutoWin && !MPlayer && curScreenX < 4 &&
 			 pCurScreen->getStatus() == LogisticsScreen::RUNNING && !animJustBegun )
 		{

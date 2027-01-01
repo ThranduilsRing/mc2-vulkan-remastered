@@ -25,6 +25,7 @@
 #include <string>
 #include "mission_shot.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "../GameOS/gameos/gos_smoke.h"
 #include "mc2fmt.h"
 #include "autosave.h"
 #include "sim_render_hooks.h"
@@ -556,7 +557,7 @@ void Mission::updateTermination() {
 	if (!neverEndingStory && terminationCounterStarted) 
 	{
 		if (missionTerminationTime <= actualTime) {
-			if (ControlGui::instance->resultsDone() || stuckBlack) {
+			if (SmokeMode::state().headless || ControlGui::instance->resultsDone() || stuckBlack) {   // without a window nothing draws the results, so they never finish
 				scenarioResult = terminationResult;
 
 				if ( !scenarioResult )
