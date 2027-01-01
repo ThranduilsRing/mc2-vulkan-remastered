@@ -47,9 +47,9 @@ inline bool eventRefused(std::string_view name) {
 }
 
 // Unit events keep one bit each in MechBrainRuntime::pendingEventMask (eight bits, eight events).
-inline bool isUnitEvent(Event e) { return e >= Event::OnUnitDamaged && e <= Event::OnOPORDComplete; }
-inline int unitEventBit(Event e) { return static_cast<int>(e) - static_cast<int>(Event::OnUnitDamaged); }
-inline Event unitEventOfBit(int bit) { return static_cast<Event>(static_cast<int>(Event::OnUnitDamaged) + bit); }
+inline constexpr bool isUnitEvent(Event e) { return e >= Event::OnUnitDamaged && e <= Event::OnOPORDComplete; }
+inline constexpr int unitEventBit(Event e) { return static_cast<int>(e) - static_cast<int>(Event::OnUnitDamaged); }
+inline constexpr Event unitEventOfBit(int bit) { return static_cast<Event>(static_cast<int>(Event::OnUnitDamaged) + bit); }
 static_assert(unitEventBit(Event::OnOPORDComplete) == 7, "the eight unit events fill the eight mask bits");
 
 // The event bit a unit alarm raises; -1 for an alarm that raises none.
