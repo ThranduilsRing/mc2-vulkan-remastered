@@ -26,33 +26,37 @@ inline GameTable& gameTable() {
 }
 inline const std::vector<Game>& games() { return gameTable().rows; }
 inline bool damaged() { return gameTable().damaged; }
+// One row as the importer scripts' games_table.py takes it: every field of its FIELDS, and those its MORE names for the row's
+// brings, with the type there; the key by the pattern [a-z0-9][a-z0-9_-]* (it names a log and a work folder). Else the kit is damaged.
+inline bool checkRow(const nlohmann::json& row) {
+    if (!row.is_object()) return false;
+    const auto has = [&](const char* name, bool (*is)(const nlohmann::json&)) {
+        const auto found = row.find(name);
+        return found != row.end() && is(*found);
+    };
+    const auto text = [](const nlohmann::json& v) { return v.is_string(); };
+    const auto textList = [](const nlohmann::json& v) { return v.is_array() && std::all_of(v.begin(), v.end(), [](const nlohmann::json& s) { return s.is_string(); }); };
+    for (const char* name : {"key", "title", "script", "minutes", "brings"}) if (!has(name, text)) return false;
+    if (!has("files", textList) || !has("mods", textList) || !has("needs_gb", [](const nlohmann::json& v) { return v.is_number_integer(); }) ||
+        !has("shown", [](const nlohmann::json& v) { return v.is_boolean(); })) return false;
+    const auto brings = row["brings"].get<std::string>();
+    if (brings == "campaign") { if (!has("converter", text)) return false; }
+    else if (brings != "mechs" || !has("flag", text) || !has("kind", text)) return false;
+    const auto key = row["key"].get<std::string>();
+    const auto plain = [](unsigned char c) { return std::islower(c) || std::isdigit(c); };
+    return !key.empty() && plain(key[0]) && std::all_of(key.begin(), key.end(), [&](unsigned char c) { return plain(c) || c == '_' || c == '-'; });
+}
 inline void loadGames(const std::filesystem::path& file) {
     GameTable table;
     std::ifstream in(file, std::ios::binary);   // data-path-seam: the kit's own table next to the importer
-    std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (body.starts_with("\xEF\xBB\xBF")) body.erase(0, 3);   // the importer scripts read a byte order mark too
-    const auto json = in.is_open() ? nlohmann::json::parse(body, nullptr, false) : nlohmann::json();
+    const auto json = in.is_open() ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json();   // parse skips one byte order mark, as the scripts do
     bool good = json.is_array() && !json.empty();
     std::vector<Game> rows;
-    std::vector<std::string> seen;   // the key names the importer's log and work folder: one plain, unique name per game
     if (good) for (const auto& row : json) {
-        const auto text = [&](const char* name) { return row.is_object() && row.contains(name) && row[name].is_string(); };
-        if (!text("key") || !text("title") || !text("brings") || !row.contains("mods") || !row["mods"].is_array()) { good = false; break; }
-        const auto key = row["key"].get<std::string>();
-        const auto plain = [](unsigned char c) { return std::islower(c) || std::isdigit(c); };   // the scripts' pattern [a-z0-9][a-z0-9_-]*
-        const auto brings = row["brings"].get<std::string>();
-        if (key.empty() || !plain(key[0]) || !std::all_of(key.begin(), key.end(), [&](unsigned char c) { return plain(c) || c == '_' || c == '-'; }) ||
-            std::find(seen.begin(), seen.end(), key) != seen.end() || (brings != "campaign" && brings != "mechs") ||
-            (row.contains("shown") && !row["shown"].is_boolean())) { good = false; break; }
-        seen.push_back(key);
+        if (!checkRow(row) || std::any_of(rows.begin(), rows.end(), [&](const Game& g) { return g.key == row["key"]; })) { good = false; break; }
         std::string mods;
-        for (const auto& id : row["mods"]) {
-            if (!id.is_string()) { good = false; break; }
-            if (!mods.empty()) mods += ',';
-            mods += id.get<std::string>();
-        }
-        if (!good) break;
-        rows.push_back({key, row["title"].get<std::string>(), mods, row["brings"].get<std::string>(), !row.contains("shown") || row["shown"] != false});
+        for (const auto& id : row["mods"]) mods += (mods.empty() ? "" : ",") + id.get<std::string>();
+        rows.push_back({row["key"], row["title"], mods, row["brings"], row["shown"]});
     }
     if (good) table.rows = std::move(rows);
     else table.damaged = true;

@@ -151,8 +151,8 @@ namespace {
 const char* const kitTable = R"json([
   {"key": "mc1", "title": "MechCommander Gold (both campaigns)", "script": "convert_game.py", "brings": "campaign", "converter": "mc1", "shown": true, "files": ["MISSION.FST"], "needs_gb": 8, "minutes": "20 to 60", "mods": ["mc1_campaign"]},
   {"key": "mw4", "title": "MechWarrior 4: Mercenaries", "script": "convert_game.py", "brings": "campaign", "converter": "mw4", "shown": true, "files": ["RESOURCE/core.mw4"], "needs_gb": 12, "minutes": "20 to 60", "mods": ["mw4_mechs", "mw4_objects", "mw4_vehicles", "mw4_campaign"]},
-  {"key": "bt2018", "title": "BattleTech (2018)", "script": "import_mechs.py", "brings": "mechs", "flag": "--bt", "shown": true, "files": ["BattleTech_Data"], "needs_gb": 10, "minutes": "", "mods": ["bt2018_mechs"]},
-  {"key": "mw5", "title": "MechWarrior 5: Mercenaries", "script": "import_mechs.py", "brings": "mechs", "flag": "--mw5", "shown": true, "files": ["MW5Mercs/Content/Paks"], "needs_gb": 10, "minutes": "", "mods": ["mw5_mechs"]}
+  {"key": "bt2018", "title": "BattleTech (2018)", "script": "import_mechs.py", "brings": "mechs", "flag": "--bt", "kind": "bt", "shown": true, "files": ["BattleTech_Data"], "needs_gb": 10, "minutes": "", "mods": ["bt2018_mechs"]},
+  {"key": "mw5", "title": "MechWarrior 5: Mercenaries", "script": "import_mechs.py", "brings": "mechs", "flag": "--mw5", "kind": "mw5", "shown": true, "files": ["MW5Mercs/Content/Paks"], "needs_gb": 10, "minutes": "", "mods": ["mw5_mechs"]}
 ])json";
 fs::path tableFile(const char* name, const std::string& text) {
     const auto file = scratch(name).parent_path() / "games.json";
@@ -188,14 +188,20 @@ TEST_CASE("import: the kit's games table gives the rows the window had built in"
 }
 
 TEST_CASE("import: one more row in the table is enough; a damaged table gives no rows") {
-    const std::string fifth = R"({"key": "x1", "title": "Another Game", "brings": "campaign", "mods": ["x1_a", "x1_b"]})";
-    loadGames(tableFile("five", "[" + fifth + "," + std::string(kitTable).substr(1)));
+    const auto kit = nlohmann::json::parse(kitTable);
+    const auto load = [&](const char* name, const nlohmann::json& table) { loadGames(tableFile(name, table.dump())); };
+    auto fifth = kit[0];
+    fifth["key"] = "x1";
+    fifth["title"] = "Another Game";
+    fifth["mods"] = {"x1_a", "x1_b"};
+    auto five = kit;
+    five.insert(five.begin(), fifth);
+    load("five", five);
     CHECK_FALSE(damaged());
-    CHECK(games().size() == 5);
+    REQUIRE(games().size() == 5);
     const auto& row = games().front();
     CHECK(row.title == "Another Game");
     CHECK(row.mods == "x1_a,x1_b");
-    CHECK(row.shown);
     CHECK(finishText(row, 5, "").find("New Campaign") != std::string::npos);
     CHECK(finishText(Game{"x2", "", "", "mechs", true}, 5, "").find("New Campaign") == std::string::npos);
 
@@ -203,20 +209,28 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives no
     CHECK(noRows());
     loadGames(tableFile("text", "not json"));
     CHECK(noRows());
-    loadGames(tableFile("nomods", "[" + fifth + R"(,{"key": "x2", "title": "T", "brings": "mechs"}])"));
+    load("empty", nlohmann::json::array());
     CHECK(noRows());
-    for (const char* key : {"", "a/b", "..", "--find", "mw4\\u0000x", "MC1"}) {   // a key names a log file and a work folder; "MC1" repeats mc1 on Windows
-        const std::string good(kitTable);
-        loadGames(tableFile("badkey", good.substr(0, good.rfind(']')) + R"(,{"key": ")" + key + R"(", "title": "T", "brings": "mechs", "mods": []}])"));
-        CHECK(noRows());
+    for (const size_t at : {0, 2}) {   // a campaign row and a mechs row: each has its own extra fields
+        for (const auto& field : kit[at].items()) {
+            auto table = kit;
+            table[at].erase(field.key());
+            load("missing", table);
+            CHECK_MESSAGE(noRows(), "missing ", field.key());
+            table = kit;
+            table[at][field.key()] = field.value().is_string() ? nlohmann::json(1) : nlohmann::json("x");   // wrong type
+            load("mistyped", table);
+            CHECK_MESSAGE(noRows(), "mistyped ", field.key());
+        }
     }
-    loadGames(tableFile("modstext", R"([{"key": "x2", "title": "T", "brings": "mechs", "mods": "x2_a"}])"));
-    CHECK(noRows());
-    loadGames(tableFile("brings", R"([{"key": "x2", "title": "T", "brings": "both", "mods": []}])"));
-    CHECK(noRows());
-    loadGames(tableFile("shown", R"([{"key": "x2", "title": "T", "brings": "mechs", "shown": "no", "mods": []}])"));
-    CHECK(noRows());
-    loadGames(tableFile("bom", std::string("\xEF\xBB\xBF") + kitTable));   // the scripts accept a byte order mark, so the window must too
+    for (const auto& [field, value] : {std::pair<const char*, nlohmann::json>{"key", ""}, {"key", "a/b"}, {"key", "--find"}, {"key", "MC1"}, {"key", "mw4\u0000x"},
+                                       {"key", "mc1"}, {"brings", "both"}, {"shown", "no"}}) {   // a key names a log and a work folder; mc1 twice
+        auto table = kit;
+        table[1][field] = value;
+        load("bad", table);
+        CHECK_MESSAGE(noRows(), field, " ", value.dump());
+    }
+    loadGames(tableFile("bom", std::string("\xEF\xBB\xBF") + kitTable));   // the scripts read a byte order mark, so does the window
     CHECK_FALSE(damaged());
     CHECK(games().size() == 4);
 }
