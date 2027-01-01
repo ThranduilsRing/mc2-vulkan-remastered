@@ -21,6 +21,7 @@
 #include "wasd_layout.h"
 #include "gameos_debug_keys.h"
 #include "Gates/render_options.h"
+#include "menu_focus.h"
 #include "waypoint_latch.h"
 
 namespace {
@@ -1503,6 +1504,12 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			// The order menu claims Esc for its own cancel; releases are never filtered (the release branch below).
 			if ( orderMenu.pressBlocked( (key & 0x0000000ff) == KEY_ESCAPE ) )
 				continue;
+			{
+				const int k = key & 0x0000000ff;
+				const bool navKey = k == KEY_TAB || k == KEY_UP || k == KEY_DOWN || k == KEY_LEFT || k == KEY_RIGHT || k == KEY_RETURN || k == KEY_SPACE;
+				if ( mc2::menufocus::menuOwnsKey( mc2::options::current().keyboardMenus, isPaused() && !isPausedWithoutMenu(), navKey ) )
+					continue;
+			}
 			// check for shifts and stuff
 			// must check way pt first, because it can be shift or ctrl
 			if ( (key & WAYPT) )

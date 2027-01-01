@@ -263,6 +263,10 @@ inline bool takeActivated(const void* screen, unsigned long& messageId) {
     return true;
 }
 
+// The pause menu owns Tab, the arrows, Enter and Space while it is up with KeyboardMenus on: the mission's hotkey rows (HUD tab, camera
+// scroll) must not also take the press.
+inline bool menuOwnsKey(bool keyboardMenus, bool menuUp, bool navKey) { return keyboardMenus && menuUp && navKey; }
+
 // Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches; Campaign Options
 // keeps its own focus row, so Enter there must not also press the generic focus, which can sit on Back); the generic
 // focus stays off there so a key never acts twice.

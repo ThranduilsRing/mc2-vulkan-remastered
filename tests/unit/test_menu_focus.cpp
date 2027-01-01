@@ -211,3 +211,10 @@ TEST_CASE("menu focus/the layout switch is two stops of the one ring: a key cycl
     mf::routeKeys(&screen, g, focus, K::Next, false);   // no switch: the ring wraps as before
     CHECK(focus == 1);
 }
+
+TEST_CASE("menu focus/the pause menu owns the navigation keys only while it is up with the option on") {
+    CHECK(mf::menuOwnsKey(true, true, true));
+    CHECK_FALSE(mf::menuOwnsKey(false, true, true));   // option off: the mission keeps every key
+    CHECK_FALSE(mf::menuOwnsKey(true, false, true));   // no pause menu: the camera keys scroll
+    CHECK_FALSE(mf::menuOwnsKey(true, true, false));   // a letter hotkey is not the menu's
+}
