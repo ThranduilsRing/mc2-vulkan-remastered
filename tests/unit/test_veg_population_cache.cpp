@@ -187,7 +187,11 @@ TEST_CASE("vegetation caller guard rejects a fifth production caller") {
     CHECK(runGuard(base, "code/x.cpp", "namespace gv = GosVegetation;\n") != 0);
     CHECK(runGuard(base, "GameOS/gameos/vk_vegetation_state.cpp", "void a() { GosVegetation::init(); }\n") == 0);
     CHECK(runGuard(base, "tests/unit/test_x.cpp", "void a() { GosVegetation::init(); }\n") == 0);
-    CHECK(runGuard(base, "code/x.cpp", "// GosVegetation::init is documented here\n/* GosVegetation */\n") == 0);
+    CHECK(runGuard(base, "code/x.cpp", "// \"GosVegetation::init\" is documented here\n") != 0);
+    CHECK(runGuard(base, "code/x.cpp", "const char* u = \"http://a.b\"; // \"q\"\nvoid a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "code/x.cpp", "const char* r = R\"x(a \" // b)x\"; void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "Gates/rows.inc", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "GameAdapters/GroundScatter.h", "// GosVegetation\n") == 0);
     fs::remove_all(base);
 }
 TEST_CASE("vegetation guard fixtures preserve existing and concurrent files") {

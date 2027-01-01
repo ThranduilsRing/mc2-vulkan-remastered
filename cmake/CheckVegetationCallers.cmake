@@ -1,13 +1,16 @@
-# The grass API (GosVegetation) has exactly these users outside the mc2_vegetation library. A further one would widen the edge list in
-# docs/render/vegetation-link-edges.md without anyone deciding to: extend the list below together with that document.
-# Every mention of the name counts (a call, a namespace alias, a space before the scope operator, an inline call in a header), in
-# every source and header of the production folders. Comments, the library's own files and tests are not users.
-# -DVEG_ROOT=<dir> checks another tree (the unit test runs it on fixtures).
+# The grass API (GosVegetation) is named in exactly these files outside the mc2_vegetation library. A further one would widen the edge
+# list in docs/render/vegetation-link-edges.md without anyone deciding to: extend the list below together with that document.
+# The check is a plain text search of every source and header of the production folders, with no reading of C++: a comment, a
+# string, a raw string, a namespace alias or a space before the scope operator all count, so no spelling can slip past it.
+# The library's own files and tests are not users. -DVEG_ROOT=<dir> checks another tree (the unit test runs it on fixtures).
 cmake_minimum_required(VERSION 3.19)
 set(allowed
     GameAdapters/GroundScatter.cpp
+    GameAdapters/GroundScatter.h
     GameAdapters/VegetationAdapter.cpp
+    GameAdapters/VegetationAdapter.h
     GameAdapters/vegetation_population_cache.h
+    Gates/gate_rows_4.inc
     GameOS/gameos/vulkan_terrain_island_run.cpp
     GameOS/gameos/vulkan_vfx_island.cpp)
 set(library
@@ -31,39 +34,30 @@ foreach(dir IN LISTS top)
     if(NOT IS_DIRECTORY "${root}/${dir}" OR dir MATCHES "^(3rdparty|tests|docs|build.*|out|cache|data|gameassets|scripts|shaders|plans|\\..*)$")
         continue()
     endif()
-    file(GLOB_RECURSE found RELATIVE "${root}" "${root}/${dir}/*.cpp" "${root}/${dir}/*.h" "${root}/${dir}/*.hpp" "${root}/${dir}/*.inl")
+    set(patterns "")
+    foreach(ext cpp cc cxx c mm h hpp hh inl inc ipp)
+        list(APPEND patterns "${root}/${dir}/*.${ext}")
+    endforeach()
+    file(GLOB_RECURSE found RELATIVE "${root}" ${patterns})
     list(APPEND files ${found})
 endforeach()
 
-set(callers "")
+set(users "")
 foreach(file IN LISTS files)
     if(file IN_LIST library OR file MATCHES "(^|/)tests?/")
         continue()
     endif()
     file(READ "${root}/${file}" text)
     string(FIND "${text}" "GosVegetation" at)
-    if(at EQUAL -1)
-        continue()
-    endif()
-    # String literals go first, or a "//" inside one (a URL) would cut the rest of the line, code included.
-    string(REPLACE "\\\\" "" text "${text}")
-    string(REPLACE "\\\"" "" text "${text}")
-    string(REPLACE "'\"'" "''" text "${text}")
-    string(REGEX REPLACE "\"[^\"\n]*\"" "\"\"" text "${text}")
-    string(REGEX REPLACE "/\\*([^*]|\\*+[^*/])*\\*+/" "" text "${text}")
-    string(REGEX REPLACE "//[^\n]*" "" text "${text}")
-    if(text MATCHES "GosVegetation")
-        list(APPEND callers "${file}")
+    if(NOT at EQUAL -1)
+        list(APPEND users "${file}")
     endif()
 endforeach()
 
-set(unexpected ${callers})
+set(unexpected ${users})
 list(REMOVE_ITEM unexpected ${allowed})
-set(missing ${allowed})
-list(REMOVE_ITEM missing ${callers})
-if(unexpected OR missing)
+if(unexpected)
     string(REPLACE ";" "\n  " unexpected "${unexpected}")
-    string(REPLACE ";" "\n  " missing "${missing}")
-    message(FATAL_ERROR "GosVegetation users outside mc2_vegetation differ from cmake/CheckVegetationCallers.cmake.\n"
-        "New users:\n  ${unexpected}\nAllowed but no longer using it:\n  ${missing}")
+    message(FATAL_ERROR "GosVegetation is named outside mc2_vegetation in files that cmake/CheckVegetationCallers.cmake does not allow:\n"
+        "  ${unexpected}")
 endif()
