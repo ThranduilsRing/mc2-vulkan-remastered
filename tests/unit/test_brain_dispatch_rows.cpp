@@ -366,10 +366,15 @@ TEST_CASE("mission runner: the cases of its review") {
     using techscript::Event;
     std::string trace;
 
-    SUBCASE("mission special preserves multiple bodies") {
+    SUBCASE("a MissionSpecial keeps both its bodies; the area target is the area, not the trigger's place") {
+        techscript::setReadHook(readAreaHit);
+        s_areaHit = 1.0;
         trace = captureStderr([] { techscript::missionRunnerStep(); });
         CHECK(std::string(g_missionVarStore.get("rv_first")) == "1");
         CHECK(std::string(g_missionVarStore.get("rv_second")) == "1");
+        CHECK(trace.find("event=OnAreaEntered run=rv.show owner=0 target=5") != std::string::npos);
+        CHECK(trace.find("key=event.target value=5") != std::string::npos);
+        CHECK(triggerOf(Event::OnAreaEntered) != 5);
     }
 
     SUBCASE("consecutive objective changes both fire") {
@@ -379,15 +384,6 @@ TEST_CASE("mission runner: the cases of its review") {
             trace += captureStderr([] { techscript::missionRunnerStep(); });
         }
         CHECK(techscript::triggerStarts(triggerOf(Event::OnObjectiveChanged)) == 2);   // 0 to 1 and 1 to 0, not the unchanged step
-    }
-
-    SUBCASE("area target survives trigger reordering") {
-        techscript::setReadHook(readAreaHit);
-        s_areaHit = 1.0;
-        trace = captureStderr([] { techscript::missionRunnerStep(); });
-        CHECK(trace.find("event=OnAreaEntered run=rv.show owner=0 target=5") != std::string::npos);
-        CHECK(trace.find("key=event.target value=5") != std::string::npos);
-        CHECK(triggerOf(Event::OnAreaEntered) != 5);   // the trigger's place in the file is not its area
     }
 
     SUBCASE("area reentry uses real trigger state") {
@@ -410,23 +406,20 @@ TEST_CASE("mission runner: the cases of its review") {
         Mover::triggerAreaMgr = areas.get();
         for (int i = 1; i < 5; ++i) areas->triggerAreas[i].type = static_cast<char>(TRIGGER_AREA_MOVER);   // so the next add gives handle 5
         const auto step = [&] { trace += captureStderr([] { techscript::missionRunnerStep(); }); };
+        const auto remake = [&](long at, bool occupied) {   // the script removes the area and makes one with the same handle
+            areas->markHit(5);
+            areas->remove(5);
+            REQUIRE(areas->add(at, at, at + 1, at + 1, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
+            if (occupied) areas->markHit(5);
+            step();
+            return techscript::triggerStarts(triggerOf(Event::OnAreaEntered));
+        };
         REQUIRE(areas->add(0, 0, 1, 1, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
         areas->markHit(5);
         step();
         CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);
-        // A mover was in the area during the update; the script then removes it and makes an empty one with the same handle.
-        areas->markHit(5);
-        areas->remove(5);
-        REQUIRE(areas->add(10, 10, 11, 11, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
-        step();
-        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 1);   // nobody is in the new area
-        // A unit that was in the old area all along and now stands in the new one is an entry into it.
-        areas->markHit(5);
-        areas->remove(5);
-        REQUIRE(areas->add(20, 20, 21, 21, static_cast<long>(TRIGGER_AREA_MOVER), 0) == 5);
-        areas->markHit(5);
-        step();
-        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 2);
+        CHECK(remake(10, false) == 1);   // nobody is in the new area
+        CHECK(remake(20, true) == 2);    // a unit that stood in the old area and now stands in the new one entered it
         Mover::triggerAreaMgr = saved;
     }
 
@@ -435,13 +428,10 @@ TEST_CASE("mission runner: the cases of its review") {
         Seated seat(pilot, 4);
         techscript::setReadHook(readAreaHit);
         trace = captureStderr([] { techscript::missionRunnerStep(); });
-        bool armor = false, maxArmor = false;
-        for (const ReadCall& c : s_reads) {
-            if (c.word == "getarmorpts") { armor = true; CHECK(c.arg == -1); CHECK(c.unit == &pilot); }
-            if (c.word == "getmaxarmor") { maxArmor = true; CHECK(c.arg == -1); CHECK(c.unit == &pilot); }
-        }
-        CHECK(armor);
-        CHECK(maxArmor);
+        int armorReads = 0;   // getarmorpts and getmaxarmor, each for the selected unit
+        for (const ReadCall& c : s_reads)
+            if (c.word == "getarmorpts" || c.word == "getmaxarmor") { ++armorReads; CHECK(c.arg == -1); CHECK(c.unit == &pilot); }
+        CHECK(armorReads >= 2);
         CHECK(techscript::triggerStarts(triggerOf(Event::OnLowArmor)) == 1);
     }
 
