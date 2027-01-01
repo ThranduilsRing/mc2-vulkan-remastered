@@ -1034,7 +1034,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 					auto fn = g_legacyKtx2.load();
 					r.pakBytes = fn ? fn(*r.pakBytes) : std::nullopt;
 				}
-				if (r.pakBytes) { r.pakMember = e.member(); r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
+				if (r.pakBytes) { r.pakMember = e.member(); r.physicalPath = e.pak->path(); r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
 				continue;
 			}
 			if (e.provider == Provider::Fst) {
@@ -1073,11 +1073,12 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 
 bool probeSource(const char* path, std::string& archive, std::string& member)
 {
-	OpenedFile opened = openRead(path, nullptr, true);
+	// A real open, not a probe: a packed member is only known to be damaged once its bytes are read and checked.
+	OpenedFile opened = openRead(path, nullptr, false);
 	if (opened.fd != -1) mc2::platform::CloseLooseFile(opened.fd);
 	archive.clear();
 	member.clear();
-	if (opened.layer.empty()) return false;
+	if (!opened.found()) return false;
 	archive = opened.layer + "|" + opened.owner + "|" + opened.physicalPath;
 	if (opened.fst) archive += "|" + std::to_string(reinterpret_cast<uintptr_t>(opened.fst));
 	member = opened.fst ? std::to_string(opened.fstMember) : opened.pakMember;

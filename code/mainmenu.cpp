@@ -140,6 +140,7 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 // A mod-layer switch, and the campaign start or save load riding on it, is a declared load: the window is pumped at every stage
 // checkpoint, the hang dump is held off by those checkpoints, and the SLOW_LOAD limit applies between them. Nests (an outer one owns it).
 // The load is timed from a real pump taken as it opens, so the frame's earlier menu work is judged as a frame, not as load time.
+long& menuTune() { static long tune = -1; return tune; }   // the title screen's TuneId, for a switch that replaces the sound bank
 struct ModSwitchLoad {
     bool owned = graphics::loading_phase().empty();
     bool pumped = (graphics::pump_window_events(), true);
@@ -182,7 +183,17 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     modSwitchStage("mod_switch.weapon_effects");
     if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
     modSwitchStage("mod_switch.sound_bank");
-    if (soundSystem) soundSystem->reloadForModLayers();   // the menu is up: no mission holds the packet files
+    if (soundSystem) {
+        soundSystem->reloadForModLayers();   // the menu is up: no mission holds the packet files
+        // A bank read again stopped the tune and may number its tunes differently: every screen this switch can lead to (hub,
+        // briefing, title) gets the menu's tune from the new bank, never the old number.
+        static unsigned reloadsSeen = 0;
+        if (soundSystem->bankReloadCount() != reloadsSeen) {
+            reloadsSeen = soundSystem->bankReloadCount();
+            soundSystem->setMusicVolume(prefs.MusicVolume);
+            soundSystem->playDigitalMusic(menuTune());
+        }
+    }
     modSwitchStage("mod_switch.textures");
     mc2::textures::flushSources(false);
     // A campaign can change the cursor sheet without a resolution change.
@@ -491,6 +502,7 @@ int MainMenu::init( FitIniFile& file )
 {
 	file.seekBlock("Tunes");
 	file.readIdLong("TuneId",tuneId);
+	menuTune() = tuneId;
 
 	setLayoutNeeds( { "mcl_mm.fit", 14, 3, 10, 0, 2, false } ); // stock element counts; see LayoutNeeds
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button", nullptr, "AnimObject" );
@@ -1005,23 +1017,6 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
-	// A bank read again may number its tunes differently: ask for this screen's tune anew, never carry the old number. Runs before
-	// every early return (the career hub overlay) and again right after a switch that leaves the menu (the Solo briefing).
-	static unsigned s_bankReloadsSeen = 0;
-	auto retuneAfterBank = [this]
-	{
-		if (!soundSystem || soundSystem->bankReloadCount() == s_bankReloadsSeen)
-			return;
-		s_bankReloadsSeen = soundSystem->bankReloadCount();
-		musicStarted = false;
-		if (!introMovie)
-		{
-			musicStarted = true;
-			soundSystem->setMusicVolume( prefs.MusicVolume );
-			soundSystem->playDigitalMusic(tuneId);
-		}
-	};
-	retuneAfterBank();
     if (mc2::career::previewOpen && CareerDialog::instance())
     {
         CareerDialog::instance()->update();
@@ -1605,7 +1600,6 @@ void MainMenu::update()
 					std::string pack, stem;
 					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
 					switchModLayers( PlayerFrontEnd::rulesLayers( prefs.gameRules, soloLayers( pack ) ), mechlopedia );	// a stock row plays on the session's layers + the MODS rows' add-ons
-					retuneAfterBank();
 					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;

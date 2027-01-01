@@ -125,6 +125,24 @@ TEST_CASE("sound bank sources follow the readable archive across a mod switch") 
     CHECK(where("data/sound/sound.snd") == a);   // the reverse switch
 }
 
+TEST_CASE("sound bank sources: a damaged packed member is a miss on first encounter, before any read rejected it") {
+    Scratch s;
+    fs::create_directories("mods/a/data");
+    std::string payload(3000, '\0');
+    unsigned x = 12345;
+    for (char& c : payload) { x = x * 1664525u + 1013904223u; c = static_cast<char>(1 + (x >> 24) % 250); }   // no NUL: pack() takes C strings   // incompressible: stored as is
+    pack("mods/a/mod.mc2pak", {{"data/sound/sound.snd", payload.c_str()}});
+    std::string bytes;
+    { std::ifstream in("mods/a/mod.mc2pak", std::ios::binary); bytes.assign(std::istreambuf_iterator<char>(in), {}); }
+    const auto at = bytes.find(payload.substr(100, 32));
+    REQUIRE(at != std::string::npos);
+    bytes[at + 5] ^= 0x5a;
+    save("mods/a/mod.mc2pak", bytes);
+    s.activate("a");
+    std::string archive, member;
+    CHECK(!mc2::vfs::probeSource("data/sound/sound.snd", archive, member));
+}
+
 TEST_CASE("vfs/shared mod pack: an all-shared mod has no mod.mc2pak and still resolves its files") {
     Scratch s;
     pack("paks/shared-3.mc2pak", {{"data/art/t0.tga", "t0"}, {"data/art/t1.tga", "t1"}});
