@@ -34,11 +34,10 @@ struct SourceFeet {
     std::string error;
 };
 
-// The ground is where the feet stand: the height most pictures of a direction of travel share (a planted foot holds one height
-// for many pictures). A foot stands moving back against the body and swings moving forward, so the pictures are split by the
-// sign of that speed and each side gets its own plateau. Taken from the samples and not from their minimum, so a foot that
-// swings under the ground stays under it; when the two plateaus are about as big, support cannot be told from a swinging foot
-// that dwells under the ground and that is an error, not a guess.
+// The ground is where the feet stand: the height most pictures share among those that move the way a standing foot moves. A foot
+// stands moving against the body's travel and swings moving with it; the travel is the clip's gesture (+1 forward, -1 backward),
+// never read from the heights, so a foot that dwells or swings under the ground cannot be taken for the support however long it
+// stays there. Taken from the samples and not from their minimum: a foot that swings under the ground stays under it.
 struct Plateau {
     float height = 0;
     size_t count = 0;
@@ -55,22 +54,19 @@ inline Plateau plateauOf(const std::vector<float>& heights, float band) {
     return best;
 }
 
-inline SourceFeet measureSourceFeet(const std::vector<FootSample> feet[2], float dt, float flat) {
+inline SourceFeet measureSourceFeet(const std::vector<FootSample> feet[2], float dt, float flat, int travel) {
     SourceFeet r;
     if (feet[0].size() < 3 || feet[0].size() != feet[1].size() || !(dt > 0)) { r.error = "no feet samples"; return r; }
+    if (travel == 0) { r.error = "no direction of travel"; return r; }
     const size_t n = feet[0].size();
     const auto back = [&](int side, size_t i) { return -(feet[side][(i + 1) % n].z - feet[side][i].z) / dt; };
-    std::vector<float> heights[2];   // [0] moving forward (back < 0), [1] moving back
+    const bool supportBack = travel > 0;   // the body goes +z: the standing foot moves back (-z) against it
+    std::vector<float> heights;
     for (int side = 0; side < 2; ++side)
-        for (size_t i = 0; i < n; ++i) {
-            const float v = back(side, i);
-            if (v != 0) heights[v > 0].push_back(feet[side][i].h);
-        }
-    const Plateau forward = plateauOf(heights[0], flat / 6), backward = plateauOf(heights[1], flat / 6);
-    const size_t more = std::max(forward.count, backward.count), fewer = std::min(forward.count, backward.count);
-    if (more == 0 || 2 * more < 3 * fewer) { r.error = "support cannot be told from a swinging foot"; return r; }
-    const bool supportBack = backward.count > forward.count;
-    r.ground = supportBack ? backward.height : forward.height;
+        for (size_t i = 0; i < n; ++i) if (back(side, i) != 0 && (back(side, i) > 0) == supportBack) heights.push_back(feet[side][i].h);
+    const Plateau support = plateauOf(heights, flat / 6);
+    if (support.count == 0) { r.error = "no supporting foot in the clip"; return r; }
+    r.ground = support.height;
     const auto height = [&](int side, size_t i) { return feet[side][i].h - r.ground; };
     const auto onGround = [&](int side, size_t i) { return std::abs(height(side, i)) <= flat; };
     std::vector<float> speeds;

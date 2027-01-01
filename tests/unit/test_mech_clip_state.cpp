@@ -2101,22 +2101,30 @@ TEST_CASE("mech check: swing penetration retains signed height")
 {
     std::vector<mc2check::FootSample> feet[2];
     walkingFeet(feet, -20.f);   // both feet swing under the ground, at different phases
-    const auto under = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    const auto under = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 1);
     CHECK(under.error.empty());
     CHECK(under.swingLow < -10.f);
     CHECK(under.own == doctest::Approx(60.f));
     walkingFeet(feet, -20.f, 6, 16);   // a short dwell under the ground is still swing
-    const auto dwell = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    const auto dwell = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 1);
     CHECK(dwell.error.empty());
     CHECK(dwell.swingLow < -10.f);
-    walkingFeet(feet, -20.f, 3, 28);   // a dwell as long as the stance: support cannot be told, an error
-    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f).error.empty());
+    walkingFeet(feet, -20.f, 1, 30);   // a dwell longer than the stance: still swing, by its direction of travel
+    const auto longer = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 1);
+    CHECK(longer.error.empty());
+    CHECK(longer.swingLow < -10.f);
+    CHECK(longer.own == doctest::Approx(60.f));
+    for (int side = 0; side < 2; ++side) for (auto& f : feet[side]) f.z = -f.z;   // the same feet walking backward
+    const auto reversed = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, -1);
+    CHECK(reversed.error.empty());
+    CHECK(reversed.swingLow < -10.f);
+    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 0).error.empty());
     walkingFeet(feet, 20.f);   // a valid swing above the ground
-    const auto above = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    const auto above = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 1);
     CHECK(above.error.empty());
     CHECK(above.swingLow >= -1.f);
     for (int side = 0; side < 2; ++side) for (auto& f : feet[side]) f = {f.z, 0.f};   // no swing at all
-    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f).error.empty());
+    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f, 1).error.empty());
 }
 
 TEST_CASE("mech check: missing flat contact is an error")

@@ -395,7 +395,8 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
             for (const auto& p : pts[side][size_t(i)]) if (p.y < f.h) f = {p.z, p.y};
             feet[side].push_back(f);
         }
-    const auto measured = mc2check::measureSourceFeet(feet, *seconds / n, kLimits.flatCm * 0.01f * kMetre);
+    const auto measured = mc2check::measureSourceFeet(feet, *seconds / n, kLimits.flatCm * 0.01f * kMetre,
+                                                   clip.find("Bwd") != std::string_view::npos ? -1 : 1);
     if (!measured.error.empty()) { s.error = measured.error; return s; }
     s.own = measured.own;
     s.swingLow = measured.swingLow * kCm;
