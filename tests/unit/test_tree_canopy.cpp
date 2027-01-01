@@ -315,6 +315,14 @@ TEST_CASE("Far wood moves less than a pixel and gets coarser only with distance"
     CHECK(before==woodSteps);
 }
 
+TEST_CASE("The mission name is one object shared by the tree header and its own header") {
+    const auto before=mc2::mission_name::currentMission;
+    CHECK(&mc2::canopy::currentMission==&mc2::mission_name::currentMission);
+    mc2::canopy::setMission("MC2_15.fit");
+    CHECK(mc2::mission_name::currentMission=="mc2_15");
+    mc2::mission_name::currentMission=before;
+}
+
 TEST_CASE("A field of near and far ferns side by side stays in the leaf pass") {
     CHECK(mc2::canopy::room(7688,2*7688/3,2));   // map 24, near the ground: 1600 commands were not enough
     CHECK_FALSE(mc2::canopy::room(7688,mc2::canopy::maxCommands,2));

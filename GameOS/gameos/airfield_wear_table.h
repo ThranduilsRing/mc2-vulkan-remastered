@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "../../RenderCore/AirfieldWear.h"
-#include "../../RenderCore/TreeCanopy.h"   // canopy::currentMission
+#include "../../RenderCore/CurrentMission.h"   // canopy::currentMission
 #include "../../mclib/mapdata.h"
 #include "../../mclib/terrain.h"
 #include "Gates/ground_looks.h"

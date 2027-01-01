@@ -3,7 +3,7 @@
 #include "own/MC2_AIRFIELD_WORN.h"
 #include "own/MC2_SNOW_LOOK.h"
 #include "own/MC2_TERRAIN_STONES.h"
-#include "../RenderCore/TreeCanopy.h"   // canopy::currentMission
+#include "../RenderCore/CurrentMission.h"   // canopy::currentMission
 namespace mc2::options {
 // The snow maps that were looked at (campaign, saved game and quick start all set the mission name).
 inline bool snowMap() { const auto& m = canopy::currentMission; return m == "mc2_15" || m == "mc2_18" || m == "mc2_20"; }

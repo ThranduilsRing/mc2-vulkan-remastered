@@ -20,7 +20,7 @@
 #include "Gates/ground_looks.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
-#include "../RenderCore/TreeCanopy.h"   // canopy::currentMission
+#include "../RenderCore/CurrentMission.h"   // canopy::currentMission
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/load_scope.h"
 

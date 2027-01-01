@@ -1,5 +1,6 @@
 #pragma once
 #include "../mclib/fast_hash.h"
+#include "CurrentMission.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -57,13 +58,6 @@ inline constexpr Species species[] = {
     {"maple3","whitepoplar3_cells",{380,840,1650},{},30,31,12000,"white4"},
     {"white4","whitepoplar4_cells",{380,840,1650},{},92,93,15000}
 };
-// The mission being loaded, as a lowercase stem ("mc2_18"). The campaign and saved games do not set the command line's mission name.
-inline std::string currentMission;
-inline void setMission(std::string_view name) {
-    if (const auto slash = name.find_last_of("/\\"); slash != name.npos) name.remove_prefix(slash + 1);
-    currentMission.assign(name.substr(0, name.find('.')));
-    for (char& c : currentMission) if (c >= 'A' && c <= 'Z') c += 32;
-}
 // Stock trees without a model of their own, by lowercase stock name.
 // The oaks of the two snowy oak maps are conifers: broad green crowns do not belong in snow.
 inline const char* standIn(std::string_view stock, std::string_view mission = {}) {
