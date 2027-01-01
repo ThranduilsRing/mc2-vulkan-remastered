@@ -48,7 +48,7 @@ inline std::optional<Terms> fromRows(const TermRows& rows) {
     Terms t;
     bool seen[4] = {};
     for (const auto& [key, text] : rows) {
-        const long Terms::* const slots[4] = {&Terms::pay, &Terms::salvage, &Terms::cover, &Terms::support};
+        long Terms::* const slots[4] = {&Terms::pay, &Terms::salvage, &Terms::cover, &Terms::support};
         const char* const names[4] = {"Pay", "Salvage", "Cover", "Support"};
         for (int i = 0; i < 4; ++i) {
             if (key != names[i]) continue;
