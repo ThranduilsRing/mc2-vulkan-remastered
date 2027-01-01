@@ -41,7 +41,7 @@ GuiButton {
     layer = "control"
     aliasOverride = "mission 1"
     sourceControlType = "Button0"
-    rect = "186,90,0,59"
+    rect = "186,90,51,59"
     legacyLocalRect = "186,90,51,59"
     legacyRectSource = "xywh"
     texture = "data/art/gui/mcl_cm_5.png"
@@ -191,7 +191,7 @@ GuiText {
     runtimeTextSource = "MissionSelectionScreen::update() sets operationScreen.textObjects[0] from LogisticsData::getMissionFriendlyName(...)"
     runtimeTextPreviewMission = 1
     runtimeTextPreviewLegacyId = 57001
-    textKey = "legacy.mc2res.99999"
+    textKey = "legacy.mc2res.57001"
     visibleText = "Scouting Patrol"
     runtimeTextPreviewKey = "legacy.mc2res.57001"
     runtimeTextPreviewLegacySymbol = "IDS_MIS_NAME_01"
