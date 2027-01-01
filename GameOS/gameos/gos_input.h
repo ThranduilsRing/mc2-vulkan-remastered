@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <SDL3/SDL.h>
+#include "Gates/input_layers.h"
 
 namespace input
 {
@@ -81,5 +82,8 @@ bool imguiOwnsMouse(); // Shared camera guard: capture OR hover, for every panel
 
 // Legacy modal state remains published; it cannot override ImGui input ownership.
 void setGameModalActive(bool v);
+
+// The one answer to who owns pointer and keys this frame (diagnostic: no reader uses it yet).
+const layers::Frame& frameLayers();
 
 } // namespace input

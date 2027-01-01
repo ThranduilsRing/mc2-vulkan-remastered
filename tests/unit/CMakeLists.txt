@@ -461,6 +461,7 @@ add_executable(mc2_tests
     test_objectives_panel.cpp
     test_gos_debug_keys.cpp  # gameos_graphics_debug.cpp draw-call stepping keys (clean-room pins)
     test_input_capture_policy.cpp  # I3: pure input capture/focus/modal policy + press/release edge kernel (offline)
+    test_input_layers.cpp  # Gates/input_layers.h: one owner of pointer and keys, held-press owner (offline)
     test_gamepad_map.cpp  # OPT-14: pad response curve, default bindings, virtual-pad hotplug/poll (offline)
     test_joystick_input.cpp  # joystick / HOTAS: dead zone, lever -> throttle, binding text (pure part, offline)
     test_key_block.cpp  # old options.cfg [Keyboard] block: load and save unchanged (pure text part, offline)

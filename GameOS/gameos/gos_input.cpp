@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -486,6 +487,44 @@ void handleKeyEvent(const SDL_Event* event) {
     if (!g_script.active && !event->key.repeat && scancode > 0 && scancode < 512)
         s_keyEdges.events.push_back({static_cast<std::size_t>(scancode), event->key.down});
 }
+static layers::Frame s_layers;
+const layers::Frame& frameLayers() { return s_layers; }
+
+// Diagnostic only: the old flags and the one answer side by side, one line per second per kind.
+static void fillFrameLayers() {
+    using layers::Kind;
+    constexpr float kBig = 1e9f;
+    static const char tag[5] = {};
+    auto layer = [](const char* id, Kind k, bool pointer, bool modal, bool keys) {
+        return layers::Layer{id, k, -kBig, -kBig, kBig, kBig, pointer, modal, keys};
+    };
+    s_layers = {};
+    const bool pilot = gos::visual_capture::gameOwnsCamera;
+    s_layers.push(layer(tag, pilot ? Kind::Pilot : Kind::Battle, true, false, true));
+    if (s_imguiWantsMouse || s_imguiHoversMouse) s_layers.push(layer(tag + 1, Kind::Window, s_imguiWantsMouse, s_imguiWantsMouse, false));
+    if (s_gameModalActive) s_layers.push(layer(tag + 2, Kind::Dialog, true, true, true));
+    if (s_imguiWantsKeyboard) s_layers.push(layer(tag + 3, Kind::TextField, false, false, true));
+
+    static unsigned long long frame = 0;
+    ++frame;
+    const auto kindAtLeastDialog = [](const layers::Layer* l) { return l && l->kind >= Kind::Dialog; };
+    const capture::PolicyState ps{s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive};
+    const layers::Layer* key = s_layers.keyOwner();
+    const bool keyOld = s_imguiWantsKeyboard, keyNew = key && key->kind == Kind::TextField;
+    const bool flags[3][2] = {
+        {capture::mouseButtonsReachGame(ps), kindAtLeastDialog(s_layers.buttonOwner(0, 0))},
+        {capture::wheelReachesGame(ps), kindAtLeastDialog(s_layers.wheelOwner(0, 0))},
+        {keyOld, keyNew}};
+    static const char* const what[3] = {"buttons", "wheel", "keys"};
+    static std::chrono::steady_clock::time_point last[3];
+    const auto now = std::chrono::steady_clock::now();
+    for (int i = 0; i < 3; ++i) {
+        if (flags[i][0] == flags[i][1] || now - last[i] < std::chrono::seconds(1)) continue;
+        last[i] = now;
+        mc2::fmt::print_out("[INPUT_OWNER v1] what={} frame={} old={} new={}\n", what[i], frame, flags[i][0] ? 1 : 0, flags[i][1] ? 1 : 0);
+    }
+}
+
 void updateKeyboardState() {
     KeyboardInfo* ki = &g_keyboard_info;
     if (!g_pointer_capture.focused) {
@@ -527,6 +566,7 @@ void updateKeyboardState() {
         if (next == capture::Edge::Pressed && firstCandidate)
             ki->first_pressed_ = static_cast<std::uint32_t>(i);
     }
+    fillFrameLayers();
 }
 namespace {
 // Runs only when requested by the existing off-screen input script. Exercise
