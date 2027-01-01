@@ -1,5 +1,4 @@
 #include "doctest.h"
-#include "../../code/mech_load_bounds.h"
 
 TEST_CASE("carbon correctness: leg effectiveness follows leg damage") {
     enum { MECH_ARMOR_LOCATION_LLEG, MECH_ARMOR_LOCATION_RLEG };
