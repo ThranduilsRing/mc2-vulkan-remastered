@@ -60,7 +60,6 @@
 
 #include "Platform/DataPath.hpp"
 #include <optional>
-#include <set>
 #include "brain_execution_policy.h"
 #include "brain_special_internal.h"
 #include "brain_special_frame.h"
@@ -2772,6 +2771,44 @@ static std::string parseQuotedField(mc2::czstring p) {
     return std::string(p, end);
 }
 
+// The Specials of a strict file that the mission runner owns: its roots (eventRoot) and every Special they reach through TechSpecial.Call,
+// found the way execution finds them (specialIndexFind, so an alias or another case counts, and an exact key wins), in the resolved index
+// (so a global helper or an inherited body is followed too).
+static std::vector<char> eventOwnedEntries(const SpecialIndex& index) {
+    std::vector<char> owned(index.size(), 0);
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < index.size(); ++i)
+        if (index[i].eventRoot) { owned[i] = 1; todo.push_back(i); }
+    while (!todo.empty()) {
+        const SpecialIndexEntry& from = index[todo.back()];
+        todo.pop_back();
+        for (const std::string& verb : from.body.verbs) {
+            const char* v = verb.c_str();
+            while (*v == ' ' || *v == '\t') ++v;
+            char callee[128];
+            if (!parseCallVerbKey(v, callee)) continue;
+            if (const SpecialIndexEntry* target = specialIndexFind(index, callee)) {
+                const size_t at = static_cast<size_t>(target - index.data());
+                if (!owned[at]) { owned[at] = 1; todo.push_back(at); }
+            }
+        }
+    }
+    return owned;
+}
+
+// The unit's own body is the first of the highest rank among the first `own` entries (the mission's, not the global library's): a key with
+// "scenario_main", else type "MissionSpecial", else the first one. A refused entry Special is not replaced by another: nothing runs.
+// -1 when the runner owns every one of them.
+static int chooseUnitEntry(const SpecialIndex& index, size_t own, const std::vector<char>& owned) {
+    int chosen = -1, chosenRank = -1;
+    for (size_t i = 0; i < own && i < index.size(); ++i) {
+        if (i < owned.size() && owned[i]) continue;
+        const int rank = index[i].key.find("scenario_main") != std::string::npos ? 2 : index[i].type == "MissionSpecial" ? 1 : 0;
+        if (rank > chosenRank) { chosen = static_cast<int>(i); chosenRank = rank; }
+    }
+    return chosen;
+}
+
 static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBody& outBody,
                                            SpecialIndex* outIndex,
                                            std::string* outChosenKey = nullptr, bool compile = true,
@@ -3095,35 +3132,8 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     }
 
     // The one place where orders leave the reader: one index entry per Body, none of them with orders when the
-    // Special was refused. The entry Special is the first of the highest rank: a key with "scenario_main", else
-    // type "MissionSpecial", else the first one. A refused entry Special is not replaced by another: nothing runs.
-    // The Specials the mission runner owns: the ones a Trigger block names (also a refused Trigger), a strict file's MissionSpecials, and every
-    // helper they reach through TechSpecial.Call. None of them is a unit's own body.
-    std::set<const RawSpecial*> eventOwned;
-    if (strict) {
-        for (const RawSpecial& sp : specials)
-            if (sp.type == "MissionSpecial" || std::any_of(triggers.begin(), triggers.end(),
-                    [&sp](const RawTrigger& t) { return !t.decl.run.empty() && t.decl.run == sp.key; }))
-                eventOwned.insert(&sp);
-        for (bool grew = true; grew;) {
-            grew = false;
-            for (const RawSpecial& sp : specials) {
-                if (!eventOwned.count(&sp)) continue;
-                for (const BrainSpecialBody& b : sp.bodies)
-                    for (const std::string& verb : b.verbs) {
-                        char callee[128];
-                        const char* v = verb.c_str();
-                        while (*v == ' ' || *v == '\t') ++v;
-                        if (!parseCallVerbKey(v, callee)) continue;
-                        for (const RawSpecial& other : specials)
-                            if ((other.key == callee || (!other.alias.empty() && other.alias == callee)) && eventOwned.insert(&other).second) grew = true;
-                    }
-            }
-        }
-    }
+    // Special was refused.
     SpecialIndex blocks;
-    size_t chosen = 0;
-    int chosenRank = -1;
     for (const RawSpecial& sp : specials) {
         // A strict file's Special is one executable body: its Body blocks run in file order as one. A lenient file keeps one entry per Body.
         std::vector<BrainSpecialBody> merged;
@@ -3134,7 +3144,6 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 merged.back().where.insert(merged.back().where.end(), b.where.begin(), b.where.end());
             }
         }
-        const bool handler = eventOwned.count(&sp) != 0;
         for (const BrainSpecialBody& body : merged.empty() ? sp.bodies : merged) {
             SpecialIndexEntry entry;
             entry.special   = static_cast<int>(&sp - specials.data());
@@ -3145,28 +3154,30 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             entry.refused   = sp.state == SpecialState::Refused;
             if (!entry.refused) entry.body = body;
             entry.body.loaded = !entry.body.verbs.empty();
-            // A strict file's MissionSpecial belongs to the mission runner, never to a unit as its own body.
-            const bool missionOwned = handler;
-            const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
-            if (!missionOwned && rank > chosenRank) {
-                chosen = blocks.size();
-                chosenRank = rank;
-            }
             blocks.push_back(std::move(entry));
         }
     }
     if (blocks.empty())
         return false;
 
+    // A strict file's MissionSpecials and the Specials its Triggers run belong to the mission runner (a refused Trigger's too), never to a unit
+    // as its own body. Found as execution finds them; settleUnitBody looks again once the global library and the inheritance are in the index.
+    for (SpecialIndexEntry& e : blocks)
+        e.eventRoot = strict && e.type == "MissionSpecial";
+    for (const RawTrigger& t : triggers)
+        if (strict && !t.decl.run.empty())
+            if (const SpecialIndexEntry* root = specialIndexFind(blocks, t.decl.run)) blocks[static_cast<size_t>(root - blocks.data())].eventRoot = true;
+
     if (compile) compileSpecials(blocks);   // the whole file is read, so every alias is known
     // Every Special of a strict file may belong to the mission runner: the units get no body then.
-    if (chosenRank >= 0) outBody = blocks[chosen].body;
+    const int chosen = chooseUnitEntry(blocks, blocks.size(), strict ? eventOwnedEntries(blocks) : std::vector<char>{});
+    if (chosen >= 0) outBody = blocks[chosen].body;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
     // outBody after variantOf inheritance resolves (the chosen block may be an
     // empty-body variant whose verbs only exist post-resolution).
     if (outChosenKey)
-        *outChosenKey = blocks[chosen].refused || chosenRank < 0 ? std::string() : blocks[chosen].key;
+        *outChosenKey = chosen < 0 || blocks[chosen].refused ? std::string() : blocks[chosen].key;
     if (outIndex)
         *outIndex = std::move(blocks);
     return true;
@@ -3370,6 +3381,19 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
     std::fflush(stderr);
 }
 
+// Once the global library is merged: resolve the inheritance, then settle the unit's own body. In a strict file the runner's Specials and
+// their helpers are known only now (a handler may inherit its calls, or call a global Special that calls a local helper), so the body is chosen
+// again here; in a lenient file it is the entry the reader chose, filled in from its parent when it inherits.
+static void settleUnitBody(bool strict, size_t ownEntries, BrainSpecialBody& outBody, SpecialIndex* outIndex, std::string_view chosenKey) {
+    resolveVariantInheritance(outIndex);
+    if (strict && outIndex && ownEntries > 0) {   // no entries: the legacy form gave the body
+        const int chosen = chooseUnitEntry(*outIndex, ownEntries, eventOwnedEntries(*outIndex));
+        outBody = chosen < 0 ? BrainSpecialBody{} : (*outIndex)[static_cast<size_t>(chosen)].body;
+        return;
+    }
+    resyncEntryBodyAfterVariants(outBody, outIndex, chosenKey);
+}
+
 // ---------------------------------------------------------------------------
 // parseBrainSpecialBody — public entry point (DISPATCH-LOADER-RAW-1)
 //
@@ -3421,15 +3445,14 @@ bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
 
     // BRAINSPECIAL-SCOPE-GLOBAL-1: merge global library blocks (mission-local wins).
     // Only when the mission itself loaded — globals never provide the entry body.
+    const size_t ownEntries = outIndex ? outIndex->size() : 0;   // the library's entries come after them
     if (ok && haveGlobal)
         appendGlobalSpecials(outIndex, gIndex);
 
     // BRAINSPECIAL-VARIANTOF-1: resolve inheritance AFTER the global merge (a mission
     // variant may inherit a GlobalSpecial parent), then re-sync the entry body.
-    if (ok) {
-        resolveVariantInheritance(outIndex);
-        resyncEntryBodyAfterVariants(outBody, outIndex, chosenKey);
-    }
+    if (ok)
+        settleUnitBody(techScriptFileIsStrict(fitPath), ownEntries, outBody, outIndex, chosenKey);
 
     if (ok) {
         outBody.loaded = true;
@@ -3480,6 +3503,13 @@ void cacheMissionSpecialBody(mc2::czstring specialFitName) {
         g_missionSpecialsStrict = techScriptFileIsStrict("data/missions/" + std::string(specialFitName) + "_specials.fit");
         techscript::missionRunnerStart();
     }
+}
+
+// A save load: the cache and the runner of the mission before it end here, whatever the save holds. The save's own mission is parsed again
+// when the policy runs Specials; a mission without any leaves no runner.
+void reloadMissionSpecialsForLoad(bool techBrain, mc2::czstring specialFitName) {
+    if (techBrain) cacheMissionSpecialBody(specialFitName);
+    else resetMissionSpecialCache();
 }
 
 // The same cache from an explicit path, so a test reads a fixture file the way the mission load reads its own.
@@ -3533,13 +3563,12 @@ bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outB
             std::fflush(stderr);
         }
     }
+    const size_t ownEntries = outIndex ? outIndex->size() : 0;   // the library's entries come after them
     if (ok && haveGlobal)
         appendGlobalSpecials(outIndex, gIndex);
     // BRAINSPECIAL-VARIANTOF-1: resolve inheritance after global merge; re-sync entry body.
-    if (ok) {
-        resolveVariantInheritance(outIndex);
-        resyncEntryBodyAfterVariants(outBody, outIndex, chosenKey);
-    }
+    if (ok)
+        settleUnitBody(techScriptFileIsStrict(fitPath), ownEntries, outBody, outIndex, chosenKey);
     if (ok) {
         outBody.loaded = true;
         std::fprintf(stderr, "[BRAIN_DISPATCH] parsed %s: %d verbs (index=%d blocks)\n",

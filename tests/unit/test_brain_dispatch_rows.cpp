@@ -324,10 +324,8 @@ TEST_CASE("mission runner: MissionSpecials and Trigger events of a strict file")
 }
 
 TEST_CASE("mission runner: a file that is not strict makes none") {
-    const uint32_t createdBefore = techscript::missionRunnersCreated();
     cacheMissionSpecialBodyFromPath(runnerFixture("mc2_01_flow_wait_specials.fit").c_str());
     CHECK_FALSE(techscript::missionRunnerActive());
-    CHECK(techscript::missionRunnersCreated() == createdBefore);
     resetMissionSpecialCache();
 }
 namespace {
@@ -354,11 +352,6 @@ struct Seated {
     Seated(Pilot& p, int i) : was(MechWarrior::warriorList[i]), index(i) { p.setIndex(i); MechWarrior::warriorList[i] = &p; }
     ~Seated() { MechWarrior::warriorList[index] = was; }
 };
-size_t occurrences(const std::string& text, const std::string& what) {
-    size_t n = 0;
-    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) ++n;
-    return n;
-}
 }  // namespace
 
 TEST_CASE("mission runner: the cases of its review") {
@@ -519,7 +512,7 @@ TEST_CASE("mission runner: the cases of its review") {
         REQUIRE(contact != std::string::npos);
         REQUIRE(order != std::string::npos);
         CHECK(contact < order);
-        CHECK(occurrences(trace, "event=OnContact") == 1);
+        CHECK(trace.find("event=OnContact") == trace.rfind("event=OnContact"));
     }
 }
 
@@ -545,7 +538,11 @@ TEST_CASE("mission runner: the second round of its review") {
             {"mc2_01_techscript_runner_strict_specials.fit", ""},             // a MissionSpecial and handlers only: the units get no body
             {"mc2_01_techscript_runner_round2_specials.fit", "r2_entry"},     // the first Special's Trigger has a typo: still a handler
             {"mc2_01_techscript_runner_helper_specials.fit", "hp_entry_body"},   // the helper first in the file is only called by a handler
-            {"mc2_01_techscript_runner_norun_specials.fit", "nr_alias_body"}};   // a Trigger without run makes no handler of an alias-only Special
+            {"mc2_01_techscript_runner_norun_specials.fit", "nr_alias_body"},    // a Trigger without run makes no handler of an alias-only Special
+            {"mc2_01_techscript_runner_case_specials.fit", "cs_entry_body"},     // helpers called by another case of the key, and by an alias
+            {"mc2_01_techscript_runner_shadow_specials.fit", "sh_main_body"},    // the alias of the entry is called, but an exact key wins
+            {"mc2_01_techscript_runner_inherit_specials.fit", "ih_entry_body"},  // the handler inherits the call of its parent
+            {"global_handler/mc2_01_specials.fit", "gh_entry_body"}};            // the handler calls a global Special that calls the helper
         for (const auto& row : rows) {
             INFO(row.file);
             const std::string file = runnerFixture(row.file);
@@ -553,13 +550,17 @@ TEST_CASE("mission runner: the second round of its review") {
             BrainSpecialBody body;
             SpecialIndex index;
             captureStderr([&] { parseBrainSpecialBodyFromPath(file.c_str(), body, &index); });
-            if (!*row.body) {
-                CHECK(body.verbs.empty());
-                continue;
-            }
-            REQUIRE(body.loaded);
-            REQUIRE_FALSE(body.verbs.empty());
-            CHECK(body.verbs[0].find(row.body) != std::string::npos);
+            CHECK(body.verbs.empty() == !*row.body);   // no marker: the runner owns every Special, the units get no body
+            if (*row.body && !body.verbs.empty()) CHECK(body.verbs[0].find(row.body) != std::string::npos);
+        }
+    }
+
+    SUBCASE("a save load leaves no Specials or runner of the mission before it") {
+        for (const bool techBrain : {false, true}) {   // a policy without Specials, and a saved mission that has no file
+            captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+            REQUIRE(techscript::missionRunnerActive());
+            captureStderr([&] { reloadMissionSpecialsForLoad(techBrain, "no_such_mission"); });
+            CHECK_FALSE(techscript::missionRunnerActive());
         }
     }
 

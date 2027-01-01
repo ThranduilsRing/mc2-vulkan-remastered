@@ -1,0 +1,11 @@
+FITini
+
+; The library beside the mission file: a Special that calls a helper of the mission.
+
+TechSpecial {
+    key = "global.mid"
+    Body {
+        DO TechSpecial.Call "gh.helper"
+        STOP
+    }
+}

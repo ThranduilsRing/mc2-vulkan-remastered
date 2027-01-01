@@ -205,6 +205,7 @@ struct SpecialIndexEntry {
     // A strict file refused this Special (a line it does not understand): it never runs, and no
     // variantOf child inherits from it.
     bool            refused = false;
+    bool            eventRoot = false;   // a strict file: the mission runner starts it (a MissionSpecial, or the run= of a Trigger); never a unit's own body
     int             special = 0;   // the number of its TechSpecial block in the file: one entry for each Body of it
     BrainSpecialBody body; // verbs collected from that block's Body { DO ... } section
 };
@@ -402,6 +403,7 @@ void resetMissionVarStore();
 struct MechBrainRuntime;
 void resetMissionSpecialCache();
 void cacheMissionSpecialBody(mc2::czstring specialFitName);
+void reloadMissionSpecialsForLoad(bool techBrain, mc2::czstring specialFitName);   // a save load: no cache or runner of the mission before survives
 bool applyCachedSpecialBodyToRuntime(struct MechBrainRuntime* rt);
 void cacheMissionSpecialBodyFromPath(mc2::czstring fitPath);   // for tests: the cache of an explicit file
 // The Specials and Triggers read for this mission, and whether the file is strict (the mission runner runs strict files only).

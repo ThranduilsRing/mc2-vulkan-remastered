@@ -1,0 +1,43 @@
+FITini
+
+; Mission runner fixture (strict): two helpers first in the file that a handler calls in another case, by key and by alias, then the units' own entry.
+
+TechSpecial {
+    key = "cs.helper_a"
+    Body {
+        DO Var.Set "cs_helper_a_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "cs.helper_b"
+    alias = "cs.hb"
+    Body {
+        DO Var.Set "cs_helper_b_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "cs.on_hit"
+    Body {
+        DO TechSpecial.Call "CS.HELPER_A"
+        DO TechSpecial.Call "CS.HB"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "cs.entry"
+    Body {
+        DO Var.Set "cs_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "cs.on_hit"
+    unit = "Warrior4"
+}

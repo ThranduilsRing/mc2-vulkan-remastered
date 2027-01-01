@@ -842,10 +842,11 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
         if (archive.finish()) orderQueue = std::move(queue);
         else reject("orders_section");
     } // default: the empty queue resetOrderIngress left
-    if (mc2::brainpolicy::techBrain() && sections.find(mc2::save::tagBrain)) {
-        // Mission::load does not read the mission's Specials; the saved runner resumes on them, so the save's own mission is parsed here.
+    {
+        // Mission::load does not read the mission's Specials; the saved runner resumes on them, so the save's own mission is parsed here, and
+        // what the mission before this load left (its Specials, its runner) is gone, with or without a brain section in the save.
         const std::string specialFit = mc2::gate::str<"MC2_BRAIN_SPECIAL_FIT">();
-        cacheMissionSpecialBody(specialFit.empty() ? mission->getMissionFileName() : specialFit.c_str());
+        reloadMissionSpecialsForLoad(mc2::brainpolicy::techBrain(), specialFit.empty() ? mission->getMissionFileName() : specialFit.c_str());
     }
     if (const auto* brain = sections.find(mc2::save::tagBrain)) {
         if (!mc2::save::restoreBrainSection(brain->payload, brain->version)) reject("brain_section");
