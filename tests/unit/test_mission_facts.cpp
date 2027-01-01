@@ -26,6 +26,12 @@ std::string mission() {
 const Inputs types{{}, [](std::uint32_t n, std::string_view) {
     return n == 20 ? TypeInfo{MoverClass::Vehicle, 10, true} : TypeInfo{MoverClass::Mech, 50, true};
 }, {}};
+// The same with every script readable and empty: a unit then has no reference a script could hold.
+const Inputs typesRead{{}, types.type, [](std::string_view) -> std::optional<std::string> { return std::string(); }};
+std::string twoParts(const std::string& first, const std::string& second, const std::string& rest = {}) {
+    return "[Parts]\nul NumParts = 2\n[Part1]\n" + first + "[Part2]\n" + second + rest;
+}
+std::uint16_t bit(Binding b) { return static_cast<std::uint16_t>(b); }
 }
 
 TEST_CASE("Mission facts: one unit per part, with type, starter, group slot and drop weight") {
@@ -45,7 +51,7 @@ TEST_CASE("Mission facts: one unit per part, with type, starter, group slot and 
 }
 
 TEST_CASE("Mission facts: goals bind by place; two at one place are both fixed, none is reported") {
-    const auto f = read("t", mission(), types);
+    const auto f = read("t", mission(), typesRead);
     REQUIRE(f.goals.size() == 2);
     CHECK(f.goals[0].matches == 2);
     CHECK(f.goals[0].unit == 3);
@@ -82,4 +88,64 @@ TEST_CASE("Mission facts: a group a script asks for binds its mates; the digest 
     CHECK((a.units[3].bindings & static_cast<std::uint16_t>(Binding::GroupSlot)) != 0);
     CHECK(a.files == std::vector<std::string>{"Guard.abl", "t.fit"});
     CHECK(a.digest != read("t", mission(), types).digest);
+}
+
+TEST_CASE("Mission facts: a part with no team or commander is nobody's, a commander past the last is the last") {
+    const auto f = read("t", twoParts(part(10, -1, -1, 1, 0, 0), part(10, 0, 200, 2, 5, 5)), types);
+    CHECK(f.units[0].team == kNone);
+    CHECK(f.units[0].commander == kNone);
+    CHECK_FALSE(f.units[0].starter);
+    CHECK(f.units[1].commander == 7);
+    CHECK_FALSE(f.units[1].starter);
+    CHECK(f.dropWeight == 0);
+    CHECK(f.commanders == 1u << 7);
+}
+
+TEST_CASE("Mission facts: an array goes on over the next lines and alternatives may lie past NumParts") {
+    const auto f = read("t", twoParts(part(10, 0, 0, 1, 0, 0, 1, "3,\n-1"), part(10, 0, 0, 2, 5, 5, 1),
+                                      "[Commander0Group:0]\nl[3] Mates =\n1,\n2\n[Part3]\nul ObjectNumber = 77\n"), types);
+    CHECK(f.units[1].mate == 1);
+    CHECK(f.units[0].alternatives == std::vector<std::uint32_t>{77});
+}
+
+TEST_CASE("Mission facts: a patrol in the part, an escort and its target, are protected; a plain unit is not") {
+    const auto f = read("t", "[Parts]
+ul NumParts = 4
+[Warrior2]
+st Type = Escort
+st Target = Warrior3
+[Part1]
+" + part(10, 1, 1, 1, 0, 0) + "ul OrderType = 3
+
+[Part2]
+" +
+                                 part(10, 1, 1, 2, 5, 5) + "[Part3]
+" + part(10, 1, 1, 3, 9, 9) + "[Part4]
+" + part(10, 1, 1, 4, 19, 19), typesRead);
+    CHECK((f.units[0].bindings & bit(Binding::Route)) != 0);
+    CHECK((f.units[1].bindings & bit(Binding::Escort)) != 0);
+    CHECK((f.units[2].bindings & bit(Binding::Escort)) != 0);
+    CHECK(f.units[3].verdict == Verdict::Free);
+}
+
+TEST_CASE("Mission facts: a failure condition binds like a goal and a mech stands before a vehicle") {
+    const std::string goals = "[Team0Objectives]\nul NumObjectives = 1\n[Team0Objective0]\n[Team0Objective0FailureCondition0]\n"
+                              "st ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 7.0\nf PositionY = 7.0\n";
+    const auto f = read("t", twoParts(part(20, 1, 1, 1, 7, 7), part(10, 1, 1, 2, 7, 7), goals), types);
+    REQUIRE(f.goals.size() == 1);
+    CHECK(f.goals[0].matches == 2);
+    CHECK(f.goals[0].unit == 2);
+}
+
+TEST_CASE("Mission facts: script calls and group asks come from code, and an unread script frees nobody") {
+    const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"Own\"\n[Commander0Group:0]\nl[1] Mates = 1\n[Commander0Group:1]\nl[1] Mates = 2\n");
+    Inputs in = types;
+    in.readFile = [](std::string_view) -> std::optional<std::string> {
+        return std::string("/* getTacOrder(1) */ initOrders; // hide(2)\nx = \"show(3)\"; move(4); // PlayerLance0\nstatus(PlayerLance0 + 1);");
+    };
+    const auto f = read("t", text, in);
+    CHECK(f.scripts.unknown == 3);
+    CHECK((f.units[0].bindings & bit(Binding::GroupSlot)) == 0);
+    CHECK((f.units[1].bindings & bit(Binding::GroupSlot)) != 0);
+    CHECK(read("t", text, types).units[0].verdict == Verdict::Unknown);
 }

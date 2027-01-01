@@ -47,6 +47,14 @@ Sections parse(std::string_view text) {
             continue;
         }
         const auto eq = line.find('=');
+        // An array goes on over the next lines (FitIniFile::readIdLongArray), also when its first value starts on the next line.
+        if (current && eq == std::string_view::npos && !current->lines.empty() &&
+            (current->lines.back().second.empty() || line.front() == '-' || line.front() == ',' || std::isdigit(static_cast<unsigned char>(line.front())))) {
+            auto& value = current->lines.back().second;
+            if (!value.empty() && value.back() != ',' && line.front() != ',') value += ',';
+            value += std::string(line);
+            continue;
+        }
         if (!current || eq == std::string_view::npos) continue;
         const auto left = trim(line.substr(0, eq));
         const auto space = left.find_last_of(" \t");
@@ -120,24 +128,84 @@ const char* bindingName(Binding b) {
     return "";
 }
 
-// ABL calls: every identifier followed by '(' that is not a statement keyword. Until TechScript's class table is on main they all count as unknown.
-std::uint32_t countCalls(std::string_view source) {
-    static const std::set<std::string> keywords = {"if", "while", "for", "switch", "function", "return", "until", "repeat", "case"};
-    std::uint32_t calls = 0;
+// The executable text of a script: comments and the insides of strings are blanked, so no search sees them.
+std::string executable(std::string_view source) {
+    std::string out(source);
     std::size_t i = 0;
-    while (i < source.size()) {
-        if (source.compare(i, 2, "//") == 0) { while (i < source.size() && source[i] != '\n') ++i; continue; }
-        if (std::isalpha(static_cast<unsigned char>(source[i])) || source[i] == '_') {
-            const auto start = i;
-            while (i < source.size() && (std::isalnum(static_cast<unsigned char>(source[i])) || source[i] == '_')) ++i;
-            auto j = i;
-            while (j < source.size() && (source[j] == ' ' || source[j] == '\t')) ++j;
-            if (j < source.size() && source[j] == '(' && !keywords.contains(lower(source.substr(start, i - start)))) ++calls;
+    while (i < out.size()) {
+        if (out.compare(i, 2, "//") == 0) { while (i < out.size() && out[i] != '\n') out[i++] = ' '; continue; }
+        if (out.compare(i, 2, "/*") == 0) {
+            const auto end = out.find("*/", i + 2);
+            const auto stop = end == std::string::npos ? out.size() : end + 2;
+            for (; i < stop; ++i) if (out[i] != '\n') out[i] = ' ';
+            continue;
+        }
+        if (out[i] == '"' || out[i] == '\'') {
+            const char quote = out[i++];
+            while (i < out.size() && out[i] != quote && out[i] != '\n') out[i++] = ' ';
+            if (i < out.size() && out[i] == quote) ++i;
             continue;
         }
         ++i;
     }
+    return out;
+}
+
+// ABL calls: an identifier followed by '(' that is not a statement keyword, or one that stands alone as a statement (`initOrders;`).
+// Until TechScript's class table is on main they all count as unknown.
+std::uint32_t countCalls(std::string_view source) {
+    static const std::set<std::string> keywords = {"if", "while", "for", "switch", "function", "return", "until", "repeat", "case", "then", "else", "do",
+                                                   "begin", "end", "break", "continue", "endif", "endwhile", "endfor", "endfunction", "endcase", "code", "endcode"};
+    static const std::set<std::string> opens = {"then", "else", "do", "begin", "repeat", "code"};
+    const auto text = executable(source);
+    std::uint32_t calls = 0;
+    std::size_t i = 0;
+    std::string before = ";";   // the last word or punctuation mark before the identifier
+    while (i < text.size()) {
+        if (std::isalpha(static_cast<unsigned char>(text[i])) || text[i] == '_') {
+            const auto start = i;
+            while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) ++i;
+            const auto word = lower(std::string_view(text).substr(start, i - start));
+            auto j = i;
+            while (j < text.size() && (text[j] == ' ' || text[j] == '\t')) ++j;
+            if (!keywords.contains(word) && j < text.size()) {
+                if (text[j] == '(') ++calls;
+                else if (text[j] == ';' && (before == ";" || before == "{" || before == "}" || opens.contains(before))) ++calls;
+            }
+            before = word;
+            continue;
+        }
+        if (!std::isspace(static_cast<unsigned char>(text[i]))) before = std::string(1, text[i]);
+        ++i;
+    }
     return calls;
+}
+
+// The commander groups a script names: PlayerLance0 + n, ClanStar0 + n, AlliedLance0 + n. Group -1 = "some group of it, not known which".
+std::set<std::pair<int, int>> groupAsks(std::string_view source) {
+    static const std::pair<const char*, int> names[] = {{"playerlance", 0}, {"clanstar", 1}, {"alliedlance", 2}};
+    const auto text = lower(executable(source));
+    std::set<std::pair<int, int>> asks;
+    for (const auto& [name, commander] : names) {
+        const std::size_t length = std::strlen(name);
+        for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + length)) {
+            auto p = at + length;
+            int group = 0;
+            while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) group = group * 10 + (text[p++] - '0');
+            while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
+            if (p < text.size() && text[p] == '+') {
+                ++p;
+                while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
+                if (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) {
+                    int add = 0;
+                    while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) add = add * 10 + (text[p++] - '0');
+                    group += add;
+                } else group = -1;
+            }
+            asks.emplace(commander, group);
+        }
+    }
+    return asks;
 }
 
 void put(std::string& out, std::string_view key, std::uint64_t value) {
@@ -167,9 +235,10 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         Unit u;
         u.part = static_cast<std::uint32_t>(i);
         u.objectNumber = static_cast<std::uint32_t>(number(sections, part, "ObjectNumber"));
-        u.team = static_cast<std::uint32_t>(std::clamp<long>(static_cast<long>(number(sections, part, "TeamID")), 0, maxTeams - 1));
+        const long team = static_cast<long>(number(sections, part, "TeamID")), commander = static_cast<long>(number(sections, part, "CommanderID"));
+        u.team = team < 0 ? kNone : static_cast<std::uint32_t>(std::min<long>(team, maxTeams - 1));
         if (u.team == 2) u.team = 0;   // code/mission_init_parts.cpp:307, single player
-        u.commander = static_cast<std::uint32_t>(std::max<long>(0, static_cast<long>(number(sections, part, "CommanderID"))));
+        u.commander = commander < 0 ? kNone : static_cast<std::uint32_t>(std::min<long>(commander, maxCommanders - 1));
         u.pilot = static_cast<std::uint32_t>(number(sections, part, "Pilot"));
         u.squad = static_cast<std::uint32_t>(number(sections, part, "SquadNum"));
         if (const auto* v = find(sections, part, "VariantNumber")) u.variant = *v; else u.variant = "0";
@@ -183,12 +252,13 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         if (!u.active || !u.exists) u.bindings |= static_cast<std::uint16_t>(Binding::Dormant);
         if (!u.brain.empty() && lower(u.brain) != "pbrain") u.bindings |= static_cast<std::uint16_t>(Binding::SpecialBrain);
 
-        // A brace block in the warrior's own section is not read by the flat reader; the text of an order or an escort is seen in its lines.
-        if (const auto warrior = sections.find("warrior" + std::to_string(u.pilot)); warrior != sections.end())
-            for (const auto& line : warrior->second.lines) {
-                if (line.first.find("waypoint") != std::string::npos || line.first.find("opord") != std::string::npos) u.bindings |= static_cast<std::uint16_t>(Binding::Route);
-                if (line.first.find("escort") != std::string::npos) u.bindings |= static_cast<std::uint16_t>(Binding::Escort);
-            }
+        // The editor writes an order into the [Part] itself, a hand-made mission into the warrior's section; an escort is a key or the value of a type.
+        for (const auto& owner : {part, "warrior" + std::to_string(u.pilot)})
+            if (const auto held = sections.find(owner); held != sections.end())
+                for (const auto& [key, value] : held->second.lines) {
+                    if (key.find("waypoint") != std::string::npos || key.find("opord") != std::string::npos || key == "ordertype") u.bindings |= static_cast<std::uint16_t>(Binding::Route);
+                    if (key.find("escort") != std::string::npos || lower(value) == "escort") u.bindings |= static_cast<std::uint16_t>(Binding::Escort);
+                }
 
         if (inputs.type) {
             const auto* csv = find(sections, part, "CSVFile");
@@ -215,10 +285,25 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
     }
 
     // Alternatives are part ids in the file; the answer is what the squad may load: their object numbers.
+    // The engine seeks the alternative's block by name, so it may lie beyond NumParts (the editor writes them there).
     for (auto& u : units) {
-        for (auto& id : u.alternatives) id = id >= 1 && id <= units.size() ? units[id - 1].objectNumber : 0;
+        for (auto& id : u.alternatives) {
+            const auto block = "part" + std::to_string(id);
+            if (sections.count(block)) id = static_cast<std::uint32_t>(number(sections, block, "ObjectNumber"));
+            else { facts.unknown.push_back("part " + std::to_string(u.part) + " names alternative part " + std::to_string(id) + ", which has no block"); id = 0; }
+        }
         if (squadMax[u.squad] > 0) u.bindings |= static_cast<std::uint16_t>(Binding::Squad);
     }
+
+    // An escort's target is protected as much as the escort.
+    for (const auto& u : units)
+        for (const auto owner : {"part" + std::to_string(u.part), "warrior" + std::to_string(u.pilot)})
+            if (const auto held = sections.find(owner); held != sections.end())
+                for (const auto& [key, value] : held->second.lines)
+                    if (key == "target" && lower(value).starts_with("warrior") && (u.bindings & static_cast<std::uint16_t>(Binding::Escort)) != 0) {
+                        const auto pilot = static_cast<std::uint32_t>(std::strtoul(value.c_str() + 7, nullptr, 10));
+                        for (auto& other : units) if (other.pilot == pilot) other.bindings |= static_cast<std::uint16_t>(Binding::Escort);
+                    }
 
     // Commander groups: the slot a mate has in its group is the position in the Mates line (code/mission_init_load.cpp:903-918).
     for (int c = 0; c < maxCommanders; ++c)
@@ -237,49 +322,66 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
     // Goals that find a unit by its place.
     for (int t = 0; t < maxTeams; ++t) {
         const int count = static_cast<int>(number(sections, section("team", t, "objectives"), "NumObjectives"));
+        // Success conditions and failure conditions (a convoy that must live) name units the same way.
         for (int n = 0; n < count; ++n)
-            for (int c = 0;; ++c) {
-                const auto name = section("team", t, "objective", n, "condition", c);
-                const auto* species = find(sections, name, "ConditionSpeciesString");
-                if (!species) { if (sections.count(name)) continue; break; }
-                const auto word = lower(*species);
-                if (word.find("specific") == std::string::npos || word.find("unit") == std::string::npos) continue;
-                Goal goal{static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(n), static_cast<std::uint32_t>(c), *species,
-                          static_cast<float>(number(sections, name, "PositionX")), static_cast<float>(number(sections, name, "PositionY"))};
-                for (auto& u : units)
-                    if (closeEnough(u.x, goal.x) && closeEnough(u.y, goal.y)) {
-                        if (!goal.matches++) goal.unit = u.part;
-                        u.bindings |= static_cast<std::uint16_t>(Binding::GoalByPlace);
+            for (const char* tail : {"condition", "failurecondition"})
+                for (int c = 0;; ++c) {
+                    const auto name = section("team", t, "objective", n, tail, c);
+                    const auto* species = find(sections, name, "ConditionSpeciesString");
+                    if (!species) { if (sections.count(name)) continue; break; }
+                    const auto word = lower(*species);
+                    if (!word.empty() && std::isdigit(static_cast<unsigned char>(word.front()))) {
+                        facts.unknown.push_back("goal " + name + " names its kind by number (" + *species + "): not resolved");
+                        continue;
                     }
-                const auto label = name + " (" + *species + ")";
-                if (goal.matches == 0) facts.unknown.push_back("goal " + label + " finds no unit at its place: the mission is reported, not guessed");
-                else if (goal.matches > 1) facts.unknown.push_back("goal " + label + " is ambiguous: " + std::to_string(goal.matches) + " units stand at its place, all are protected");
-                facts.goals.push_back(std::move(goal));
-            }
+                    if (word.find("specific") == std::string::npos || word.find("unit") == std::string::npos) continue;
+                    Goal goal{static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(n), static_cast<std::uint32_t>(c), *species,
+                              static_cast<float>(number(sections, name, "PositionX")), static_cast<float>(number(sections, name, "PositionY"))};
+                    // The engine walks its mover list, which holds the mechs before the vehicles: the first mech there is the one it binds.
+                    for (auto& u : units)
+                        if (closeEnough(u.x, goal.x) && closeEnough(u.y, goal.y)) {
+                            const bool first = !goal.matches++;
+                            const bool better = !first && u.moverClass == MoverClass::Mech && units[goal.unit - 1].moverClass != MoverClass::Mech;
+                            if (first || better) goal.unit = u.part;
+                            u.bindings |= static_cast<std::uint16_t>(Binding::GoalByPlace);
+                        }
+                    const auto label = name + " (" + *species + ")";
+                    if (goal.matches == 0) facts.unknown.push_back("goal " + label + " finds no unit at its place: the mission is reported, not guessed");
+                    else if (goal.matches > 1) facts.unknown.push_back("goal " + label + " is ambiguous: " + std::to_string(goal.matches) + " units stand at its place, all are protected");
+                    facts.goals.push_back(std::move(goal));
+                }
     }
 
     // Scripts: the brains the parts name.
-    std::set<std::string> brains;
+    // The brains the parts name and the mission's own script ([Script] ScenarioScript, else LegacyScenarioScript).
+    std::set<std::string> brains, unread;
     for (const auto& u : units) if (!u.brain.empty()) brains.insert(u.brain);
+    std::set<std::string> scripts = brains;
+    std::string scenario;
+    if (const auto* v = find(sections, "script", "ScenarioScript")) scenario = *v;
+    if (scenario.empty()) if (const auto* v = find(sections, "script", "LegacyScenarioScript")) scenario = *v;
+    if (!scenario.empty()) scripts.insert(scenario);
     if (!inputs.readFile) {
+        unread = scripts;
         facts.unknown.push_back("scripts were not read: group asks and script commands are not counted");
     } else {
         std::string missing;
-        bool lances[maxCommanders] = {};
-        for (const auto& brain : brains) {
-            const auto file = brain + ".abl";
+        std::set<std::pair<int, int>> asks;
+        for (const auto& script : scripts) {
+            const auto file = script + ".abl";
             const auto source = inputs.readFile(file);
-            if (!source) { missing += (missing.empty() ? "" : ", ") + file; continue; }
+            if (!source) { missing += (missing.empty() ? "" : ", ") + file; unread.insert(script); continue; }
             facts.files.push_back(file);
             facts.scripts.unknown += countCalls(*source);
-            const auto text = lower(*source);
-            lances[0] |= text.find("playerlance") != std::string::npos;
-            lances[1] |= text.find("clanstar") != std::string::npos;
-            lances[2] |= text.find("alliedlance") != std::string::npos;
+            const auto more = groupAsks(*source);
+            asks.insert(more.begin(), more.end());
+            if (lower(executable(*source)).find("include") != std::string::npos)
+                facts.unknown.push_back("script " + file + " includes other files: they are not followed");
         }
         if (!missing.empty()) facts.unknown.push_back("scripts not readable: " + missing);
         for (auto& u : units)
-            if (u.group >= 0 && u.commander < maxCommanders && lances[u.commander]) u.bindings |= static_cast<std::uint16_t>(Binding::GroupSlot);
+            if (u.group >= 0 && u.commander < maxCommanders && (asks.contains({static_cast<int>(u.commander), u.group}) || asks.contains({static_cast<int>(u.commander), -1})))
+                u.bindings |= static_cast<std::uint16_t>(Binding::GroupSlot);
     }
     if (typesUnknown) facts.unknown.push_back("object types were not all known from the files: mover class and tonnage unknown for some parts");
     facts.unknown.push_back("run time only: script part ids, watch ids, trigger zones and the random squad alternative");
@@ -291,6 +393,10 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         if (u.moverClass == MoverClass::Vehicle) why = "vehicle" + (why.empty() ? std::string() : "; " + why);
         if (!inputs.type || (u.moverClass == MoverClass::Other && why.empty())) { u.verdict = Verdict::Unknown; u.reason = "mover class not known from the files"; }
         else if (!why.empty()) { u.verdict = Verdict::Fixed; u.reason = why; }
+        // A script that was not read may name this unit by its part id, its place or its group: free needs every reference excluded.
+        else if (unread.contains(scenario) || (!u.brain.empty() && unread.contains(u.brain))) {
+            u.verdict = Verdict::Unknown; u.reason = "a script that may name it was not read";
+        }
         else { u.verdict = Verdict::Free; u.reason.clear(); }
     }
 

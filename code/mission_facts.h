@@ -38,6 +38,9 @@ enum class Binding : std::uint16_t {
     SpecialBrain = 1 << 10, // a brain other than the default one
 };
 
+// Team or commander a part does not have (the file says -1): never a player's, never group zero.
+inline constexpr std::uint32_t kNone = 0xFFFFFFFFu;
+
 struct Unit {
     std::uint32_t part = 0, objectNumber = 0, team = 0, commander = 0, squad = 0, pilot = 0;
     std::string variant, brain;
