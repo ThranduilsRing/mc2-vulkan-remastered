@@ -194,6 +194,7 @@ void CPrefs::autoPickGraphics() {
         if (!cfg::get(sourceText_, "UseNonWeaponEffects")) useNonWeaponEffects = t.nonWeaponFx;
         if (!cfg::get(sourceText_, "HighObjectDetail")) useHighObjectDetail = t.highObjectDetail;
         aq::g_chosen = {true, pick};
+        mc2::options::g_appliedBaseQuality = render.baseQuality;   // a card's own pick is the start value, not a change in the running game
     }
     if (!report || !(mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("AUTO_QUALITY"))) return;
     s_logged = true;
