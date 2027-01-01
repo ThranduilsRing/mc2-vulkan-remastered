@@ -180,9 +180,9 @@ TEST_CASE("surface cook: sharp colour changes the keys and the pixels, and the v
     const auto blurred = mc2terrain::cookSurface(in), crisp = mc2terrain::cookSurface(sharp);
     REQUIRE(blurred.has_value()); REQUIRE(crisp.has_value());
     CHECK(blurred->macroColor != crisp->macroColor);
-    // A map far from the origin takes the scalar breakup path (colour is independent of the breakup alpha).
-    auto far = sharp; far.topLeftX = 2.0e7f;
-    const auto scalar = mc2terrain::cookSurface(far);
+    // A map distant from the origin takes the scalar breakup path (colour is independent of the breakup alpha).
+    auto distant = sharp; distant.topLeftX = 2.0e7f;
+    const auto scalar = mc2terrain::cookSurface(distant);
     REQUIRE(scalar.has_value());
     for (size_t i = 0; i < scalar->macroColor.size(); ++i)
         for (size_t c = 0; c < 3; ++c) CHECK(scalar->macroColor[i][c] == crisp->macroColor[i][c]);
