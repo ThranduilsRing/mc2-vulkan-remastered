@@ -31,7 +31,7 @@ TEST_CASE("content_limit/the message names file and key, once") {
 
 // The count goes through the same read and check the loaders use.
 static long readCheckedCount(const char* line, const char* key) {
-    const std::string text = std::string("FITini\r\n[Main]\r\n") + line + "\r\n";
+    const std::string text = std::string("FITini\r\n[Main]\r\n") + line + "\r\nFITend\r\n";
     FitIniFile file;
     REQUIRE(file.open(text.c_str(), static_cast<int>(text.size())) == NO_ERR);
     REQUIRE(file.seekBlock("Main") == NO_ERR);
@@ -42,18 +42,18 @@ static long readCheckedCount(const char* line, const char* key) {
 
 TEST_CASE("content_limit/NumTables read from a buffer: -1 and 2147483647") {
     resetMission();
-    CHECK(readCheckedCount("NumTables = 4", "NumTables") == 4);
+    CHECK(readCheckedCount("l NumTables = 4", "NumTables") == 4);
     CHECK(count(Kind::Texture) == 0);
-    CHECK(readCheckedCount("NumTables = -1", "NumTables") == 0);
-    CHECK(readCheckedCount("NumTables = 2147483647", "NumTables") == 1024);
+    CHECK(readCheckedCount("l NumTables = -1", "NumTables") == 0);
+    CHECK(readCheckedCount("l NumTables = 2147483647", "NumTables") == 1024);
     CHECK(count(Kind::Texture) == 2);
     resetMission();
 }
 
 TEST_CASE("content_limit/NumOverlays read from a buffer: -1 and 2147483647") {
     resetMission();
-    CHECK(readCheckedCount("NumOverlays = -1", "NumOverlays") == 0);
-    CHECK(readCheckedCount("NumOverlays = 2147483647", "NumOverlays") == 1024);
+    CHECK(readCheckedCount("l NumOverlays = -1", "NumOverlays") == 0);
+    CHECK(readCheckedCount("l NumOverlays = 2147483647", "NumOverlays") == 1024);
     CHECK(count(Kind::Texture) == 2);
     resetMission();
 }
