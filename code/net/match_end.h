@@ -38,6 +38,11 @@ constexpr ResultRoute resultRoute(MissionOrigin origin) {
 constexpr bool destroyAfterResult(MissionOrigin origin, bool campaignOver, bool oldMultiplayer, bool singleMission) {
     return origin == MissionOrigin::Lobby || origin == MissionOrigin::CommandLine || !campaignOver || oldMultiplayer || singleMission;
 }
+// A mission kept after its result (the finished campaign's own result page, MC1 / MW4) is not updated while that page is up: its
+// "won" would open the page again on every frame. Solo only; a match is always torn down.
+constexpr bool missionUpdates(bool keptForResult, bool missionActive) { return !(keptForResult && missionActive); }
+// A finished campaign has paid its last mission: a second completion pays nothing (no objectives, no drop bonus).
+constexpr bool completionPays(bool campaignOver) { return !campaignOver; }
 // Objective rewards (new technology in the shop) belong to the campaign, not to a match.
 constexpr bool campaignRewardsAllowed(bool network) { return !network; }
 // A lobby start enters through the command-line route; only the editor's start needs justStartMission (which quits after it).

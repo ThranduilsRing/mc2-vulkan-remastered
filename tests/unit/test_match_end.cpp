@@ -44,6 +44,21 @@ TEST_CASE("match end: a match is torn down after its result, also with a finishe
     CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, true, false));
     CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, false, true));
 }
+TEST_CASE("match end: a kept mission is not updated while its own result page is up (MC1, MW4), one result per mission") {
+    // Own page: the finished campaign's mission is kept (destroyAfterResult false) and stands still while the page is up.
+    const bool ownPage = !destroyAfterResult(MissionOrigin::SinglePlayer, true, false, false);
+    CHECK(ownPage);
+    CHECK_FALSE(missionUpdates(ownPage, true));
+    CHECK(missionUpdates(ownPage, false));   // closeCampaign() took it down: nothing left to hold
+    // No own page (stock final video, or any other win): the mission is gone or runs as before.
+    CHECK(missionUpdates(!destroyAfterResult(MissionOrigin::SinglePlayer, false, false, false), true));
+    // A lobby match is torn down, never kept.
+    CHECK(missionUpdates(!destroyAfterResult(MissionOrigin::Lobby, true, false, false), true));
+}
+TEST_CASE("match end: the last mission of a finished campaign is paid once") {
+    CHECK(completionPays(false));
+    CHECK_FALSE(completionPays(true));   // setMissionCompleted and dropBonus on the repeat
+}
 TEST_CASE("match end: after a lobby start a later solo mission does not quit the game") {
     CHECK_FALSE(justStartMissionAfterStart(true));   // the lobby start
     CHECK(justStartMissionAfterStart(false));        // the editor start

@@ -9,6 +9,7 @@
 #include "mc2str.h"
 #include "mech.h"
 #include "mech_internal.h"
+#include "net/match_end.h"
 #include "objmgr.h"
 #include "utils/mc2log.h"
 #include "warrior.h"
@@ -253,6 +254,7 @@ void LogisticsData::applyExtra( const std::vector<LogisticsMech*>& entries )
 long LogisticsData::dropBonus() const
 {
 	const long rate = missionInfo->linear().bonusPer5Tons;
+	if ( !mc2::net::completionPays( missionInfo->campaignOver() ) ) return 0;   // the campaign is over: no drop left to pay
 	if ( !rate || deployedMechSnapshot.empty() ) return 0;   // a mission resumed from a checkpoint does not know what was dropped
 	float tons = 0;
 	for ( const DeployedMechSnapshot& s : deployedMechSnapshot )

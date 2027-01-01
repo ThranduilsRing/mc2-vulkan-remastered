@@ -20,6 +20,7 @@
 #include "inventory_restore.h"
 #include "economy_rules.h"
 #include "menu_save.h"
+#include "net/match_end.h"
 #include "net/runtime.h"
 #include "objective_script_bridge.h"
 #include "gvehicl.h"
@@ -1151,6 +1152,8 @@ bool LogisticsData::addScriptMoney( long amount )
 void	LogisticsData::setMissionCompleted( )
 {
 #ifndef VIEWER
+	if ( !mc2::net::completionPays( missionInfo->campaignOver() ) )
+		return;	// the last mission was paid and the campaign is over: a second call for it pays nothing
 	const auto observation = objectiveObservation();
 	const int beforeMission = observation ? getCBills() : 0;
 	extra.lastBonus = dropBonus();	// before the next mission's limit counts
