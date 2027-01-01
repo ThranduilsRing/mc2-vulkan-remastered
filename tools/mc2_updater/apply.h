@@ -584,6 +584,7 @@ inline bool finish(const Options& o, const Journal& j) {
             fs::create_directories(kept.parent_path(), ec);
             if (!ec && fs::exists(record)) fs::copy_file(record, kept, fs::copy_options::overwrite_existing, ec);
             else if (!ec) std::ofstream(none, std::ios::binary) << "none\n";
+            if (!ec && fs::exists(kept)) setReadOnly(kept, false);   // the kept copy of a read-only record is only ours, and is flushed below
             if (!ec && !syncFile(fs::exists(kept) ? kept : none)) ec = std::make_error_code(std::errc::io_error);   // flushed: a cut must not leave it empty
             if (ec || (!fs::exists(kept) && !fs::exists(none))) {
                 fs::remove(kept, ec);
