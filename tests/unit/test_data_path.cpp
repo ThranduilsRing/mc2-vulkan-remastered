@@ -330,7 +330,7 @@ std::vector<std::string> trackedFiles(const std::string& root)
         if (c == '\n') { if (!line.empty()) files.push_back(line); line.clear(); }
         else if (c != '\r') line += static_cast<char>(c);
     }
-    pclose(pipe);
+    if (pclose(pipe) != 0) files.clear();   // a failed or partial listing is no listing
     return files;
 }
 } // namespace
@@ -346,13 +346,14 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
     CHECK(fileNamesIn("a,b.png, \"c.fit\",d\n", true).size() == 2);
+    CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
 }
 
 TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs and data/art name is found with the same letter case")
 {
     const std::string root = MC2_REPO_ROOT;
     const std::vector<std::string> files = trackedFiles(root);
-    if (files.empty()) { MESSAGE("no git checkout here: the tracked files cannot be listed"); return; }
+    REQUIRE_MESSAGE(!files.empty(), "git ls-files listed nothing or failed: the walk has no input");
     const NameSets sets(files);
     size_t walked = 0, missing = 0;
     std::vector<std::string> wrongCase;
@@ -360,8 +361,9 @@ TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs 
         const std::string ext = lowered(file.substr(file.rfind('.') + 1));
         if (ext != "fit" && ext != "csv") continue;
         std::ifstream in(fs::path(root) / file, std::ios::binary);
-        if (!in) continue;
+        REQUIRE_MESSAGE(in.is_open(), "tracked file cannot be read: ", file);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE_MESSAGE(!in.bad(), "read error in ", file);
         const std::string dir = file.substr(0, file.rfind('/'));
         for (const auto& name : fileNamesIn(text, ext == "csv")) {
             ++walked;
