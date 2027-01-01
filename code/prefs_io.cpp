@@ -126,6 +126,16 @@ int CPrefs::load(mc2::czstring name) {
             const auto device = mc2::earlycfg::stringValue(*raw);
             if (device.size() < sizeof(audioDevice)) std::memcpy(audioDevice, device.c_str(), device.size() + 1);
         }
+        // A text key whose value holds a double quote (a name typed with one) is read as AudioDevice is: to the last quote of the line.
+        mc2::options::forEachPreference(static_cast<mc2::options::Preferences&>(*this), [&](const auto& key, auto& value, char) {
+            using T = std::remove_cvref_t<decltype(value)>;
+            if constexpr (std::is_array_v<T> && std::rank_v<T> == 1 && std::is_same_v<std::remove_extent_t<T>, char>) {
+                const auto raw = mc2::options::cfg::get(sourceText_, key);
+                if (!raw || !raw->starts_with('"') || !raw->ends_with('"')) return;
+                const auto text = mc2::earlycfg::stringValue(*raw);
+                if (text.size() < sizeof(T)) std::memcpy(value, text.c_str(), text.size() + 1);
+            }
+        });
         mc2::rules::loadCfgText(gameRules, sourceText_);
 #ifndef VIEWER
         loadPreferenceHotKeys(file);
