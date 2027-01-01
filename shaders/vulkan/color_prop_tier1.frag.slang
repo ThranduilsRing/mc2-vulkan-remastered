@@ -397,18 +397,19 @@ StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
     // Low/Potato reuse the VS's existing SH + sun + authored-light result.
     // Re-evaluating diffuse material lighting per fragment wastes the 24-EU budget.
     if (haveAlbedo && uPacket.materialId >= 0 && uPacket.materialId < propMaterialCount()) {
+        PropMaterialGpu matRow = uPropMaterials[uPacket.materialId];   // one row load for the whole block
         if (kBaseQuality == 2) {
             float materialCoverage;
-            SurfaceMaterial surface = propSurface(uPacket.materialId, materialAlbedo, materialCoverage, !treeMaterial);
+            SurfaceMaterial surface = propSurface(matRow, materialAlbedo, materialCoverage, !treeMaterial);
             if (materialCoverage > 0.0) {
                 materialAO = lerp(1.0, surface.ao, materialCoverage);
                 if (!treeMaterial) rgb = lerp(rgb, propAuthoredColor(surface, alphaTestClass,
-                              propHasAuthoredOrm(uPacket.materialId), poolLight, kernelVar), materialCoverage);
+                              propHasAuthoredOrm(matRow), matRow.metadata.w != 0u, poolLight, kernelVar), materialCoverage);
                 outputNormalStuff = lerp(vNormalStuff, renderToMc2(surface.normal), materialCoverage);
             }
         }
         // Detail-map coverage cannot turn off an authored lamp surface.
-        if (uPropMaterials[uPacket.materialId].metadata.x == SURF_CLASS_EMISSIVE && (vMaterialFlags & 3u) == 0u)
+        if (matRow.metadata.x == SURF_CLASS_EMISSIVE && (vMaterialFlags & 3u) == 0u)
             rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
     }
     // WINDOWS-1221: the original draws a lit-window core untextured in its window colour and shows it through the wall's window holes.
