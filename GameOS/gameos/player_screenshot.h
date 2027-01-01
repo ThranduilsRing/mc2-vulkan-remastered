@@ -5,9 +5,16 @@
 #pragma once
 
 #include <cstdint>
+#include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <system_error>
+#include <thread>
 
 namespace mc2::player_screenshot {
 
@@ -83,5 +90,59 @@ inline std::string connectionLine(std::uint32_t ms) {
     if (ms == 0) return {};
     return "Connection: " + std::to_string(ms) + " ms (" + connectionWord(ms) + ")";
 }
+
+// Runs the picture writes off the frame and lets the end of the game wait for them a little. The threads are detached from the start, so no
+// static destructor can meet a joinable one; what they share with the waiter is a counted state that lives until the last of them is done.
+class Writer {
+public:
+    // Starts `job` on a thread of its own; false (job not run) when no thread can be had. Several may run at once: a job can start while the
+    // thread of the one before it, whose `done` already cleared the caller's busy flag, is still ending.
+    bool start(std::function<void()> job) {
+        const std::shared_ptr<State> st = state_;
+        {
+            std::lock_guard<std::mutex> lock(st->m);
+            ++st->live;
+            st->abandoned = false;
+        }
+        try {
+            std::thread([st, job = std::move(job)]() mutable {
+                try { job(); } catch (...) {}
+                job = nullptr;   // what the job captured is released before the count drops
+                {
+                    std::lock_guard<std::mutex> lock(st->m);
+                    --st->live;
+                }
+                st->cv.notify_all();
+            }).detach();
+        } catch (const std::system_error&) {
+            std::lock_guard<std::mutex> lock(st->m);
+            --st->live;
+            return false;
+        }
+        return true;
+    }
+    bool running() const {
+        std::lock_guard<std::mutex> lock(state_->m);
+        return state_->live > 0;
+    }
+    // Waits at most `limit` for every job to end. True when none runs. After a wait that hit its limit, later waits return false at once
+    // until a new job starts: the time is given once.
+    bool waitFor(std::chrono::milliseconds limit) {
+        std::unique_lock<std::mutex> lock(state_->m);
+        if (state_->live == 0) return true;
+        if (state_->abandoned) return false;
+        if (state_->cv.wait_for(lock, limit, [&] { return state_->live == 0; })) return true;
+        state_->abandoned = true;
+        return false;
+    }
+private:
+    struct State {
+        std::mutex m;
+        std::condition_variable cv;
+        int live = 0;
+        bool abandoned = false;
+    };
+    std::shared_ptr<State> state_ = std::make_shared<State>();
+};
 
 }  // namespace mc2::player_screenshot

@@ -19,6 +19,10 @@ bool request(mc2::czstring path, DoneFn done = nullptr);
 // before the file exists and `done` runs on that thread (ok=false, w=h=0 when the request expired without a readback).
 bool requestPlayerPng(mc2::czstring path, DoneFn done = nullptr);
 
+// At game end: waits up to 3 s (less if `milliseconds` is less) for a picture already handed to the writer, then lets it go and logs one
+// line. Returns at once when none is being written, and may be called again. A request still waiting for its frame is not waited for.
+void finishPlayerPng(unsigned int milliseconds);
+
 // True while a request waits for the present readback; the present path reads the frame back when this is true.
 bool pending();
 

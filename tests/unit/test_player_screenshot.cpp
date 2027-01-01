@@ -3,7 +3,11 @@
 
 #include "player_screenshot.h"
 
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <latch>
+#include <memory>
 #include <string>
 
 using namespace mc2::player_screenshot;
@@ -56,4 +60,58 @@ TEST_CASE("player screenshot: the connection line and its word") {
     CHECK(std::string(connectionWord(101)) == "fair");
     CHECK(std::string(connectionWord(200)) == "fair");
     CHECK(std::string(connectionWord(201)) == "slow");
+}
+
+TEST_CASE("writer: a job under way is finished after the wait") {
+    Writer w;
+    std::latch go(1);
+    std::atomic<bool> finished{false};
+    REQUIRE(w.start([&] { go.wait(); finished = true; }));
+    CHECK(w.running());
+    go.count_down();
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(finished);
+    CHECK_FALSE(w.running());
+}
+
+TEST_CASE("writer: a hanging job lets the wait return at its limit, and its end touches nothing freed") {
+    std::latch go(1), ended(1);
+    const auto seen = std::make_shared<std::atomic<int>>(0);
+    {
+        Writer w;
+        REQUIRE(w.start([&go, &ended, seen] { go.wait(); ++*seen; ended.count_down(); }));
+        CHECK_FALSE(w.waitFor(std::chrono::milliseconds(1)));
+        CHECK_FALSE(w.waitFor(std::chrono::milliseconds(10000)));   // the second wait returns at once
+    }   // the writer is gone while the job still hangs
+    go.count_down();
+    ended.wait();
+    CHECK(*seen == 1);
+}
+
+TEST_CASE("writer: a wait without a job returns at once") {
+    Writer w;
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+}
+
+TEST_CASE("writer: a job may start while the thread of the one before it still ends, and none is lost") {
+    Writer w;
+    std::latch firstDone(1), secondGo(1);
+    std::atomic<int> finished{0};
+    REQUIRE(w.start([&] { ++finished; firstDone.count_down(); }));   // from here the caller's busy flag is clear
+    firstDone.wait();
+    REQUIRE(w.start([&] { secondGo.wait(); ++finished; }));
+    secondGo.count_down();
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(finished == 2);
+}
+
+TEST_CASE("writer: two jobs one after the other both finish") {
+    Writer w;
+    std::atomic<int> finished{0};
+    REQUIRE(w.start([&] { ++finished; }));
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    REQUIRE(w.start([&] { ++finished; }));
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(finished == 2);
 }

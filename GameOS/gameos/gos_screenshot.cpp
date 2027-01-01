@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -24,6 +25,7 @@ namespace {
 
 // The single pending request (a path string and a function pointer; no handle to release).
 Slot g_slot;
+mc2::player_screenshot::Writer g_writer;   // the player pictures being written; finishPlayerPng waits for them
 std::atomic<bool> g_asyncPng{false};   // the pending request is a player's picture: deliver() writes it off the frame
 
 }  // namespace
@@ -58,6 +60,12 @@ void tick() {
     if (req.done) req.done(req.path.c_str(), false, 0, 0);
 }
 
+void finishPlayerPng(unsigned int milliseconds) {
+    const unsigned int limit = milliseconds > 3000u ? 3000u : milliseconds;
+    if (g_writer.waitFor(std::chrono::milliseconds(limit))) return;
+    mc2::fmt::print_err("[SCREENSHOT v1] a picture was still being written at exit after {:d} ms; it is left to finish or to be cut off\n", mc2::fmt::as_u32(limit));
+}
+
 void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
     if (!g_slot.pending()) return;
     const Slot::Request req = g_slot.take();
@@ -69,8 +77,7 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
         // A player's picture: the frame is copied here, and the compression and the write run off the frame on one thread of their own
         // (the caller lets one picture at a time in). The file appears under its name only once complete, and never over a file that exists.
         std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
-        try {
-            std::thread([req, w, h, copy = std::move(copy)] {
+        const bool started = g_writer.start([req, w, h, copy = std::move(copy)] {
                 // Exclusive create: a name that exists (a clock set back, a second copy of the game) is skipped for the next counter,
                 // and a file is never replaced. A failed write leaves what it made: it could also be another copy's file.
                 using mc2::player_screenshot::Claim;
@@ -86,10 +93,8 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
                 if (written)
                     mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(finalPath.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
                 if (req.done) req.done(finalPath.c_str(), written, static_cast<int>(w), static_cast<int>(h));
-            }).detach();
-        } catch (const std::system_error&) {
-            if (req.done) req.done(req.path.c_str(), false, 0, 0);
-        }
+        });
+        if (!started && req.done) req.done(req.path.c_str(), false, 0, 0);
         return;
     } else if (FILE* f = fopen(req.path.c_str(), "wb")) {
         unsigned char header[18] = {};

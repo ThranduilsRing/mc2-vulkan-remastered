@@ -15,6 +15,7 @@
 #include "../GameOS/gameos/hitch_stats.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/gos_screenshot.h"
 #include "screen_settle_capture.h"
 #include "startup_preload.h"
 #include "net/runtime.h"
@@ -247,6 +248,7 @@ void __stdcall UpdateRenderers()
 void __stdcall TerminateGameEngine()
 {
 	ZoneScopedN("Shutdown.Engine");
+	gos::screenshot::finishPlayerPng( 3000 );   // the present thread has stopped: no new picture comes, one being written gets its time
 	if (!gameStarted)
 		return;
 
