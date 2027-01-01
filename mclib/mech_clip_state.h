@@ -408,6 +408,7 @@ struct Cycle {
     std::string_view name;
     float seconds = 0, speed = 0, left = 0;   // left: the phase at which the left foot is furthest forward
     bool back = false;   // a forward clip played backward: a reverse gait
+    bool bare = false;   // the clip moves no pelvis: its stance needs the grounding solver, as the solved pose has
     bool same(const Cycle& c) const { return name == c.name && back == c.back; }
     float frame(float phase) const {
         const float p = (back ? -phase : phase) + left;
