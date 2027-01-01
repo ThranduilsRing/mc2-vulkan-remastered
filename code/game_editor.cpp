@@ -234,17 +234,17 @@ bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
 // Finish or roll back every cut-off save of the player's own maps (data/missions of the install and of the active mod) before they are
 // listed or loaded. Returns the maps whose repair is still pending (another program holds the map, or a file would not move): only
 // those are refused, every other map opens as usual.
-std::set<std::string> recoverMaps() {
+std::vector<PendingMap> recoverMaps() {
     const auto install = std::filesystem::current_path();
     mc2::missions::Mission modMission;
     modMission.name = "x";
     modMission.modId = mc2::gate::str<"MC2_ACTIVE_MOD">();
     std::vector<std::filesystem::path> directories{install / "data" / "missions"};
     if (!modMission.modId.empty()) directories.push_back(mc2::missions::overridePath(install, modMission, ".fit").parent_path());
-    std::set<std::string> pendingStems, installPending;
+    std::vector<PendingMap> pending;
     bool touched = false;
     for (const auto& directory : directories) {
-        const bool isInstall = directory == directories.front();
+        const auto layer = directory == directories.front() ? PendingLayer::Install : PendingLayer::Mod;
         std::set<std::string> stems;
         std::error_code ec;
         for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
@@ -255,22 +255,22 @@ std::set<std::string> recoverMaps() {
             touched = true;
             if (!MissionDocument::recover(directory / (stem + ".fit"))) {
                 std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
-                (isInstall ? installPending : pendingStems).insert(mc2::vfs::key(stem));
+                pending.push_back({mc2::vfs::key(stem), layer});
             }
         }
     }
-    // An install map's pending repair does not concern a map of the same name that the active mod supplies whole and intact.
-    for (const auto& stem : installPending) {
-        std::error_code ec;
-        const bool modSupplies = directories.size() > 1 && !pendingStems.contains(stem) &&
-            std::filesystem::exists(directories[1] / (stem + ".fit"), ec) && std::filesystem::exists(directories[1] / (stem + ".pak"), ec);
-        if (!modSupplies) pendingStems.insert(stem);
-    }
     if (touched) mc2::vfs::invalidate();
-    return pendingStems;
+    return pending;
 }
-bool recoveryPending(const std::set<std::string>& pendingStems, std::string_view name) {
-    return pendingStems.contains(mc2::vfs::key(name));
+MapSource sourceOf(std::string_view name, const char* extension) {
+    const auto entry = mc2::vfs::lookup(missionKey(name, extension));
+    if (!entry) return MapSource::Missing;
+    if (entry->provider == mc2::vfs::Provider::Mod) return entry->mountName == mc2::gate::str<"MC2_ACTIVE_MOD">() ? MapSource::Mod : MapSource::Stock;
+    return entry->provider == mc2::vfs::Provider::Loose ? MapSource::Install : MapSource::Stock;
+}
+// The one question "may this map open": asked by the files the game would open for it, not by its name.
+bool mapPending(const std::vector<PendingMap>& pending, std::string_view name) {
+    return mapBlocked(pending, mc2::vfs::key(name), sourceOf(name, ".fit"), sourceOf(name, ".pak"));
 }
 std::vector<std::string> listMaps() {
     recoverMaps();
@@ -1080,7 +1080,7 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
-    if (recoveryPending(recoverMaps(), missionName)) {
+    if (mapPending(recoverMaps(), missionName)) {
         status = "An earlier save of this map is still being finished; reopen the editor in a moment.";
         document.reset();
         return;
@@ -1194,13 +1194,16 @@ void reloadScene(std::string_view name) {
 }
 }
 
+bool startBlocked(const char* mission) {
+    if (!GuiRuntime::IsEditorMode()) return false;
+    if (!mapPending(recoverMaps(), mission)) return false;
+    std::fprintf(stderr, "[EDITOR_ENTER v1] refused: the last save of %s is not finished\n", mission);
+    GuiRuntime::SetEditorMode(false);
+    return true;
+}
+
 void enter(bool menu) {
-    // The map's repair comes first: a scene must not load a half-saved map (its FIT may be missing), so a map still pending does not start.
-    // The mission to start is not known yet (a later -mission argument picks it), so every map must be clear, not only the default one.
-    if (const auto stuck = recoverMaps(); !stuck.empty()) {
-        std::fprintf(stderr, "[EDITOR_ENTER v1] refused: an earlier save of %s is still being finished\n", stuck.begin()->c_str());
-        return;
-    }
+    recoverMaps();   // repairs what it can; the map that will open is asked once its name is final (startBlocked)
     GuiRuntime::SetEditorMode(true);
     justStartMission = true;
     fromMenu = menu;
@@ -1252,7 +1255,7 @@ void tick() {
         const auto name = std::exchange(openRequested, {});
         reload = false;
         if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
-        if (recoveryPending(recoverMaps(), name)) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
+        if (mapPending(recoverMaps(), name)) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
         history.reset(); document.reset(); selected = {};
         areaPick = {}; waypointPick = {};
         std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());
