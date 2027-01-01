@@ -219,7 +219,7 @@ if(MC2_VULKAN)
         # explicit =0 forces off -> GL particle draw. UNTEXTURED slice (textured
         # sprites + tube ribbons + gosFX mesh shapes are the deferred remainder).
         # extern "C" entry points only (no layout-affecting header members).
-        list(APPEND SOURCES vulkan_vfx_island.cpp)
+        list(APPEND SOURCES vulkan_vfx_island.cpp vulkan_vfx_island_vegetation.cpp)
         # VK-INTEROP-BRIDGE-1 / T1: the GL-free VK-owned image core. vk_image_resource =
         # raw-allocated (dedicated) NON-exportable VkImage + double-buffered sync objects.
         # VK-RUNG8-ITEM1 deleted gl_interop_view.cpp (the GL-boundary import adapter) and

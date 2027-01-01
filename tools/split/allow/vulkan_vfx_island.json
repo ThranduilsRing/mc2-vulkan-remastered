@@ -1,0 +1,5 @@
+{
+ "base": "f49e019b3b",
+ "src": "GameOS/gameos/vulkan_vfx_island.cpp",
+ "stem": "vulkan_vfx_island"
+}
