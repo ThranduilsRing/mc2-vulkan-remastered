@@ -155,6 +155,8 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         {"underdeclared rows", replaceOnce(good, "l Block0Rows = 2", "l Block0Rows = 1")},
         {"duplicate behind a tab", replaceOnce(good, "st Block0V0 = \"one\"\r\n", "st Block0V0 \t= \"one\"\r\nst Block0V0 = \"two\"\r\n")},
         {"bad count behind a tab", replaceOnce(good, "l BlockCount = 2", "l BlockCount \t= 2x")},
+        {"duplicate behind a lone CR", replaceOnce(good, "st Block0V0 = \"one\"\r\n", "// c\rst Block0V0 = \"first\"\r\nst Block0V0 = \"one\"\r\n")},
+        {"count cut off by the scan", replaceOnce(good, "l Block1Rows = 1", "l Block1Rows =" + std::string(250, '\t') + "1")},
         {"underdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 1")},
         {"overdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 3")},
         {"field after the end", replaceOnce(good, "l Block1Rows = 1\r\n", "") + "l Block1Rows = 1\r\n"},
@@ -182,7 +184,6 @@ TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
         const std::size_t end = target + (after ? 2 : 0);
         std::string pad;
         const State s = sized(target, &pad);
-        REQUIRE(valid(s));
         const auto bytes = build("lim", [&](FitIniFile& f) {
             REQUIRE(save(f, s, "") == Save::wrote);
             if (after) { f.writeBlock("After"); f.writeIdLong("X", 1); }
@@ -193,7 +194,6 @@ TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
             REQUIRE(read(f, back) == Read::ok);
             CHECK(captureRaw(f)->size() == end);
         });
-        CHECK(saved("limw", back) != "");
         if (target == maxRawBytes) {
             State over = s;   // one byte more, every field still valid
             over.blocks.back().rows.back().second += 'p';

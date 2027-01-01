@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -99,13 +100,14 @@ template<class File> std::optional<std::string> captureRaw(File& file, const cha
 inline bool blockLinesOk(std::string_view body, const State& v) {
     if (body.size() > maxRawBytes) return false;
     constexpr const char* ws = " \t\v\f\r";   // what the FIT lookup skips (isspace) between a name and its '='
-    std::set<std::string> seen;
+    std::map<std::string, std::string> seen;   // id (lower case) -> its value as text
     std::size_t blockIds = 0;
     const auto lower = [](std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
     for (std::size_t at = 0; at < body.size();) {
-        auto end = body.find('\n', at);
+        auto end = body.find_first_of("\r\n", at);   // FIT ends a line at a lone CR too
         if (end == std::string_view::npos) end = body.size();
-        std::string line = lower(std::string(body.substr(at, end - at)));
+        const std::string original(body.substr(at, end - at));
+        std::string line = lower(original);
         at = end + 1;
         while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
         const bool number = line.starts_with("l "), str = line.starts_with("st ");
@@ -117,25 +119,34 @@ inline bool blockLinesOk(std::string_view body, const State& v) {
         const std::string id = line.substr(p, idEnd - p);
         p = line.find_first_not_of(ws, idEnd);
         if (p == std::string::npos || line[p] != '=') continue;
-        if (!seen.insert(id).second) return false;
-        if (!id.starts_with("block")) continue;
-        ++blockIds;
-        if (number) {
+        std::string value;
+        if (id.starts_with("block")) {
+            ++blockIds;
             const std::size_t from = line.find_first_not_of(ws, p + 1);
-            long n = 0;
             if (from == std::string::npos) return false;
-            const auto r = std::from_chars(line.data() + from, line.data() + line.size(), n);
-            if (r.ec != std::errc{} || r.ptr != line.data() + line.size()) return false;
+            if (number) {
+                long n = 0;
+                const auto r = std::from_chars(line.data() + from, line.data() + line.size(), n);
+                if (r.ec != std::errc{} || r.ptr != line.data() + line.size()) return false;
+                value = std::to_string(n);
+            } else {
+                if (line.size() - from < 2 || line[from] != '"' || line.back() != '"') return false;
+                value = original.substr(from + 1, line.size() - from - 2);
+            }
         }
+        if (!seen.emplace(id, value).second) return false;
     }
+    // What the lookups loaded must be what the text says: each field of the loaded table is there once, with the same value.
     std::size_t expected = 1;
-    bool all = seen.contains("blockcount");
+    const auto is = [&](const std::string& id, const std::string& value) { const auto at = seen.find(lower(id)); return at != seen.end() && at->second == value; };
+    bool all = is("BlockCount", std::to_string(v.blocks.size()));
     for (std::size_t i = 0; i < v.blocks.size(); ++i) {
-        expected += 3 + 2 * v.blocks[i].rows.size();
-        all = all && seen.contains(lower(std::format("Block{}Name", i))) && seen.contains(lower(std::format("Block{}Version", i))) &&
-            seen.contains(lower(std::format("Block{}Rows", i)));
-        for (std::size_t j = 0; j < v.blocks[i].rows.size(); ++j)
-            all = all && seen.contains(lower(std::format("Block{}K{}", i, j))) && seen.contains(lower(std::format("Block{}V{}", i, j)));
+        const auto& b = v.blocks[i];
+        expected += 3 + 2 * b.rows.size();
+        all = all && is(std::format("Block{}Name", i), b.name) && is(std::format("Block{}Version", i), std::to_string(b.version)) &&
+            is(std::format("Block{}Rows", i), std::to_string(b.rows.size()));
+        for (std::size_t j = 0; j < b.rows.size(); ++j)
+            all = all && is(std::format("Block{}K{}", i, j), b.rows[j].first) && is(std::format("Block{}V{}", i, j), b.rows[j].second);
     }
     return all && blockIds == expected;
 }
