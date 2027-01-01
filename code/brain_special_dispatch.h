@@ -114,8 +114,16 @@ struct FsmTodoEntry {
     std::string name;  // populated for STATE_DEF (state name) and TRANS (target name); empty otherwise
 };
 
+// Where a kept line stands in its file (TechScript messages quote it).
+struct BrainSpecialLine {
+    std::string file;
+    int         line = 0;
+};
+
 struct BrainSpecialBody {
     std::vector<std::string>   verbs;      // raw DO-verb tokens from BrainSpecial Body block
+    // Parallel to verbs when the raw scanner filled it (same size); empty for other loaders.
+    std::vector<BrainSpecialLine> where;
     bool                       loaded = false;
 
     // 1C: FSM TODO markers extracted from raw-text scan (populated when MC2_BRAIN_DISPATCH_FSM_TODO=1).
@@ -159,6 +167,16 @@ using SpecialIndex = std::vector<SpecialIndexEntry>;
 // Returns pointer to entry if found, nullptr if not found.
 // Does NOT take ownership; pointer is valid for index lifetime.
 const SpecialIndexEntry* specialIndexFind(const SpecialIndex& idx, std::string_view key);
+
+// TechScript messages: every load and run message of the TechScript layer, in one form
+//   <file>(<line>): <reason> [in Special "<key>"]
+// written to stderr and kept in a list (TS10 prints it). line <= 0 drops the "(<line>)".
+void techScriptMessage(std::string_view file, int line, std::string_view reason, std::string_view specialKey = {});
+const std::vector<std::string>& techScriptMessages();
+void techScriptMessagesClear();
+// Marks a file as strict (named to --techscript-check). A file owned by a mod with the
+// capability "techscript" is strict too; every other file is lenient.
+void techScriptMarkStrict(std::string_view file);
 
 // Returns true if body contains the Brain.CorePower false (POWERDOWN) verb.
 bool bodyHasPowerdown(const BrainSpecialBody& body);

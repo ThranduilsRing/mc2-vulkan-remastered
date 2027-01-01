@@ -649,6 +649,52 @@
       "harness_proven": [
         "STOP prevents execution of subsequent verbs"
       ]
+        },
+    {
+      "name": "techscript-flags-block",
+      "file": "mc2_01_techscript_flags_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "expected_bodyHasPowerdown": true,
+      "expected_bodyHasEffect": true,
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
+        "expected_count": 2,
+        "notes": "a flags { } block before Body no longer ends the Special: Body is read, 2 orders (before: 0)."
+      }
+    },
+    {
+      "name": "techscript-if-strict",
+      "file": "mc2_01_techscript_if_strict_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "expected_trace_substrings": [
+        "specials.fit(8): IF is not supported yet"
+      ],
+      "apply_expectation": {
+        "expected_order_code": "NONE",
+        "expected_count": 0,
+        "notes": "strict file: the Special with an IF line does not run; the message names the line of the IF."
+      }
+    },
+    {
+      "name": "techscript-if-lenient",
+      "file": "mc2_01_techscript_if_lenient_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "expected_bodyHasCoreGuard": true,
+      "expected_trace_substrings": [
+        "1 line was not understood"
+      ],
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_GUARD",
+        "expected_count": 1,
+        "notes": "lenient file: the DO line runs as before, one warning for the dropped IF line."
+      }
     }
   ]
 }

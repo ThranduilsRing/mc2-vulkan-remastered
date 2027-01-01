@@ -278,6 +278,7 @@ struct FixtureEntry {
     std::string file;
     std::string mission;
     bool        partial = false;
+    bool        strict = false;   // the file is read as a strict TechScript file (named to --techscript-check)
     // V1 assertions
     bool expectedLoaded               = true;
     bool expectedBodyHasPowerdown     = false;
@@ -363,8 +364,9 @@ static FixtureEntry entryFromJson(const JsonValue& jv) {
     if (jv.has("file"))    e.file    = jv.at("file").str();
     if (jv.has("mission")) e.mission = jv.at("mission").str();
     if (jv.has("partial")) e.partial = jv.at("partial").isBoolTrue();
+    if (jv.has("strict"))  e.strict  = jv.at("strict").isBoolTrue();
 
-    if (jv.has("expected_bodyHasPowerdown"))  e.expectedBodyHasPowerdown  = jv.at("expected_bodyHasPowerdown").isBoolTrue();
+    if (jv.has("expected_bodyHasPowerdown")) e.expectedBodyHasPowerdown  = jv.at("expected_bodyHasPowerdown").isBoolTrue();
     if (jv.has("expected_bodyHasUnitEject"))  e.expectedBodyHasUnitEject  = jv.at("expected_bodyHasUnitEject").isBoolTrue();
     if (jv.has("expected_bodyHasCoreGuard"))  e.expectedBodyHasCoreGuard  = jv.at("expected_bodyHasCoreGuard").isBoolTrue();
     if (jv.has("expected_bodyHasCoreMoveTo")) e.expectedBodyHasCoreMoveTo = jv.at("expected_bodyHasCoreMoveTo").isBoolTrue();
@@ -655,6 +657,7 @@ int main(int argc, char** argv) {
 
         // Build path to fixture file
         std::string fitPath = fixtureDir + "/" + fix.file;
+        if (fix.strict) techScriptMarkStrict(fitPath);
 
         BrainSpecialBody body;
         SpecialIndex     index;

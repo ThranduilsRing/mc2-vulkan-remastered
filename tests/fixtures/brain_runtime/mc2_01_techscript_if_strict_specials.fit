@@ -1,0 +1,12 @@
+FITini
+; TechScript loader truth: a strict file refuses a Special with a line it does not understand.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.ifstrict"
+    type = "MissionSpecial"
+    Body {
+        IF x
+        DO OPORD.CoreGuard
+        ENDIF
+    }
+}

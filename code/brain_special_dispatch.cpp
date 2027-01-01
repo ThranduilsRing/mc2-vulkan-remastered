@@ -238,6 +238,60 @@ static bool parseCallVerbKey(mc2::czstring verbStr, char outKey[128]) {
 }
 
 // ---------------------------------------------------------------------------
+// TechScript messages: one writer for every load and run message.
+static std::vector<std::string>& techScriptMessageList() {
+    static std::vector<std::string> list;
+    return list;
+}
+static std::vector<std::string>& techScriptStrictFiles() {
+    static std::vector<std::string> files;
+    return files;
+}
+// Unknown words already reported this mission (one report per script line).
+static std::vector<std::string>& techScriptUnknownSeen() {
+    static std::vector<std::string> seen;
+    return seen;
+}
+
+void techScriptMessage(std::string_view file, int line, std::string_view reason, std::string_view specialKey) {
+    std::string m(file);
+    if (line > 0) m += "(" + std::to_string(line) + ")";
+    m += ": ";
+    m += reason;
+    if (!specialKey.empty()) { m += " [in Special \""; m += specialKey; m += "\"]"; }
+    std::vector<std::string>& list = techScriptMessageList();
+    if (list.size() < 256) list.push_back(m);
+    std::fprintf(stderr, "%s\n", m.c_str());
+    std::fflush(stderr);
+}
+const std::vector<std::string>& techScriptMessages() { return techScriptMessageList(); }
+void techScriptMessagesClear() {
+    techScriptMessageList().clear();
+    techScriptUnknownSeen().clear();
+}
+void techScriptMarkStrict(std::string_view file) { techScriptStrictFiles().emplace_back(file); }
+
+static bool techScriptFileIsStrict(std::string_view file) {
+    if (mc2::brainpolicy::modCapabilityOnly()) return true;
+    for (const std::string& f : techScriptStrictFiles())
+        if (f == file) return true;
+    return false;
+}
+
+// Run-time unknown word: once per script line and mission, not once per step.
+static void reportUnknownVerb(const BrainSpecialBody& body, size_t idx, const char* verb) {
+    const bool have = idx < body.where.size();
+    std::string key = have ? body.where[idx].file + ":" + std::to_string(body.where[idx].line) : std::string(verb);
+    std::vector<std::string>& seen = techScriptUnknownSeen();
+    for (const std::string& s : seen)
+        if (s == key) return;
+    seen.push_back(key);
+    const std::string reason = std::string("[BRAIN_DISPATCH_UNKNOWN] unknown word: ") + verb;
+    if (have) techScriptMessage(body.where[idx].file, body.where[idx].line, reason);
+    else      techScriptMessage("specials", 0, reason);
+}
+
+// ---------------------------------------------------------------------------
 // executeSpecialBody_TraceOnlyChained
 //
 // TECHSCRIPT-CALL-CHAIN-1A: recursive verb-stream trace for called bodies.
@@ -258,7 +312,8 @@ void executeSpecialBody_TraceOnlyChained(const BrainSpecialBody& body,
                                           VarStore* varStore)
 {
     // Trace each verb in the called body with depth marker.
-    for (const std::string& verb : body.verbs) {
+    for (size_t vi = 0; vi < body.verbs.size(); ++vi) {
+        const std::string& verb = body.verbs[vi];
         const char* vp = verb.c_str();
         // BRAINSPECIAL-ALIAS-1: resolve for MATCHING only; trace lines keep the
         // original author spelling (vp). No-op when MC2_BRAIN_ALIAS is OFF.
@@ -338,7 +393,7 @@ void executeSpecialBody_TraceOnlyChained(const BrainSpecialBody& body,
         if (isRecognizedVerb(vpr)) {
             std::fprintf(stderr, "[BRAIN_DISPATCH] depth=%d verb=%s wid=%d\n", depth, vp, wid);
         } else {
-            std::fprintf(stderr, "[BRAIN_DISPATCH_UNKNOWN] depth=%d verb=%s wid=%d\n", depth, vp, wid);
+            reportUnknownVerb(body, vi, vp);
         }
         std::fflush(stderr);
     }
@@ -365,7 +420,8 @@ void executeSpecialBody_TraceOnly(const BrainSpecialBody& body, int wid, VarStor
     if (callerKey && callerKey[0] != '\0')
         visited.push_back(std::string(callerKey));
 
-    for (const std::string& verb : body.verbs) {
+    for (size_t vi = 0; vi < body.verbs.size(); ++vi) {
+        const std::string& verb = body.verbs[vi];
         const char* vp = verb.c_str();
         // BRAINSPECIAL-ALIAS-1: resolve for MATCHING only; trace lines keep the
         // original author spelling (vp). No-op when MC2_BRAIN_ALIAS is OFF.
@@ -441,7 +497,7 @@ void executeSpecialBody_TraceOnly(const BrainSpecialBody& body, int wid, VarStor
         if (isRecognizedVerb(vpr)) {
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d\n", vp, wid);
         } else {
-            std::fprintf(stderr, "[BRAIN_DISPATCH_UNKNOWN] verb=%s wid=%d\n", vp, wid);
+            reportUnknownVerb(body, vi, vp);
         }
         std::fflush(stderr);
     }
@@ -966,7 +1022,8 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     if (callerKey && callerKey[0] != '\0')
         visited.push_back(std::string(callerKey));
 
-    for (const std::string& verb : body.verbs) {
+    for (size_t vi = 0; vi < body.verbs.size(); ++vi) {
+        const std::string& verb = body.verbs[vi];
         const char* vp = verb.c_str();
         ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: root-body verb position (wait-state key)
 
@@ -1198,8 +1255,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d (apply-mode: no effect this verb)\n", vp, wid);
             std::fflush(stderr);
         } else {
-            std::fprintf(stderr, "[BRAIN_DISPATCH_UNKNOWN] verb=%s wid=%d\n", vp, wid);
-            std::fflush(stderr);
+            reportUnknownVerb(body, vi, vp);
         }
 
         // BRAINSPECIAL-FLOW-WAIT-1: mark GENERAL-slot effect verbs fired (per-verb-index
@@ -2039,11 +2095,35 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     //   IN_SPECIAL — inside TechSpecial block, scanning for "Body {" or key=/type=/alias= fields
     //   IN_BODY    — inside Body block, collecting DO lines
     //   IN_ALIASES — inside Aliases block (BRAINSPECIAL-ALIAS-1), collecting <alias> = "<canonical>"
-    enum class ParseState { OUTER, IN_SPECIAL, IN_BODY, IN_ALIASES }; using enum ParseState; ParseState state = OUTER;
+    enum class ParseState { OUTER, IN_SPECIAL, IN_BODY, IN_ALIASES, IN_SKIP }; using enum ParseState; ParseState state = OUTER;
 
     int bodiesFound = 0;
     int verbsThisBody = 0;
     std::string line;
+
+    // TechScript loader truth: line numbers, nested blocks, no silently dropped line.
+    const std::string fileName(fitPath);
+    const bool strict = techScriptFileIsStrict(fileName);
+    int lineNo = 0;
+    int skipDepth = 0;               // IN_SKIP: brace depth of a nested named block (flags { }, Meta { })
+    ParseState skipReturn = OUTER;   // where IN_SKIP goes back to
+    int droppedLines = 0;            // lenient files: Body lines that were not understood
+    int firstDroppedLine = 0;
+    bool currentUnusable = false;    // strict files: a Body line was refused, the Special does not run
+    int currentUnusableCount = 0;
+    std::vector<BrainSpecialLine> currentWhere;
+    std::vector<std::string> seenKeys;
+    const auto brace_delta = [](const char* t) {
+        int d = 0;
+        bool inStr = false;
+        for (; *t; ++t) {
+            if (*t == '"') inStr = !inStr;
+            else if (!inStr && *t == ';') break;
+            else if (!inStr && *t == '{') ++d;
+            else if (!inStr && *t == '}') --d;
+        }
+        return d;
+    };
 
     // Per-block state (reset on each TechSpecial {).
     std::string currentKey;
@@ -2069,15 +2149,49 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         std::string alias;      // BRAINSPECIAL-ALIAS-1
         std::string variantOf;  // BRAINSPECIAL-VARIANTOF-1
         std::vector<std::string> verbs;
+        std::vector<BrainSpecialLine> where;
     };
     std::vector<RawBlock> rawBlocks;
 
+    // Commits the block being read; a strict file refuses a keyless or duplicate Special.
+    const auto commitBlock = [&](bool withVerbs, int atLine) {
+        if (currentKey.empty() && currentAlias.empty()) {
+            techScriptMessage(fileName, atLine, "Special has neither a key nor an alias", currentKey);
+            if (strict) return;
+        }
+        if (!currentKey.empty()) {
+            for (const std::string& k : seenKeys) {
+                if (k == currentKey) {
+                    techScriptMessage(fileName, atLine, strict ? "second Special with this key is refused"
+                                                               : "a second Special with this key; the first one wins", currentKey);
+                    if (strict) return;
+                    break;
+                }
+            }
+            seenKeys.push_back(currentKey);
+        }
+        if (currentUnusable) {
+            techScriptMessage(fileName, atLine,
+                              std::to_string(currentUnusableCount) + " line(s) not understood: the Special does not run",
+                              currentKey);
+        }
+        RawBlock rb;
+        rb.key       = currentKey;
+        rb.type      = currentType;
+        rb.alias     = currentAlias;
+        rb.variantOf = currentVariantOf;
+        if (withVerbs && !currentUnusable) {
+            rb.verbs = currentVerbs;
+            rb.where = currentWhere;
+        }
+        rawBlocks.push_back(std::move(rb));
+    };
+
     while (std::getline(inFile, line)) {
+        ++lineNo;
         // Guard line length.
         if (static_cast<int>(line.size()) > kMaxLineLen) {
-            std::fprintf(stderr, "[BRAIN_DISPATCH_RAW] WARN: line too long (%d bytes) in %s — skipped\n",
-                         static_cast<int>(line.size()), fitPath);
-            std::fflush(stderr);
+            techScriptMessage(fileName, lineNo, "line too long (" + std::to_string(line.size()) + " bytes), skipped", currentKey);
             continue;
         }
 
@@ -2102,9 +2216,8 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 while (*q == ' ' || *q == '\t') ++q;
                 if (*q == '{') {
                     if (static_cast<int>(rawBlocks.size()) >= kMaxBodies) {
-                        std::fprintf(stderr, "[BRAIN_DISPATCH_RAW] WARN: TechSpecial block cap (%d) reached in %s — skipping rest\n",
-                                     kMaxBodies, fitPath);
-                        std::fflush(stderr);
+                        techScriptMessage(fileName, lineNo,
+                                          "more than " + std::to_string(kMaxBodies) + " Specials in one file; the rest is skipped");
                         break;
                     }
                     state = IN_SPECIAL;
@@ -2114,8 +2227,16 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                     currentAlias.clear();
                     currentVariantOf.clear();
                     currentVerbs.clear();
+                    currentWhere.clear();
+                    currentUnusable = false;
+                    currentUnusableCount = 0;
                     bodyCommittedThisSpecial = false;
                 }
+            } else if (std::strncmp(p, "Body", 4) == 0 && brace_delta(p + 4) > 0) {
+                techScriptMessage(fileName, lineNo, "Body is outside a TechSpecial block; it is not read");
+                skipDepth = brace_delta(p + 4);
+                skipReturn = OUTER;
+                state = IN_SKIP;
             } else if (std::strncmp(p, "Aliases", 7) == 0) {
                 // BRAINSPECIAL-ALIAS-1: top-level Aliases { <alias> = "<canonical>" } block.
                 // Registered unconditionally (parse-unconditional / resolve-gated model);
@@ -2151,8 +2272,12 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                     }
                 }
             }
+        } else if (state == IN_SKIP) {
+            // Inside a nested named block: count braces; the block ends at its own brace.
+            skipDepth += brace_delta(p);
+            if (skipDepth <= 0) state = skipReturn;
         } else if (state == IN_SPECIAL) {
-            // Look for key=, type=, alias=, "Body {", or closing "}".
+            // Look for key=, type=, alias=, "Body {", a nested named block, or closing "}".
             if (std::strncmp(p, "key", 3) == 0) {
                 const char* q = p + 3;
                 while (*q == ' ' || *q == '\t') ++q;
@@ -2197,30 +2322,21 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             } else if (*p == '}') {
                 // Closing brace of TechSpecial. Commit ONLY if no Body block was already
                 // committed for this TechSpecial (body-less block); see quirk-fix note above.
-                if (!bodyCommittedThisSpecial) {
-                    RawBlock rb;
-                    rb.key       = currentKey;
-                    rb.type      = currentType;
-                    rb.alias     = currentAlias;
-                    rb.variantOf = currentVariantOf;
-                    // no verbs
-                    rawBlocks.push_back(std::move(rb));
-                }
+                if (!bodyCommittedThisSpecial)
+                    commitBlock(false, lineNo);
                 state = OUTER;
+            } else if (brace_delta(p) > 0) {
+                // A nested named block (flags { }, Meta { }, ...): skipped whole with its depth.
+                // Its closing brace is not the end of the Special.
+                skipDepth = brace_delta(p);
+                skipReturn = IN_SPECIAL;
+                state = IN_SKIP;
             }
         } else { // IN_BODY
             if (*p == '}') {
                 // End of Body block — commit the block.
-                {
-                    RawBlock rb;
-                    rb.key       = currentKey;
-                    rb.type      = currentType;
-                    rb.alias     = currentAlias;
-                    rb.variantOf = currentVariantOf;
-                    rb.verbs     = currentVerbs;
-                    rawBlocks.push_back(std::move(rb));
-                    bodyCommittedThisSpecial = true;  // suppress the empty duplicate commit
-                }
+                commitBlock(true, lineNo);
+                bodyCommittedThisSpecial = true;  // suppress the empty duplicate commit
                 state = IN_SPECIAL;   // still inside TechSpecial; look for its closing '}'
             } else if (std::strncmp(p, "STOP", 4) == 0 &&
                        (p[4] == '\0' || p[4] == ' ' || p[4] == '\t' || p[4] == ';')) {
@@ -2230,6 +2346,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 if (s_brainFlowGate()) {
                     if (verbsThisBody < kMaxVerbsPerBody) {
                         currentVerbs.push_back("STOP");
+                        currentWhere.push_back({fileName, lineNo});
                         ++verbsThisBody;
                     }
                 }
@@ -2248,14 +2365,15 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                         fv.pop_back();
                     if (!fv.empty()) {
                         currentVerbs.push_back(std::move(fv));
+                        currentWhere.push_back({fileName, lineNo});
                         ++verbsThisBody;
                     }
                 }
             } else if (std::strncmp(p, "DO ", 3) == 0 || std::strncmp(p, "DO\t", 3) == 0) {
                 if (verbsThisBody >= kMaxVerbsPerBody) {
-                    std::fprintf(stderr, "[BRAIN_DISPATCH_RAW] WARN: verb cap (%d) per-body reached in %s — skipping rest of body\n",
-                                 kMaxVerbsPerBody, fitPath);
-                    std::fflush(stderr);
+                    techScriptMessage(fileName, lineNo,
+                                      "more than " + std::to_string(kMaxVerbsPerBody) + " lines in one Body; the rest is skipped",
+                                      currentKey);
                     continue;
                 }
                 const char* verbStart = p + 3;
@@ -2271,10 +2389,34 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
 
                 if (!verb.empty()) {
                     currentVerbs.push_back(std::move(verb));
+                    currentWhere.push_back({fileName, lineNo});
                     ++verbsThisBody;
+                }
+            } else if (*p != '\0' && !(std::strncmp(p, "WAIT", 4) == 0 &&
+                                       (std::strncmp(p, "WAIT_UNTIL", 10) == 0
+                                            ? (p[10] == '\0' || p[10] == ' ' || p[10] == '\t')
+                                            : (p[4]  == '\0' || p[4]  == ' ' || p[4]  == '\t')))) {
+                // A line that is not DO / STOP / WAIT / WAIT_UNTIL / comment / blank: never dropped silently.
+                // (WAIT lines with the flow gate off stay silently ignored, as before.)
+                if (strict) {
+                    const size_t wl = std::strcspn(p, " \t;");
+                    const std::string word(p, wl);
+                    const bool isIf = word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF";
+                    techScriptMessage(fileName, lineNo, isIf ? word + " is not supported yet" : "unknown line", currentKey);
+                    currentUnusable = true;
+                    ++currentUnusableCount;
+                } else {
+                    if (droppedLines == 0) firstDroppedLine = lineNo;
+                    ++droppedLines;
                 }
             }
         }
+    }
+
+    if (droppedLines > 0) {
+        techScriptMessage(fileName, firstDroppedLine,
+                          droppedLines == 1 ? std::string("1 line was not understood")
+                                            : std::to_string(droppedLines) + " lines were not understood");
     }
 
     if (rawBlocks.empty())
@@ -2289,6 +2431,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             entry.alias      = rb.alias;       // BRAINSPECIAL-ALIAS-1
             entry.variantOf  = rb.variantOf;   // BRAINSPECIAL-VARIANTOF-1
             entry.body.verbs = rb.verbs;
+            entry.body.where = rb.where;
             entry.body.loaded = !rb.verbs.empty();
             outIndex->push_back(std::move(entry));
         }
@@ -2316,6 +2459,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     // (verbs from ALL blocks were previously all merged; now only the entry-body is outBody.
     //  Callers that want all verbs should iterate the index.)
     outBody.verbs = chosen->verbs;
+    outBody.where = chosen->where;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
     // outBody after variantOf inheritance resolves (the chosen block may be an
@@ -2475,6 +2619,7 @@ static void resolveVariantInheritance(SpecialIndex* index) {
             std::fflush(stderr);
         } else if (src && !src->body.verbs.empty()) {
             e.body.verbs  = src->body.verbs;   // same-vector element copy: no push, no realloc
+            e.body.where  = src->body.where;
             e.body.loaded = true;
             std::fprintf(stderr, "[BRAIN_VARIANTOF] child=%s parent=%s inherited=%d verb(s)\n",
                          e.key.c_str(), src->key.c_str(), static_cast<int>(src->body.verbs.size()));
@@ -2497,6 +2642,7 @@ static void resyncEntryBodyAfterVariants(BrainSpecialBody& outBody, const Specia
     const SpecialIndexEntry* ce = specialIndexFind(*index, chosenKey);
     if (ce && !ce->body.verbs.empty()) {
         outBody.verbs = ce->body.verbs;
+        outBody.where = ce->body.where;
         std::fprintf(stderr, "[BRAIN_VARIANTOF] entry body %.*s resolved to %d verb(s)\n",
                      static_cast<int>(chosenKey.size()), chosenKey.data(), static_cast<int>(outBody.verbs.size()));
         std::fflush(stderr);
@@ -2541,7 +2687,9 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
 bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
                             SpecialIndex* outIndex) {
     outBody.verbs.clear();
+    outBody.where.clear();
     outBody.loaded = false;
+    techScriptMessagesClear();
 
     // BRAINSPECIAL-ALIAS-1: reset the alias registry to its built-in seeds before
     // each specials parse (mission-ephemeral, like the special cache).
@@ -2645,7 +2793,9 @@ bool applyCachedSpecialBodyToRuntime(MechBrainRuntime* rt) {
 bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outBody,
                                     SpecialIndex* outIndex) {
     outBody.verbs.clear();
+    outBody.where.clear();
     outBody.loaded = false;
+    techScriptMessagesClear();
 
     // BRAINSPECIAL-ALIAS-1: reset the alias registry to its built-in seeds (harness path).
     aliasRegistrySeed();

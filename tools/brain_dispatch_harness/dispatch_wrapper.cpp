@@ -28,5 +28,6 @@
 // TechBrain policy unconditionally, which is what every fixture here exercises.
 namespace mc2::brainpolicy {
 Policy g_policy = Policy::TechBrain;
+bool g_modCapability = false;
 std::uint32_t g_generation = 1;
 }  // namespace mc2::brainpolicy

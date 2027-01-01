@@ -1,0 +1,14 @@
+FITini
+; TechScript loader truth: a flags { } block before Body must not end the Special.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.flags"
+    type = "MissionSpecial"
+    flags {
+        a = true
+    }
+    Body {
+        DO Brain.CorePower false
+        DO OPORD.CoreGuard
+    }
+}
