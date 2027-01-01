@@ -80,7 +80,16 @@ TEST_CASE("platform/native path preserves parents for new and ambiguous children
     const auto dir = fs::temp_directory_path() / ("mc2-case-" + std::to_string(GetCurrentProcessId()));
     fs::create_directories(dir / "Data/Saves");
     struct Cleanup { fs::path p; ~Cleanup() { fs::remove_all(p); } } cleanup{dir};
+    // A disk that ignores case (macOS default) cannot hold Slot1.fit and slot1.fit: ask it, then check what holds there.
+    std::ofstream(dir / "Data/Saves/Probe.tmp") << "p";
+    const bool tellsCasesApart = !fs::exists(dir / "Data/Saves/PROBE.TMP");
     std::ofstream(dir / "Data/Saves/Slot1.fit") << "upper";
+    if (!tellsCasesApart) {
+        // one file, whatever the spelling: the path must open that file, and a new child keeps its parents' on-disk spelling
+        CHECK(fs::equivalent(mc2_native_path((dir / "data/saves/slot1.FIT").string()), dir / "Data/Saves/Slot1.fit"));
+        CHECK(mc2_native_path((dir / "data/saves/New.fit").string()) == (dir / "Data/Saves/New.fit").string());
+        return;
+    }
     std::ofstream(dir / "Data/Saves/slot1.fit") << "lower";
     CHECK(mc2_native_path((dir / "data/saves/Slot1.fit").string()) == (dir / "Data/Saves/Slot1.fit").string());
     CHECK(mc2_native_path((dir / "data/saves/SLOT1.FIT").string()) == (dir / "Data/Saves/SLOT1.FIT").string());
