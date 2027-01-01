@@ -1068,7 +1068,7 @@ private:
 				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
 				// Every row shows what the payout rules credit (the same scaling endMission applies).
-				const int shown = mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier );
+				const int shown = mc2::rules::payoutScaled( o->ResourcePoints(), result ? mc2::rules::current().cbillMultiplier : LogisticsData::instance->rules().cbillMultiplier );	// before the mission: the multiplier its start publishes
 				if ( done ) reward_ += shown;
 				Row& r = objectives_.emplace_back();
 				r.objective = objectives_.size();
