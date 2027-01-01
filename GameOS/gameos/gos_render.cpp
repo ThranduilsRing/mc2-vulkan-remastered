@@ -355,9 +355,8 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 
 static void start_main_stall_watchdog()
 {
+    // Verdict thread: prints nothing and takes no output lock, so a blocked diagnostic write cannot hold back a dump.
     std::thread([] {
-        mc2::loadpump::StallWatch watch;
-        mc2::hung::Watch hungWatch;
         mc2::hung::HangClock hang{0, SDL_GetTicks()};
         mc2::hung::LoadHold loadHold;
         for (;;) {
@@ -370,7 +369,17 @@ static void start_main_stall_watchdog()
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs)))
                 crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
-            // After the verdict so a blocked diagnostic write cannot hold back the verdict of the same tick.
+        }
+    }).detach();
+    // Diagnostics thread: may block on trace and stdout writes.
+    std::thread([] {
+        mc2::loadpump::StallWatch watch;
+        mc2::hung::Watch hungWatch;
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
+            if (g_exitDisarmed.load(std::memory_order_acquire)) continue;
+            const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
+            const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
             sample_hung(hungWatch, frame);
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks() - last : 0, loading ? 2001 : 4000);
