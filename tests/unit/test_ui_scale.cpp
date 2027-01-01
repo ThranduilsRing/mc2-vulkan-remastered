@@ -96,6 +96,30 @@ TEST_CASE("ui scale: chrome above the band (pause panel) round-trips by the canv
     }
 }
 
+TEST_CASE("ui scale: a point hits a bottom HUD rectangle exactly where that rectangle is drawn") {
+    const float sw = 800.0f, sh = 600.0f;
+    // authored rects: a tab at about 0.32 above the bottom, the band top edge, and a wide button near the bottom
+    const float rects[3][4] = {{436.0f, 0.66f * sh, 562.0f, 0.72f * sh}, {100.0f, 0.60f * sh, 700.0f, 0.63f * sh}, {300.0f, 0.90f * sh, 500.0f, sh}};
+    for (const auto s : kScreens) {
+        for (int step = 0; step < 4; ++step) {
+            const float eff = stepScale(s, step);
+            for (const auto& r : rects) {
+                const float dx0 = mc2::hudAnchorForward(r[0], sw * 0.5f, eff), dx1 = mc2::hudAnchorForward(r[2], sw * 0.5f, eff);
+                const float dy0 = mc2::hudAnchorForward(r[1], sh, eff), dy1 = mc2::hudAnchorForward(r[3], sh, eff);
+                for (float py = 0.0f; py < sh; py += 1.5f) {
+                    for (float px = 0.0f; px < sw; px += 2.5f) {
+                        float x = px, y = py;
+                        mc2::hudInversePoint(x, y, sw, sh, eff);
+                        const bool hit = x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+                        const bool drawn = px >= dx0 && px <= dx1 && py >= dy0 && py <= dy1;
+                        CHECK(hit == drawn);
+                    }
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("ui scale: only a non-unit scale changes the HUD") {
     CHECK(mc2::hudScaleActive(0.92f));
     CHECK_FALSE(mc2::hudScaleActive(1.0f));

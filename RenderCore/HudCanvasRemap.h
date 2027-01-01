@@ -100,6 +100,20 @@ inline float hudAnchorInverse(float v, float anchor, float s) { return anchor + 
 // First screen row the scaled band covers: the band is the bottom 40% of the layout (sh*0.60 and below).
 inline float hudRenderedBandTop(float sh, float s) { return sh + (sh * 0.60f - sh) * s; }
 
+// A drawn point (logical space, after the canvas inverse) to the authored point it is over. In the drawn band it is the
+// anchor inverse. Above the drawn band it is unchanged, except when the scale is below 1: the strip between the authored
+// band top (0.60 sh) and the drawn band top has no band drawn on it, so it maps to just above 0.60 sh (ground, no widget).
+inline void hudInversePoint(float& x, float& y, float sw, float sh, float s) {
+    const float drawnTop = hudRenderedBandTop(sh, s);
+    const float authoredTop = sh * 0.60f;
+    if (y < drawnTop) {
+        if (y >= authoredTop) y = authoredTop - 1.0f;
+        return;
+    }
+    x = hudAnchorInverse(x, sw * 0.5f, s);
+    y = hudAnchorInverse(y, sh, s);
+}
+
 // True when the scale changes anything (1.0 leaves the HUD untouched).
 inline bool hudScaleActive(float s) { return s < 0.999f || s > 1.001f; }
 
