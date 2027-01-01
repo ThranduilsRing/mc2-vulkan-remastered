@@ -2,7 +2,7 @@
   "schema": "mw5-mech-recipe/1",
   "family": "hatchetman",
   "chassis_id": "mw5:hatchetman",
-  "requires_dlc": false,
+  "requires_dlc": true,
   "extraction": {
     "mesh": "/Game/DLC3/Objects/Mechs/Hatchetman/Model/Body/Hatchetman_SKM.Hatchetman_SKM",
     "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
