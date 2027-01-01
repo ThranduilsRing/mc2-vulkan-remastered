@@ -251,3 +251,13 @@ TEST_CASE("LogisticsUI/mech lab: opening the mech being edited keeps the edit, o
     CHECK(editStep(&a, &b) == EditStep::EndOpenEditThenSwitch);
     CHECK(editStep(nullptr, &b) == EditStep::Switch);
 }
+
+TEST_CASE("LogisticsUI/mech lab: a range class outside 0 to 2 shows a dash") {
+    using mc2::mechlab_rows::rangeClassLabel;
+    CHECK(std::string(rangeClassLabel(0)) == "Short");
+    CHECK(std::string(rangeClassLabel(1)) == "Medium");
+    CHECK(std::string(rangeClassLabel(2)) == "Long");
+    CHECK(std::string(rangeClassLabel(3)) == "-");
+    CHECK(std::string(rangeClassLabel(-1)) == "-");
+    CHECK(std::string(rangeClassLabel(77)) == "-");
+}

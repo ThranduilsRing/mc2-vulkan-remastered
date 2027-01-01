@@ -1457,8 +1457,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
 		line(92, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
-		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
-		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType(), pCurComponent->getID()), pCurComponent->getRecycleTime());
+		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", mc2::mechlab_rows::rangeClassLabel(pCurComponent->getRangeType()),weaponRangeNumbers(pCurComponent->getRangeType(), pCurComponent->getID()), pCurComponent->getRecycleTime());
 		line(112, ( pCurComponent->getType() == COMPONENT_FORM_HEATSINK || !pCurComponent->isWeapon() ) ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
 			x += infoX;
