@@ -195,9 +195,10 @@ def part_gaps(body, parts, limit=TOUCH_M, reach=1.0):
     return gaps
 
 
-def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None, optional=(), report=None):
+def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None, optional=(), report=None, cockpit=()):
     """optional: the attachments that only fill an empty slot. One that has no bone or file, or that floats, is left out with a
-    line; any other attachment without its bone stops the build. report: a list that gets (source, bone, gap in cm, why left out)."""
+    line; any other attachment without its bone stops the build. report: a list that gets (source, bone, gap in cm, why left out).
+    cockpit: (positions, triangles) on the cockpit bone that add_cockpit.py adds later; a head part may sit on them."""
     report = [] if report is None else report
     recipe = load_recipe() if recipe is None else recipe
     rename = recipe["bone_rename"]
@@ -323,7 +324,11 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
     if attached:
         def cloud(keys):
             return np.concatenate([surface_points(q[0], q[3]) for key in keys for q in parts[key]])
-        gaps = part_gaps(cloud([b for b in parts if b not in part_joints]), [cloud(entry['meshes']) for entry in attached])
+        body = [cloud([b for b in parts if b not in part_joints])]
+        for pos, tri in cockpit:
+            frame = gmat(next(j for j in joint_nodes if rename.get(nodes[j]["name"], nodes[j]["name"]) == recipe["cockpit"]["bone"]))
+            body.append(surface_points(pos @ frame[:3, :3].T + frame[:3, 3], tri))
+        gaps = part_gaps(np.concatenate(body), [cloud(entry['meshes']) for entry in attached])
         for entry, (spec, bone), gap in zip(list(attached), specs, gaps):
             floats = spec in optional and gap > TOUCH_M
             report.append((entry['source'], bone, round(gap * 100, 1), f"floats {gap * 100:.0f} cm from the mech" if floats else None))
