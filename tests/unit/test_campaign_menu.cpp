@@ -504,3 +504,55 @@ TEST_CASE("campaign menu/accepting or skipping the Game Rules of a cross-mod cam
     CHECK(menu.roster == std::vector<std::string>{"StockPilot"});   // the new campaign starts with its own roster
     CHECK_FALSE(menu.staged.layers);
 }
+
+// 2281: a second campaign starts like the first. The real StagedCampaign driven through the menu's mirror: whatever campaign A staged (accepted
+// or cancelled), campaign B ends on the same mounted layers and roster as B alone, and B's commit has nothing of A left to mount.
+// Not covered here (needs the game): the rules dialog's values and Purchase All (LogisticsData::startNewCampaign, campaign_shell.cpp).
+namespace {
+const PlayerFrontEnd::ModLayers kCrossA{"MechCommanderOmnitech", "mco-compat"}, kCrossB{"sniper-pack", "hd-textures"};
+
+struct Started {
+    PlayerFrontEnd::ModLayers mounted;
+    std::vector<std::string> roster;
+    bool leftStaged;
+    bool operator==(const Started&) const = default;
+};
+
+// Campaign `first` (nullptr = none) is picked and accepted or cancelled, then campaign B is picked and accepted.
+Started startedAfter(const PlayerFrontEnd::ModLayers* first, bool acceptFirst) {
+    FakeMenu menu;
+    if (first) {
+        menu.staged.stage(*first);
+        if (acceptFirst) menu.staged.commit([&](const auto& l) { menu.switchLayers(l); });
+        else menu.staged.cancel();
+    }
+    menu.roster = {"Ace"};   // the same roster at B's pick, so only a remount by A's leftovers could change it
+    menu.mounted = {"", "hd-textures"};
+    menu.staged.stage(kCrossB);
+    menu.staged.commit([&](const auto& l) { menu.switchLayers(l); });
+    return {menu.mounted, menu.roster, menu.staged.layers.has_value()};
+}
+}
+
+TEST_CASE("campaign menu/second campaign (2281): a campaign picked after an accepted or cancelled one starts as it does alone") {
+    const Started alone = startedAfter(nullptr, false);
+    CHECK(startedAfter(&kCrossA, true) == alone);
+    CHECK(startedAfter(&kCrossA, false) == alone);
+    CHECK(startedAfter(&kCrossB, true) == alone);
+    CHECK(alone.mounted == kCrossB);
+    CHECK(alone.roster == std::vector<std::string>{"StockPilot"});
+    CHECK_FALSE(alone.leftStaged);
+}
+
+TEST_CASE("campaign menu/second campaign (2281): nothing of an accepted or cancelled campaign stays staged for the next pick") {
+    for (const bool accept : {true, false}) {
+        FakeMenu menu;
+        menu.staged.stage(kCrossA);
+        if (accept) menu.staged.commit([&](const auto& l) { menu.switchLayers(l); });
+        else menu.staged.cancel();
+        CHECK_FALSE(menu.staged.layers.has_value());
+        int switches = 0;
+        CHECK_FALSE(menu.staged.commit([&](const auto&) { ++switches; }));   // the next campaign's commit mounts nothing of the last
+        CHECK(switches == 0);
+    }
+}
