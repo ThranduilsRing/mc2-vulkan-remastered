@@ -4,11 +4,13 @@
 #include "../../code/save_archive.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace mc2hard {
@@ -36,8 +38,18 @@ struct Field {
     std::vector<uint32_t> records;   // [2 * (row * side + col) + plane]
     std::vector<uint8_t> blocks;     // block index i >= 2 starts at (i - 2) * kBlockBytes
     size_t peakScratchBytes = 0;
+    std::vector<uint32_t> freeBlocks;     // block indices (>= 2) inside `blocks` that no record uses, ascending
+    std::vector<uint32_t> changedBlocks;  // block indices whose bytes the last rebuildTiles wrote
+    uint64_t version = 0;                 // from nextVersion(): raised by every build and rebuild
     uint32_t realBlocks() const { return static_cast<uint32_t>(blocks.size() / kBlockBytes); }
+    uint32_t liveBlocks() const { return realBlocks() - static_cast<uint32_t>(freeBlocks.size()); }
 };
+
+// One counter for the whole process, so a field built for the next mission never repeats a version of the last.
+inline uint64_t nextVersion() {
+    static std::atomic<uint64_t> counter{0};
+    return ++counter;
+}
 
 inline float decode(uint8_t b) { return (b - 128) * 0.25f; }
 
@@ -270,6 +282,14 @@ inline constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
 // The classification strip of build(): 3 tile rows x (kStrip + 2) tiles x 2 planes, and the 3 x 3 group masks.
 constexpr size_t kClassifyBytes = 3 * (kStrip + 2) * 2 * sizeof(Seen) + 9 * sizeof(uint16_t);
 
+inline uint32_t makeRecord(uint32_t index, int inside, const TileInfo& ti) {
+    assert(ti.source < 8 && ti.kind < 8 && ti.owner < 4);
+    assert(index <= kIndexMask);
+    const uint32_t share = static_cast<uint32_t>((inside + 32) / 64);
+    return index | (std::max<uint32_t>(share, inside ? 1u : 0u) << 14) | (uint32_t(ti.source & 7) << 19) |
+           (uint32_t(ti.kind & 7) << 22) | (uint32_t(ti.owner & 3) << 25);
+}
+
 inline void putLE(std::vector<uint8_t>& v, uint64_t x, int bytes) {
     for (int i = 0; i < bytes; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
 }
@@ -291,6 +311,7 @@ template <class Level, class Info>
 Field build(int side, Level&& level, Info&& info) {
     Field f;
     f.side = side;
+    f.version = nextVersion();
     std::unique_ptr<Workspace> ws;  // made when the first window is read
     auto win = [&]() -> Workspace& { if (!ws) ws = std::make_unique<Workspace>(); return *ws; };
     bool staged = false;            // the quantised block is live only once the budget is passed
@@ -422,17 +443,96 @@ Field build(int side, Level&& level, Info&& info) {
                         }
                     }
                 }
-                const uint32_t share = static_cast<uint32_t>((inside + 32) / 64);
-                const TileInfo ti = info(plane, tx, ty);
-                assert(ti.source < 8 && ti.kind < 8 && ti.owner < 4);
-                assert(index <= kIndexMask);
-                f.records[2 * (size_t(ty) * side + tx) + plane] =
-                    index | (std::max<uint32_t>(share, inside ? 1u : 0u) << 14) | (uint32_t(ti.source & 7) << 19) |
-                    (uint32_t(ti.kind & 7) << 22) | (uint32_t(ti.owner & 3) << 25);
+                f.records[2 * (size_t(ty) * side + tx) + plane] = detail::makeRecord(index, inside, info(plane, tx, ty));
             }
     }
     f.peakScratchBytes = peak();
     return f;
+}
+
+// Recomputes the named tiles and every tile within 2 of them (a changed sample moves distances up to 32 wu, and
+// the rim of a neighbour's block), reading `level` fresh. The result equals a full build of the same levels
+// except for block order. The final block count is checked before the field is touched.
+template <class Level, class Info>
+void rebuildTiles(Field& f, std::span<const uint32_t> tiles, Level&& level, Info&& info) {
+    f.changedBlocks.clear();
+    if (f.records.empty()) return;  // overflowed or never built: only a full build can help
+    const int side = f.side;
+    std::vector<uint32_t> affected;
+    for (const uint32_t t : tiles) {
+        if (t >= size_t(side) * side) continue;
+        const int row = static_cast<int>(t) / side, col = static_cast<int>(t) % side;
+        for (int y = std::max(0, row - 2); y <= std::min(side - 1, row + 2); ++y)
+            for (int x = std::max(0, col - 2); x <= std::min(side - 1, col + 2); ++x) affected.push_back(y * side + x);
+    }
+    std::sort(affected.begin(), affected.end());
+    affected.erase(std::unique(affected.begin(), affected.end()), affected.end());
+
+    struct Fresh { size_t rec; uint32_t kind; int inside; size_t at; };  // kind 0 / 1 uniform, 2 a block at staged[at]
+    std::vector<Fresh> fresh;
+    std::vector<uint8_t> staged;
+    auto ws = std::make_unique<Workspace>();
+    for (const uint32_t t : affected)
+        for (int plane = 0; plane < 2; ++plane) {
+            detail::fillWindow(*ws, side, level, plane, static_cast<int>(t) % side, static_cast<int>(t) / side);
+            Fresh n{2 * size_t(t) + plane, 0, 0, staged.size()};
+            for (int y = 0; y < kTile; ++y)
+                for (int x = 0; x < kTile; ++x) n.inside += ws->lv[(y + kWinOrigin) * kWin + x + kWinOrigin] >= 128;
+            if (!detail::blockDistances(*ws, ws->dist)) {
+                n.kind = ws->lv[kWinOrigin * kWin + kWinOrigin] >= 128 ? 1 : 0;
+            } else {
+                staged.resize(staged.size() + kBlockBytes);
+                bool all0 = true, all255 = true;
+                for (int i = 0; i < kBlockBytes; ++i) {
+                    const uint8_t b = staged[n.at + i] = detail::quantise(ws->dist[i]);
+                    all0 &= b == 0;
+                    all255 &= b == 255;
+                }
+                n.kind = all0 ? 0 : all255 ? 1 : 2;
+                if (n.kind != 2) staged.resize(n.at);
+            }
+            fresh.push_back(n);
+        }
+
+    uint32_t gone = 0, gained = 0;
+    for (const Fresh& n : fresh) {
+        const bool had = (f.records[n.rec] & kIndexMask) >= 2;
+        gone += had && n.kind != 2;
+        gained += !had && n.kind == 2;
+    }
+    f.version = nextVersion();
+    if (f.liveBlocks() - gone + gained > kMaxBlocks) {
+        f.overflow = true;
+        f.records.clear(); f.blocks.clear(); f.freeBlocks.clear();
+        return;
+    }
+    for (const Fresh& n : fresh) {  // releases come first, so a tile that gains a block can take the index
+        const uint32_t old = f.records[n.rec] & kIndexMask;
+        if (old >= 2 && n.kind != 2) f.freeBlocks.insert(std::lower_bound(f.freeBlocks.begin(), f.freeBlocks.end(), old), old);
+    }
+    for (const Fresh& n : fresh) {
+        uint32_t index = n.kind;
+        if (n.kind == 2) {
+            index = f.records[n.rec] & kIndexMask;
+            bool written = false;
+            if (index >= 2) {
+                written = std::memcmp(f.blocks.data() + size_t(index - 2) * kBlockBytes, staged.data() + n.at, kBlockBytes) != 0;
+            } else if (!f.freeBlocks.empty()) {
+                index = f.freeBlocks.front();
+                f.freeBlocks.erase(f.freeBlocks.begin());
+                written = std::memcmp(f.blocks.data() + size_t(index - 2) * kBlockBytes, staged.data() + n.at, kBlockBytes) != 0;
+            } else {
+                index = 2 + f.realBlocks();
+                f.blocks.resize(f.blocks.size() + kBlockBytes);
+                written = true;
+            }
+            std::memcpy(f.blocks.data() + size_t(index - 2) * kBlockBytes, staged.data() + n.at, kBlockBytes);
+            if (written) f.changedBlocks.push_back(index);
+        }
+        const size_t t = n.rec / 2;
+        f.records[n.rec] = detail::makeRecord(index, n.inside, info(int(n.rec & 1), int(t % side), int(t / side)));
+    }
+    std::sort(f.changedBlocks.begin(), f.changedBlocks.end());
 }
 
 // Bilinear in the tile's own block: the rim makes that enough at a border.

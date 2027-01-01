@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <random>
 using namespace mc2hard;
 
 namespace {
@@ -197,4 +198,90 @@ TEST_CASE("hard field: cost, determinism") {
     CHECK((digest(f) == digest(build(side, level, none)) && digest(f) == digest(r)));
     r.blocks[0] ^= 1;
     CHECK(digest(f) != digest(r));  // a changed byte is seen
+}
+
+namespace {
+struct Grid {  // levels a test edits between rebuilds; counts reads outside the map
+    int side, n;
+    std::vector<uint8_t> g[2];
+    mutable long outside = 0;
+    explicit Grid(int s) : side(s), n(s * kTile), g{std::vector<uint8_t>(size_t(n) * n), std::vector<uint8_t>(size_t(n) * n)} {}
+    uint8_t operator()(int plane, int x, int y) const {
+        if (x < 0 || y < 0 || x >= n || y >= n) return ++outside, uint8_t(0);
+        return g[plane][size_t(y) * n + x];
+    }
+    void box(int plane, int x0, int y0, int w, int h, uint8_t v) {
+        for (int y = y0; y < y0 + h; ++y) std::fill_n(g[plane].begin() + size_t(y) * n + x0, w, v);
+    }
+    void bar(int plane, int tx, int ty, uint8_t v) { box(plane, tx * kTile + 12, ty * kTile + 12, 8, 8, v); }
+};
+bool sameAsBuild(const Field& f, const Grid& g) { return digest(f) == digest(build(g.side, g, none)); }
+} // namespace
+
+TEST_CASE("hard field: rebuildTiles equals a full build") {
+    Grid g(12);
+    g.box(0, 100, 90, 150, 150, 255);
+    Field f = build(g.side, g, none);
+    const uint64_t v0 = f.version;
+    const mc2::save::Digest first = digest(f);
+    const Field before = f;
+    const uint32_t t = 5 * 12 + 5;
+    g.box(1, 5 * kTile + 4, 5 * kTile + 6, 20, 9, 255);
+    rebuildTiles(f, std::span<const uint32_t>(&t, 1), g, none);
+    CHECK(sameAsBuild(f, g));
+    CHECK(f.version > v0);
+    bool listed = true;  // a block is listed exactly when its bytes moved, or it is new
+    for (uint32_t i = 2; i < 2 + f.realBlocks(); ++i) {
+        const bool moved = i >= 2 + before.realBlocks() || std::memcmp(f.blocks.data() + size_t(i - 2) * kBlockBytes, before.blocks.data() + size_t(i - 2) * kBlockBytes, kBlockBytes) != 0;
+        listed &= moved == std::binary_search(f.changedBlocks.begin(), f.changedBlocks.end(), i);
+    }
+    CHECK((listed && !f.changedBlocks.empty()));
+    g.box(1, 5 * kTile + 4, 5 * kTile + 6, 20, 9, 0);
+    rebuildTiles(f, std::span<const uint32_t>(&t, 1), g, none);
+    CHECK(digest(f) == first);
+    // the map border and a corner, with a duplicate name: no read outside the map
+    const uint32_t edge[] = {5, 0, 5, 11 * 12 + 11};
+    g.box(1, 5 * kTile + 2, 0, 12, 6, 255);
+    g.box(1, 0, 0, 5, 5, 255);
+    g.box(0, 12 * kTile - 6, 12 * kTile - 6, 6, 6, 255);
+    rebuildTiles(f, edge, g, none);
+    std::printf("hard field t14 border and corner: %ld reads outside\n", g.outside);
+    CHECK((sameAsBuild(f, g) && g.outside == 0));
+
+    std::mt19937 rng(7);  // a road tile in and out at random places; live blocks must not leak
+    for (int round = 0; round < 50; ++round) {
+        const int tx = rng() % 12, ty = rng() % 12;
+        const uint32_t one = ty * 12 + tx;
+        g.bar(1, tx, ty, g(1, tx * kTile + 12, ty * kTile + 12) ? 0 : 255);
+        rebuildTiles(f, std::span<const uint32_t>(&one, 1), g, none);
+        REQUIRE(sameAsBuild(f, g));
+    }
+    CHECK(f.liveBlocks() == build(g.side, g, none).realBlocks());
+}
+
+TEST_CASE("hard field: rebuildTiles at the block budget, and cost") {
+    Grid g(112);  // a bar in every tile of plane 0: exactly kMaxBlocks
+    for (int ty = 0; ty < g.side; ++ty)
+        for (int tx = 0; tx < g.side; ++tx) g.bar(0, tx, ty, 255);
+    Field f = build(g.side, g, none);
+    REQUIRE((!f.overflow && f.liveBlocks() == kMaxBlocks));
+    const uint32_t t = 50 * 112 + 50;
+    Field over = f;
+    g.bar(1, 50, 50, 255);  // one block more than the budget
+    rebuildTiles(over, std::span<const uint32_t>(&t, 1), g, none);
+    CHECK((over.overflow && over.records.empty() && over.blocks.empty()));
+    g.bar(0, 50, 50, 0);    // the block it loses makes room for the one it gains
+    rebuildTiles(f, std::span<const uint32_t>(&t, 1), g, none);
+    CHECK((!f.overflow && f.liveBlocks() == kMaxBlocks && sameAsBuild(f, g)));
+
+    Grid h(120);
+    h.box(0, 600, 600, 90, 90, 255);
+    Field big = build(h.side, h, none);
+    const uint32_t one = 40 * 120 + 40;
+    h.bar(1, 40, 40, 255);
+    const auto t0 = std::chrono::steady_clock::now();
+    rebuildTiles(big, std::span<const uint32_t>(&one, 1), h, none);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("hard field t15 one tile of 120 x 120: %.2f ms\n", ms);
+    CHECK(ms <= 2.0);
 }
