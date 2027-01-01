@@ -1177,7 +1177,7 @@ void tick() {
             std::filesystem::remove(std::filesystem::path(static_cast<const char*>(path)).concat(std::string(suffix) + ".fit"), ec);
             if (ec) { status = "Preview failed: cannot remove the old preview file."; return; }
         }
-        auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
+        auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {}, false, true);
         if (!saved) { status = saved.error().reason; return; }
         mc2::vfs::invalidate();
         reloadScene("mc2_editor_working");
