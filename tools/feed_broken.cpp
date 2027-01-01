@@ -31,15 +31,30 @@ using Clock = std::chrono::steady_clock;
 Bytes g_case;
 std::string g_reader, g_out;
 std::atomic<unsigned long long> g_caseNo{0};
+unsigned long long g_seed = 1;
+
+// The tool stops when it cannot get an input to a reader: a missing file is never reported as a reader that came back.
+[[noreturn]] void fail(const char* what, const std::string& path)
+{
+	std::fprintf(stderr, "[FEED] ERROR: %s: %s\n", what, path.c_str());
+	std::_Exit(2);
+}
 
 void keep(const char* kind)
 {
-	const auto path = g_out + "/" + kind + "-" + g_reader + "-" + std::to_string(g_caseNo.load()) + ".bin";
-	if (FILE* f = std::fopen(path.c_str(), "wb")) {
+	// A kept input is never overwritten: exclusive creation ("x"), the next free number when the name is taken (another run, another replay).
+	const auto stem = g_out + "/" + kind + "-" + g_reader + "-s" + std::to_string(g_seed) + "-" + std::to_string(g_caseNo.load());
+	std::string path;
+	FILE* f = nullptr;
+	for (int n = 0; n < 10000 && !f; ++n) {
+		path = stem + (n ? "-" + std::to_string(n) : std::string()) + ".bin";
+		f = std::fopen(path.c_str(), "wbx");
+	}
+	if (f) {
 		std::fwrite(g_case.data(), 1, g_case.size(), f);
 		std::fclose(f);
 	}
-	std::fprintf(stderr, "[FEED] %s in reader %s, input kept: %s (%zu bytes)\n", kind, g_reader.c_str(), path.c_str(), g_case.size());
+	std::fprintf(stderr, "[FEED] %s in reader %s, %s: %s (%zu bytes)\n", kind, g_reader.c_str(), f ? "input kept" : "INPUT NOT KEPT", path.c_str(), g_case.size());
 }
 void onCrash(int) { keep("crash"); std::_Exit(3); }
 
@@ -117,9 +132,12 @@ void readJson(const Bytes& in)
 	const fs::path root = fs::path(g_out) / "_json_case";
 	std::error_code ec;
 	fs::create_directories(root / "x" / "data", ec);
+	if (ec) fail("cannot stage the mod.json folder", root.string());
 	{
 		std::ofstream f(root / "x" / "mod.json", std::ios::binary | std::ios::trunc);
 		f.write(in.data(), static_cast<std::streamsize>(in.size()));
+		f.close();
+		if (!f) fail("cannot write the staged mod.json", (root / "x" / "mod.json").string());
 	}
 	(void)PlayerFrontEnd::modsmodel::listPacks(root, "x");
 }
@@ -164,10 +182,17 @@ Bytes damage(const Bytes& good, std::mt19937_64& rng)
 	return out;
 }
 
+// The whole file or the end of the tool: an empty file is a legitimate input, a file that cannot be opened or read to its end is not.
 Bytes slurp(const std::filesystem::path& p)
 {
+	std::error_code ec;
+	const auto size = std::filesystem::file_size(p, ec);
 	std::ifstream f(p, std::ios::binary);
-	return Bytes(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+	if (ec || !f) fail("cannot open input", p.string());
+	Bytes out(static_cast<size_t>(size));
+	f.read(out.data(), static_cast<std::streamsize>(out.size()));
+	if (static_cast<size_t>(f.gcount()) != out.size()) fail("partial read of input", p.string());
+	return out;
 }
 } // namespace
 
@@ -186,6 +211,7 @@ int main(int argc, char** argv)
 		else if (seedDir.empty()) seedDir = a;
 		else g_out = a;
 	}
+	g_seed = seed;
 	for (int sig : {SIGSEGV, SIGABRT, SIGFPE, SIGILL}) std::signal(sig, onCrash);
 	if (!replay.empty()) {
 		for (const Reader& r : kReaders)
@@ -202,7 +228,8 @@ int main(int argc, char** argv)
 		while (!done) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(500));
 			const auto now = g_caseNo.load();
-			if (now != last) { last = now; since = Clock::now(); }
+			// Only a reader with an input in hand can hang: while the corpus loads (no case yet) the clock stays at zero.
+			if (now != last || now == 0) { last = now; since = Clock::now(); }
 			else if (Clock::now() - since > std::chrono::seconds(10)) { keep("hang"); std::_Exit(4); }
 		}
 	});
