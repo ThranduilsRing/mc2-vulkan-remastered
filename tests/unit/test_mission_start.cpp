@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "mission_start.h"
 #include "net/session.h"
+#include "version_table.h"
 #include <string>
 #include <string_view>
 
