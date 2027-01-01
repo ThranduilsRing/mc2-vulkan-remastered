@@ -12,6 +12,7 @@
 #include "engine_present_vk.h"
 #include "present_thread.h"
 #include "load_status.h"
+#include "Gates/gate.h"
 #include <cstdio>
 #include "utils/mc2log.h"
 #include <algorithm>
@@ -239,7 +240,7 @@ void gos_CreateRenderer(graphics::RenderWindowHandle win_h, int w, int h) {
 
     gosPostProcess* pp = new gosPostProcess();
     pp->init(w, h);
-    if (!mc2vk::sceneReadbackSelfTest()) {
+    if (mc2::gate::get<"MC2_DEV">() && !mc2vk::sceneReadbackSelfTest()) {   // a player start does not run the self-test
         mc2::fmt::print_err("[VK_SCENE_READBACK] selftest result=FAIL\n");
         std::abort();
     }
