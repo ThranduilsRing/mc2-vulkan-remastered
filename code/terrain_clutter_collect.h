@@ -9,6 +9,8 @@
 #include <cmath>
 #include <cstring>
 
+namespace mc2::stones { void startRead(); }   // vulkan_terrain_island_run.cpp: reads the stone packs on a worker
+
 namespace mc2::clutter {
 
 // The outline of what is drawn: vertices of the model up to 3 m over its foot, turned and placed as the renderer does
@@ -57,6 +59,7 @@ inline std::vector<float> drawnOutline(const TG_TypeMultiShape* shape, const glm
 inline void collectMission() {
     g_world.sites.clear(); g_world.cells.clear(); g_world.side = 0; ++g_world.version;
     if (!mc2::gate::get<"MC2_TERRAIN_STONES">() || !GameMap || !land || !ObjectManager) return;
+    mc2::stones::startRead();
     const int side = static_cast<int>(GameMap->getWidth());
     glm::vec3 first;
     land->cellToWorld(0, 0, first);
