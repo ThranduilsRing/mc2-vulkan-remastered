@@ -289,7 +289,7 @@ int start(const Options& o, std::string mech) {
     if (ec || files.empty()) { fail("no readable mech pack"); return 1; }
     std::sort(files.begin(), files.end());
     if (!o.table.empty()) {
-        std::ofstream out(fs::path(o.out) / "gaits.tsv");
+        std::ofstream out(fs::path(o.out) / ("gaits-" + fs::path(opt.pack).filename().string() + ".tsv"));
         out << "model\tgait\tclip\tWU/s\tclip_s\tcycle_s\tstep_WU\tHz\tgain\tdrift_pct\thip_WU\n";
         bool ok = true;
         for (current = 0; current < files.size(); ++current) {
