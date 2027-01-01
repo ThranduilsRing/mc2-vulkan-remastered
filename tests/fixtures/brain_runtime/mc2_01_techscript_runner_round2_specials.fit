@@ -1,0 +1,53 @@
+FITini
+
+; Mission runner fixture (strict), second round of its review: two Triggers on one area, and a handler whose Trigger is refused.
+
+TechSpecial {
+    key = "r2.bad_handler"
+    Body {
+        DO Var.Set "r2_unit_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "r2.entry"
+    Body {
+        DO Var.Set "r2_entry" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "r2.first"
+    Body {
+        DO Var.Set "r2_first" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "r2.second"
+    Body {
+        DO Var.Set "r2_second" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamged"
+    run = "r2.bad_handler"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnAreaEntered"
+    run = "r2.first"
+    area = 5
+}
+
+Trigger {
+    event = "OnAreaEntered"
+    run = "r2.second"
+    area = 5
+}
