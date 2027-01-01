@@ -105,7 +105,9 @@ inline long seedFor(std::string_view company) {
 // Named blocks: a feature keeps its data in a block of its own name, so adding one never touches State or the writer. A block whose name
 // no code of this build knows is still kept and written back unchanged.
 inline constexpr std::size_t maxBlocks = 32, maxBlockRows = 512, maxBlockName = 32, maxChunkChars = 480;
-inline constexpr long maxBlockVersion = 1000000;
+inline constexpr long maxBlockVersion = 2147483647;   // the largest FIT integer
+// The FIT scan resumes at fixed offsets, in the middle of a long line: a value with '[' or '=' could start a section or a field there.
+inline bool blockValueOk(std::string_view s) { return textOk(s) && s.find_first_of("[=") == std::string_view::npos; }
 struct Block {
     std::string name;
     long version = 1;
@@ -124,7 +126,7 @@ inline bool blocksOk(const std::vector<Block>& blocks) {
             b.rows.size() > maxBlockRows) return false;
         std::set<std::string_view> keys;
         for (const auto& [key, value] : b.rows)
-            if (!blockNameOk(key) || !textOk(value) || !keys.insert(key).second) return false;
+            if (!blockNameOk(key) || !blockValueOk(value) || !keys.insert(key).second) return false;
     }
     return true;
 }
@@ -246,7 +248,7 @@ inline std::string text(const Block& b, std::string_view key, std::string_view f
     return v ? *v : std::string(fallback);
 }
 inline bool set(Block& b, std::string_view key, std::string_view value) {
-    if (!blockNameOk(key) || !textOk(value)) return false;
+    if (!blockNameOk(key) || !blockValueOk(value)) return false;
     for (auto& [k, v] : b.rows) if (k == key) { v = value; return true; }
     if (b.rows.size() >= maxBlockRows) return false;
     b.rows.emplace_back(std::string(key), std::string(value));
@@ -255,17 +257,18 @@ inline bool set(Block& b, std::string_view key, std::string_view value) {
 inline bool set(Block& b, std::string_view key, long value) { return set(b, key, std::to_string(value)); }
 // A long value as lower-case hex in rows <key>0, <key>1, ... with <key>Len (bytes) and <key>Rows. All or nothing: a refused call leaves the
 // block as it was, and a shorter value than before leaves no row of the old one behind.
+// A row of that long value: <key>0, <key>1, ... (and <key>Len, <key>Rows when `meta`). A neighbouring key such as "<key>7" is taken for one.
+inline bool isChunkKey(std::string_view k, std::string_view key, bool meta) {
+    if (!k.starts_with(key)) return false;
+    const std::string_view tail = k.substr(key.size());
+    return (meta && (tail == "Len" || tail == "Rows")) || (!tail.empty() && std::all_of(tail.begin(), tail.end(), [](char c) { return c >= '0' && c <= '9'; }));
+}
 inline bool setBytes(Block& b, std::string_view key, std::span<const unsigned char> data) {
     constexpr std::size_t suffix = 6;   // "Rows" / "Len", or up to the digits of a row number
     if (!blockNameOk(key) || key.size() + suffix > maxBlockName) return false;
     const std::size_t rows = (data.size() * 2 + maxChunkChars - 1) / maxChunkChars;
     Block next = b;
-    const auto mine = [&](const std::string& k) {
-        if (!k.starts_with(key)) return false;
-        const std::string_view tail = std::string_view(k).substr(key.size());
-        return tail == "Len" || tail == "Rows" || (!tail.empty() && std::all_of(tail.begin(), tail.end(), [](char c) { return c >= '0' && c <= '9'; }));
-    };
-    std::erase_if(next.rows, [&](const auto& row) { return mine(row.first); });
+    std::erase_if(next.rows, [&](const auto& row) { return isChunkKey(row.first, key, true); });
     if (next.rows.size() + rows + 2 > maxBlockRows) return false;
     static constexpr char digits[] = "0123456789abcdef";
     std::string hex;
@@ -278,8 +281,11 @@ inline bool setBytes(Block& b, std::string_view key, std::span<const unsigned ch
 }
 // Nothing when a row is missing, doubled, not hex, or the length differs.
 inline std::optional<std::vector<unsigned char>> bytes(const Block& b, std::string_view key) {
+    const auto once = [&](std::string_view name) { return std::count_if(b.rows.begin(), b.rows.end(), [&](const auto& row) { return row.first == name; }) == 1; };
     const long len = number(b, std::string(key) + "Len", -1), rows = number(b, std::string(key) + "Rows", -1);
-    if (len < 0 || rows < 0 || static_cast<std::size_t>(rows) != (static_cast<std::size_t>(len) * 2 + maxChunkChars - 1) / maxChunkChars) return std::nullopt;
+    if (!once(std::string(key) + "Len") || !once(std::string(key) + "Rows") || len < 0 || rows < 0 || rows > static_cast<long>(maxBlockRows) ||
+        static_cast<std::size_t>(rows) != (static_cast<std::size_t>(len) * 2 + maxChunkChars - 1) / maxChunkChars ||
+        std::count_if(b.rows.begin(), b.rows.end(), [&](const auto& row) { return isChunkKey(row.first, key, false); }) != rows) return std::nullopt;
     std::vector<unsigned char> out;
     out.reserve(static_cast<std::size_t>(len));
     for (long i = 0; i < rows; ++i) {

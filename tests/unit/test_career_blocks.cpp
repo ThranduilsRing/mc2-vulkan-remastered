@@ -40,6 +40,30 @@ std::vector<unsigned char> sample(std::size_t n) {
     for (std::size_t i = 0; i < n; ++i) v[i] = static_cast<unsigned char>(i * 37 + i / 251);
     return v;
 }
+std::string replaceOnce(std::string text, const std::string& from, const std::string& to) {
+    const auto at = text.find(from); REQUIRE(at != std::string::npos);
+    return text.replace(at, from.size(), to);
+}
+// The [Career] body as it sits in the file, from the line after its header to the next section.
+std::size_t bodySize(const std::string& bytes, const char* next) {
+    const auto head = bytes.find("[Career]\r\n"); REQUIRE(head != std::string::npos);
+    const auto to = bytes.find(next, head); REQUIRE(to != std::string::npos);
+    return to - head - 10;
+}
+// An active company whose [Career] body is exactly `target` bytes, made of valid blocks and one row of 'p's that takes up the difference.
+State sized(std::size_t target, std::string* pad) {
+    State s = company();
+    const auto gap = [&] { Measure m; REQUIRE(emit(m, s)); return static_cast<long>(target) - static_cast<long>(m.bytes); };
+    for (int n = 0; gap() > 1100; ++n) {
+        if (n % 400 == 0) s.blocks.push_back({std::format("b{:02}", n / 400), 1, {}});
+        s.blocks.back().rows.push_back({std::format("k{}", n % 400), std::string(500, 'x')});
+    }
+    for (int n = 400; gap() > 520; ++n) s.blocks.back().rows.push_back({std::format("k{}", n), std::string(100, 'x')});
+    s.blocks.back().rows.push_back({"pad", "p"});
+    *pad = std::string(static_cast<std::size_t>(1 + gap()), 'p');
+    s.blocks.back().rows.back().second = *pad;
+    return s;
+}
 }
 
 TEST_CASE("Career blocks: a block nobody knows is written back unchanged") {
@@ -129,4 +153,88 @@ TEST_CASE("Career blocks: a company without blocks writes the v3 bytes it always
     const auto from = head + 10;
     CHECK(body.compare(from, frozen.size(), frozen) == 0);
     CHECK(body.find_first_not_of("\r\n", from + frozen.size()) == body.find("FITend", from));
+}
+
+TEST_CASE("Career blocks: quoted values stay data across FIT scan boundaries") {
+    Block probe;
+    for (const char* bad : {"x[note", "[Other]", "l Block1Rows = 0", "a=b"}) CHECK_FALSE(set(probe, "k", bad));
+    State s = company();
+    s.blocks.push_back({"a", 1, {{"k", "x[note"}}});
+    CHECK_FALSE(valid(s));
+
+    // Values of every length around the scan chunk and the row limit, in two blocks so a later block's fields follow them.
+    for (std::size_t n : {0, 1, 100, 239, 240, 241, 250, 253, 254, 255, 256, 270, 479, 480, 481, 510}) {
+        State t = company();
+        REQUIRE(set(*blockFor(t, "a"), "k", std::string(n, 'v')));
+        REQUIRE(set(*blockFor(t, "b"), "k", "later"));
+        CAPTURE(n);
+        const auto first = saved("scan1", t);
+        State back;
+        withFile("scanr", first, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+        CHECK(text(*findBlock(back, "a"), "k", "?") == std::string(n, 'v'));
+        CHECK(text(*findBlock(back, "b"), "k", "?") == "later");
+        CHECK(saved("scan2", back) == first);
+    }
+}
+
+TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
+    State s = company();
+    Block& a = *blockFor(s, "a");
+    REQUIRE(set(a, "p", "one")); REQUIRE(set(a, "q", "two"));
+    REQUIRE(set(*blockFor(s, "b"), "r", "three"));
+    const auto good = saved("mal", s);
+    const std::vector<std::pair<const char*, std::string>> damaged{
+        {"duplicate value", replaceOnce(good, "st Block0V0 = \"one\"\r\n", "st Block0V0 = \"one\"\r\nst Block0V0 = \"two\"\r\n")},
+        {"duplicate count", replaceOnce(good, "l BlockCount = 2\r\n", "l BlockCount = 2\r\nl BlockCount = 1\r\n")},
+        {"case variant", replaceOnce(good, "st Block1V0 = \"three\"\r\n", "st Block1V0 = \"three\"\r\nst BLOCK1v0 = \"zz\"\r\n")},
+        {"partly numeric count", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 2x")},
+        {"underdeclared rows", replaceOnce(good, "l Block0Rows = 2", "l Block0Rows = 1")},
+        {"underdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 1")},
+        {"field after the end", replaceOnce(good, "l Block1Rows = 1\r\n", "") + "l Block1Rows = 1\r\n"},
+        {"inactive company", replaceOnce(good, "l Phase = 1", "l Phase = 0")},
+    };
+    for (const auto& [why, bytes] : damaged) {
+        CAPTURE(why);
+        State state; state.company = "untouched";
+        std::optional<std::string> raw;
+        withFile("malr", bytes, [&](FitIniFile& f) {
+            CHECK(read(f, state) == Read::bad);
+            raw = captureRaw(f);
+        });
+        CHECK(state.company == "untouched");
+        REQUIRE(raw);
+        CHECK(raw->find("Block") != std::string::npos);
+        build("malw", [&](FitIniFile& f) { CHECK(save(f, State{}, *raw) == Save::kept_raw); });
+    }
+}
+
+TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
+    for (const std::size_t target : {maxRawBytes, maxRawBytes - 11, maxRawBytes - 1}) {
+        CAPTURE(target);
+        std::string pad;
+        const State s = sized(target, &pad);
+        REQUIRE(valid(s));
+        const auto bytes = build("lim", [&](FitIniFile& f) {
+            REQUIRE(save(f, s, "") == Save::wrote);
+            f.writeBlock("After"); f.writeIdLong("X", 1);   // the limit holds with another section behind the block
+        });
+        REQUIRE(bodySize(bytes, "[After]") == target);
+        State back;
+        withFile("limr", bytes, [&](FitIniFile& f) {
+            REQUIRE(read(f, back) == Read::ok);
+            const auto raw = captureRaw(f);
+            REQUIRE(raw);
+            CHECK(raw->size() == target);
+        });
+        if (target == maxRawBytes) {
+            // One byte more, every field still valid: the reader refuses it and the writer does too.
+            State over = s;
+            over.blocks.back().rows.back().second += 'p';
+            CHECK(valid(over));
+            CHECK(saved("limw", over, Save::io_error).find("[Career]") == std::string::npos);
+            State refused; refused.company = "untouched";
+            withFile("limo", replaceOnce(bytes, pad, pad + "p"), [&](FitIniFile& f) { CHECK(read(f, refused) == Read::bad); });
+            CHECK(refused.company == "untouched");
+        }
+    }
 }
