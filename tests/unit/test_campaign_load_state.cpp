@@ -572,7 +572,7 @@ TEST_CASE("1960: a mission part is found by its CSVFile name before its number")
 
 TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed snapshot, the name lookup is the fallback") {
     const std::string src = readSource("code/logisticsdata_save.cpp");
-    const std::string body = between(src, "constchar*vname=(static_cast<BattleMech*>(pMover))->variantName;", "if(pVariant){addMechToInventory");
+    const std::string body = between(src, "LogisticsVariant*pVariant=nullptr;for(DeployedMechSnapshot&snap", "if(pVariant){addMechToInventory");
     const auto snapshot = body.find("deployedMechSnapshot"), byName = body.find("getVariant(vname)");
     REQUIRE(snapshot != std::string::npos);
     REQUIRE(byName != std::string::npos);
