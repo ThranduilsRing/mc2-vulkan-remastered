@@ -884,6 +884,7 @@ void OptionsGraphics::resetGraphics()
 	{
 		// The first-launch pick of this device (Steam Deck: Medium at 75%), as the menu promises; High where the device is unknown.
 		namespace aq = mc2::options::autoquality;
+		mc2::options::gfxpanel::resetQualityEffects( opts );
 		aq::applyPick( aq::pickPreset( mc2::options::g_device ), opts, toggles );
 	}
 	if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
