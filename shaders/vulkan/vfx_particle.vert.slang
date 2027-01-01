@@ -79,6 +79,13 @@ static const int kCornerIdx[6] = { 0, 1, 2, 2, 3, 1 };
 // Group additive mode (push constant blendMode).
 static const uint ADDITIVE_ONE_ONE = 2u;   // pure additive (GL OneOne); ADDITIVE_* mirrors VfxAdditive in vulkan_vfx_island.cpp
 
+// Depth-only lift toward the camera, world units (GameOS/gameos/beam_vfx.h kShooterLift, flareLift). A flare on the surface it hit
+// needs clearance in proportion to its size; anything drawn at the shooter (beam, bolt, muzzle flash, exhaust) gets less than the
+// thickness of a gun arm, so the shooter's own body hides it.
+static const float SHOOTER_LIFT = 3.0;
+static const uint AT_SHOOTER = 256u;   // kind_flags, mclib/particles/spec.h
+float flareLift(float size, uint kindFlags) { return (kindFlags & AT_SHOOTER) != 0u ? min(4.0 * size, SHOOTER_LIFT) : 4.0 * size; }
+
 // SHADERIZE-01 (gate MC2_VFX_TUBE_VS): SoA tube ribbons, push atlasColumns 0xfffffffc. Record layout: GameOS/gameos/vfx_tube_soa.h.
 // The instance index is the ribbon header's word offset in words[]; vertexID is ribbon-local. The CPU twin is appendRibbon
 // (gos_particle_bridge_tube.cpp) with beam_vfx.h tubeForeshorten / clampSection; constants mirror beam_vfx.h.
@@ -198,25 +205,14 @@ VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanc
         o.position = mul(transpose(U.worldToClipGL), float4(o.worldPos, 1.0));
         if ((o.flags & 128u) != 0u)
             o.position.xy += o.uv * float2(U.camRight.w, U.camUp.w) * o.position.w;
-        // Laser beams (bit 12): the muzzle end sits inside the shooter's hull and would fail the depth test, so the first ~120 world
-        // units get a depth-only pull toward the camera (screen position unchanged), fading to none: terrain and buildings
-        // further along still hide the beam.
+        // Laser and PPC (bit 12): plain depth test apart from SHOOTER_LIFT. The part inside the gun is hidden by the gun and the shot
+        // appears where it leaves the barrel; whatever stands between it and the camera (the shooter first of all) hides it.
         if ((o.flags & 4096u) != 0u) {
-            // Dev depth modes (MC2_BEAM_DEV, flag bits 6/8): 0 default (300u pull held 600u then fading out by 1200u so a lamp head or hull near the muzzle cannot cut the beam, far terrain still hides it), 1 no pull, 2 constant pull, 3 always on top (the old sprite beam).
-            uint dev = ((o.flags >> 6u) & 1u) | (((o.flags >> 8u) & 1u) << 1u);
-            if (dev == 3u) {
-                o.position.z = o.position.w;
-            } else if (dev != 1u) {
-                float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, o.uv.x));
-                if (((o.flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
-                // The laser tube never lifts more than half its view depth: a point nearer than the pull lands behind the camera and
-                // its lifted depth is garbage.
-                if (((o.flags >> 13u) & 7u) < 5u) pull = min(pull, 0.5 * o.position.w);
-                float3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
-                float4 lifted = mul(transpose(U.worldToClipGL), float4(o.worldPos - toCam * pull, 1.0));
-                if (lifted.w > o.position.w) lifted = mul(transpose(U.worldToClipGL), float4(o.worldPos + toCam * pull, 1.0));   // pick the direction that approaches the camera
-                o.position.z = lifted.z / lifted.w * o.position.w;
-            }
+            float pull = min(SHOOTER_LIFT, 0.5 * o.position.w);   // a point nearer than the lift would land behind the camera
+            float3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
+            float4 lifted = mul(transpose(U.worldToClipGL), float4(o.worldPos - toCam * pull, 1.0));
+            if (lifted.w > o.position.w) lifted = mul(transpose(U.worldToClipGL), float4(o.worldPos + toCam * pull, 1.0));   // pick the direction that approaches the camera
+            o.position.z = lifted.z / lifted.w * o.position.w;
         }
         return o;
     }
@@ -232,7 +228,7 @@ VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanc
         // toward the camera enlarges explosions. Preserve authored screen size.
         if ((p.kind_flags & 64u) != 0u && g.blendMode == ADDITIVE_ONE_ONE) {
             float3 liftedWorld = world - normalize(cross(U.camRight.xyz, U.camUp.xyz))
-                             * min(4.0 * p.size, 0.25 * max(o.position.w, 0.0));
+                             * min(flareLift(p.size, p.kind_flags), 0.25 * max(o.position.w, 0.0));
             float4 lifted = mul(transpose(U.worldToClipGL), float4(liftedWorld, 1.0));
             o.position.z = lifted.z / lifted.w * o.position.w;
         }
@@ -273,7 +269,7 @@ VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanc
         float viewW    = clipC.w;
         float nearD    = U.worldToClipGL[2][3] / (U.worldToClipGL[2][2] - 1.0);
         float room     = clamp(viewW - max(nearD, 0.0) * 1.05 - 0.01, 0.0, 0.5 * max(viewW, 0.0));
-        float4 lifted = mul(transpose(U.worldToClipGL), float4(glCenter - toCamera * min(4.0 * max(sX, sY), room), 1.0));
+        float4 lifted = mul(transpose(U.worldToClipGL), float4(glCenter - toCamera * min(flareLift(max(sX, sY), p.kind_flags), room), 1.0));
         // Depth-only clearance: billboard corners retain authored projection.
         liftedDepth = lifted.z / lifted.w;
     }

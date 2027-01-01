@@ -112,6 +112,16 @@ class Batcher {
     // currently-open group (most recent BeginGroup call).
     void Emit(const GpuParticle& p);
 
+    // While one of these lives, every emitted particle is marked as drawn at the shooter (kGpuParticleAtShooter): a muzzle flash,
+    // a bolt, its exhaust. The mark limits the depth lift additive flares get, so the shooter's body hides them.
+    struct AtShooter {
+        AtShooter() { ++s_atShooter; }
+        ~AtShooter() { --s_atShooter; }
+        AtShooter(const AtShooter&) = delete;
+        AtShooter& operator=(const AtShooter&) = delete;
+    };
+    static inline int s_atShooter = 0;   // draw thread only, like the staging buffer
+
     // Resolve MLR pool indices in each GroupInfo to GOS texture handles.
     // Must be called AFTER renderLists() (which triggers LoadImages()) and
     // BEFORE Flush(). mclib/particles can include MLR headers; GameOS cannot.

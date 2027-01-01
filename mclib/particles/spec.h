@@ -57,6 +57,9 @@ struct GpuParticle {
     uint32_t atlasIndex;     // per-particle atlas frame index (see comment above)
 };
 
+// kind_flags bit 8: drawn at the shooter (Batcher::AtShooter); vfx_particle.vert AT_SHOOTER limits the depth lift of such a flare.
+inline constexpr uint32_t kGpuParticleAtShooter = 256u;
+
 // Accessors for kind_flags bit fields.
 // All producers emit GpuParticle p = {} so kind_flags defaults to 0.
 inline uint8_t  gpu_particle_kind(const GpuParticle& p)          { return (p.kind_flags >> 4) & 0xFu; }

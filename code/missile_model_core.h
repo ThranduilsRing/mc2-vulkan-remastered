@@ -338,6 +338,12 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
     return in.launch + chord * s + arc + steer + (r * std::cos(ang) + u * std::sin(ang)) * (radius * bulge) + (u * 0.6f + r * 0.8f) * weave;
 }
 
+// Whether the salvo's rocket `place` still waits in the rack for its turn: until then its launch point follows the drawn gun (a running
+// mech used to leave it behind, and the later rockets lit up behind its back).
+inline bool rocketInRack(const SalvoInput& in, int place) {
+    return salvoProgress(in) <= rippleStep(in, std::clamp(in.count, 1, kMaxRockets)) * static_cast<float>(place);
+}
+
 // Fills out[] with the rockets that have left the launcher. Ripple fire is presentation only: rocket i leaves at bolt fraction
 // i * step and lands with the bolt, so the salvo's last rocket arrives with the stock impact. Returns the count.
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {

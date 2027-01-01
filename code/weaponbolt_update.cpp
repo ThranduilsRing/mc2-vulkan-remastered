@@ -16,6 +16,7 @@
 #include "tick_commit.h"
 #include "missile_light_policy.h"
 #include "fx_packet_derive.h"
+#include "missile_model_core.h"
 #include "pilot_drive.h"
 #include "carnage.h"
 
@@ -527,7 +528,15 @@ void WeaponBolt::updatePresentation()
 	const glm::vec3 hardpoint = myOwner ? myOwner->getPositionFromHS(hotSpotNumber) : position;
 	visualOrigin = hardpoint;
 	hasVisualOrigin = myOwner != nullptr;
-	if (!presentationStarted) launchDrawOffset = hardpoint - position;
+	bool waitsInRack = !presentationStarted;
+	if (missile && salvoId && !hitTarget && !waitsInRack) {
+		const auto slot = mc2::fx_packet::stampedRocket(salvoPlace, salvoSize, mc2::missile_model::kMaxRockets);
+		mc2::missile_model::SalvoInput in;
+		in.launch = hardpoint; in.aim = *targetPosition; in.current = laserPosition; in.count = slot.count;
+		in.flight = mc2::fx_packet::missileFlightSeconds(hardpoint, *targetPosition, static_cast<WeaponBoltTypePtr>(getObjectType())->velocity);
+		waitsInRack = mc2::missile_model::rocketInRack(in, slot.firstRocket);
+	}
+	if (waitsInRack) launchDrawOffset = hardpoint - position;
 	if (missile) {
 		visualTarget = impactPoint(target);
 		visualPosition = hitTarget ? visualTarget

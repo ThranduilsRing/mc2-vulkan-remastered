@@ -197,3 +197,19 @@ TEST_CASE("fx packet parity: one bolt builds each stamped salvo, also after the 
     CHECK(again42 == 1);
     CHECK(fp::stampedLeader(ids.size(), 2, idOf));
 }
+
+TEST_CASE("shots at the shooter: the beam starts at the drawn gun, no tail reaches back past it") {
+    const glm::vec3 gun(100.0f, 50.0f, 30.0f), target(700.0f, 50.0f, 30.0f), dir(1.0f, 0.0f, 0.0f);
+    glm::vec3 edge[4], side[4];
+    fp::buildBeamVertices(edge, side, gun, target, dir, 2.0f);
+    CHECK(glm::length(0.5f * (edge[0] + edge[1]) - gun) < 1e-4f);
+    const auto tailAt = [&](float flown, float wanted) {
+        const glm::vec3 head = gun + dir * flown;
+        return fp::tailFromGun(wanted, head, head - dir * 20.0f, gun);
+    };
+    CHECK(tailAt(0.0f, 44.0f) == 0.0f);      // just fired: nothing behind the gun (it used to be 44 units out of the back)
+    CHECK(tailAt(-5.0f, 44.0f) == 0.0f);     // the running gun overtook the head
+    CHECK(tailAt(30.0f, 44.0f) == doctest::Approx(30.0f));
+    CHECK(tailAt(300.0f, 44.0f) == doctest::Approx(44.0f));   // in flight: the full tail, as before
+    CHECK(fp::tailFromGun(44.0f, gun, gun, gun) == 0.0f);     // no axis
+}

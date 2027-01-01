@@ -122,6 +122,24 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
 
+TEST_CASE("missile model: a rocket follows the running mech's rack until its turn, then it has left for good") {
+    mm::SalvoInput in; in.seed = 7; in.target = in.aim = {600, 0, 10}; in.flight = 4.0f; in.count = 20;
+    mm::Rocket r[mm::kMaxRockets];
+    for (int place = 0; place < 20; ++place) {
+        in.firstRocket = place;
+        bool left = false;
+        for (int k = 1; k <= 200; ++k) {
+            const float t = 0.01f * k;                                   // seconds; the bolt does 150 units/s, the mech runs at 30
+            in.launch = {30.0f * t, 0, 10}; in.current = {150.0f * t, 0, 10};
+            const bool waits = mm::rocketInRack(in, place);
+            CHECK_FALSE((left && waits));
+            CHECK(waits == (mm::salvoRockets(in, r, 1) == 0));            // drawn exactly from the frame it leaves on
+            left = left || !waits;
+        }
+        CHECK(left);
+    }
+}
+
 TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {
     mm::SalvoInput in; in.seed = 3; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.count = 5; in.flight = 4.0f; in.current = {300, 0, 10};
     mm::Rocket r[mm::kMaxRockets]; mm::Puff p[mm::kMaxPuffs], q[mm::kMaxPuffs];
