@@ -14,6 +14,9 @@
 #include "Gates/preferences_values.h"
 #include "mc2fmt.h"
 #include "techbrain_layer.h"
+#include "game_rules.h"
+#include "brain_execution_policy.h"
+#include <algorithm>
 #include "../RenderCore/TextureService.h"
 #include "../RenderCore/EngineView.h"
 #include "../GameOS/gameos/battle_bench.h"
@@ -733,9 +736,20 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		return true;
 	}
 	if (line.rfind("lance_brain ", 0) == 0) {   // lance_brain on|off: the TechBrain layer also decides for the player's own units (single player)
+		// "on [level 0..3]": also puts the run on the TechBrain AI rule (headless runs cannot edit options.cfg); the rule is not saved by this.
 		const std::string arg = line.substr(12);
-		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (arg != "on" && arg != "off")) result = "blocked";
-		else { mc2::techbrain::laneBrainOn = arg == "on"; result = "ok"; }
+		const bool on = arg == "on" || arg.rfind("on ", 0) == 0;
+		const int level = arg.size() > 3 ? std::clamp(atoi(arg.c_str() + 3), 0, 3) : -1;
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (!on && arg != "off")) result = "blocked";
+		else {
+			mc2::techbrain::laneBrainOn = on;
+			if (on && level >= 0) {
+				mc2::rules::g_current.ai = 2 + level;
+				mc2::brainpolicy::g_policy = mc2::brainpolicy::Policy::TechBrain;
+				++mc2::brainpolicy::g_generation;
+			}
+			result = "ok";
+		}
 		return true;
 	}
 	if (line == "bench_attack") {
