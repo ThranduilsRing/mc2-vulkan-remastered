@@ -38,7 +38,7 @@ std::vector<MechBucketEntry> randomInput(std::mt19937& rng, uint32_t submits) {
     for (uint32_t si = 0; si < submits; ++si) {
         const uint32_t type = rng() % 4u, first = type * 8u, packets = 1u + rng() % 6u;
         for (uint32_t p = 0; p < packets; ++p)
-            v.push_back({{type, first + p, rng() % 3u, rng() % 2u}, si});
+            v.push_back({{type, first + p, static_cast<uint32_t>(rng() % 3u), static_cast<uint32_t>(rng() % 2u)}, si});
     }
     return v;
 }

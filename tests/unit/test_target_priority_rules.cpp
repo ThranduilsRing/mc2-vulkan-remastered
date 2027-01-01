@@ -98,6 +98,7 @@ struct Mover : GameObject {
     struct { float curInternalStructure = 10, maxInternalStructure = 10; } body[1];
     struct { float curArmor = 10, maxArmor = 10; } armor[1];
     struct { int curAmount = 10, maxAmount = 10; } ammoTypeTotal[1];
+    int ammoReachable(long ammo) { return ammoTypeTotal[ammo].maxAmount; }
     bool mechNeedsRefit = true;
     bool needsRefit() { return kind == BATTLEMECH && mechNeedsRefit; }
     MechWarriorPtr getPilot() { return pilot; }

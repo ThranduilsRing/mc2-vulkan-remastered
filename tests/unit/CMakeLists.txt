@@ -1341,7 +1341,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/aimed_impact.inc" CONTENT "${a
 set_source_files_properties(test_object_value_codec.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Trigger paths: code/controlgui_init.cpp and tests/unit/test_hud_frame.cpp.
 mc2_height_slice(hud_frame_bake code/controlgui_init.cpp
-    "void ControlGui::bakeFrame()" "void ControlGui::initStatics(")
+    "void ControlGui::bakeFrame()" "void ControlGui::publishHudMask()")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/hud_frame_bake.inc" CONTENT "${hud_frame_bake}")
 target_sources(mc2_tests PRIVATE test_hud_frame.cpp)
 set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
@@ -1634,7 +1634,7 @@ mc2_height_slice(foot_migration code/logisticsdata_save.cpp
     "\t// A save from before the stockpile held its salvaged vehicles in the inventory" "\n\t// A migrated variant that dropped components")
 mc2_height_slice(foot_add_inventory code/logisticsdata_inventory.cpp
     "\t\tpMech->setColors( baseColor, highlight1, highlight2 );\n\t\t// Foot infantry the campaign does not sell" "\t}\n\telse\n\t{\n\t\tgosASSERT(!\"couldn't add the mech")
-mc2_height_slice(foot_save_inventory code/logisticsdata_save.cpp "\tint mechCount = 0;" "\n\tif ( file.writeFailed() ) return BAD_WRITE_ERR;   // a refused")
+mc2_height_slice(foot_save_inventory code/logisticsdata_save.cpp "\tint mechCount = 0;" "\n\tif ( !saveExtra( file ) ) return BAD_WRITE_ERR;")
 foreach(slice foot_hidden foot_campaign_sells foot_inventory_view foot_load_mech foot_pilot_loop foot_load_report foot_save_inventory foot_migration foot_add_inventory)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${slice}.inc" CONTENT "${${slice}}")
 endforeach()
