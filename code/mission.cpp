@@ -290,6 +290,7 @@ void Mission::topUpCoopRoster() {
     // Open ground next to the first mech, from the map and the movers alone: the same list on both PCs.
     std::vector<std::pair<int, int>> taken;
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        if (!ObjectManager->getMover(i)->getExists()) continue;
         int row = 0, col = 0;
         ObjectManager->getMover(i)->getCellPosition(row, col);
         taken.emplace_back(row, col);

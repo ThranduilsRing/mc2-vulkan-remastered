@@ -38,9 +38,14 @@ inline bool inMapBounds (long r, long c, long mapHeight, long mapWidth) {
 
 namespace mc2::goal_search {
 
-template <class Map, class Land>
+struct AllCellsAvailable {
+	bool operator()(long, long) const { return true; }
+};
+
+// available(row, col): false keeps a cell from being handed out while the search still walks over it.
+template <class Map, class Land, class Available = AllCellsAvailable>
 inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long numMovers, glm::vec3* goalList,
-	Map& map, Land& land, short blockedCost) {
+	Map& map, Land& land, short blockedCost, Available available = {}) {
 
 	if (!numMovers)
 		return 0;
@@ -98,7 +103,7 @@ inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long 
 		bool markNeighbors = false;
 		if (bestMapNode->cost < blockedCost)
 			if (bestMapNode->flags & GOALFLAG_NO_NEIGHBORS)
-				if (bestMapNode->flags & GOALFLAG_AVAILABLE) {
+				if ((bestMapNode->flags & GOALFLAG_AVAILABLE) && available(topLeftRow + curRow, topLeftCol + curCol)) {
 					bestMapNode->clearFlag(GOALFLAG_AVAILABLE);
 					land.cellToWorld(topLeftRow + curRow, topLeftCol + curCol, goalList[numGoalsFound++]);
 					markNeighbors = true;
@@ -147,16 +152,10 @@ inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long 
 // Fewer open cells than n gives fewer points, never a blocked one. Reads only the map and `occupied`, so both PCs get the same list.
 template <class Map, class Land, class Occupied>
 inline std::vector<glm::vec3> spawnCells(int originRow, int originCol, long n, Map& map, Land& land, Occupied occupied) {
-	struct OpenOnly {
-		Map& map;
-		Occupied& occupied;
-		int height, width;
-		bool getPassable(long r, long c) { return map.getPassable(r, c) && !occupied(r, c); }
-	};
-	OpenOnly open{map, occupied, map.height, map.width};
 	std::vector<GoalMapNode> goalMap(static_cast<std::size_t>(GOALMAP_DIM) * GOALMAP_DIM);
 	std::vector<glm::vec3> cells(n > 0 ? static_cast<std::size_t>(n) : 0);
-	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), open, land, short{10000})));
+	const auto isFree = [&occupied](long r, long c) { return !occupied(r, c); };
+	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), map, land, short{10000}, isFree)));
 	return cells;
 }
 

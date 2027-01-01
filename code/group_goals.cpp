@@ -130,8 +130,9 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	std::vector<glm::vec3> from(numMovers);
 	std::vector<float> range(numMovers);
 	for (long i = 0; i < numMovers; ++i) {
-		from[i] = jumpers ? jumpers[i]->getPosition() : goal;
-		range[i] = jumpers ? jumpers[i]->getJumpRange() : 1.0e9f;
+		const bool known = !jumpers || jumpers[i];   // a member that no longer exists has no range and stays
+		from[i] = jumpers && known ? jumpers[i]->getPosition() : goal;
+		range[i] = !known ? -1.0f : jumpers ? jumpers[i]->getJumpRange() : 1.0e9f;
 	}
 	numJumping = mc2::goal_search::calcJumpGoals(&jumpMap[0][0], JUMPMAP_CELL_DIM, mapCellUL[0], mapCellUL[1], goalCell[0], goalCell[1],
 		numMovers, goalList, from.data(), range.data(), *land);

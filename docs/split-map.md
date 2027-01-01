@@ -98,7 +98,7 @@ Split commit: `f15cb970d`.
 | `vulkan_terrain_island_images.cpp` | VK terrain island: height snapshot and audit, the colormap / cement / material-normal imports and the shadow image copies. |
 | `vulkan_terrain_island_island.cpp` | VK terrain island: island buffers, patch / skirt mesh caches, descriptor writes, capacity growth and init / destroy. |
 | `vulkan_terrain_island_overlay.cpp` | VK terrain island: the terrain overlay and decal island: textures, pipeline init, submit, run, reset and the island destroy. |
-| `vulkan_terrain_island_run.cpp` | VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run. |
+| `vulkan_terrain_island_run.cpp` | (no description comment) |
 | `vulkan_terrain_island_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
 ## `GameOS/gameos/vulkan_water_island.cpp`
@@ -172,7 +172,7 @@ Split commit: `f0d37de6c`.
 | Piece | What it holds |
 |---|---|
 | `group.cpp` | keeps the group membership and selection methods and the copy / init |
-| `group_goals.cpp` | MoverGroup: the move / jump goal-cell searches (calcMoveGoals, calcJumpGoals) and their spiral tables. |
+| `group_goals.cpp` | MoverGroup: the move / jump goal-cell searches (calcMoveGoals, calcJumpGoals). |
 | `group_orders.cpp` | MoverGroup: the order* wrappers and the mate-event handlers. |
 | `group_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
@@ -271,7 +271,7 @@ Split commit: `e8aaccaa1`.
 | `mission_parts_archive.cpp` | Part archives stage validated records before publishing mission state. |
 | `mission_update.cpp` | Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit. |
 | `mission_update_audit.cpp` | Mission: the runtime-bridge mover.state emitter and the mover-registry coherence audit that Mission::update calls once per frame. Declared in mission_internal.h. |
-| `mission_update_test.cpp` | Dev mission test: reports cached objective states and submits normal player orders. |
+| `mission_update_test.cpp` | This section also builds by itself in tests/unit/test_mission_planner.cpp. |
 | `mission_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
 ## `code/missiongui.cpp`

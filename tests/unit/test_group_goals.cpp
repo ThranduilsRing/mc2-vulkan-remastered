@@ -95,5 +95,22 @@ TEST_CASE("group goals: a group jump gives each jumper an open cell in its own r
             CHECK(seen.emplace(r, c).second);
         }
         CHECK(count == placed);
+        for (long i = 0; i < n; ++i) {
+            if (!refused[i]) continue;
+            for (int r = 0; r < 9; ++r)
+                for (int c = 0; c < 9; ++c)
+                    if (jumpMap[r * 9 + c] == -1) CHECK_FALSE(jumpInRange(from[i], glm::vec3(float(c), float(r), 0.0f), range[i]));
+        }
     }
+}
+
+TEST_CASE("group goals: spawn cells pass a ring of movers") {
+    RandomMap grid;
+    grid.open.fill(true);
+    TestLand land;
+    const auto ring = [](long r, long c) { return (r == 4 && c == 4) || (r == 3 && c == 4) || (r == 5 && c == 4) || (r == 4 && c == 3) || (r == 4 && c == 5); };
+    const auto cells = mc2::goal_search::spawnCells(4, 4, 2, grid, land, ring);
+    REQUIRE(cells.size() == 2);
+    for (const auto& cell : cells) CHECK_FALSE(ring(static_cast<long>(cell.y), static_cast<long>(cell.x)));
+    CHECK(mc2::goal_search::spawnCells(4, 4, 3, grid, land, [](long, long) { return false; }).size() == 3);
 }
