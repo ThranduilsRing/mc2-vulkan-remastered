@@ -90,7 +90,7 @@ TEST_CASE("Mission facts: a group a script asks for binds its mates; the digest 
     CHECK(a.digest != read("t", mission(), types).digest);
 }
 
-TEST_CASE("Mission facts: a part with no team or commander is nobody's, a commander past the last is the last") {
+TEST_CASE("ownership preserves sentinels and bounds") {
     const auto f = read("t", twoParts(part(10, -1, -1, 1, 0, 0), part(10, 0, 200, 2, 5, 5)), types);
     CHECK(f.units[0].team == kNone);
     CHECK(f.units[0].commander == kNone);
@@ -101,14 +101,14 @@ TEST_CASE("Mission facts: a part with no team or commander is nobody's, a comman
     CHECK(f.commanders == 1u << 7);
 }
 
-TEST_CASE("Mission facts: an array goes on over the next lines and alternatives may lie past NumParts") {
+TEST_CASE("FIT array continuations preserve values") {
     const auto f = read("t", twoParts(part(10, 0, 0, 1, 0, 0, 1, "3,\n-1"), part(10, 0, 0, 2, 5, 5, 1),
                                       "[Commander0Group:0]\nl[3] Mates =\n1,\n2\n[Part3]\nul ObjectNumber = 77\n"), types);
     CHECK(f.units[1].mate == 1);
     CHECK(f.units[0].alternatives == std::vector<std::uint32_t>{77});
 }
 
-TEST_CASE("Mission facts: a patrol in the part, an escort and its target, are protected; a plain unit is not") {
+TEST_CASE("authored movement protects participants") {
     const auto f = read("t", "[Parts]\nul NumParts = 4\n[Warrior2]\nst Type = Escort\nst Target = Warrior3\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) +
                                  "ul OrderType = 3\n\n[Part2]\n" + part(10, 1, 1, 2, 5, 5) + "[Part3]\n" + part(10, 1, 1, 3, 9, 9) + "[Part4]\n" + part(10, 1, 1, 4, 19, 19), typesRead);
     CHECK((f.units[0].bindings & bit(Binding::Route)) != 0);
@@ -117,7 +117,7 @@ TEST_CASE("Mission facts: a patrol in the part, an escort and its target, are pr
     CHECK(f.units[3].verdict == Verdict::Free);
 }
 
-TEST_CASE("Mission facts: a failure condition binds like a goal and a mech stands before a vehicle") {
+TEST_CASE("objective bindings agree with engine rules") {
     const std::string goals = "[Team0Objectives]\nul NumObjectives = 1\n[Team0Objective0]\n[Team0Objective0FailureCondition0]\n"
                               "st ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 7.0\nf PositionY = 7.0\n";
     const auto f = read("t", twoParts(part(20, 1, 1, 1, 7, 7), part(10, 1, 1, 2, 7, 7), goals), types);
@@ -126,7 +126,7 @@ TEST_CASE("Mission facts: a failure condition binds like a goal and a mech stand
     CHECK(f.goals[0].unit == 2);
 }
 
-TEST_CASE("Mission facts: script calls and group asks come from code, and an unread script frees nobody") {
+TEST_CASE("ABL tokens distinguish calls comments and group targets") {
     const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"PBrain\"\n[Commander0Group:0]\nl[1] Mates = 1\n[Commander0Group:1]\nl[1] Mates = 2\n");
     Inputs in = types;
     in.readFile = [](std::string_view) -> std::optional<std::string> {
@@ -136,5 +136,10 @@ TEST_CASE("Mission facts: script calls and group asks come from code, and an unr
     CHECK(f.scripts.unknown == 3);
     CHECK((f.units[0].bindings & bit(Binding::GroupSlot)) == 0);
     CHECK((f.units[1].bindings & bit(Binding::GroupSlot)) != 0);
+}
+
+TEST_CASE("unresolved references prevent free verdicts") {
+    const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"PBrain\"\n");
     CHECK(read("t", text, types).units[0].verdict == Verdict::Unknown);
+    CHECK(read("t", text, typesRead).units[0].verdict == Verdict::Free);
 }
