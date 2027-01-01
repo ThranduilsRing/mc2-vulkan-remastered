@@ -545,7 +545,8 @@ inline bool lowCost() { return costBaseQuality() < 2 || costShadowQuality() == 0
 inline bool leanDevice() {
     const auto& d = g_device;
     const bool deck = d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
-    return d.known && (d.apple || deck || d.type == 4 ||
+    const bool intelIntegrated = d.vendorId == 0x8086 && d.type == 1;   // shares the PC's memory, so its size says nothing: HD 630 with 16 GB, 2.5 fps on the worn airfield
+    return d.known && (d.apple || deck || intelIntegrated || d.type == 4 ||
         ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900);
 }
 inline bool leanGround() { return lowCost() || leanDevice(); }
