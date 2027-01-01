@@ -28,6 +28,8 @@ ForceGroupBar.cpp			: Implementation of the ForceGroupBar component.
 #include "mc2_dialog.h"
 #include "mc2fmt.h"
 #include "../mclib/sim_overlap.h"
+#include <set>
+#include <string>
 #include <utility>
 
 // Squad status: one short word for a mech's current activity, and a rank so a
@@ -895,7 +897,15 @@ bool ForceGroupBar::setPilotVideo( const char* pVideo, MechWarrior* pPilot )
 							ForceGroupIcon::pilotVideoTexture = gos_NewTextureFromFile( gos_Texture_Solid, actualPath, 0 );
 
 						if (!fileThere && !Environment.checkCDForFiles)
-							return 0;  // missing pilot video — skip quietly (disk install)
+						{
+							// No still for this name (a repair truck, a mod or import pilot): the roster keeps the
+							// portrait it draws for a pilot without one. One content-log line per name, no texture.
+							static std::set<std::string> reported;
+							if (reported.insert(realPilotName).second)
+								mc2::fmt::print_out("[CONTENT] pilot still {} is missing; the roster shows the default portrait\n",
+									static_cast<const char*>(path));
+							return 0;
+						}
 
 						bool openFailed = false;
 						while (!fileThere)
