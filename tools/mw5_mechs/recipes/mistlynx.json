@@ -28,9 +28,7 @@
       "normal": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_NRM.Mistlynx_Body_NRM",
       "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
       "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
-      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR",
-      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_MetalID.Mistlynx_Body_MetalID",
-      "wear": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_Wear_MSK.Mistlynx_Body_Wear_MSK"
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
     },
     "cockpit": {
       "hull": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/MLX_TP_Cockpit_DM0_STM",
