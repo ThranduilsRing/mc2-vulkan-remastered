@@ -21,13 +21,13 @@ std::string side(int n, long share, const char* aim) {
     return "[System1Side" + std::to_string(n) + "]\nst Power = \"p" + std::to_string(n) + "\"\nst Aim = \"" + aim + "\"\nl Share = " + std::to_string(share) + "\n";
 }
 long dayOf(const SectorClock& c, long y, long m, long d) { return ((y - c.startYear) * 12 + m - 1) * c.monthDays + d - 1; }
-const char* holderAt(const std::string& text, long y, long m, long d) {
+std::string holderAt(const std::string& text, long y, long m, long d) {
     const auto sector = readSector(text);
     REQUIRE(sector.has_value());
     const auto clock = readClock(repoFile("data/career/clock.fit"));
     REQUIRE(clock.has_value());
     const HolderRow* row = holderOn(sector->systems.front(), dayOf(*clock, y, m, d), *clock);
-    return row ? row->power.c_str() : "";
+    return row ? row->power : std::string();
 }
 }
 
@@ -51,11 +51,11 @@ TEST_CASE("Career sector: home.fit holds the four systems and six routes of the 
 
 TEST_CASE("Career sector: a bare year hands a system over on 1 January; a named day wins") {
     const std::string yearly = system1 + holder(1, "A", "3050", "3057") + holder(2, "B", "3057", "3067");
-    CHECK(std::string(holderAt(yearly, 3056, 12, 30)) == "A");
-    CHECK(std::string(holderAt(yearly, 3057, 1, 1)) == "B");
+    CHECK(holderAt(yearly, 3056, 12, 30) == "A");
+    CHECK(holderAt(yearly, 3057, 1, 1) == "B");
     const std::string december = system1 + holder(1, "A", "3050", "3057-12-01") + holder(2, "B", "3057-12-01", "3067");
-    CHECK(std::string(holderAt(december, 3057, 11, 30)) == "A");
-    CHECK(std::string(holderAt(december, 3057, 12, 1)) == "B");
+    CHECK(holderAt(december, 3057, 11, 30) == "A");
+    CHECK(holderAt(december, 3057, 12, 1) == "B");
 }
 
 TEST_CASE("Career sector: a broken sector is refused with a sentence naming the block") {
