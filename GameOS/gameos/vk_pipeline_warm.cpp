@@ -686,7 +686,7 @@ std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file,
     }
     if (a.bad) { damaged = true; return std::nullopt; }
     for (auto& [h, code] : shaders) s.byHash.try_emplace(h, std::move(code));
-    return stale ? 0 : capsHash;   // a stale recipe is never trusted as this device's own: it goes through validate()
+    return capsHash;   // a stale list is never trusted as this device's own (listUse gives Validate), but its hash still tells a foreign chip
 }
 }  // namespace
 

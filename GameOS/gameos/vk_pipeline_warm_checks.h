@@ -129,8 +129,8 @@ inline bool otherPresetScene(const std::vector<Format>& colour, Format sceneColo
 enum class ListUse { Trusted, Validate, Skip };
 inline ListUse listUse(bool seed, bool stale, uint64_t listCapsHash, uint64_t deviceCapsHash, uint32_t vendorId) {
     if (seed) return vendorId == 0x8086u ? ListUse::Skip : ListUse::Validate;
-    if (stale) return ListUse::Validate;
-    return listCapsHash == deviceCapsHash ? ListUse::Trusted : ListUse::Skip;
+    if (listCapsHash != deviceCapsHash) return ListUse::Skip;   // whatever the build age
+    return stale ? ListUse::Validate : ListUse::Trusted;
 }
 
 }  // namespace mc2vk::warm

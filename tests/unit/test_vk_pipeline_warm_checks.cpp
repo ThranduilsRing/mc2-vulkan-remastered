@@ -205,7 +205,10 @@ TEST_CASE("list use: own list trusted, foreign list skipped, seed validated exce
     CHECK(listUse(false, false, 7, 7, kNvidia) == ListUse::Trusted);
     CHECK(listUse(false, false, 7, 8, kNvidia) == ListUse::Skip);
     CHECK(listUse(false, false, 7, 8, kIntel) == ListUse::Skip);
-    CHECK(listUse(false, true, 0, 8, kNvidia) == ListUse::Validate);   // a list of an older build
+    CHECK(listUse(false, true, 8, 8, kNvidia) == ListUse::Validate);   // this device's list of an older build
+    CHECK(listUse(false, true, 7, 8, kNvidia) == ListUse::Skip);       // another chip's list of an older build
+    CHECK(listUse(false, true, 7, 8, kIntel) == ListUse::Skip);
+    CHECK(listUse(true, true, 7, 8, kIntel) == ListUse::Skip);         // the seed, stale or not
     CHECK(listUse(true, false, 7, 8, kNvidia) == ListUse::Validate);
     CHECK(listUse(true, false, 7, 7, kIntel) == ListUse::Skip);
 }
