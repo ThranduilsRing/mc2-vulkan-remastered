@@ -1,5 +1,4 @@
 // Trigger paths: code/key_block.h, code/missiongui_debugkeys.cpp (loadHotKeys / saveHotKeys), Gates/gamepad_bindings.h.
-// An old options.cfg [Keyboard] block must load and save unchanged. Fixture texts are built here, by their own formatter (not the writer under test).
 #include "doctest.h"
 #include "key_block.h"
 #include "Gates/gamepad_bindings.h"
@@ -74,8 +73,7 @@ TEST_CASE("key block: WASD camera keys on write the player's rows back, off puts
 TEST_CASE("key block: another row count is stale and gives the defaults; the waypoint key and mouse profile are kept") {
 	const auto d = stock();
 	const auto stale = parseKeyBlock(file(keyboard(d, std::to_string(d.n - 1), "9", "TRUE")), d);
-	CHECK(stale.status == -1);   // known fault (review 12 LOW 8): a version other than the row count drops the whole block
-	CHECK(stale.table.keys == d.keys);
+	CHECK((stale.status == -1 && stale.table.keys == d.keys));   // known fault (review 12 LOW 8): a version other than the row count drops the block
 	const std::string in = file(keyboard(d, std::to_string(d.n), "9", "TRUE"));
 	const auto b = parseKeyBlock(in, d);
 	CHECK((b.table.keys[d.n] == 9 && b.leftRight));
@@ -104,8 +102,7 @@ TEST_CASE("key block: an odd old file reads as FitIniFile reads it (duplicate ro
 	const auto d = stock();
 	std::string in = "[Keyboard]\nl KeyboardVersion = " + std::to_string(d.n) + "\nl Key3 = 7\nl Key3 = 8\nl Key4 = 0x41\nFITend\n";
 	FitIniFile f;
-	REQUIRE(f.open(in.data(), static_cast<int>(in.size())) == NO_ERR);
-	REQUIRE(f.seekBlock("Keyboard") == NO_ERR);
+	REQUIRE((f.open(in.data(), static_cast<int>(in.size())) == NO_ERR && f.seekBlock("Keyboard") == NO_ERR));
 	long k3 = d.keys[3], k4 = d.keys[4];
 	f.readIdLong("Key3", k3); f.readIdLong("Key4", k4);
 	const auto b = parseKeyBlock(in, d);
