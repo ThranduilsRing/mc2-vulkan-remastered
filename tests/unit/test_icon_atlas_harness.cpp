@@ -117,13 +117,21 @@ TEST_CASE("icon_atlas_harness/reap3_152_and_mco_floor_non_square") {
 
 TEST_CASE("icon_atlas_harness/all_strip_columns_front_and_back") {
     Registry r;
-    std::vector<uint32_t> strip(85 * 40 * 96);
+    const int stripW = 3400, stripH = 96, cellW = 40, cellH = 48;
+    const int columns = stripW / cellW;   // the strip is one front row and one back row of the same columns
+    std::vector<uint32_t> strip(size_t(stripW) * stripH);
     std::iota(strip.begin(), strip.end(), 0u);
-    r.sheet("hud", strip, 3400, 96, 40, 48, true);
-    CHECK(r.icons.size() == 170);
+    r.sheet("hud", strip, stripW, stripH, cellW, cellH, true);
+    CHECK(r.icons.size() == size_t(2 * columns));
+    std::set<std::string> names;
+    for (const auto& [key, icon] : r.icons) CHECK(names.insert(key).second);
+    for (int c = 0; c < columns; ++c) {
+        CHECK(r.find("hud:" + std::to_string(c)));
+        CHECK(r.find("hud/back:" + std::to_string(c)));
+    }
     REQUIRE(r.find("hud/back:76"));
     CHECK(r.find("hud/back:76")->pixels.front() == strip[48 * 3400 + 76 * 40]);
-    CHECK_FALSE(r.find("hud:85"));
+    CHECK_FALSE(r.find("hud:" + std::to_string(columns)));
 }
 
 TEST_CASE("icon_atlas_harness/loose_images_and_sheets_do_not_collide") {
