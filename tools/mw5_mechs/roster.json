@@ -783,7 +783,8 @@
    "campaign_uses": 0,
    "mw5": "mauler",
    "mw5_object": "/Game/Objects/Mechs/Mauler/Model/Body/Mauler_SKM",
-   "status": "done"
+   "status": "recipe-needed",
+   "reason": "not ready: the game's Mauler clips lack the mesh's COCKPIT bone, so the reader takes none of them"
   },
   {
    "mc2": "mistlynx",
