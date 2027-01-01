@@ -1,6 +1,9 @@
 // Ember hunt-030 H05/H08, hunt-031 H08/H09: capacity guards for mission init and briefing arrays.
 #include "doctest.h"
 #include "../../code/mission_init_caps.h"
+#include "../../code/mod_limits.h"
+#include <cstring>
+#include <string>
 
 TEST_CASE("hasRoom: appends stop at the capacity, never past it") {
     CHECK(mc2::caps::hasRoom(0, 255));
@@ -104,4 +107,61 @@ TEST_CASE("48b canvasMouseToScreen: the same scaled mouse for tabs and objective
     const auto q = mc2::caps::canvasMouseToScreen(100, 50, 1.f, 1.f, 10.f, 20.f);
     CHECK(q.x == doctest::Approx(110.f));
     CHECK(q.y == doctest::Approx(70.f));
+}
+
+TEST_CASE("HUD layout count: missing, below the fixed buttons and above 4096 fall back") {
+    using mc2::limits::layoutCountValid;
+    constexpr long fixedButtons = 21;
+    constexpr long top = 4096;
+    CHECK_FALSE(layoutCountValid(false, fixedButtons, fixedButtons));
+    CHECK_FALSE(layoutCountValid(true, fixedButtons - 1, fixedButtons));
+    CHECK_FALSE(layoutCountValid(true, -1, 0));
+    CHECK(layoutCountValid(true, 0, 0));
+    CHECK(layoutCountValid(true, 1, 0));
+    CHECK(layoutCountValid(true, fixedButtons, fixedButtons));
+    CHECK(layoutCountValid(true, top, fixedButtons));
+    CHECK_FALSE(layoutCountValid(true, top + 1, fixedButtons));
+    CHECK_FALSE(layoutCountValid(true, 0x7fffffffL, fixedButtons));
+}
+
+TEST_CASE("difficulty from options.cfg is held to 0 through 3") {
+    using mc2::limits::clampDifficulty;
+    CHECK(clampDifficulty(0) == 0);
+    CHECK(clampDifficulty(1) == 1);
+    CHECK(clampDifficulty(3) == 3);
+    CHECK(clampDifficulty(4) == 3);
+    CHECK(clampDifficulty(-1) == 0);
+    CHECK(clampDifficulty(0x7fffffffL) == 3);
+    CHECK(clampDifficulty(-0x7fffffffL - 1) == 0);
+}
+
+TEST_CASE("mission name longer than the save name buffer is cut, never written past") {
+    struct Frame { char buf[16]; char guard[8]; } f;
+    std::memset(&f, 'G', sizeof(f));
+    const std::string longName(1000, 'a');
+    mc2::limits::formatSaveName(f.buf, "Auto %s", longName.c_str());
+    CHECK(std::strlen(f.buf) == sizeof(f.buf) - 1);
+    CHECK(std::memcmp(f.buf, "Auto aaaa", 9) == 0);
+    for (char c : f.guard) CHECK(c == 'G');
+    mc2::limits::formatSaveName(f.buf, "Auto %s", "");
+    CHECK(std::string(f.buf) == "Auto ");
+    mc2::limits::formatSaveName(f.buf, "%s", std::string(sizeof(f.buf) - 1, 'b').c_str());
+    CHECK(std::strlen(f.buf) == sizeof(f.buf) - 1);
+    mc2::limits::formatSaveName(f.buf, "%s", std::string(sizeof(f.buf), 'b').c_str());
+    CHECK(std::strlen(f.buf) == sizeof(f.buf) - 1);
+    for (char c : f.guard) CHECK(c == 'G');
+}
+
+TEST_CASE("path lock range never passes the lock list or the steps of the path") {
+    using mc2::limits::pathLockLastStep;
+    constexpr long cap = 10;
+    constexpr long start = 3;
+    constexpr long steps = 100;
+    CHECK(pathLockLastStep(start, 0, cap, steps) == start);
+    CHECK(pathLockLastStep(start, 1, cap, steps) == start + 1);
+    CHECK(pathLockLastStep(start, cap, cap, steps) == start + cap);
+    CHECK(pathLockLastStep(start, cap + 1, cap, steps) == start + cap);
+    CHECK(pathLockLastStep(start, 0x7fffffffL, cap, steps) == start + cap);
+    CHECK(pathLockLastStep(start, -5, cap, steps) == start);
+    CHECK(pathLockLastStep(start, cap, cap, start + 2) == start + 2);
 }

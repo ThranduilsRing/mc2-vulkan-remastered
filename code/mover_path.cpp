@@ -10,6 +10,7 @@
 #include "attack_goal_rules.h"
 #include "objective_script_bridge.h"
 #include "path_work.h"
+#include "mod_limits.h"
 
 
 glm::vec3 Mover::calcOffsetMoveGoal (glm::vec3 target) {
@@ -1098,8 +1099,7 @@ long Mover::setPathRangeLock (bool set, long range) {
 			setPathRangeLock(false);
 		if (path && (path->numSteps > 0)) {
 			long start = path->curStep;
-			long lastStep = start + std::min<long>(range, MAX_LOCK_RANGE);
-			lastStep = std::min(lastStep, path->numStepsWhenNotPaused);
+			long lastStep = mc2::limits::pathLockLastStep(start, range, MAX_LOCK_RANGE, path->numStepsWhenNotPaused);
 			pathLockLength = 0;
 			for (long i = start; i < lastStep; i++) {
 				if (GameMap->getPathlock(lockLevel, path->stepList[i].cell[0], path->stepList[i].cell[1]))
