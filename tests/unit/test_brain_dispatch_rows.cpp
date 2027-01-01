@@ -267,10 +267,9 @@ TEST_CASE("mission runner: MissionSpecials and Trigger events of a strict file")
 
     SUBCASE("a MissionSpecial runs with no unit: WAIT, then the line") {
         trace = captureStderr([] { techscript::missionRunnerStep(); });
-        CHECK(g_missionVarStore.get("runner_done") == nullptr);
+        CHECK(std::string(g_missionVarStore.get("runner_done")) == "0");   // an unset key reads "0"
         brainrows::timeMs = 6000;
         trace = captureStderr([] { techscript::missionRunnerStep(); });
-        REQUIRE(g_missionVarStore.get("runner_done") != nullptr);
         CHECK(std::string(g_missionVarStore.get("runner_done")) == "1");
     }
 
