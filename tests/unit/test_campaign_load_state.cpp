@@ -599,10 +599,15 @@ TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are r
     CHECK(keyed.keepsLastUnit());
     CHECK(keyed.linear().archiveWhenFinished);
     // the rule sits in sellMech itself (both screens), the archive key beside the mod id, and repair all prices first
-    CHECK(between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::sellMech(", "Newestfirst").find("keepsLastUnit()&&instance->inventory.size()<=1") != std::string::npos);
+    CHECK(between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::sellMech(", "Newestfirst").find("keepsLastUnit()&&instance->getInventory().size()<=1") != std::string::npos);   // the units the player sees, not hidden foot infantry
     CHECK(readSource("code/logisticsdata_save.cpp").find("probe.linear().archiveWhenFinished||") != std::string::npos);
     // the purchase screen's cancel sells every loose unit and restores them: it must not meet the rule (else a copy is added for free)
     CHECK(between(readSource("code/mechpurchasescreen.cpp"), "MechPurchaseScreen::end()", "prevInventoryElem.getColors").find("sellMech((*iter),false)") != std::string::npos);
     const std::string all = between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::repairAll()", "LogisticsData::sellMech(");
+    REQUIRE(all.find("total>getCBills()") != std::string::npos);
+    REQUIRE(all.find("repair(*m)") != std::string::npos);
     CHECK(all.find("total>getCBills()") < all.find("repair(*m)"));
+    CHECK(all.find("longlongtotal=0") != std::string::npos);   // many units at the top rates overflow a 32-bit sum
+    // the pay a contract page shows is the pay endMission credits, on every page
+    CHECK(readSource("code/campaign_shell.cpp").find("constintshown=mc2::rules::payoutScaled(o->ResourcePoints(),mc2::rules::current().cbillMultiplier);") != std::string::npos);
 }

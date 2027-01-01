@@ -1067,8 +1067,8 @@ private:
 				// MW4 pays the contract on a hidden goal. A visible secondary can be worth zero.
 				if ( result && !mw4 && o->Priority() != 1 && o->ResourcePoints() == 0 ) continue;
 				const bool done = result && o->ReportedStatus() == OS_SUCCESSFUL;
-				// A result row shows what the payout rules credit (the same scaling endMission applies).
-				const int shown = result ? mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier ) : o->ResourcePoints();
+				// Every row shows what the payout rules credit (the same scaling endMission applies).
+				const int shown = mc2::rules::payoutScaled( o->ResourcePoints(), mc2::rules::current().cbillMultiplier );
 				if ( done ) reward_ += shown;
 				Row& r = objectives_.emplace_back();
 				r.objective = objectives_.size();
