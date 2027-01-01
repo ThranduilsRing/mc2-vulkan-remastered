@@ -153,7 +153,7 @@ void pollClean(size_t i) {
             const auto status = std::filesystem::symlink_status(w, ec);
             if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) continue;
             std::filesystem::remove_all(w, ec);
-            if (std::filesystem::exists(std::filesystem::symlink_status(w, ec))) tempLeft = w.u8string();
+            if (std::filesystem::exists(std::filesystem::symlink_status(w, ec))) tempLeft = w.string();
         }
     }
     if ((result == im::Sweep::Busy || !tempLeft.empty()) && ImGui::GetTime() <= r.cleanUntil) return;
