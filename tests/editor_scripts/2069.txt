@@ -1,0 +1,40 @@
+# 2069: an objective gets a "Show a text" action on success and a flag action on failure; then the flag action is undone.
+click "Tools" "Objectives"
+wait 10
+click "Objectives" "Add objective"
+wait 10
+click "Objectives" "Then (on success)"
+wait 10
+click "Objectives" "New Message"
+text "Well done, Commander."
+key "Enter"
+click "Objectives" "Add"
+wait 30
+click "Objectives" "##action"
+wait 10
+wheel 200 300 -10
+wait 10
+screenshot "then_on_success"
+click "Objectives" "Then (on success)"
+click "Objectives" "Then (on failure)"
+wait 10
+click "Objectives" "Action type"
+wait 10
+click "*" "Set a flag"
+wait 10
+click "Objectives" "New FlagID"
+text "1"
+key "Enter"
+click "Objectives" "Add"
+wait 30
+click "Objectives" "##action"
+wait 10
+wheel 200 300 -10
+wait 10
+screenshot "then_on_failure"
+click "Tools" "Undo"
+wait 30
+screenshot "after_undo"
+click "Tools" "Exit Editor"
+wait 5
+click "Exit Editor?" "Discard and exit"

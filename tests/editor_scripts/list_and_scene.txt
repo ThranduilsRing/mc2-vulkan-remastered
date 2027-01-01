@@ -1,0 +1,20 @@
+# How a script picks an object, and how it works in the scene.
+# An object: by its number in the Scene Outliner; only the rows in view can be clicked.
+# A scene point: counted from the corner of the Tools window (x 1002 at 1280x800), so x is negative. click and drag both take one.
+click "Scene Outliner" "###entity_5"
+wait 30
+screenshot "picked_in_the_list"
+click "Tools" "Terrain editing"
+wait 10
+click "Tools" "Brush"
+wait 10
+click "*" "Raise"
+wait 10
+drag "Tools" "@point:-450,400" 200 0
+wait 60
+drag "Tools" "@point:-450,400" 200 0
+wait 60
+screenshot "ground_raised_in_the_scene"
+click "Tools" "Exit Editor"
+wait 5
+click "Exit Editor?" "Discard and exit"
