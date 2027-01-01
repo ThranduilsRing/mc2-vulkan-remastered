@@ -1152,7 +1152,8 @@
    "campaign_uses": 0,
    "mw5": "banshee",
    "mw5_object": "/Game/Objects/Mechs/Banshee/Model/Body/Banshee_SKM",
-   "status": "done"
+   "status": "recipe-needed",
+   "reason": "not ready: the bind pose of Thigh_Left is off by 2 mm after build_glb makes it rigid, over the guard's 1 mm"
   },
   {
    "mc2": "blackknight",

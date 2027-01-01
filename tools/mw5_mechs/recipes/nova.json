@@ -132,7 +132,8 @@
     "Foot0_Right": "j_RFoot",
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT",
-    "Flap_1_Flap_0_Foot0_Right": "Flap1_Foot0_Right"
+    "Flap_1_Flap_0_Foot0_Right": "Flap1_FootR",
+    "Flap_1_Flap_0_Foot0_Left": "Flap1_FootL"
   },
   "keep_bones": [
     "Cockpit",
