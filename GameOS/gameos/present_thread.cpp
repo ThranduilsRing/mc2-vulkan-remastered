@@ -75,7 +75,7 @@ void waitWorker(std::unique_lock<std::mutex>& lock, Pred pred, std::string_view 
                                 [] { return steps.load(std::memory_order_relaxed); })) {
         if (debuggerAttached()) continue;
         lock.unlock();
-        mc2::fatalBackendFailure(std::string(hungReason).c_str());
+        mc2::fatalBackendFailure(mc2::FatalKind::Stall, std::string(hungReason).c_str());
     }
 }
 
@@ -168,7 +168,7 @@ void start() {
 }
 bool enabled() { return running; }
 void hungWait(std::string_view reason) {
-    if (!debuggerAttached()) mc2::fatalBackendFailure(std::string(reason).c_str());
+    if (!debuggerAttached()) mc2::fatalBackendFailure(mc2::FatalKind::Stall, std::string(reason).c_str());
 }
 bool onWorker() { return isWorker; }
 void waitSealed(std::source_location site) {

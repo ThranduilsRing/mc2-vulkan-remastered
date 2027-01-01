@@ -52,7 +52,35 @@ void (*g_fatalSink)(std::string_view) = nullptr;
 void setFatalBackendSink(void (*sink)(std::string_view)) { g_fatalSink = sink; }
 
 
-void fatalBackendFailure(const char* reason, void (*writeBundle)()) {
+std::string fatalText(FatalKind kind, const char* why) {
+    std::string text;
+    if (std::strstr(why, "device lost") != nullptr) {
+        text = "The graphics driver stopped responding. MechCommander 2 will close.\n\n";
+        text += why;
+        text += "\n\nFor support, keep the newest folder in crashes next to mc2.exe.";
+    } else if (kind == FatalKind::Memory) {
+        text = "MechCommander 2 ran out of video memory and will close.\n\n";
+        text += why;
+        text += "\n\nChoose a lower resolution, render resolution or texture quality in the options and start again.";
+    } else if (kind == FatalKind::Stall) {
+        text = "MechCommander 2 stopped waiting for the graphics driver and will close.\n\n";
+        text += why;
+        text += "\n\nThe driver did not answer in time. Close other programs that use the graphics card and start again."
+                " For support, keep the newest folder in crashes next to mc2.exe.";
+    } else {
+        text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
+        text += why;
+        text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile."
+#if defined(__linux__)
+                "\n\nIf you just installed or updated the game, rerun install.sh from the extracted Linux package.";
+#else
+                "\n\nIf you have just installed or updated the game: close it, extract the zip again into the game folder and allow replacement.";
+#endif
+    }
+    return text;
+}
+
+void fatalBackendFailure(const char* reason, void (*writeBundle)(), FatalKind kind) {
     static std::atomic_flag entered = ATOMIC_FLAG_INIT;
     if (entered.test_and_set()) { for (;;) std::this_thread::sleep_for(std::chrono::hours(24)); }
 
@@ -68,20 +96,7 @@ void fatalBackendFailure(const char* reason, void (*writeBundle)()) {
                            mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">() ||
                            mc2::gate::get<"MC2_CRASH_FAST_EXIT">();
     static std::string text;
-    if (lost) {
-        text = "The graphics driver stopped responding. MechCommander 2 will close.\n\n";
-        text += why;
-        text += "\n\nFor support, keep the newest folder in crashes next to mc2.exe.";
-    } else {
-        text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
-        text += why;
-        text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile."
-#if defined(__linux__)
-                "\n\nIf you just installed or updated the game, rerun install.sh from the extracted Linux package.";
-#else
-                "\n\nIf you have just installed or updated the game: close it, extract the zip again into the game folder and allow replacement.";
-#endif
-    }
+    text = fatalText(kind, why);
     // An unattended crash sink can terminate immediately: log the dialog before entering it.
     if (automated) mc2::platform::ShowFatalDialog(text.c_str(), true);
     if (writeBundle) writeBundle();

@@ -2254,6 +2254,22 @@ TEST_CASE("MC2_RENDER_BACKEND text: gl/GL is the removed backend, a typo is flag
 		CHECK(mc2::backendRequestFromText(typo) == BackendRequest::Unrecognized);
 }
 
+TEST_CASE("fatal box text: only a start failure tells the player to update the driver or extract the zip again")
+{
+	using mc2::FatalKind;
+	const auto has = [](FatalKind k, const char* why, const char* s) { return mc2::fatalText(k, why).find(s) != std::string::npos; };
+	CHECK(has(FatalKind::Start, "x", "could not start"));
+	CHECK(has(FatalKind::Start, "x", "Update your graphics driver"));
+	for (FatalKind k : {FatalKind::Memory, FatalKind::Stall}) {
+		CHECK(!has(k, "x", "could not start"));
+		CHECK(!has(k, "x", "Update your graphics driver"));
+		CHECK(!has(k, "x", "extract the zip"));
+	}
+	CHECK(has(FatalKind::Memory, "x", "lower resolution"));
+	CHECK(has(FatalKind::Stall, "x", "stopped waiting"));
+	CHECK(!has(FatalKind::Start, "Vulkan device lost", "extract the zip"));
+}
+
 TEST_CASE("overlap audit retains numeric fence and jitter levels") {
     for (int level : {0, 1, 2, 8, 52}) {
         gate::ScopedOverride<"MC2_SIM_OVERLAP_AUDIT"> audit(std::to_string(level).c_str());
