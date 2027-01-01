@@ -55,13 +55,13 @@ struct SlotRow { const char* mission; const char* name; SlotFacts expect; };
 
 TEST_CASE("a Windows save loads here: object slot fixtures give the values read on Windows") {
     static const SlotRow rows[] = {
-        {"mc2_10", "TERR", {0, 0, 0, 0, 0}}, {"mc2_10", "BLDG", {0, 0, 0, 0, 0}}, {"mc2_10", "TURR", {0, 0, 0, 0, 0}},
-        {"mc2_10", "ARTY", {0, 0, 0, 0, 0}}, {"mc2_10", "CARN", {0, 0, 0, 0, 0}}, {"mc2_10", "MECH", {0, 0, 0, 0, 0}},
-        {"mc2_10", "VEHI", {0, 0, 0, 0, 0}}, {"mc2_10", "BOLT", {0, 0, 0, 0, 0}},
-        {"mc2_24", "TERR", {0, 0, 0, 0, 0}}, {"mc2_24", "BLDG", {0, 0, 0, 0, 0}}, {"mc2_24", "TURR", {0, 0, 0, 0, 0}},
-        {"mc2_24", "GATE", {0, 0, 0, 0, 0}}, {"mc2_24", "ARTY", {0, 0, 0, 0, 0}}, {"mc2_24", "CARN", {0, 0, 0, 0, 0}},
-        {"mc2_24", "MECH", {0, 0, 0, 0, 0}}, {"mc2_24", "VEHI", {0, 0, 0, 0, 0}}, {"mc2_24", "BOLT", {0, 0, 0, 0, 0}},
-        {"cve-metropolitan", "BLDG", {0, 0, 0, 0, 0}},
+        {"mc2_10", "TERR", {33, 1, 305, 21, 352}}, {"mc2_10", "BLDG", {54, 1, 441, 16, 206}}, {"mc2_10", "TURR", {4, 1, 391, 30, 175}},
+        {"mc2_10", "ARTY", {1, 1, 3084, 9, 0}}, {"mc2_10", "CARN", {2, 1, 3034, 9, 0}}, {"mc2_10", "MECH", {10, 1, 1, 2, 58}},
+        {"mc2_10", "VEHI", {9, 1, 148, 3, 219}}, {"mc2_10", "BOLT", {5, 1, 2934, 9, 0}},
+        {"mc2_24", "TERR", {34, 1, 327, 21, 210}}, {"mc2_24", "BLDG", {69, 1, 345, 16, 28}}, {"mc2_24", "TURR", {3, 1, 341, 30, 172}},
+        {"mc2_24", "GATE", {3, 1, 539, 31, 203}}, {"mc2_24", "ARTY", {1, 1, 3154, 9, 0}}, {"mc2_24", "CARN", {2, 1, 3104, 9, 0}},
+        {"mc2_24", "MECH", {14, 1, 1, 2, 52}}, {"mc2_24", "VEHI", {8, 1, 175, 3, 548}}, {"mc2_24", "BOLT", {5, 1, 3004, 9, 0}},
+        {"cve-metropolitan", "BLDG", {77, 1, 745, 16, 125}},
     };
     for (const auto& row : rows) {
         bool found = false;
@@ -91,7 +91,7 @@ TEST_CASE("a Windows save loads here: object slot fixtures give the values read 
 TEST_CASE("a Windows save loads here: packet files give the packet counts and sizes read on Windows") {
     struct Row { const char* file; long packets; long first, last; };
     static const Row rows[] = {
-        {"v1_minimal.ims", 0, 0, 0}, {"w86-mc2_03.ims", 0, 0, 0}, {"w87-mc2_03.ims", 0, 0, 0}, {"omnitech-testgame.ims", 0, 0, 0},
+        {"v1_minimal.ims", 5, 13, 19}, {"w86-mc2_03.ims", 20000, 11, 0}, {"w87-mc2_03.ims", 20000, 11, 0}, {"omnitech-testgame.ims", 20000, 7, 0},
     };
     for (const auto& row : rows) {
         PacketFile file;
@@ -115,14 +115,14 @@ TEST_CASE("network records have the same byte size on every system") {
     sim::Tick tick = 7;
     net::StateHash digest{};
     hash(kind, tick, digest);
-    CHECK(hash.bytes().size() == 0);
+    CHECK(hash.bytes().size() == 52);
     save::Archive ack;
     kind = 5;
     std::uint64_t received = 9;
     ack(kind, received);
-    CHECK(ack.bytes().size() == 0);
+    CHECK(ack.bytes().size() == 12);
     net::Lockstep lockstep(0);
     const auto out = lockstep.takeOutgoing();
     REQUIRE_FALSE(out.empty());
-    CHECK(out.front().size() == 0);   // an input batch with no orders: kind, step, count, skip
+    CHECK(out.front().size() == 20);   // an input batch with no orders: kind 4, step 8, order count 4, skip 4
 }
