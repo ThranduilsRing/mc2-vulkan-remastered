@@ -980,3 +980,10 @@ TEST_CASE("pilot mouse tracker: one baseline that dies when it means nothing") {
 	t.step(true, 0.76f, 0.3f); t.recentred(true);   // the warp landed: measured from the centre
 	CHECK(t.step(true, 0.57f, 0.3f).dx == doctest::Approx(0.07f));
 }
+
+TEST_CASE("a held mech is steered only while a pilot view shows; the tactical step leaves it to orders") {
+	for (bool held : {false, true})
+		for (bool pilotView : {false, true})
+			CHECK(pilotDrives(held, pilotView) == (held && pilotView));
+	CHECK_FALSE(pilotDrives(true, false));   // F7 tactical step: orders and return fire
+}

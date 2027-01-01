@@ -369,3 +369,12 @@ TEST_CASE("pilot promotion page draws on the same canvas transform as clicks and
 	CHECK(body.find("aObject::getCanvasTransform") != std::string::npos);
 	CHECK(body.find("std::min( cw / 800.0f") == std::string::npos);
 }
+
+TEST_CASE("a lance tag means an order: only an own, alive, enabled mech takes it") {
+	MechCand ally; ally.own = false;
+	MechCand mine; mine.own = true;
+	MechCand down; down.own = true; down.disabled = true;
+	CHECK_FALSE(takesLanceOrder(ally));
+	CHECK(takesLanceOrder(mine));
+	CHECK_FALSE(takesLanceOrder(down));
+}
