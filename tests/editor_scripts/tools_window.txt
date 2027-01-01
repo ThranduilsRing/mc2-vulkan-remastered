@@ -1,0 +1,9 @@
+# The Tools window and the Mission Settings window. Run: py -3 tools/pc_run.py --fresh -- editor:mc2_01:tools_window
+# "Move" is what is chosen anyway: the click only brings the Tools tab to the front
+click "Tools" "Move"
+wait 30
+screenshot "tools"
+click "Tools" "Mission Settings"
+wait 30
+screenshot "mission_settings"
+click "Tools" "Exit Editor"
