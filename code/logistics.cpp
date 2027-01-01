@@ -609,6 +609,9 @@ long Logistics::update (void)
 				lastMissionResult = mis_PLAYER_DRAW;
 				missionResults->afterWin = true;   // autosave advances without paying a victory
 			}
+			// The finished campaign's kept mission, left by Load or New campaign: it must not reach the next mission.
+			if ( !MPlayer && mission && mission->isActive() )
+				mission->destroy();
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
 			{
