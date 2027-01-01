@@ -98,8 +98,13 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
-			if (!queuePlayerOrder && !jumpInRange(getPosition(), tacOrder.getWayPoint(0), getJumpRange()))   // a queued jump starts where the queue ends: it is judged when it runs
-				canJump = false;
+			{
+				// A queued jump takes off where the queue ends (the same place the cursor judged it from).
+				QueuedTacOrder queued[MAX_QUEUED_TACORDERS_PER_WARRIOR + 1];
+				const glm::vec3 takeoff = getPilot() ? jumpTakeoffOf(*getPilot(), queuePlayerOrder, getPosition(), queued) : getPosition();
+				if (!jumpInRange(takeoff, tacOrder.getWayPoint(0), getJumpRange()))
+					canJump = false;
+			}
 			if (getObjectClass() == BATTLEMECH) {
 				int cellR = 0, cellC = 0;
 				land->worldToCell(tacOrder.getWayPoint(0), cellR, cellC);

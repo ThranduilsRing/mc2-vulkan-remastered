@@ -39,3 +39,15 @@ TEST_CASE("jump: the cursor and the order take one rule, and it is the squared w
     CHECK_FALSE(jumpInRange({0, 0, 0}, {3, 4, 0}, 4.9f));  
     CHECK(jumpInRange({0, 0, 0}, {3, 4, 0}, 5.0f));
 }
+
+TEST_CASE("jump takeoff: queue end only when queuing, the running order when the queue is drained") {
+    const glm::vec3 here{0, 0, 0}, end{500, 0, 0};
+    CHECK(jumpTakeoff(true, true, end, here) == end);
+    CHECK(jumpTakeoff(false, true, end, here) == here);   // an unqueued order clears the queue: it starts from the unit
+    CHECK(jumpTakeoff(true, false, end, here) == here);
+    struct Q { glm::vec3 point; };
+    struct Pilot { long getTacOrderQueue(Q* list) { list[0].point = {100, 0, 0}; list[1].point = {900, 0, 0}; return 2; } } pilot;
+    Q list[4];
+    CHECK(jumpTakeoffOf(pilot, true, here, list) == glm::vec3(900, 0, 0));
+    CHECK(jumpTakeoffOf(pilot, false, here, list) == here);
+}

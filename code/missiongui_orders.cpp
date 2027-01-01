@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "missiongui_shared_internal.h"
+#include "jump_target.h"
 #include "campaign_hud.h"
 #include "net/runtime.h"
 #include "match_keys.h"
@@ -878,11 +879,8 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 			Mover* pMover = pTeam->getMover(i);
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
 			{
-				// A queued jump starts from the end of the queue, as the cursor judged it; an unqueued one from where the unit stands.
-				TacticalOrder lastQueued;
-				takeoff[numMovers] = pMover->getPosition();
-				if (waypointDown() && !pMover->getPilot()->peekQueuedTacOrder(-1, &lastQueued))
-					takeoff[numMovers] = lastQueued.getWayPoint(0);
+				QueuedTacOrder queued[MAX_QUEUED_TACORDERS_PER_WARRIOR + 1];
+				takeoff[numMovers] = jumpTakeoffOf(*pMover->getPilot(), waypointDown(), pMover->getPosition(), queued);   // as the cursor judged it
 				jumpers[numMovers++] = pMover;
 			}
 		}

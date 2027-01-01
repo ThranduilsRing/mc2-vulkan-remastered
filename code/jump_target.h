@@ -14,3 +14,18 @@ inline bool jumpTargetValid(bool capable, bool passable, const glm::vec3& from,
 {
     return capable && passable && range > 0.0f && jumpInRange(from, to, range);
 }
+
+// Where a jump ordered now takes off: the end of what the unit has queued (the running order included) when the order is queued
+// behind it, else where the unit stands. The cursor, the group's landing cells and the order all ask this one place.
+inline glm::vec3 jumpTakeoff(bool queuing, bool hasQueueEnd, const glm::vec3& queueEnd, const glm::vec3& position)
+{
+    return queuing && hasQueueEnd ? queueEnd : position;
+}
+
+// `list` is scratch for the pilot's queue (getTacOrderQueue fills it: the running queued order first, then the waiting ones).
+template <class Pilot, class Queued>
+glm::vec3 jumpTakeoffOf(Pilot& pilot, bool queuing, const glm::vec3& position, Queued* list)
+{
+    const long n = queuing ? pilot.getTacOrderQueue(list) : 0;
+    return jumpTakeoff(queuing, n > 0, n > 0 ? list[n - 1].point : position, position);
+}

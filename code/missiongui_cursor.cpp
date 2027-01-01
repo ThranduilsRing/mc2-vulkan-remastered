@@ -244,13 +244,8 @@ bool MissionInterfaceManager::canJumpToWPos()
 			{
 				if ( pMover->canJump() )
 				{
-					TacticalOrder lastQueuedTacOrder;
-					long err = pMover->getPilot()->peekQueuedTacOrder(-1, &lastQueuedTacOrder);
-					glm::vec3 lastWayPoint;
-					if (err)
-						lastWayPoint = pMover->getPosition();
-					else
-						lastWayPoint = lastQueuedTacOrder.getWayPoint(0);
+					QueuedTacOrder queued[MAX_QUEUED_TACORDERS_PER_WARRIOR + 1];
+					const glm::vec3 lastWayPoint = jumpTakeoffOf(*pMover->getPilot(), waypointDown(), pMover->getPosition(), queued);
 					if (!jumpTargetValid(true, passable, lastWayPoint, wPos, pMover->getJumpRange()))
 						canJump = false;
 				}
