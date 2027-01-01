@@ -60,3 +60,31 @@ TechSpecial {
         DO OPORD.CoreGuard
     }
 }
+
+TechSpecial {
+    key = "badbracket"
+    Body {
+        IF [broken
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badnots"
+    Body {
+        IF NOT NOT == 1
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badquotedlet"
+    Body {
+        IF 0
+        LET p = Position.New "1 2" 3
+        ENDIF
+        DO Unit.Retreat
+    }
+}

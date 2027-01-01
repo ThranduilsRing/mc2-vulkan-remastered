@@ -866,6 +866,37 @@
       "apply_expectation": {"expected_count": 0, "notes": "order 1988: self in an argument is a call too: the DO that would be the 65th is not made."}
     },
     {
+      "name": "alias-let-spacing",
+      "file": "mc2_01_alias_let_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: the LET name is found in the resolved line whatever the blanks, so n is the variable 0, not the text n."}
+    },
+    {
+      "name": "state-section-rearms-after-stop",
+      "file": "mc2_01_state_stop_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"state": "b"}, {"state": "a"}, {"state": "b"}],
+      "apply_expectation": {"expected_count": 2, "expected_codes": ["WITHDRAW", "WITHDRAW"], "notes": "order 1988: the marks of a section that is not the unit's state are taken back before a STOP of another section ends the step."}
+    },
+    {
+      "name": "alias-select-blocks-read",
+      "file": "mc2_01_alias_select_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}, {}],
+      "expected_trace_substrings": ["a read cannot follow a Select line"],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: an aliased Select line is a Select line."}
+    },
+    {
       "name": "read-after-select",
       "file": "mc2_01_read_after_select_specials.fit",
       "mission": "mc2_01",

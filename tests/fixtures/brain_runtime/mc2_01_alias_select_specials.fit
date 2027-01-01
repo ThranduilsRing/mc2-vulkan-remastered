@@ -1,0 +1,18 @@
+FITini
+
+; order 1988: a Select line that an alias names blocks a later read in the body just as the written one does.
+
+Aliases {
+    pick = "Unit.Selectobject"
+}
+
+TechSpecial {
+    key = "alias_select"
+    type = "MissionSpecial"
+    Body {
+        DO pick 1
+        IF Unit.Getintegermemory 0 == 0
+        DO OPORD.CoreGuard
+        ENDIF
+    }
+}

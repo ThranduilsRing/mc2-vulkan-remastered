@@ -1216,10 +1216,15 @@ std::string flowSelf(FlowEval& e) {
 // True when a LET line of the body names this variable.
 bool flowIsLetName(const FlowEval& e, const std::string& name) {
     if (!e.body || name.empty()) return false;
-    const std::string head = "LET " + name + " = ";
     char buf[256];
-    for (const std::string& verb : e.body->verbs)
-        if (resolveVerbAliasToken(verb.c_str(), buf) && std::strncmp(resolveVerbAliasToken(verb.c_str(), buf), head.c_str(), head.size()) == 0) return true;
+    for (const std::string& verb : e.body->verbs) {
+        const char* r = resolveVerbAliasToken(verb.c_str(), buf);   // the run sees the resolved line, with the spaces the alias left
+        if (std::strncmp(r, "LET", 3) != 0 || (r[3] != ' ' && r[3] != '\t')) continue;
+        r += 3;
+        while (*r == ' ' || *r == '\t') ++r;
+        const size_t n = name.size();
+        if (std::strncmp(r, name.c_str(), n) == 0 && (r[n] == ' ' || r[n] == '\t' || r[n] == '=')) return true;
+    }
     return false;
 }
 
@@ -1262,7 +1267,8 @@ std::string flowBridgeValue(FlowEval& e, const std::string& text) {
     // a Select line of this body earlier than the read: its selection ends with the commit, so the read would see the unit alone
     if (e.body)
         for (size_t i = 0; i < e.vi && i < e.body->verbs.size(); ++i) {
-            const techscript::BridgeRow* sel = techscript::bridgeFind(e.body->verbs[i].c_str());
+            char selBuf[256];
+            const techscript::BridgeRow* sel = techscript::bridgeFind(resolveVerbAliasToken(e.body->verbs[i].c_str(), selBuf));
             if (sel && std::strncmp(sel->name, "select", 6) == 0) {
                 flowReport(e, "a read cannot follow a Select line of the same body: its selection ends with the commit");
                 return {};
@@ -1383,7 +1389,7 @@ bool flowCondition(FlowEval& e, const std::string& raw) {
 void flowLet(FlowEval& e, const std::string& verb) {
     const size_t eq = verb.find(" = ");
     if (eq == std::string::npos || eq <= 4) { flowReport(e, "LET needs a name, = and a value"); return; }
-    const std::string name = verb.substr(4, eq - 4);
+    const std::string name = flowTrim(verb.substr(4, eq - 4));
     if (name.compare(0, 2, "__") == 0) { flowReport(e, "LET: names that start with __ belong to the engine"); return; }
     const std::string value = flowValue(e, verb.substr(eq + 3));
     if (e.failed) return;
@@ -1459,21 +1465,32 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     if (callerKey && callerKey[0] != '\0')
         visited.push_back(std::string(callerKey));
 
-    if (flowActive && fsmGate && !body.flow.empty()) {
+    if (flowActive && fsmGate) {
         // A state line inside an IF is refused at load by its spelling; a line that an alias names is only known here,
-        // and it makes the whole Special unusable before any order is given.
+        // and it makes the whole Special unusable before any order is given. The same pass takes back the marks of the
+        // lines of every state section that is not the unit's state, before a STOP, a WAIT or a deferred read can end the step.
         char ab[256];
+        bool sectionOpen = true, previousWasState = false;
         for (size_t i = 0; i < body.verbs.size(); ++i) {
             const char* r = resolveVerbAliasToken(body.verbs[i].c_str(), ab);
             const bool st = (std::strncmp(r, "Unit.InState", 12) == 0 && (r[12] == ' ' || r[12] == '\t' || r[12] == '\0')) ||
                             (std::strncmp(r, "Unit.NotInState", 15) == 0 && (r[15] == ' ' || r[15] == '\t' || r[15] == '\0'));
-            if (!st) continue;
+            if (!st) {
+                if (!sectionOpen) flowClearMark(flowRt, static_cast<unsigned>(i));
+                previousWasState = false;
+                continue;
+            }
             for (size_t h = 0; h < i && h < body.flow.size(); ++h)
                 if (body.flow[h].end > static_cast<int>(i)) {
                     FlowEval ev = evaluator(i);
                     flowReport(ev, "a Unit.InState / Unit.NotInState line cannot stand inside an IF block; the Special does not run");
                     return appliedEffect;
                 }
+            if (!previousWasState) sectionOpen = true;
+            previousWasState = true;
+            const std::vector<FlowWord> sw = flowWords(r);
+            const bool inState = sw.size() >= 2 && sw[1].text == flowRt->currentState;
+            sectionOpen = sectionOpen && (r[5] == 'N' ? !inState : inState);
         }
     }
 
@@ -2741,16 +2758,18 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             }
             if (isIf || isElseIf) {   // a comparison needs == != < <= > >= and a value on each side
                 std::string cond = v.substr(isIf ? 2 : 7);
-                const size_t notAt = cond.find_first_not_of(" \t");
-                if (notAt != std::string::npos && cond.compare(notAt, 3, "NOT") == 0 && notAt + 3 < cond.size() && (cond[notAt + 3] == ' ' || cond[notAt + 3] == '\t'))
-                    cond = cond.substr(notAt + 3);   // NOT is no operand
+                for (;;) {   // NOT (as often as written) is no operand
+                    const size_t notAt = cond.find_first_not_of(" \t");
+                    if (notAt == std::string::npos || cond.compare(notAt, 3, "NOT") != 0 || notAt + 3 >= cond.size() || (cond[notAt + 3] != ' ' && cond[notAt + 3] != '\t')) break;
+                    cond = cond.substr(notAt + 3);
+                }
                 const auto blank = [](const std::string& s) { return s.find_first_not_of(" \t") == std::string::npos; };
                 size_t pos = std::string::npos, len = 0;
                 for (size_t k = 0; k < cond.size() && error.empty(); ++k) {
                     const char c = cond[k];
                     if (c == '"' || c == '[') {
                         const size_t close = cond.find(c == '"' ? '"' : ']', k + 1);
-                        if (close == std::string::npos) break;
+                        if (close == std::string::npos) { error = "a condition has an unclosed quote or bracket"; errorLine = line; break; }
                         k = close;
                     } else if (cond.compare(k, 6, "scope=") == 0) {
                         k += 5;
@@ -2773,8 +2792,17 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 const size_t w = value.find_first_of(" \t");
                 const std::string first = value.substr(0, w);
                 size_t words = 0;
-                for (size_t k = 0; k < value.size(); ++k)
-                    if (value[k] != ' ' && value[k] != '\t' && (k == 0 || value[k - 1] == ' ' || value[k - 1] == '\t')) ++words;
+                for (size_t k = 0; k < value.size(); ++k) {   // a quoted or bracketed text is one word
+                    if (value[k] == ' ' || value[k] == '\t') continue;
+                    ++words;
+                    if (value[k] == '"' || value[k] == '[') {
+                        const size_t close = value.find(value[k] == '"' ? '"' : ']', k + 1);
+                        if (close == std::string::npos) { error = "a LET value has an unclosed quote or bracket"; errorLine = line; break; }
+                        k = close;
+                    }
+                    while (k + 1 < value.size() && value[k + 1] != ' ' && value[k + 1] != '\t') ++k;
+                }
+                if (!error.empty()) break;
                 if ((first == "Position.New" && words != 4) || (first == "Math.Random" && words != 3)) {
                     error = first + " has the wrong number of values"; errorLine = line; break;
                 }

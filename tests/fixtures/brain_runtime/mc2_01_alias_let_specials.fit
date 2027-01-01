@@ -1,0 +1,18 @@
+FITini
+
+; order 1988: an aliased LET keeps its own spacing: the name is still found (two blanks before the equals sign), so IF n reads 0.
+
+Aliases {
+    bind = "LET"
+}
+
+TechSpecial {
+    key = "alias_let"
+    type = "MissionSpecial"
+    Body {
+        DO bind n  = 0
+        IF n
+        DO Unit.Retreat
+        ENDIF
+    }
+}
