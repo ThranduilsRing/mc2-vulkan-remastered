@@ -51,26 +51,26 @@ struct Workspace {
 
 namespace detail {
 
-constexpr int kInf = 1 << 20;
+constexpr int kFar = 1023;  // a column with no source: squared, still far past the search
 
 // Felzenszwalb and Huttenlocher lower envelope of parabolas over one line.
 inline void edt1d(const int* f, int n, int* out) {
     int v[kWin];
-    double z[kWin + 1];
+    float z[kWin + 1];
     int k = 0;
     v[0] = 0;
-    z[0] = -1e30;
-    z[1] = 1e30;
+    z[0] = -1e30f;
+    z[1] = 1e30f;
     for (int q = 1; q < n; ++q) {
-        double s;
+        float s;
         for (;;) {
-            s = (double(f[q] + q * q) - double(f[v[k]] + v[k] * v[k])) / (2.0 * q - 2.0 * v[k]);
+            s = (float(f[q] + q * q) - float(f[v[k]] + v[k] * v[k])) / float(2 * q - 2 * v[k]);
             if (s <= z[k]) --k; else break;
         }
         ++k;
         v[k] = q;
         z[k] = s;
-        z[k + 1] = 1e30;
+        z[k + 1] = 1e30f;
     }
     k = 0;
     for (int q = 0; q < n; ++q) {
@@ -80,12 +80,21 @@ inline void edt1d(const int* f, int n, int* out) {
 }
 
 // Squared distance from every window sample to the nearest sample with (level >= 128) == wantInside.
+// The column pass is two sweeps, the row pass the envelope.
 inline void edt2d(const uint8_t* lv, bool wantInside, int32_t* out) {
     int f[kWin], d[kWin];
     for (int x = 0; x < kWin; ++x) {
-        for (int y = 0; y < kWin; ++y) f[y] = ((lv[y * kWin + x] >= 128) == wantInside) ? 0 : kInf;
-        edt1d(f, kWin, d);
-        for (int y = 0; y < kWin; ++y) out[y * kWin + x] = d[y];
+        int run = kFar;
+        for (int y = 0; y < kWin; ++y) {
+            run = ((lv[y * kWin + x] >= 128) == wantInside) ? 0 : std::min(run + 1, kFar);
+            out[y * kWin + x] = run;
+        }
+        run = kFar;
+        for (int y = kWin - 1; y >= 0; --y) {
+            run = ((lv[y * kWin + x] >= 128) == wantInside) ? 0 : std::min(run + 1, kFar);
+            const int m = std::min(out[y * kWin + x], run);
+            out[y * kWin + x] = m * m;
+        }
     }
     for (int y = 0; y < kWin; ++y) {
         for (int x = 0; x < kWin; ++x) f[x] = out[y * kWin + x];
@@ -170,6 +179,7 @@ void fillWindow(Workspace& ws, int side, Level&& level, int plane, int tx, int t
 inline float sampleDistance(const Workspace& ws, int wx, int wy) {
     const bool inside = ws.lv[wy * kWin + wx] >= 128;
     const int d2 = inside ? ws.toOut[wy * kWin + wx] : ws.toIn[wy * kWin + wx];
+    if (d2 > kSearch * kSearch) return inside ? 32.0f : -32.0f;
     float best = float(std::min(kBand * kBand, d2));
     // Cells nearest first, so the bound shrinks early and the far ones are never looked at.
     for (int k = 0; float(k * k) < best; ++k)
@@ -183,6 +193,18 @@ inline float sampleDistance(const Workspace& ws, int wx, int wy) {
         }
     const float wu = std::sqrt(best) * kSampleWu;
     return inside ? wu : -wu;
+}
+
+struct Seen { uint16_t in = 0, out = 0; };
+
+// A contour cell whose centre is within 4 samples of the block puts an opposite sample within 6 of a block
+// sample, so the block surely holds an edge byte, without the distance transform.
+inline bool certainEdge(const Workspace& ws) {
+    if (!ws.anyMixed) return false;
+    for (int cj = 5; cj <= 45; ++cj)
+        for (int ci = 5; ci <= 45; ++ci)
+            if (ws.mixed[cj * (kWin - 1) + ci]) return true;
+    return false;
 }
 
 // Does the block hold a byte other than 0 or 255? A sample within 7 samples of the other sign surely does;
@@ -246,40 +268,69 @@ Field build(int side, Level&& level, Info&& info) {
     f.peakScratchBytes = sizeof(Workspace);
     auto ws = std::make_unique<Workspace>();
 
-    // One byte a tile and plane, far below the records: 0 all outside, 1 all inside, 2 mixed. A uniform tile whose
-    // eight neighbours are the same uniform has a uniform window, so it is never read again.
+    // Per tile and plane, 4 bytes far below the records: which of the nine places a neighbour's window takes from
+    // this tile (the tile, and the 10-sample strips and corners facing each neighbour) hold an inside / an outside
+    // sample. A uniform tile whose neighbours show it nothing of the other sign has a uniform window and is never
+    // read again.
     const size_t tiles = size_t(side) * side;
-    std::vector<uint8_t> cls(2 * tiles);
+    std::vector<detail::Seen> seen(2 * tiles);
+    uint16_t colBits[kTile], rowBits[kTile];
+    for (int i = 0; i < kTile; ++i) {
+        colBits[i] = rowBits[i] = 0;
+        for (int a = -1; a <= 1; ++a) {
+            const bool ok = a < 0 ? i >= kTile - kSearch - 1 : a > 0 ? i <= kSearch : true;
+            for (int b = -1; b <= 1; ++b) if (ok) {
+                colBits[i] |= 1 << ((b + 1) * 3 + a + 1);
+                rowBits[i] |= 1 << ((a + 1) * 3 + b + 1);
+            }
+        }
+    }
     for (int ty = 0; ty < side; ++ty)
         for (int tx = 0; tx < side; ++tx)
             for (int plane = 0; plane < 2; ++plane) {
-                int inside = 0;
+                detail::Seen& s = seen[2 * (size_t(ty) * side + tx) + plane];
                 for (int y = 0; y < kTile; ++y)
-                    for (int x = 0; x < kTile; ++x)
-                        inside += level(plane, tx * kTile + x, ty * kTile + y) >= 128;
-                cls[2 * (size_t(ty) * side + tx) + plane] = inside == 0 ? 0 : inside == kTile * kTile ? 1 : 2;
+                    for (int x = 0; x < kTile; ++x) {
+                        const uint16_t bits = colBits[x] & rowBits[y];
+                        (level(plane, tx * kTile + x, ty * kTile + y) >= 128 ? s.in : s.out) |= bits;
+                    }
             }
-    auto clsAt = [&](int tx, int ty, int plane) -> int {
-        return (tx < 0 || ty < 0 || tx >= side || ty >= side) ? 0 : cls[2 * (size_t(ty) * side + tx) + plane];
+    auto clsAt = [&](int tx, int ty, int plane) -> int {   // 0 all outside, 1 all inside, 2 mixed
+        const detail::Seen& s = seen[2 * (size_t(ty) * side + tx) + plane];
+        return s.out == 0 ? 1 : s.in == 0 ? 0 : 2;
     };
     auto needsWindow = [&](int tx, int ty, int plane) {
         const int c = clsAt(tx, ty, plane);
+        if (c == 2) return true;
         for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx)
-                if (clsAt(tx + dx, ty + dy, plane) != c) return true;
-        return c == 2;
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (!dx && !dy) continue;
+                const int nx = tx + dx, ny = ty + dy;
+                if (nx < 0 || ny < 0 || nx >= side || ny >= side) { if (c == 1) return true; continue; }
+                const detail::Seen& n = seen[2 * (size_t(ny) * side + nx) + plane];
+                if ((c == 1 ? n.out : n.in) & (1 << ((dy + 1) * 3 + dx + 1))) return true;
+            }
+        return false;
     };
 
-    // Budget first: count the real blocks before any record or block is allocated.
+    // Budget first, before any record or block is allocated. Every real block is a window, so the windows bound
+    // them; only when that bound is over the budget are the blocks counted.
     uint32_t count = 0;
     for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty)
         for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
-            for (int plane = 0; plane < 2; ++plane) {
-                if (!needsWindow(tx, ty, plane)) continue;
-                detail::fillWindow(*ws, side, level, plane, tx, ty);
-                if (detail::prepare(*ws) && detail::hasEdgeByte(*ws)) ++count;
-            }
-    if (count > kMaxBlocks) { f.overflow = true; return f; }
+            for (int plane = 0; plane < 2; ++plane)
+                if (needsWindow(tx, ty, plane)) ++count;
+    if (count > kMaxBlocks) {
+        count = 0;
+        for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty)
+            for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
+                for (int plane = 0; plane < 2; ++plane) {
+                    if (!needsWindow(tx, ty, plane)) continue;
+                    detail::fillWindow(*ws, side, level, plane, tx, ty);
+                    if (detail::certainEdge(*ws) || (detail::prepare(*ws) && detail::hasEdgeByte(*ws))) ++count;
+                }
+        if (count > kMaxBlocks) { f.overflow = true; return f; }
+    }
 
     f.records.assign(2 * tiles, 0);
     f.blocks.reserve(size_t(count) * kBlockBytes);

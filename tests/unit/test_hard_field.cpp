@@ -104,7 +104,7 @@ TEST_CASE("hard field: straight edges, four angles, ramp and hard levels") {
 TEST_CASE("hard field: square pad corner") {
     Scene s{6};
     s.sdf[0] = s.sdf[1] = pad(384.3, 383.6, 100.0);
-    const double e = worst(s, 0, 0, 5, 6, false, [](double x, double y) {
+    const double e = worst(s, 0, 0, 5, 3, false, [](double x, double y) {
         return std::fabs(x - 384.3) > 100.0 && std::fabs(y - 383.6) > 100.0;  // beyond the corner
     });
     std::printf("hard field t4 corner error %.4f wu\n", e);
@@ -148,8 +148,8 @@ TEST_CASE("hard field: saturation, hole, two planes") {
     std::printf("hard field t7 decoded extremes %.2f %.2f\n", lo, hi);
     CHECK(lo == -32.0f);
     CHECK(hi == 31.75f);
-    CHECK(distanceAt(f, 0, -half + 20, 0, half) == -32.0f);
-    CHECK(distanceAt(f, 0, half - 20, 0, half) == 31.75f);
+    // 100 wu from the edge lies in a saturated real block, 200 wu in a uniform one.
+    for (float off : {-200.0f, -100.0f, 100.0f, 200.0f}) CHECK(distanceAt(f, 0, off, 0, half) == (off < 0 ? -32.0f : 31.75f));
 
     Scene h{6};
     h.sdf[0] = h.sdf[1] = hole(384.0, 384.0, 12.0);
