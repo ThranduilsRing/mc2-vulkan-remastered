@@ -264,34 +264,26 @@ TEST_CASE("auto quality/a mission loaded on Low still loads the ground layers a 
     mo::g_device = {};
 }
 
-TEST_CASE("tune look: fixed table, ranges, default restores, and nothing reaches the options text") {
+TEST_CASE("tune look: worn is the only name, ranges, pending until the ground is drawn, default restores, no options text") {
     namespace tl = mo::tunelook;
-    mo::RenderOptions now, next;
-    now.renderScale = 1.0f; now.shadowQuality = 2; now.terrainLadder = 63; now.grass = true;
-    mo::publish(now);
-    const std::string before = mo::toJson(now);
-    CHECK(tl::prepare(now, next, "nothing", "1") == tl::Result::Blocked);
-    CHECK(tl::prepare(now, next, "RenderScale", "0.2") == tl::Result::Blocked);
-    CHECK(tl::prepare(now, next, "renderscale", "junk") == tl::Result::Blocked);
-    CHECK(tl::prepare(now, next, "ShadowQuality", "3") == tl::Result::Blocked);
-    CHECK(tl::prepare(now, next, "PostCAS", "0") == tl::Result::Blocked);   // an option outside the table stays out of reach
-    REQUIRE(tl::prepare(now, next, "RenderScale", "0.75") == tl::Result::Ok);
-    CHECK(next.renderScale == 0.75f);
-    mo::publish(next);
-    CHECK(mo::toJson(mo::current()) != before);
-    mo::RenderOptions back;
-    REQUIRE(tl::prepare(mo::current(), back, "RenderScale", "default") == tl::Result::Ok);
-    CHECK(back.renderScale == 1.0f);
-    CHECK(tl::prepare(now, next, "ShadowQuality", "0") == tl::Result::Latched);   // to or from Low applies after a mission load
-    CHECK(tl::prepare(now, next, "Grass", "0") == tl::Result::Ok);
-    CHECK_FALSE(next.grass);
-    // the override is no option key: the text written to options.cfg has no row for it
-    CHECK(mo::find("worn") == nullptr);
-    CHECK(mo::toJson(now) == before);
+    const std::string before = mo::toJson(mo::current());
     const bool wornBefore = mo::wornLook();
-    CHECK(tl::prepare(now, next, "worn", "0") == tl::Result::Ok);
-    CHECK_FALSE(mo::wornLook());
-    CHECK(tl::prepare(now, next, "worn", "default") == tl::Result::Ok);
+    const char* const flip = wornBefore ? "0" : "1";
+    CHECK(tl::prepare("nothing", "1") == tl::Result::Blocked);
+    CHECK(tl::prepare("RenderScale", "0.75") == tl::Result::Blocked);   // an option stays out of reach
+    CHECK(tl::prepare("worn", "2") == tl::Result::Blocked);
+    CHECK(tl::prepare("worn", "junk") == tl::Result::Blocked);
+    tl::g_awaitFrames = 0;
+    if (tl::prepare("worn", flip) != tl::Result::Latched) {
+        CHECK(mo::wornLook() != wornBefore);
+        CHECK(tl::prepare("WORN", flip) == tl::Result::Pending);   // the island has not reported ready yet
+        tl::g_awaitFrames = 0;                                     // what the island does after its ready frames
+        CHECK(tl::prepare("worn", flip) == tl::Result::Ok);
+        CHECK(tl::prepare("worn", "default") == tl::Result::Pending);
+        tl::g_awaitFrames = 0;
+    }
+    CHECK(tl::prepare("worn", "default") == tl::Result::Ok);
     CHECK(mo::wornLook() == wornBefore);
-    mo::publish({});
+    CHECK(mo::find("worn") == nullptr);
+    CHECK(mo::toJson(mo::current()) == before);   // the override is no option: the options text is unchanged
 }

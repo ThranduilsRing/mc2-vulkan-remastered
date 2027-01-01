@@ -736,22 +736,16 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 			visualTuning_setLive(key, value) ? "ok" : "blocked";
 		return true;
 	}
-	if (line.rfind("tune_look ", 0) == 0) {      // tune_look <name> <value|default>: the costly looks, in memory for this run only
+	if (line.rfind("tune_look ", 0) == 0) {      // tune_look worn <0|1|default>: in memory for this run only; "pending" until the rebuilt ground is drawn
 		char name[32] = {}, value[32] = {};
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || mc2::net::active() || MPlayer != nullptr ||
 			sscanf(line.c_str() + 10, "%31s %31s", name, value) != 2) {
-			result = "blocked"; note = "tune_look <worn|GroundRockLook|ShadowQuality|Grass|TerrainLadder|RenderScale> <value|default> needs MC2_TEST_SPAWN=1, single player";
+			result = "blocked"; note = "tune_look worn <0|1|default> needs MC2_TEST_SPAWN=1, single player";
 			return true;
 		}
 		namespace tl = mc2::options::tunelook;
-		mc2::options::RenderOptions next;
-		const tl::Result r = tl::prepare(mc2::options::current(), next, name, value);
-		if (r == tl::Result::Ok) {
-			mc2::options::publish(next);
-			result = "ok";
-		} else {
-			result = r == tl::Result::Latched ? "latched" : "blocked";
-		}
+		const tl::Result r = tl::prepare(name, value);
+		result = r == tl::Result::Ok ? "ok" : r == tl::Result::Pending ? "pending" : r == tl::Result::Latched ? "latched" : "blocked";
 		if (r != tl::Result::Blocked) note = std::string("requested=") + value + " effective=" + tl::effective(name);
 		return true;
 	}

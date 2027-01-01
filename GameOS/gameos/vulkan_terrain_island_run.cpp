@@ -276,7 +276,9 @@ bool ensure_island_ready(int w, int h) {
         islandSlot() = std::move(fresh);
     }
     const TerrainIsland* island = parkedIsland();
-    return island && island->inited && !island->disabled;
+    const bool ready = island && island->inited && !island->disabled;
+    if (ready && mc2::options::tunelook::g_awaitFrames > 0) --mc2::options::tunelook::g_awaitFrames;   // the test channel answers once the ground is drawn again
+    return ready;
 }
 
 // Prepare: the LOD loop calls this at loop-top so the island is born BEFORE the skip decision. Returns 1 iff the island is ready
