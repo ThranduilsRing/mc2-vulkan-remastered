@@ -1161,6 +1161,9 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_layout_index.cpp test_broken_mod_files.cpp)
 set_source_files_properties(test_layout_index.cpp test_broken_mod_files.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(broken_mod_stop_line GameOS/gameos/gameos_debugging.cpp
+    "// STOP_LINE_BEGIN" "// STOP_LINE_END")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_stop_line.inc" CONTENT "${broken_mod_stop_line}")
 mc2_height_slice(broken_mod_validate_scene mclib/assimp_importer.cpp
     "bool ValidateScene(" "std::optional<const aiNode*> FindNodeForMesh(")
 mc2_height_slice(broken_mod_shared_layout gui/logisticsscreen.cpp

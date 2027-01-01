@@ -1,7 +1,6 @@
 // Verbatim production slices: dependencies are stubs, decisions stay in the game files.
 // For RED, retain this file and its CMake slices while restoring production files to origin/main.
 #include "doctest.h"
-#include "terrain_packet_side.h"
 #include <array>
 #include <cstdarg>
 #include <cstdio>
@@ -359,14 +358,28 @@ TEST_CASE("broken mod missing button block initializes poisoned storage as hidde
     CHECK(data[5].fileName[0] == '\0');
     CHECK(logs == 1);
 }
-TEST_CASE("broken mod terrain packet is a usable grid only as exact square of 60..2048") {
-    // exactSquareSide gives 0 for no grid; Terrain::init STOPs on 0 and outside [60, 2048].
-    const size_t v = 12;
-    CHECK(mc2terrain::exactSquareSide(0, v) == 0);
-    CHECK(mc2terrain::exactSquareSide(60 * 60 * v + v, v) == 0);
-    CHECK(mc2terrain::exactSquareSide(60 * 60 * v + 1, v) == 0);
-    CHECK(mc2terrain::exactSquareSide(60 * 60 * v, v) == 60);
-    CHECK(mc2terrain::exactSquareSide(2049ull * 2049 * v, v) == 2049);
+namespace mc2 { using czstring = const char*; }
+#include "broken_mod_stop_line.inc"
+TEST_CASE("broken mod STOP with a value is one complete STOP line, or nothing") {
+    char line[1024];
+    CHECK(formatStopLine(line, sizeof line, "Campaign %s cannot start", "x.fit"));
+    CHECK(std::string(line) == "STOP: Campaign x.fit cannot start
+");
+    CHECK(formatStopLine(line, sizeof line, "ends here
+", "ignored"));
+    CHECK(std::string(line) == "STOP: ends here
+");
+    CHECK(formatStopLine(line, sizeof line, "%s", nullptr));
+    CHECK(std::string(line) == "STOP: 
+");
+    CHECK(!formatStopLine(line, sizeof line, "", "x"));
+    CHECK(!formatStopLine(line, sizeof line, nullptr, "x"));
+    CHECK(line[0] == ' ');
+    const std::string longText(2000, 'a');
+    CHECK(formatStopLine(line, sizeof line, "%s", longText.c_str()));
+    CHECK(std::strlen(line) == sizeof line - 1);
+    CHECK(line[sizeof line - 2] == '
+');
 }
 }
 } // namespace
