@@ -48,7 +48,7 @@ Output: `build64/RelWithDebInfo/mc2.exe`. `MC2_IMGUI=ON` enables the in-engine d
 | `MC2_EDITOR_IN_ALL` (default OFF) | Includes the editor in the default `all` build |
 | `ENABLE_MC2FX`, `ENABLE_MC2FX_PREVIEW`, `ENABLE_MC2WEAPON_GUI` | Effect and weapon tools; see `tools/*/README.md` |
 | `MC2_BUILD_TESTS` (default ON) | Unit and integration test targets |
-| `MC2_MULTIPLAYER` (default OFF) | Multiplayer session layer (compiled out by default) |
+| `MC2_MULTIPLAYER` (default OFF) | The old multiplayer stack only (`code/multplyr*.cpp`, compiled out by default); co-op is built either way |
 
 The renderer is Vulkan only; there is no backend option to select.
 

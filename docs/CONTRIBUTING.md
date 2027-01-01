@@ -7,6 +7,49 @@ checks every change must pass before it merges, the coding-rule documents, and
 licensing. The "Before you merge" section applies to everyone: human
 contributors and every agent (Claude, Codex, GLM or any other model).
 
+## Your first hour
+
+Windows. Linux: [linux-build.md](linux-build.md). macOS: [macos-build.md](macos-build.md).
+
+1. **Install before you clone** (versions: the table in [README.md](../README.md)): Visual Studio 2022 Build Tools (MSVC v143), the LunarG Vulkan SDK, Git with Git LFS, Python 3, CMake with Ninja. The first configure builds SDL3 through vcpkg, so it needs the network.
+2. **Clone with LFS.** `git lfs install` once, then `git clone`. The third-party sources are in the tree.
+3. **Build.** `py -3 scripts/configure_ninja.py --no-compile-cache --build` makes `build64-ninja/mc2.exe` and `mc2_asset_viewer.exe`. The editor is inside `mc2`, not a third program. A plain `cmake` configure leaves `MC2_IMGUI` OFF; use the script.
+4. **Unit tests.**
+   ```bat
+   cmake -S tests/unit -B build64-tests -G "Visual Studio 17 2022" -A x64
+   cmake --build build64-tests --config RelWithDebInfo --target check
+   ```
+5. **Install into your own folder.** Unpack a release there (`release/RELEASE_README.md`), then `cmake --install build64-ninja --component Game --prefix C:/Games/MC2R`. Never copy the exe or shaders by hand.
+6. **Start a mission with a log.** In that folder: `set MC2_LOG=1`, then `mc2.exe -mission mc2_01 >stderr.log 2>&1`. Read `stderr.log` for errors.
+
+### One change, from text to test
+
+- **A label.** The co-op button reads `REFRESH` in `code/coop_page.cpp:493` (`mcButton("REFRESH", ...)`). It is compiled C++: rebuild, then step 5 again. A label has no unit test.
+- **A rule limit.** The weapon range limit is `kRangeMin`/`kRangeMax` in `code/weapon_range_rules.h:24`; 0 means the stock window. The sliders in `code/gamerulesdialog.cpp:1318` (`kSliderMax`) have their own limits, so change both or the dialog stays capped. The cases are `weapon ranges:` in `tests/unit/test_game_rules.cpp` (the max is checked near line 1365); run step 4.
+
+### What to write in the pull request
+
+What changed, what you ran (the build, the test cases, the mission you played) and what the log showed. One concern per pull request. See "Before you merge" below.
+
+### State of the code
+
+- C++23 everywhere; Vulkan only, the OpenGL backend is gone.
+- Frozen: the clean-up of old C++ idioms. `tools/cxx17_ratchet` only lets its counts go down, so new code adds none.
+- Moving: co-op (experimental, ENet, `code/net`), the Mission Editor and UI Editor, the importers (`tools/mc2_import`, experimental).
+- The old multiplayer layer (`code/multplyr*.cpp`) stays compiled out (`MC2_MULTIPLAYER` OFF).
+- Mechs still load from the CSV tables (`compbas.csv`, a chassis `.csv`): [modding-guide.md](modding-guide.md).
+
+## Which test for my change
+
+- `check` runs `mc2_tests` only. `mc2_authored_order_seam` (movement-save padding, brain-save policy, co-op roster tests) is a separate executable outside the default build.
+- A new `test_*.cpp` must be listed in `target_sources(mc2_tests ...)` in `tests/unit/CMakeLists.txt`, or it never runs.
+- One file: configure with `-DMC2_UNIT_ONLY_SOURCES=test_game_rules.cpp`, build `mc2_tests_selected`, run it. The name must be in the full list, or CMake stops.
+- One case: `mc2_tests.exe -tc="weapon ranges*"` (doctest filter).
+- The unit target links no renderer, SDL window or file I/O: put the rule in a function in a header or leaf file and test that.
+- Unit tests cannot show: pixels, shaders and GPU records, a menu layout, sound, a mission loading, or two machines in step. Those need a run of the game; say which mission you played.
+- A save or network change needs its own test that fails without the fix; a struct written raw to a save keeps its size and field order.
+- A stale test is yours: update it in the same change and say why.
+
 ## Branch / PR flow
 
 - Fork the repo (or branch, if you have push access) and work on a topic branch
@@ -61,8 +104,10 @@ the test is right and your change is wrong.
 
 ### 2. Runtime check (changes that affect the running game)
 
-Copy your build into an install of your own that you can throw away. Start the
-game, play the part you changed and read the log for errors. Say in the pull
+Install your build into a folder of your own that you can throw away
+(`cmake --install build64-ninja --component Game --prefix <folder>`, step 5 of
+"Your first hour"). Start the game, play the part you changed and read the log
+for errors. Say in the pull
 request which mission you played. Maintainers run their own smoke test on it.
 
 Docs-, tests-, tools- and scripts-only changes skip this step. A change that
