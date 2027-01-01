@@ -553,7 +553,15 @@ long Logistics::update (void)
 		if ( closeAsk != CloseAsk::None )
 		{
 			userInput->mouseOn();
-			ask->update();
+			// A click beside the box or Escape must not be EXIT WITHOUT SAVING: only the button is.
+			const bool saveFailed = closeAsk == CloseAsk::SaveFailed;
+			const bool escaped = saveFailed && gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED;
+			ask->update( !saveFailed );
+			if ( escaped )
+			{
+				ask->begin();	// takes the Escape answer back before its exit animation ends
+				return logisticsState;
+			}
 			if ( !ask->isDone() )
 				return logisticsState;	// the question stays over the pages until it is answered
 			const bool yes = ask->getStatus() == LogisticsScreen::YES;
