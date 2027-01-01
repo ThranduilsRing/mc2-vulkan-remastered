@@ -601,6 +601,8 @@ TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are r
     // the rule sits in sellMech itself (both screens), the archive key beside the mod id, and repair all prices first
     CHECK(between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::sellMech(", "Newestfirst").find("keepsLastUnit()&&instance->inventory.size()<=1") != std::string::npos);
     CHECK(readSource("code/logisticsdata_save.cpp").find("probe.linear().archiveWhenFinished||") != std::string::npos);
+    // the purchase screen's cancel sells every loose unit and restores them: it must not meet the rule (else a copy is added for free)
+    CHECK(between(readSource("code/mechpurchasescreen.cpp"), "MechPurchaseScreen::end()", "prevInventoryElem.getColors").find("sellMech((*iter),false)") != std::string::npos);
     const std::string all = between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::repairAll()", "LogisticsData::sellMech(");
     CHECK(all.find("total>getCBills()") < all.find("repair(*m)"));
 }
