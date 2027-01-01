@@ -20,6 +20,7 @@ MissionResults.cpp			: Implementation of the MissionResults component.
 #include"salvagemecharea.h"
 #include"gvehicl.h"
 #include"economy_rules.h"
+#include"mod_limits.h"
 #include"../mclib/campaign_mod_catalogue.h"
 #include"team.h"
 #include"pilotreviewarea.h"
@@ -206,7 +207,7 @@ void MissionResults::end()
 		char name[256];
 		cLoadString( IDS_AUTOSAVE_NAME, name, 255 );
 		char fullName[256];
-		snprintf( fullName, sizeof(fullName), name, pMissionName.c_str() );
+		mc2::limits::formatSaveName( fullName, name, pMissionName.c_str() );
 		const auto notice = mc2::saveMissionResult( fullName, won );
 		if ( !notice.empty() ) mc2::pendingSaveNotice = notice;
 	}
