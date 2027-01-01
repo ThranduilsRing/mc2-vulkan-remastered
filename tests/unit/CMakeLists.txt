@@ -331,6 +331,7 @@ add_executable(mc2_tests
     test_veg_hardsurface.cpp  # VEG-CEMENT-1: cement coverage -> vegetation falloff curve, crack weeds, class-3 union (offline)
     test_move_grid.cpp  # editor MOVE pitch and footprint helpers (offline)
     test_veg_preset.cpp  # ground-cover presets: parse bounds, neutral look bytes, rock frame marker (offline)
+    test_plant_override.cpp  # painted plant amounts (<stem>.plants): format, limits, lookup (offline, header-only)
     test_veg_groundscatter.cpp  # VEGETATION-06.2: GroundScatter reconfigure + deriveActive tables (offline)
     ${MC2_WORKTREE_ROOT}/GameAdapters/GroundScatterConfig.cpp
     test_prop_array_buckets.cpp  # PROP-ARRAY-BUCKETS: alpha-ON prop albedo size buckets + (bucket, layer) encoding (offline)

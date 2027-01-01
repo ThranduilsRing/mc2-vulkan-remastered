@@ -15,6 +15,7 @@
 #include "vegetation_clumps.h"
 #include "vegetation_preset.h"
 #include "vegetation_hardsurface.h"
+#include "plant_override.h"
 #include "mc2_diag_verbose.h"
 #include "Gates/gate.h"
 #include "Gates/own/MC2_GRASS_CROWN_THIN.h"
@@ -29,6 +30,7 @@
 // Game side -- terrain geometry + type queries.
 #include "../mclib/terrain.h"
 #include "../mclib/terrain_runtime.h"
+#include "../mclib/file.h"
 // Game side -- terrain type codes (TerrainType enum).
 #include "../mclib/dmapdata.h"
 // Game side -- MissionMap overlay / water queries.
@@ -158,6 +160,7 @@ void GameAdapters::Vegetation::missionUnloaded()
 {
     // Clear GPU instance list.
     GosVegetation::uploadInstances(nullptr, 0);
+    if (!mc2::plants::heldByEditor()) mc2::plants::active().reset();
 }
 
 namespace {
@@ -177,11 +180,33 @@ const std::optional<mc2::vegetation::Digest>& vegetationBuildDigest() {
     }();
     return digest;
 }
+// data/missions/<stem>.plants through the game's file layers (loose, mod, pack). No file is the normal case: automatic plants.
+// A broken, cut-off or newer file also gives automatic plants, with one line that says why; it never stops a load.
+std::optional<mc2::plants::Override> readPlantsFile() {
+    if (!Terrain::terrainName || !Terrain::terrainName[0]) return std::nullopt;
+    const std::string path = "data/missions/" + std::string(Terrain::terrainName) + ".plants";
+    if (!fileExists(path.c_str())) return std::nullopt;
+    std::string text, reason;
+    File file;
+    if (file.open(path.c_str()) != NO_ERR) reason = "unreadable";
+    else if (const auto length = static_cast<std::size_t>(file.getLength()); length > mc2::plants::kMaxFileBytes) reason = "too_large";
+    else {
+        text.resize(length);
+        if (length && file.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(length)) != static_cast<long>(length)) reason = "short_read";
+    }
+    std::optional<mc2::plants::Override> parsed;
+    if (reason.empty()) parsed = mc2::plants::parse(text, reason);
+    mc2::fmt::print_err("[PLANTS v1] file={} ok={} reason={}\n", path, parsed ? 1 : 0, parsed ? std::string("read") : reason);
+    return parsed;
+}
 }
 
 void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameMap)
 {
     if (!terrain) return;
+    // Painted plant amounts (data/missions/<stem>.plants). The editor holds its unsaved copy; a game load reads the file each time.
+    if (!mc2::plants::heldByEditor()) mc2::plants::active() = readPlantsFile();
+    const mc2::plants::Override* const plants = mc2::plants::active() ? &*mc2::plants::active() : nullptr;
     if (!GosVegetation::isEnabled()) return;
     GosVegetation::init();  // no-op if already initialized
 
@@ -272,7 +297,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
     {
         MC2_LOAD_SCOPE("cook.veg.key");
         const auto& exe=vegetationBuildDigest();
-        eligible=cacheAdmission(gameMap!=nullptr,legacy,exe.has_value()) && !cover.active;   // a preset changes placement: its population never enters the shipped cache
+        eligible=cacheAdmission(gameMap!=nullptr,legacy,exe.has_value()) && !cover.active && !plants;   // a preset or painted amounts change placement: such a population never enters the cache
         Digest hsDigest;
         { MC2_LOAD_SCOPE("cook.veg.key.hs"); hsDigest=gos_terrain_indirect_HardSurfaceContentDigest(); }
         uploadInfo.hsHash=fileKey(hsDigest);
@@ -329,7 +354,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
         uploadInfo.readMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     }
     uploadInfo.cache=eligible ? (hit ? "hit" : "miss") : "bypass";
-    uploadInfo.reason=eligible ? (hit ? "verified" : "absent_or_invalid") : (cover.active ? "ground_cover_preset" : !gameMap ? "editor" : legacy ? "legacy_surface" : "exe_unknown");
+    uploadInfo.reason=eligible ? (hit ? "verified" : "absent_or_invalid") : (cover.active ? "ground_cover_preset" : plants ? "plants_file" : !gameMap ? "editor" : legacy ? "legacy_surface" : "exe_unknown");
     uint64_t clumpCount=0, candidateCells=0;
     double fieldMs=0;
     const auto placeT0=std::chrono::steady_clock::now();
@@ -349,7 +374,10 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
             // Sparse grass singles occupy gaps between layered clumps.
             const bool single = !isCentre || clumpRoll(col,row,seed,110) < 0.12f;
             if (cover.clumpKeep < 1.0f && clumpRoll(col,row,seed,114) >= cover.clumpKeep) { ++diagNotGreen; continue; }
-            if (single && clumpRoll(col,row,seed,111) > 0.10f) { ++diagNotGreen; continue; }
+            // Painted grass amount, 1 = as automatic: it scales the chance of a card clump here (cards mode; Grass mode has no clumps).
+            const float grassPaint = plants ? plants->factor(mc2::plants::Layer::grass, wx-originX, originY-wy) : 1.0f;
+            if (grassPaint <= 0.0f) { ++diagNotGreen; continue; }
+            if (single && clumpRoll(col,row,seed,111) > 0.10f*grassPaint) { ++diagNotGreen; continue; }
             const glm::vec3 pos(wx,wy,0);
             int tr=0,tc=0,sr=0,sc=0;
             terrain->worldToTileCell(pos,tr,tc,sr,sc);
@@ -363,7 +391,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
             else if (code == MC_MUD_TYPE || code == MC_MOSS_TYPE || code == MC_SLIMY_TYPE) biome = Biome::Swamp;
             // A low-frequency field is a moisture proxy, not a simulation input.
             const float moisture = macroZone(wx+static_cast<float>(seed&4095u),wy,512);
-            if (clumpRoll(col,row,seed,112) > (tier == VegDensity::kFull ? 0.9f : 0.4f)*(0.5f+moisture))
+            if (clumpRoll(col,row,seed,112) > (tier == VegDensity::kFull ? 0.9f : 0.4f)*(0.5f+moisture)*grassPaint)
                 { ++diagNotGreen; continue; }
             glm::vec3 normal;
             const auto clump = makeClump(col,row,seed,recipes[static_cast<size_t>(biome)],
@@ -562,7 +590,15 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
                 // sward. The 14 WU tuft field keeps only small soft dirt gaps (close-up flavour)
                 // and a gentle height swell instead of tall tufts.
                 const float tuft = macroZone(bx+static_cast<float>(seed&1023u), by, cover.active ? cover.gapScale : 14.0f);
-                const float tuftHeight = cover.active ? groundTuftHeight(cover, tuft) : fieldTuftHeight(tuft);
+                float tuftHeight = cover.active ? groundTuftHeight(cover, tuft) : fieldTuftHeight(tuft);
+                // Painted grass: below 1 a blade stays with that chance; above 1 the bare gaps close and the sward stands up to a
+                // quarter higher. The blade count of a cell is fixed by the map's budget, so "double" cannot add blades.
+                const float grassPaint = plants ? plants->factor(mc2::plants::Layer::grass, bx-originX, originY-by) : 1.0f;
+                if (grassPaint < 1.0f && hashf(bx*0.59f+83.0f,by*1.43f-61.0f) >= grassPaint) continue;
+                if (grassPaint > 1.0f) {
+                    if (tuftHeight <= 0.0f && hashf(bx*0.77f-47.0f,by*0.53f+29.0f) < grassPaint-1.0f) tuftHeight = cover.active ? cover.heightLow : 0.85f;
+                    tuftHeight *= 1.0f + 0.25f*(grassPaint-1.0f);
+                }
                 if (tuftHeight <= 0.0f) { ++batch.gaps; continue; }
                 if (cover.fieldKeep < 1.0f && hashf(bx*0.73f+19.0f,by*1.11f-5.0f) >= cover.fieldKeep) continue;
                 const bool flower = macroZone(bx+911.0f, by-377.0f+static_cast<float>(seed&2047u), 45.0f) > 0.74f &&
@@ -665,6 +701,8 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
                 for (int k = 0; k < 25 && static_cast<int>(instances.size()) < maxInst; ++k) {
                     const float x = AW_X0 + (c % AW_NX) * AW_CELL + (k % 5) * kStep, y = AW_Y0 + (c / AW_NX) * AW_CELL + (k / 5) * kStep;
                     const float wx = x + kStep*hashf(x*0.71f+3.0f, y*0.57f-11.0f), wy = y + kStep*hashf(x*0.43f-29.0f, y*0.83f+5.0f);
+                    // The weeds in the paving are grass too: painted out with it (no effect above "as automatic").
+                    if (plants && hashf(wx*0.67f+19.0f, wy*1.09f-37.0f) >= plants->factor(mc2::plants::Layer::grass, wx-originX, originY-wy)) continue;
                     const AirfieldWear wear = mc2airfield::airfieldAt(wx, wy);
                     const float worn = drawnGaps ? wear.grass * wear.gone : wear.grass;   // whole slabs carry weeds only in their gaps
                     const float gap = drawnGaps ? gapGrass(wx, wy) : 0.0f;
