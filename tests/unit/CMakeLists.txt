@@ -1773,6 +1773,9 @@ target_sources(mc2_tests PRIVATE test_brain_dispatch_rows.cpp brain_dispatch_stu
 
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
+# The caller check (cmake/CheckVegetationCallers.cmake) is run on fixture trees by the same file.
+set_source_files_properties(test_veg_population_cache.cpp PROPERTIES COMPILE_DEFINITIONS
+    "MC2_TEST_CMAKE_EXE=\"${CMAKE_COMMAND}\";MC2_TEST_WORKTREE=\"${MC2_WORKTREE_ROOT}\"")
 
 target_sources(mc2_tests PRIVATE test_hard_field.cpp)
 

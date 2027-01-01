@@ -132,3 +132,46 @@ TEST_CASE("veg population producer tripwire") {
     s.word(populationHash(p.instances)); s.word(populationHash(p.regions));
     CHECK_MESSAGE(mc2::content::fastHash(s.bytes)==15669633845614351006ull, "placement output changed: bump kProducer");
 }
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+namespace {
+namespace fs = std::filesystem;
+void put(const fs::path& root, const std::string& rel, const std::string& text) {
+    fs::create_directories((root / rel).parent_path());
+    std::ofstream(root / rel, std::ios::binary) << text;
+}
+// The caller check as the build runs it, on a fixture tree: the allowed users plus whatever the case adds.
+int runGuard(const std::string& extraRel, const std::string& extraText) {
+    const fs::path root = fs::temp_directory_path() / "mc2_veg_guard_fixture";
+    fs::remove_all(root);
+    for (const char* rel : {"GameAdapters/GroundScatter.cpp", "GameAdapters/VegetationAdapter.cpp", "GameAdapters/vegetation_population_cache.h",
+                            "GameOS/gameos/vulkan_terrain_island_run.cpp", "GameOS/gameos/vulkan_vfx_island.cpp"})
+        put(root, rel, "void f() { GosVegetation::init(); }\n");
+    put(root, "GameOS/gameos/gos_vegetation.cpp", "namespace GosVegetation { void init() {} }\n");
+    if (!extraRel.empty()) put(root, extraRel, extraText);
+    const std::string script = std::string(MC2_TEST_WORKTREE) + "/cmake/CheckVegetationCallers.cmake";
+    std::string cmd = "\"\"" + std::string(MC2_TEST_CMAKE_EXE) + "\" -DVEG_ROOT=\"" + root.generic_string() + "\" -P \"" + script + "\"";
+#ifdef _WIN32
+    cmd += " > nul 2>&1\"";
+#else
+    cmd += " > /dev/null 2>&1\"";
+#endif
+    const int rc = std::system(cmd.c_str());
+    fs::remove_all(root);
+    return rc;
+}
+}
+TEST_CASE("vegetation caller guard rejects a fifth production caller") {
+    CHECK(runGuard("", "") == 0);
+    CHECK(runGuard("GameOS/gameos/gos_other_tool.cpp", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard("tools/toy_scene/toy_fx.cpp", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard("GameAdapters/extra.h", "inline void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard("code/x.cpp", "void a() { GosVegetation  ::init(); }\n") != 0);
+    CHECK(runGuard("code/x.cpp", "namespace gv = GosVegetation;\n") != 0);
+    CHECK(runGuard("GameOS/gameos/vk_vegetation_state.cpp", "void a() { GosVegetation::init(); }\n") == 0);
+    CHECK(runGuard("tests/unit/test_x.cpp", "void a() { GosVegetation::init(); }\n") == 0);
+    CHECK(runGuard("code/x.cpp", "// GosVegetation::init is documented here\n/* GosVegetation */\n") == 0);
+}
