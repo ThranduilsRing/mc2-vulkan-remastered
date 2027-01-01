@@ -9,7 +9,7 @@ GL mechanisms and issue receipts below are retained for provenance, not as open
 VK parity blockers. All 29 parity rows are closed; row 18 accepts cliff decal
 fill/colour-blend deletion (custom mod content still needs checks), and row 29
 accepts slightly blockier beam heads. See the
-[GL retirement audit](plans/2026-10-29-gl-removal-audit.md) for remaining evidence.
+GL retirement audit (`docs-history-1231` tag, `docs/plans/2026-10-29-gl-removal-audit.md`) for remaining evidence.
 This documentation update does not certify fresh visual, editor or mod acceptance.
 
 ---

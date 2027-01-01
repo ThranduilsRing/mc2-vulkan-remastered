@@ -78,8 +78,6 @@ are not in this repository, and contributors do not run them.
 
 - [docs/cxx17-coding-rules.md](cxx17-coding-rules.md) — the C++23 feature
   and style rules this codebase holds to (the file name predates the C++23 default).
-- [docs/critical_inline_rules.md](critical_inline_rules.md) — hard rules
-  whose violation causes real, known crashes/corruption (read this one first).
 - [docs/disciplines.md](disciplines.md) — process disciplines (evidence
   requirements, slice preflight, verification-before-completion).
 
