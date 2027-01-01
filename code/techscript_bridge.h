@@ -45,6 +45,7 @@ struct BridgeCall {
 	uint16_t	row = 0;
 	bool		local = false;	// the row is class Local
 	int32_t		value[kValues] = {};	// whole numbers and booleans as they are, reals as bits, R as three reals
+	uint8_t		kind[kValues] = {};	// what each slot holds: 0 whole number, 1 real, 2 boolean, 3 the quoted text (slot unused)
 	char		text[kText] = {};
 };
 
@@ -58,6 +59,7 @@ struct BridgeCaller {
 	MechWarrior*	unit = nullptr;			// the unit whose Special this is; null in a mission Special
 	bool			missionRunner = false;	// TS06: a mission Special
 	const VarStore*	vars = nullptr;			// unit variables: an R argument may be a var that holds "x y z"
+	bool			afterQueued = false;	// an earlier call of this unit is waiting in its queue: a unit read queues too, to keep the line order
 };
 
 enum class Outcome : uint8_t { Refused, RunNow, Queue };
@@ -88,6 +90,21 @@ public:
 private:
 	void*	saved_[5];
 	long	savedClass_;
+	bool	passive_ = false;	// a BridgeBatch of this unit is open: it owns the selection and the restore
+};
+
+// Holds one selection for a unit's whole run of queued calls, so selectcontact, selectobject and the like reach the
+// calls after them. One batch per unit per commit; the next unit starts with its own selection.
+class BridgeBatch {
+public:
+	explicit BridgeBatch(MechWarrior* unit);
+	~BridgeBatch();
+	BridgeBatch(const BridgeBatch&) = delete;
+	BridgeBatch& operator=(const BridgeBatch&) = delete;
+private:
+	BridgeUnitScope	scope_;
+	MechWarrior*	prev_;
+	bool			prevOpen_;
 };
 
 // One line on stderr: "[TECHSCRIPT_BRIDGE] <where>: <reason>".

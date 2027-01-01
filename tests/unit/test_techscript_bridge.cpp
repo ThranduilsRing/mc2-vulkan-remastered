@@ -76,6 +76,81 @@ TEST_CASE("bridge: who may call, which arguments") {
 	CHECK(prepare("Unit.OrderWithdraw", unit, why) == Outcome::Queue);
 }
 
+TEST_CASE("bridge: a class says what the command does (a read that consumes or writes is not a read)") {
+	Registry registry;
+	auto classOf = [](const char* name) { return bridgeFind(name) ? bridgeFind(name)->cls : BridgeClass::Vm; };
+	for (const char* name : {"getobjectivesuccess", "getobjectivefailed", "getenemydestroyed", "getfriendlydestroyed", "setrevealed"})
+		CHECK(classOf(name) == BridgeClass::World);	// they clear a flag or scan the sensors
+	CHECK(classOf("getnextpilotevent") == BridgeClass::Self);	// it removes the event
+	CHECK(classOf("iscontact") == BridgeClass::Self);	// it selects the contact
+	CHECK(classOf("setbismsg") == BridgeClass::Show);	// text on the screen, no game state
+	std::string why;
+	CHECK(prepare("Mission.GetEnemyDestroyed", BridgeCaller{}, why) == Outcome::Refused);	// a unit or Read caller may not consume it
+}
+
+TEST_CASE("bridge: a unit read after a queued call queues too, so it sees what the call set") {
+	Registry registry;
+	BridgeCaller unit;
+	unit.unit = fakeUnit();
+	std::string why;
+	CHECK(prepare("Unit.GetTarget 1", unit, why) == Outcome::RunNow);
+	CHECK(prepare("Unit.HasMoveGoal", unit, why) == Outcome::RunNow);
+	unit.afterQueued = true;
+	CHECK(prepare("Unit.HasMoveGoal", unit, why) == Outcome::Queue);
+	CHECK(prepare("Object.Objectexists 999999", unit, why) == Outcome::RunNow);	// a world read is unaffected
+}
+
+TEST_CASE("bridge: each argument keeps its type, its value and its place") {
+	Registry registry;
+	BridgeCaller mission;
+	mission.missionRunner = true;
+	std::string why;
+	BridgeCall c;
+	CHECK(bridgePrepare("Debug.MCPrint 1.5", mission, c, why) == Outcome::RunNow);
+	CHECK(c.kind[0] == 1);
+	CHECK(bridgePrepare("Debug.MCPrint TRUE", mission, c, why) == Outcome::RunNow);
+	CHECK(c.kind[0] == 2);
+	CHECK(c.value[0] == 1);
+	CHECK(bridgePrepare("Debug.MCPrint FALSE", mission, c, why) == Outcome::RunNow);
+	CHECK(c.kind[0] == 2);
+	CHECK(c.value[0] == 0);
+	CHECK(bridgePrepare("Screen.SetTextMsg 1 \"\" 3", mission, c, why) == Outcome::RunNow);
+	CHECK(c.kind[1] == 3);	// the empty text still holds its place
+	CHECK(c.value[2] == 3);
+	CHECK(bridgePrepare("Debug.AblPrint \"hi\" 2147483647", mission, c, why) == Outcome::RunNow);
+	CHECK(c.kind[1] == 0);
+	CHECK(c.value[1] == 2147483647);	// not the old sentinel
+}
+
+TEST_CASE("bridge: a whole-number sum that leaves 32 bits is refused") {
+	Registry registry;
+	BridgeCaller mission;
+	mission.missionRunner = true;
+	std::string why;
+	CHECK(prepare("Mission.AddMoney 2147483647+1", mission, why) == Outcome::Refused);
+	CHECK(prepare("Mission.AddMoney -2147483647+-2", mission, why) == Outcome::Refused);
+	CHECK(prepare("Mission.AddMoney 2147483646+1", mission, why) == Outcome::RunNow);
+}
+
+TEST_CASE("bridge: a batch keeps one selection for a unit's calls and gives it back") {
+	CurContact = nullptr;
+	{
+		BridgeBatch batch(nullptr);
+		CurContact = reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x30));	// as selectcontact does
+		BridgeUnitScope inner(nullptr);	// what bridgeRun opens for the next call
+		CHECK(CurContact == reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x30)));
+	}
+	CHECK(CurContact == nullptr);
+	{
+		BridgeUnitScope alone(nullptr);	// no batch: every call starts clean
+		CurContact = reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x30));
+		{
+			BridgeUnitScope next(nullptr);
+			CHECK(CurContact == nullptr);
+		}
+	}
+}
+
 TEST_CASE("bridge: a unit's selection is its own for the call and restored after") {
 	GameObjectPtr saved = CurObject;
 	CurObject = reinterpret_cast<GameObjectPtr>(static_cast<uintptr_t>(0x20));

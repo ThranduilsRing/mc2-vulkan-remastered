@@ -125,6 +125,10 @@ struct BrainSpecialBody {
     // Parallel to verbs when the raw scanner filled it (same size); empty for other loaders.
     std::vector<BrainSpecialLine> where;
     bool                       loaded = false;
+    // TechScript bridge (order 1986): one bit per line (kBridgeLines) for the DO lines that ran, so a bridge line runs once
+    // however many lines the body has. Not saved: the body is rebuilt on load, like the rest of this struct.
+    static constexpr int kBridgeLines = 256;
+    mutable uint8_t            bridgeFired[kBridgeLines / 8] = {};
 
     // 1C: FSM TODO markers extracted from raw-text scan (populated when MC2_BRAIN_DISPATCH_FSM_TODO=1).
     // Max 64 entries enforced in scanFsmTodosFromFile.

@@ -59,6 +59,7 @@
 // Verified by inspection: no warrior pointer, no tac-order type, no slot writes.
 
 #include "Platform/DataPath.hpp"
+#include <optional>
 #include "brain_execution_policy.h"
 #include "brain_special_internal.h"
 #include "brain_special_frame.h"
@@ -1019,6 +1020,10 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
     techscript::BridgeCaller who;
     who.unit = warrior;
     who.vars = vars;
+    if (runtime) {
+        for (int k = 0; k < runtime->pendingIntentCount; ++k)
+            if (runtime->pendingIntents[k].kind == BrainIntentKind::BRIDGE) { who.afterQueued = true; break; }
+    }
     techscript::BridgeCall call;
     std::string why;
     const auto outcome = techscript::bridgePrepare(line, who, call, why);
@@ -1337,10 +1342,20 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             std::fflush(stderr);
         } else {
             // TechScript bridge (order 1986): an old script command under its own name. Once per DO line (the fired mark).
-            const uint16_t bridgeIdx = static_cast<uint16_t>(verbIdx);
-            if (flowRt && flowVerbFired(flowRt, bridgeIdx)) continue;
+            const unsigned bridgeIdx = static_cast<unsigned>(verbIdx);
+            if (bridgeIdx < BrainSpecialBody::kBridgeLines && (body.bridgeFired[bridgeIdx / 8] >> (bridgeIdx % 8) & 1)) continue;
+            if (bridgeIdx >= BrainSpecialBody::kBridgeLines) {
+                // no place to record that this line ran: it would repeat every tick, so it does not run
+                if (techscript::bridgeFind(vp)) {
+                    const std::string why = "this line is beyond the 256 lines a body may hold; it does not run";
+                    if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, why, callerKey ? callerKey : "");
+                    else techScriptMessage("specials", 0, why, callerKey ? callerKey : "");
+                    continue;
+                }
+            }
             if (dispatchBridgeVerb(vp, warrior, wid, runtime, varStore, callerKey, body, vi)) {
-                if (flowRt) flowMarkFired(flowRt, bridgeIdx);
+                if (bridgeIdx < BrainSpecialBody::kBridgeLines)
+                    body.bridgeFired[bridgeIdx / 8] |= static_cast<uint8_t>(1u << (bridgeIdx % 8));
                 continue;
             }
             const std::string nearest = techscript::bridgeNearest(vp);
@@ -1386,6 +1401,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
 void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
     if (!warrior || !runtime) return;
     const int n = runtime->pendingIntentCount;
+    std::optional<techscript::BridgeBatch> bridgeBatch;
     for (int i = 0; i < n; ++i) {
         const BrainOrderIntent& intent = runtime->pendingIntents[i];
         // DISPATCH-INTENT-CLEARMOVEORDERS-1: CLEAR_MOVE is a movement-queue scrub, not a
@@ -1412,6 +1428,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
         }
         // TechScript bridge (order 1986): an old script command, made here in commit order with this unit selected.
         if (intent.kind == BrainIntentKind::BRIDGE) {
+            if (!bridgeBatch) bridgeBatch.emplace(warrior);	// one selection for this unit's run of calls
             techscript::bridgeRun(intent.bridge, warrior);
             std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=Bridge.%s order=BRIDGE tick=%u wid=%d\n",
                          techscript::bridgeRows()[intent.bridge.row].name, intent.brainTick, intent.warriorId);

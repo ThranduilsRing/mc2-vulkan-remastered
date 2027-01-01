@@ -43,7 +43,7 @@ constexpr BridgeRow kRows[] = {
 	{"getenemycount", "i", 'i', C::ReadSelf, 0, 0x00, {0, 0, 0}},
 	{"selectcontact", "ii", 'i', C::Self, 0, 0x00, {0, 0, 0}},
 	{"getcontactid", "", 'i', C::ReadSelf, 0, 0x00, {0, 0, 0}},
-	{"iscontact", "iii", 'i', C::ReadSelf, 0, 0x00, {0, 0, 0}},
+	{"iscontact", "iii", 'i', C::Self, 0, 0x00, {0, 0, 0}},
 	{"getcontactstatus", "I", 'i', C::ReadSelf, 0, 0x01, {1, 0, 0}},
 	{"getcontactrelativeposition", "rr", 'i', C::ReadSelf, 0, 0x00, {0, 0, 0}},
 	{"settarget", "ii", 0, C::World, 0, 0x00, {0, 0, 0}},
@@ -140,7 +140,7 @@ constexpr BridgeRow kRows[] = {
 	{"setsalvage", "iii", 'b', C::Campaign, 0, 0x00, {0, 0, 0}},
 	{"setsalvagestatus", "ib", 'b', C::Campaign, 0, 0x00, {0, 0, 0}},
 	{"setanimation", "iii", 0, C::World, 0, 0x00, {0, 0, 0}},
-	{"setrevealed", "i*R", 0, C::Local, 0, 0x00, {3, 0, 0}},
+	{"setrevealed", "i*R", 0, C::World, 0, 0x00, {3, 0, 0}},
 	{"getsalvage", "iiII", 0, C::Read, 0, 0x0c, {64, 64, 0}},
 	{"orderrefit", "ii", 0, C::Self, 0, 0x00, {0, 0, 0}},
 	{"setcaptured", "i", 0, C::World, 0, 0x00, {0, 0, 0}},
@@ -194,7 +194,7 @@ constexpr BridgeRow kRows[] = {
 	{"coreeject", "", 'i', C::Vm, 0, 0x00, {0, 0, 0}},
 	{"setpilotstate", "i", 'i', C::Vm, 0, 0x00, {0, 0, 0}},
 	{"getpilotstate", "", 'i', C::Vm, 0, 0x00, {0, 0, 0}},
-	{"getnextpilotevent", "I", 'i', C::ReadSelf, 0, 0x01, {15, 0, 0}},
+	{"getnextpilotevent", "I", 'i', C::Self, 0, 0x01, {15, 0, 0}},
 	{"settargetpriority", "iiiii", 'i', C::Self, 0, 0x00, {0, 0, 0}},
 	{"setdebugwindow", "ii", 'i', C::Vm, 0, 0x00, {0, 0, 0}},
 	{"setmoviemode", "", 0, C::Show, 0, 0x00, {0, 0, 0}},
@@ -222,10 +222,10 @@ constexpr BridgeRow kRows[] = {
 	{"getcameraframelength", "", 'r', C::Local, 0, 0x00, {0, 0, 0}},
 	{"getmissionwon", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
 	{"getmissionlost", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
-	{"getobjectivesuccess", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
-	{"getobjectivefailed", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
-	{"getenemydestroyed", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
-	{"getfriendlydestroyed", "", 'b', C::Read, 0, 0x00, {0, 0, 0}},
+	{"getobjectivesuccess", "", 'b', C::World, 0, 0x00, {0, 0, 0}},
+	{"getobjectivefailed", "", 'b', C::World, 0, 0x00, {0, 0, 0}},
+	{"getenemydestroyed", "", 'b', C::World, 0, 0x00, {0, 0, 0}},
+	{"getfriendlydestroyed", "", 'b', C::World, 0, 0x00, {0, 0, 0}},
 	{"getplayerincombat", "", 'b', C::Local, 0, 0x00, {0, 0, 0}},
 	{"getsensorsactive", "", 'b', C::Local, 0, 0x00, {0, 0, 0}},
 	{"getcurrentmusicid", "", 'i', C::Local, 0, 0x00, {0, 0, 0}},
@@ -339,7 +339,7 @@ constexpr BridgeRow kRows[] = {
 	{"getcurrenttonnage", "i", 'r', C::Read, 0, 0x00, {0, 0, 0}},
 	{"setunitwounds", "ii", 0, C::World, 0, 0x00, {0, 0, 0}},
 	{"setnewpilot", "iCC", 0, C::World, 0, 0x00, {128, 128, 0}},
-	{"setbismsg", "iCi", 0, C::World, 0, 0x00, {128, 0, 0}},
+	{"setbismsg", "iCi", 0, C::Show, 0, 0x00, {128, 0, 0}},
 	{"togglesalavagecraft", "", 0, C::World, 0, 0x00, {0, 0, 0}},
 	{"setairstrikeenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
 	{"setartillerypieceenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
@@ -365,6 +365,8 @@ constexpr BridgeRow kRows[] = {
 constexpr size_t kRowCount = sizeof(kRows) / sizeof(kRows[0]);
 
 uint32_t g_entries = 0;
+MechWarrior* g_batchUnit = nullptr;	// the unit whose BridgeBatch is open
+bool g_batchOpen = false;
 int g_tableState = 0;	// 0 unchecked, 1 equal to the registry, 2 differs: the bridge refuses everything
 
 // The 23 words the engine dispatcher owns; only the unknown-word message uses them.
@@ -448,6 +450,29 @@ bool parseBool (const std::string& s, bool& out) {
 	if (_stricmp(s.c_str(), "TRUE") == 0) { out = true; return true; }
 	if (_stricmp(s.c_str(), "FALSE") == 0) { out = false; return true; }
 	return false;
+}
+
+// What a value slot of a BridgeCall holds (BridgeCall::kind).
+enum : uint8_t { kInt = 0, kReal = 1, kBool = 2, kText = 3 };
+
+// A whole number or a sum of them and named constants ("A+B"), in 64 bits; every term and the sum stay inside the
+// int range, so the same line gives the same answer on every platform (the shared resolver adds in a `long`).
+bool resolveIntChecked (const char* expr, int64_t& out) {
+	int64_t sum = 0;
+	const char* termStart = expr;
+	for (const char* p = expr;; ++p) {
+		if (*p != '+' && *p != '\0') continue;
+		const std::string term(termStart, p);
+		if (term.empty() || term.find_first_of(" \t") != std::string::npos) return false;
+		const auto value = brainResolveSymbolToken(term.c_str());
+		if (!value || *value > std::numeric_limits<int32_t>::max() || *value < std::numeric_limits<int32_t>::min()) return false;
+		sum += *value;
+		if (sum > std::numeric_limits<int32_t>::max() || sum < std::numeric_limits<int32_t>::min()) return false;
+		if (*p == '\0') break;
+		termStart = p + 1;
+	}
+	out = sum;
+	return true;
 }
 
 void putReal (BridgeCall& call, int slot, float f) { std::memcpy(&call.value[slot], &f, sizeof(f)); }
@@ -566,19 +591,18 @@ Outcome bridgePrepare (const char* line, const BridgeCaller& who, BridgeCall& ca
 		switch (letter) {
 			case 'i': case 'c': {
 				if (!t || t->quoted) return refuse("a whole number or a named constant");
-				std::optional<long> v;
-				if (parseNumber(t->text, number, whole)) { if (whole) v = static_cast<long>(number); }
-				else v = brainResolveIntExpr(t->text.c_str());
-				if (!v || *v > std::numeric_limits<int32_t>::max() || *v < std::numeric_limits<int32_t>::min())
-					return refuse("a whole number or a named constant");
+				int64_t v = 0;
+				if (parseNumber(t->text, number, whole)) { if (!whole) return refuse("a whole number or a named constant"); v = static_cast<int64_t>(number); }
+				else if (!resolveIntChecked(t->text.c_str(), v)) return refuse("a whole number or a named constant");
 				if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
-				call.value[slot++] = static_cast<int32_t>(*v);
+				call.value[slot++] = static_cast<int32_t>(v);
 				++next;
 				break;
 			}
 			case 'r': {
 				if (!t || t->quoted || !parseNumber(t->text, number, whole)) return refuse("a number");
 				if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
+				call.kind[slot] = kReal;
 				putReal(call, slot++, static_cast<float>(number));
 				++next;
 				break;
@@ -586,17 +610,17 @@ Outcome bridgePrepare (const char* line, const BridgeCaller& who, BridgeCall& ca
 			case 'b': {
 				if (!t || t->quoted || !parseBool(t->text, flag)) return refuse("TRUE or FALSE");
 				if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
+				call.kind[slot] = kBool;
 				call.value[slot++] = flag ? 1 : 0;
 				++next;
 				break;
 			}
 			case '*': {
 				if (!t || t->quoted || !parseNumber(t->text, number, whole)) return refuse("a number");
-				if (slot + 2 > BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
-				// the function takes either kind; reals travel as reals (marker 0x7fffffff), whole numbers as they are
-				call.value[slot] = whole ? static_cast<int32_t>(number) : 0x7fffffff;
-				if (!whole) putReal(call, slot + 1, static_cast<float>(number));
-				slot += 2;
+				if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
+				// the function takes either kind: the slot says which one it holds
+				if (whole) { call.kind[slot] = kInt; call.value[slot++] = static_cast<int32_t>(number); }
+				else { call.kind[slot] = kReal; putReal(call, slot++, static_cast<float>(number)); }
 				++next;
 				break;
 			}
@@ -624,21 +648,27 @@ Outcome bridgePrepare (const char* line, const BridgeCaller& who, BridgeCall& ca
 					}
 				}
 				if (slot + 3 > BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
-				for (float f : xyz) putReal(call, slot++, f);
+				for (float f : xyz) { call.kind[slot] = kReal; putReal(call, slot++, f); }
 				break;
 			}
 			case 'C': case '?': {
+				if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
 				if (letter == '?' && t && !t->quoted) {
-					// any kind: a number or TRUE/FALSE travels as a whole number
-					if (slot >= BridgeCall::kValues) return refuse("fewer arguments than this command can hold");
-					if (parseBool(t->text, flag)) { call.value[slot++] = flag ? 1 : 0; ++next; break; }
-					if (parseNumber(t->text, number, whole)) { call.value[slot++] = static_cast<int32_t>(number); ++next; break; }
+					// any kind: the slot keeps what the line wrote (TRUE/FALSE, a whole number, a real)
+					if (parseBool(t->text, flag)) { call.kind[slot] = kBool; call.value[slot++] = flag ? 1 : 0; ++next; break; }
+					if (parseNumber(t->text, number, whole)) {
+						if (whole) { call.kind[slot] = kInt; call.value[slot++] = static_cast<int32_t>(number); }
+						else { call.kind[slot] = kReal; putReal(call, slot++, static_cast<float>(number)); }
+						++next;
+						break;
+					}
 					return refuse("a number, TRUE/FALSE or quoted text");
 				}
 				if (!t || !t->quoted) return refuse("quoted text");
 				if (++texts > 1) return refuse("at most one quoted text");
 				if (t->text.size() > BridgeCall::kText - 1) return refuse("quoted text of 63 characters or fewer");
 				std::memcpy(call.text, t->text.c_str(), t->text.size());
+				call.kind[slot++] = kText;	// the text, even an empty one, is this argument
 				++next;
 				(void)arrayNo;
 				break;
@@ -652,10 +682,19 @@ Outcome bridgePrepare (const char* line, const BridgeCaller& who, BridgeCall& ca
 		return Outcome::Refused;
 	}
 	if (row->cls == C::Self) return Outcome::Queue;
+	if (row->cls == C::ReadSelf && who.afterQueued) return Outcome::Queue;	// reads what the queued calls before it will have set
 	return Outcome::RunNow;
 }
 
+BridgeBatch::BridgeBatch (MechWarrior* unit) : scope_(unit), prev_(g_batchUnit), prevOpen_(g_batchOpen) {
+	g_batchUnit = unit;
+	g_batchOpen = true;
+}
+
+BridgeBatch::~BridgeBatch () { g_batchUnit = prev_; g_batchOpen = prevOpen_; }
+
 BridgeUnitScope::BridgeUnitScope (MechWarrior* unit) {
+	if (g_batchOpen && unit == g_batchUnit) { passive_ = true; return; }
 	saved_[0] = CurGroup; saved_[1] = CurObject; saved_[2] = CurWarrior; saved_[3] = CurContact; saved_[4] = nullptr;
 	savedClass_ = CurObjectClass;
 	CurContact = nullptr;
@@ -670,6 +709,7 @@ BridgeUnitScope::BridgeUnitScope (MechWarrior* unit) {
 }
 
 BridgeUnitScope::~BridgeUnitScope () {
+	if (passive_) return;
 	CurGroup = static_cast<MoverGroupPtr>(saved_[0]);
 	CurObject = static_cast<GameObjectPtr>(saved_[1]);
 	CurWarrior = static_cast<MechWarriorPtr>(saved_[2]);
@@ -701,9 +741,9 @@ BridgeResult bridgeRun (const BridgeCall& call, MechWarrior* unit) {
 			case 'r': a.kind = abl::DirectArg::Real; a.real = getReal(call, slot++); break;
 			case 'b': a.kind = abl::DirectArg::Boolean; a.integer = call.value[slot++]; break;
 			case '*':
-				if (call.value[slot] == 0x7fffffff) { a.kind = abl::DirectArg::Real; a.real = getReal(call, slot + 1); }
+				if (call.kind[slot] == kReal) { a.kind = abl::DirectArg::Real; a.real = getReal(call, slot); }
 				else { a.kind = abl::DirectArg::Integer; a.integer = call.value[slot]; }
-				slot += 2;
+				++slot;
 				break;
 			case 'I': intBuffers.emplace_back(length, 0); a.kind = abl::DirectArg::Integers; a.integers = intBuffers.back(); break;
 			case 'R': case 'v':
@@ -718,14 +758,21 @@ BridgeResult bridgeRun (const BridgeCall& call, MechWarrior* unit) {
 				textBuffers.emplace_back(std::max<size_t>(length, BridgeCall::kText));
 				std::memcpy(textBuffers.back().data(), call.text, BridgeCall::kText);
 				a.kind = abl::DirectArg::Chars; a.chars = textBuffers.back();
+				if (!own) ++slot;	// the text's own slot
 				break;
 			case '?':
-				// a number or a boolean travels as an integer; text as text
-				if (call.text[0]) {
-					textBuffers.emplace_back(BridgeCall::kText);
-					std::memcpy(textBuffers.back().data(), call.text, BridgeCall::kText);
-					a.kind = abl::DirectArg::Chars; a.chars = textBuffers.back();
-				} else { a.kind = abl::DirectArg::Integer; a.integer = call.value[slot++]; }
+				// the slot says what the line wrote: a whole number, a real, TRUE/FALSE or the quoted text (maybe empty)
+				switch (call.kind[slot]) {
+					case kText:
+						textBuffers.emplace_back(BridgeCall::kText);
+						std::memcpy(textBuffers.back().data(), call.text, BridgeCall::kText);
+						a.kind = abl::DirectArg::Chars; a.chars = textBuffers.back();
+						break;
+					case kReal: a.kind = abl::DirectArg::Real; a.real = getReal(call, slot); break;
+					case kBool: a.kind = abl::DirectArg::Boolean; a.integer = call.value[slot]; break;
+					default:    a.kind = abl::DirectArg::Integer; a.integer = call.value[slot]; break;
+				}
+				++slot;
 				break;
 			default: return out;
 		}
