@@ -317,7 +317,7 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
             const bool recorded = recordBake(cb);
             return vkEndCommandBuffer(cb) == VK_SUCCESS && recorded;
         };
-        if (ctx.submitRecorded(std::move(record), [&b](bool ok) { if (!ok) b.ready = false; }, nullptr) != VK_SUCCESS) return false;   // not ready: the next frame bakes again
+        if (ctx.submitRecorded(std::move(record), [&b](bool ok) { b.ready = ok; }, nullptr) != VK_SUCCESS) return false;   // ready only once the recording ended well: bind_reflect_bake keeps the stand-in until then; not ready, the next frame bakes again
     }
     double ms = -1.0;   // only the dump run is timed here (the pass list has VKIsl.Water.Bake); the bake never fails over timing
     uint64_t timestamps[2]{};
@@ -343,7 +343,7 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
             std::fclose(file);
         } else return false;
     }
-    b.key = key; b.light = light; b.water = water; b.ready = true;
+    b.key = key; b.light = light; b.water = water; if (dump) b.ready = true;   // the recorded path sets it in done()
     b.content = content; b.bakedRgb = rgb; b.scale = {1, 1, 1}; b.lastBake = now;
     return true;
 }
