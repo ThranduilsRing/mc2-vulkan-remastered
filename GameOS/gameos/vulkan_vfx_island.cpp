@@ -1507,6 +1507,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         if (shadowed) {
             MC2_VK_GPU_SCOPE(applyScope, cb, "VKIsl.Vegetation.ShadowApply");
             s->grassShadowMask.applyTo(cb);
+            mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));   // the apply pipeline has a fixed scissor: binding it left the scissor undefined for the dynamic ones below
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegetationDepthPipe.get());
         bindSets();
