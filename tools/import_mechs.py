@@ -41,10 +41,7 @@ PERSONAL_USE = "Personal use, do not share."
 MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Heavy Metal", 4: "Rise of Rasalhague",
                  5: "Tactical Ops", 6: "Attack of the Clones", 7: "Shadow of Kerensky"}
 # Chassis of the MW5 pak with a body mesh and no recipe of ours (the 31 of the 17b report).
-MW5_NO_RECIPE = ("annihilator", "banshee", "battlemaster", "blackknight", "cataphract", "enforcer", "grasshopper", "griffin", "kingcrab",
-                 "kintaro", "mauler", "nightstar", "phoenixhawk", "spider", "stalker", "thunderbolt", "trebuchet", "wolverine",
-                 "charger", "corsair", "dervish", "hatamotochi", "marauderii", "hatchetman", "roughneck", "bullshark",
-                 "firemoth", "hellbringer", "mistlynx", "nova", "viper")
+MW5_NO_RECIPE = ("banshee", "mauler", "charger", "bullshark")
 # BattleTech roster mechs whose bundles only a DLC carries.
 BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
                "raven", "rifleman", "vulcan")
