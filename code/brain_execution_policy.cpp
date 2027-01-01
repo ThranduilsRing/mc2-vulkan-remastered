@@ -65,6 +65,8 @@ bool modDeclaresTechScript(std::string_view missionFitPath, std::string_view bas
 
 }  // namespace
 
+bool networkMatch() { return MPlayer || mc2::net::active(); }
+
 bool profileInstalled(std::string_view root) {
 	const std::filesystem::path base = std::filesystem::path(root) / "magic-brain-1.45";
 	return fileExists((base / "mod.json").string()) && fileExists((base / "data/missions/corebrain.abx").string());

@@ -1,0 +1,10 @@
+FITini
+; TechScript loader truth: a strict file refuses a Special whose closing brace is missing, with its valid first Body.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.open"
+    Body {
+        DO OPORD.CoreGuard
+    }
+    Body {
+        IF x

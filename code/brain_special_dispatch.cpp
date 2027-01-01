@@ -238,6 +238,7 @@ static bool parseCallVerbKey(mc2::czstring verbStr, char outKey[128]) {
 }
 
 bool ModOwnerHasCapability(std::string_view dataPath, std::string_view capability);   // mclib/file.h
+namespace mc2::brainpolicy { bool networkMatch(); }                                    // brain_execution_policy.cpp
 
 // ---------------------------------------------------------------------------
 // TechScript messages: one writer for every load and run message.
@@ -274,8 +275,19 @@ void techScriptMessagesClear() {
 void techScriptMarkStrict(std::string_view file) { techScriptStrictFiles().emplace_back(file); }
 
 static bool techScriptFileIsStrict(std::string_view file) {
-    // Strictness follows the file's owner, not which AI setting enabled execution.
-    if (ModOwnerHasCapability(file, "techscript")) return true;
+    // Strictness follows the file's owner, not which AI setting enabled execution. Never in a network
+    // match (the capability is local mod metadata; the execution policy applies the same rule). The mod
+    // owns the mission when it owns the mission file, this file or its _ai.fit sidecar.
+    if (!mc2::brainpolicy::networkMatch()) {
+        if (ModOwnerHasCapability(file, "techscript")) return true;
+        std::string stem(file);
+        const std::string_view suffix = "_specials.fit";
+        if (stem.size() > suffix.size() && stem.compare(stem.size() - suffix.size(), suffix.size(), suffix) == 0) {
+            stem.resize(stem.size() - suffix.size());
+            if (ModOwnerHasCapability(stem + ".fit", "techscript") || ModOwnerHasCapability(stem + "_ai.fit", "techscript"))
+                return true;
+        }
+    }
     for (const std::string& f : techScriptStrictFiles())
         if (f == file) return true;
     return false;
@@ -2202,8 +2214,16 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         }
     };
 
-    while (std::getline(inFile, line)) {
-        ++lineNo;
+    std::string pendingLine;   // the rest of a line after a nested block closed in its middle
+    for (;;) {
+        if (!pendingLine.empty()) {
+            line = std::move(pendingLine);
+            pendingLine.clear();
+        } else if (std::getline(inFile, line)) {
+            ++lineNo;
+        } else {
+            break;
+        }
         // Guard line length.
         if (static_cast<int>(line.size()) > kMaxLineLen) {
             techScriptMessage(fileName, lineNo, "line too long (" + std::to_string(line.size()) + " bytes), skipped", currentKey);
@@ -2256,9 +2276,10 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 }
             } else if (std::strncmp(p, "Body", 4) == 0 && brace_delta(p + 4) > 0) {
                 techScriptMessage(fileName, lineNo, "Body is outside a TechSpecial block; it is not read");
-                skipDepth = brace_delta(p + 4);
+                skipDepth = 0;
                 skipReturn = OUTER;
                 state = IN_SKIP;
+                pendingLine = p;
             } else if (std::strncmp(p, "Aliases", 7) == 0) {
                 // BRAINSPECIAL-ALIAS-1: top-level Aliases { <alias> = "<canonical>" } block.
                 // Registered unconditionally (parse-unconditional / resolve-gated model);
@@ -2296,14 +2317,31 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             }
         } else if (state == IN_SKIP) {
             // Inside a nested named block: count braces; the block ends at its own brace.
-            skipDepth += brace_delta(p);
-            if (skipDepth < 0 && skipReturn == IN_SPECIAL) {
-                // The line closed the nested block and the Special together.
-                if (!bodyCommittedThisSpecial)
-                    commitBlock(false, lineNo);
-                state = OUTER;
-            } else if (skipDepth <= 0) {
-                state = skipReturn;
+            // The block ends at its own brace; what follows that brace on the line is read again as a line.
+            bool inStr = false, ended = false, closesSpecial = false;
+            const char* t = p;
+            for (; *t && !ended; ++t) {
+                if (inStr && *t == '\\' && t[1]) { ++t; continue; }
+                if (*t == '"') inStr = !inStr;
+                else if (!inStr && *t == ';') { t += std::strlen(t) - 1; }
+                else if (!inStr && *t == '{') ++skipDepth;
+                else if (!inStr && *t == '}') {
+                    if (skipDepth > 0) { if (--skipDepth == 0) ended = true; }
+                    else { closesSpecial = true; ended = true; }   // a brace nothing opened: the Special's own
+                }
+            }
+            if (ended) {
+                if (closesSpecial && skipReturn == IN_SPECIAL) {
+                    if (!bodyCommittedThisSpecial)
+                        commitBlock(false, lineNo);
+                    state = OUTER;
+                } else {
+                    state = closesSpecial ? OUTER : skipReturn;
+                }
+                skipDepth = 0;
+                const char* rest = t;
+                while (*rest == ' ' || *rest == '\t') ++rest;
+                if (*rest) pendingLine = rest;
             }
         } else if (state == IN_SPECIAL) {
             // Look for key=, type=, alias=, "Body {", a nested named block, or closing "}".
@@ -2312,15 +2350,10 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             if (lineDelta != 0 && !bodyOpen && *p != '}') {
                 // A nested named block (flags { }, Meta { }, keyframes { }, ...), by its structure and
                 // not by its name: skipped whole with its depth. Its closing brace is not the end of the Special.
-                if (lineDelta > 0) {
-                    skipDepth = lineDelta;
-                    skipReturn = IN_SPECIAL;
-                    state = IN_SKIP;
-                } else {
-                    if (!bodyCommittedThisSpecial)
-                        commitBlock(false, lineNo);
-                    state = OUTER;   // the line closes the nested block and the Special together
-                }
+                skipDepth = 0;
+                skipReturn = IN_SPECIAL;
+                state = IN_SKIP;
+                pendingLine = p;   // scanned again by the block skipper, from its first brace
             } else if (std::strncmp(p, "key", 3) == 0) {
                 const char* q = p + 3;
                 while (*q == ' ' || *q == '\t') ++q;
@@ -2448,6 +2481,16 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                     ++droppedLines;
                 }
             }
+        }
+    }
+
+    if (state == IN_BODY || state == IN_SPECIAL || (state == IN_SKIP && skipReturn == IN_SPECIAL)) {
+        // The file ends inside a Special: a strict file refuses all of it.
+        techScriptMessage(fileName, lineNo, "the file ends inside a Special (a closing brace is missing)", currentKey);
+        if (strict) {
+            currentUnusable = true;
+            ++currentUnusableCount;
+            commitBlock(false, lineNo);
         }
     }
 

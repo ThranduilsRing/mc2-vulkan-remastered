@@ -1,0 +1,22 @@
+FITini
+; TechScript loader truth: a nested block that closes on the line where Body opens, and one that closes with its Special.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.sameline"
+    flags {
+        a = true
+    } Body {
+        DO Brain.CorePower false
+    }
+}
+
+TechSpecial {
+    key  = "mission.mc2_01.special.second"
+    Meta { x = 1 } }
+
+TechSpecial {
+    key  = "mission.mc2_01.special.third"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}

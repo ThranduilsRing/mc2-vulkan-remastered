@@ -33,3 +33,4 @@ std::uint32_t g_generation = 1;
 
 // TechScript strictness asks the file's owning mod; the harness has no mods, so a fixture is strict only when the manifest says so.
 bool ModOwnerHasCapability(std::string_view, std::string_view) { return false; }
+namespace mc2::brainpolicy { bool networkMatch() { return false; } }
