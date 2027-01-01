@@ -124,8 +124,8 @@ TEST_CASE("ControlGui chat bounds long mission messages and player names") {
     alignas(ControlGui) static unsigned char storage[sizeof(ControlGui)];
     std::memset(storage, 0, sizeof storage);
     auto* gui = reinterpret_cast<ControlGui*>(storage);
-    gui->setChatText(std::string(300, 'N').c_str(), std::string(1024, 'M').c_str(), 7, 9);
-    CHECK(storedChat == std::string(127, 'M'));
+    gui->setChatText(std::string(300, 'N').c_str(), std::string(5000, 'M').c_str(), 7, 9);
+    CHECK(storedChat == std::string(2 * objective_text::kMaxTextLength, 'M'));   // the buffer holds the full objective text (6840b671d6)
     CHECK(measuredChat == storedChat);
     gui->setChatText("Pilot", "Short message", 7, 9);
     CHECK(storedChat == "Short message");

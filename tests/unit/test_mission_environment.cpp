@@ -619,7 +619,7 @@ template <class Fn> std::string captureOut(Fn fn) {
     REQUIRE(sink != nullptr);
     const int saved = _dup(_fileno(stdout));
     REQUIRE(saved >= 0);
-    REQUIRE(_dup2(_fileno(sink), _fileno(stdout)) == 0);
+    REQUIRE(_dup2(_fileno(sink), _fileno(stdout)) >= 0);   // Windows returns 0, POSIX the new descriptor
     fn();
     std::fflush(stdout);
     _dup2(saved, _fileno(stdout));
