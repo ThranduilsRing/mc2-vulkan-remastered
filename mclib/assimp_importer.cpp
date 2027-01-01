@@ -937,6 +937,8 @@ struct ImportedAnimEntry {
         std::array<glm::vec3, 2> previous{}, touchdown{};
         std::array<bool, 2> contact{};
         std::array<float, 2> velocity{}, stance{}, miss{}, jump{};
+        std::array<float, 2> soleZ{};   // the lowest sole point's fore-aft place in the body frame at the last audit (world units)
+        std::array<bool, 2> soleLow{};  // and whether it was within 15 cm of the ground
         std::chrono::steady_clock::time_point last{}, report{};
     };
     std::map<const void*, Drift> drift;
@@ -2018,6 +2020,43 @@ float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
     }
     return mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
 }
+
+mc2mechanim::PoseObserver g_poseObserver = nullptr;
+void* g_poseObserverContext = nullptr;
+
+// The pose of an actor as drawn: what the observer and the FOOT_DRIFT audit read. The sole points live in `points` for the call.
+mc2mechanim::DrawnPose drawnPose(const ImportedAnimEntry& e, const ActorAnimState& s, const void* key, std::string_view clip,
+                                 float phase, bool loop, std::vector<float> (&points)[2]) {
+    mc2mechanim::DrawnPose d;
+    d.actor = key;
+    d.clip = clip;
+    d.phase = phase - std::floor(phase);
+    d.clipSeconds = entryClipDurationSec(e, clip).value_or(0.0f);
+    d.loop = loop;
+    d.scale = e.scale;
+    d.rootHeight = s.gpuLift;
+    d.groundSpeed = s.groundSpeed;
+    d.jointCount = static_cast<int>(s.lastGlobals.size());
+    d.joints = s.lastGlobals.empty() ? nullptr : s.lastGlobals[0].m;
+    for (int side = 0; side < 2; ++side) {
+        points[side].clear();
+        for (const auto& p : e.grounding.legs[side].sole) {
+            if (p.bone < 0 || static_cast<size_t>(p.bone) >= s.lastGlobals.size()) continue;
+            const float* m = s.lastGlobals[static_cast<size_t>(p.bone)].m;
+            points[side].push_back((m[0] * p.local.x + m[1] * p.local.y + m[2] * p.local.z + m[3]) * e.scale);
+            points[side].push_back((m[4] * p.local.x + m[5] * p.local.y + m[6] * p.local.z + m[7]) * e.scale + s.gpuLift);
+            points[side].push_back((m[8] * p.local.x + m[9] * p.local.y + m[10] * p.local.z + m[11]) * e.scale);
+        }
+        d.soleCount[side] = static_cast<int>(points[side].size() / 3);
+        d.sole[side] = points[side].data();
+    }
+    return d;
+}
+}
+
+void mc2mechanim::SetPoseObserver(PoseObserver observer, void* context) {
+    g_poseObserver = observer;
+    g_poseObserverContext = context;
 }
 
 void mc2mechanim::CopyImportedActorPose(const void* source, const void* destination,
@@ -2047,21 +2086,36 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                 h.lift = {draw.gpuLift, slope};
             };
             // The planted feet of the drawn pose against the world: `clip` at `phase` says which foot stands.
-            const auto audit = [&](const std::string& clip, float phase, bool walking, bool anchored) {
+            // Reads only the pose as drawn (DrawnPose). The solved clip has its plant track and anchors; a drawn loop has neither, so its
+            // contact is the lowest sole point near the ground (15 cm) moving back against the body evenly at the ground speed.
+            const auto audit = [&](const mc2mechanim::DrawnPose& pose, bool anchored) {
                 if (!ground || !ground->world || !mc2_diag::tagRequested("MECH_STRIDE")) return;
+                const std::string clip(pose.clip);
+                const float phase = pose.phase;
                 auto& foot = entry.drift[destination];
                 const auto now = std::chrono::steady_clock::now();
                 const float dt = std::chrono::duration<float>(now - foot.last).count();
-                const auto track = entry.plants.contains(clip) ? &entry.plants.at(clip) : nullptr;
-                const bool lock = walking && track && !track->feet.empty();
+                const auto track = anchored && entry.plants.contains(clip) ? &entry.plants.at(clip) : nullptr;
+                const bool lock = anchored && track && !track->feet.empty();
+                const float near = .15f * mc2mechscale::worldUnitsPerMetre;
                 for (int side = 0; side < 2; ++side) {
-                    const int bone = entry.grounding.legs[side].foot;
-                    if (bone < 0 || static_cast<size_t>(bone) >= draw.lastGlobals.size()) continue;
-                    const auto& m = draw.lastGlobals[bone].m;
-                    const auto model = entry.AS1 * aiVector3D(m[3], m[7], m[11]);
+                    const int count = pose.soleCount[side];
+                    if (count <= 0) continue;
+                    const float* points = pose.sole[side];
+                    int low = 0;
+                    for (int i = 1; i < count; ++i) if (points[3 * i + 1] < points[3 * low + 1]) low = i;
+                    const float height = points[3 * low + 1], fore = points[3 * low + 2];
+                    const auto model = entry.AS1 * aiVector3D(points[3 * low] / pose.scale, (height - pose.rootHeight) / pose.scale, fore / pose.scale);
                     glm::vec3 world;
                     ground->world(ground->ctx, &model.x, &world.x);
                     bool planted = false;
+                    if (!lock && pose.loop && dt > 0 && dt < .5f && height <= near && foot.soleLow[side]) {
+                        const float back = (foot.soleZ[side] - fore) / dt, speed = pose.groundSpeed;
+                        planted = speed < .3f * mc2mechscale::worldUnitsPerMetre ? std::abs(back) < .3f * mc2mechscale::worldUnitsPerMetre
+                                                                                 : back > .5f * speed && back < 1.5f * speed;
+                    }
+                    foot.soleZ[side] = fore;
+                    foot.soleLow[side] = height <= near;
                     if (lock) {
                         const auto& contacts = track->contact;
                         const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
@@ -2097,32 +2151,42 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     foot.report = now; foot.velocity = {}; foot.stance = {}; foot.miss = {}; foot.jump = {};
                 }
             };
+            // The one observation point: after both drawing paths, the pose really drawn goes to the observer and the audit.
+            const auto observe = [&](std::string_view clip, float phase, bool loop, bool anchored) {
+                const bool audited = ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE");
+                if (!g_poseObserver && !audited) return;
+                thread_local std::vector<float> points[2];
+                const auto pose = drawnPose(entry, draw, destination, clip, phase, loop, points);
+                if (g_poseObserver) g_poseObserver(g_poseObserverContext, pose);
+                if (audited) audit(pose, anchored);
+            };
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
             if (poseLoop(entry, draw, twist, ground)) {
                 const auto& v = draw.visual;
                 const auto& loop = v.gait.weight < .5f ? v.gait.a : v.gait.b;
-                audit(std::string(loop.name), loop.frame(v.phase(draw.presentAlpha)) / (30 * loop.seconds), v.fadeShare(draw.presentAlpha) >= 1, false);
                 if (entry.gpuMode) {
                     buildGpuModelDelta(entry, draw, draw.lastGlobals);
                     if (!entry.grounding.legs[0].sole.empty() && !entry.grounding.legs[1].sole.empty()) draw.gpuLift = entry.restLift;
                     holdHeight();
                 } else rebakeImportedPresentation(entry, draw.lastGlobals);
+                observe(loop.name, loop.frame(v.phase(draw.presentAlpha)) / (30 * loop.seconds), true, false);
                 continue;
             }
             if (draw.presentTravel)
                 if (const auto found = entry.distanceCurves.find(draw.activeClip); found != entry.distanceCurves.end())
                     draw.clipTimeSec = std::get<1>(*found).advanceWorld(draw.previousTickClipTimeSec,
                         draw.presentAlpha * draw.travelStep, entry.scale);
-            if (solvedPose(entry, draw, draw.lastGlobals, twist, ground)) {
+            const bool solved = solvedPose(entry, draw, draw.lastGlobals, twist, ground);
+            if (solved) {
                 fadeLeftLoop(entry, draw, twist, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
-                audit(draw.activeClip, draw.clipTimeSec / draw.durationSec, draw.locomotion, true);
             }
             if (entry.gpuMode) {
                 buildGpuModelDelta(entry, draw, draw.lastGlobals);
                 holdHeight();
             } else rebakeImportedPresentation(entry, draw.lastGlobals);
+            if (solved) observe(draw.activeClip, draw.clipTimeSec / draw.durationSec, false, draw.locomotion);
         }
     }
 }

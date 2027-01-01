@@ -749,6 +749,9 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech-follow") { int n; if (!number(n, 0, 1)) return false; o.anim.follow = n != 0; }
         else if (a == "--mech-strip") { if (!number(o.anim.strip, 1, 256)) return false; }
         else if (a == "--mech-film") o.anim.film = true;
+        else if (a == "--mech-check-all") o.anim.check = true;
+        else if (a == "--packs") { if (!value(o.anim.packs)) return false; }
+        else if (a == "--shard") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%d/%d", &o.anim.shard, &o.anim.shards) != 2 || o.anim.shards < 1 || o.anim.shards > 64 || o.anim.shard < 0 || o.anim.shard >= o.anim.shards) return false; }
         else if (a == "--out") { if (!value(o.anim.out)) return false; }
         else if (a == "--show") o.anim.show = true;
         else if (a == "--node-table") { if (!value(o.nodeTable)) return false; }
@@ -950,6 +953,7 @@ int main(int argc, char** argv) {
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--mech-pack DIR --mech-anim walk|run|reverse|turn|stand --mech-speed own|WU/s --mech-follow 0|1] "
             "[--mech-play game|authored --mech-strip N | --mech-film | --mech-table DIR] [--out DIR] [--show] "
+            "[--mech-check-all --packs DIR --out NEWDIR] "
             "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
@@ -981,6 +985,11 @@ int main(int argc, char** argv) {
         std::filesystem::remove(screenshot, staleIgnored);   // an image from an earlier run must not pass for this run's capture
         dumpPath.emplace(screenshot);
         if (!options.anim.active() && options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());
+    }
+    if (options.anim.check) {   // the all-mech check needs no window, device or terrain
+        for (const auto& r : mc2::options::publishFromInstall())
+            std::fprintf(stderr, "toy_scene options rejected key=%.*s\n", int(r.key.size()), r.key.data());
+        return toy_anim::checkAll(options.anim, argv[0]);
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     for (const auto& r : mc2::options::publishFromInstall())   // options.cfg + MC2_OPTIONS_OVERRIDE, as the game publishes them before its renderer exists

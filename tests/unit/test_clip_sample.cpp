@@ -94,4 +94,7 @@ TEST_CASE("clip sample: cycle position centers supported interpolation modes")
     const std::vector<VKey> closed = {{0, V3(0, 0, 2), kLinear}, {500, V3(0, 0, 4), kLinear}, {1000, V3(0, 0, 2), kLinear}};
     CHECK(z(closed, 500) == doctest::Approx(1.0f));
     CHECK(z({}, 0) == 0.0f);
+    // STEP keys 0, 6, 10: the track holds 6 until its last key, so the loop gains 6, not 10, and does not jump where it wraps.
+    const std::vector<VKey> stepEnd = {{0, V3(0, 0, 0), kStep}, {1000, V3(0, 0, 6), kStep}, {2000, V3(0, 0, 10), kStep}};
+    CHECK(z(stepEnd, 1999.0) == doctest::Approx(z(stepEnd, 0)).epsilon(0.01));
 }

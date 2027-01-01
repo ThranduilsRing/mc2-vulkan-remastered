@@ -46,4 +46,29 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
                             bool authoredColors = false, bool bakeNodeTransforms = false,
                             bool positiveYUp = false);
 
+#include <string_view>
+
+namespace mc2mechanim {
+// The pose of one imported mech as really drawn, read after BOTH drawing paths (the loop and the solved clip). The viewer, the
+// FOOT_DRIFT audit and the all-mech check read only this. Built only while an observer is set or the audit asks; the pointers
+// are valid during the callback.
+struct DrawnPose {
+    const void* actor = nullptr;   // the drawn instance
+    std::string_view clip;         // the clip that dominates the picture
+    float phase = 0;               // its loop position, 0..1
+    float clipSeconds = 0;         // its length at rate 1
+    bool loop = false;             // true: the drawn loop (no world anchor); false: the solved clip with its anchors
+    float scale = 1;               // clip units to world units
+    float rootHeight = 0;          // world lift of the whole body (world units)
+    int jointCount = 0;
+    const float* joints = nullptr; // jointCount row-major 4x4 globals, clip space (Y up, +Z fore)
+    int soleCount[2] = {0, 0};
+    const float* sole[2] = {nullptr, nullptr};   // per foot, soleCount xyz triplets in world units: x, HEIGHT above ground (root lift in), z fore
+    float groundSpeed = 0;         // the body's ground speed this tick (world units/s)
+};
+using PoseObserver = void (*)(void* context, const DrawnPose&);
+// One observer for the process (nullptr removes it). Costs nothing when none is set.
+void SetPoseObserver(PoseObserver observer, void* context);
+}
+
 #endif // ENABLE_ASSIMP_IMPORTER

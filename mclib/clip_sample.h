@@ -133,8 +133,12 @@ V cyclePosition(std::span<const Key> keys, double t, double sp, V bind) {
     p.z = p.z - static_cast<float>(meanZ<Key>(keys, sp)) + bind.z;
     const std::size_t first = isCubic<Key>(keys) ? 1 : 0;
     const Key &a = keys[first], &b = keys[keys.size() - 1 - first];
-    if (b.mTime > a.mTime)
-        p.z -= (b.mValue.z - a.mValue.z) * static_cast<float>((std::clamp<double>(t, a.mTime, b.mTime) - a.mTime) / (b.mTime - a.mTime) - .5);
+    if (b.mTime > a.mTime) {
+        // A STEP track never reaches its last key inside the loop: it holds the one before, so that is what it gains.
+        const bool held = first == 0 && keys.size() >= 2 && static_cast<int>(keys[keys.size() - 2].mInterpolation) == kStep;
+        const float gain = (held ? keys[keys.size() - 2].mValue.z : b.mValue.z) - a.mValue.z;
+        p.z -= gain * static_cast<float>((std::clamp<double>(t, a.mTime, b.mTime) - a.mTime) / (b.mTime - a.mTime) - .5);
+    }
     return p;
 }
 

@@ -9,12 +9,17 @@ struct Options {
     std::string out = "E:/mc2-live/proofs/1971";
     int strip = 0;
     bool follow = true, film = false, show = false;
-    bool active() const { return !gait.empty() || !table.empty() || strip || film; }
+    bool check = false;          // --mech-check-all: every rig once, no window, one table
+    std::string packs;           // --packs: the folder of mech packs the check reads
+    int shard = 0, shards = 0;   // --shard K/N: a worker of the check (the command starts them itself)
+    bool active() const { return !gait.empty() || !table.empty() || strip || film || check; }
     bool recording() const { return strip || film; }
 };
 
 bool configure(Options&, std::string& ppm);
 int start(const Options&, std::string mech);
+// The all-mech check: runs before any window exists. argv0 is this executable, for the workers. 0 = every row present and inside the limits.
+int checkAll(const Options&, const char* argv0);
 void grid(std::vector<uint8_t>& pixels, int& side);
 void key(uint32_t code);
 bool pose(int index, toy_scene::OrbitCamera&, float aspect);
