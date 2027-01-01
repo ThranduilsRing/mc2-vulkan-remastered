@@ -352,8 +352,8 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     std::string text;   BreaksAfterOneByte broken;
     std::istream stream(&broken);
     CHECK_FALSE(readAll(stream, text));   // a read that fails in the middle of a file
-    std::istringstream whole("complete");
-    CHECK((readAll(whole, text) && text == "xcomplete"));
+    std::istringstream whole("complete");   text.clear();
+    CHECK((readAll(whole, text) && text == "complete"));
     CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
 }
 
