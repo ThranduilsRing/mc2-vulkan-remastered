@@ -11,6 +11,7 @@
 #include "../mclib/texture_assets.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "Gates/ground_looks.h"
 #include "Gates/preferences_values.h"
 #include "mc2fmt.h"
 #include "techbrain_layer.h"
@@ -733,6 +734,25 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		float value = 0;
 		result = mc2::gate::get<"MC2_TEST_SPAWN">() && sscanf(line.c_str() + 9, "%63s %f", key, &value) == 2 &&
 			visualTuning_setLive(key, value) ? "ok" : "blocked";
+		return true;
+	}
+	if (line.rfind("tune_look ", 0) == 0) {      // tune_look <name> <value|default>: the costly looks, in memory for this run only
+		char name[32] = {}, value[32] = {};
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || mc2::net::active() || MPlayer != nullptr ||
+			sscanf(line.c_str() + 10, "%31s %31s", name, value) != 2) {
+			result = "blocked"; note = "tune_look <worn|GroundRockLook|ShadowQuality|Grass|TerrainLadder|RenderScale> <value|default> needs MC2_TEST_SPAWN=1, single player";
+			return true;
+		}
+		namespace tl = mc2::options::tunelook;
+		mc2::options::RenderOptions next;
+		const tl::Result r = tl::prepare(mc2::options::current(), next, name, value);
+		if (r == tl::Result::Ok) {
+			mc2::options::publish(next);
+			result = "ok";
+		} else {
+			result = r == tl::Result::Latched ? "latched" : "blocked";
+		}
+		if (r != tl::Result::Blocked) note = std::string("requested=") + value + " effective=" + tl::effective(name);
 		return true;
 	}
 	if (line.rfind("lance_brain ", 0) == 0) {   // lance_brain on|off: the TechBrain layer also decides for the player's own units (single player)

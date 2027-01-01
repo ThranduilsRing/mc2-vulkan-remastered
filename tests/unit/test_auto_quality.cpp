@@ -263,3 +263,35 @@ TEST_CASE("auto quality/a mission loaded on Low still loads the ground layers a 
     mc2::canopy::currentMission = mission;
     mo::g_device = {};
 }
+
+TEST_CASE("tune look: fixed table, ranges, default restores, and nothing reaches the options text") {
+    namespace tl = mo::tunelook;
+    mo::RenderOptions now, next;
+    now.renderScale = 1.0f; now.shadowQuality = 2; now.terrainLadder = 63; now.grass = true;
+    mo::publish(now);
+    const std::string before = mo::toJson(now);
+    CHECK(tl::prepare(now, next, "nothing", "1") == tl::Result::Blocked);
+    CHECK(tl::prepare(now, next, "RenderScale", "0.2") == tl::Result::Blocked);
+    CHECK(tl::prepare(now, next, "renderscale", "junk") == tl::Result::Blocked);
+    CHECK(tl::prepare(now, next, "ShadowQuality", "3") == tl::Result::Blocked);
+    CHECK(tl::prepare(now, next, "PostCAS", "0") == tl::Result::Blocked);   // an option outside the table stays out of reach
+    REQUIRE(tl::prepare(now, next, "RenderScale", "0.75") == tl::Result::Ok);
+    CHECK(next.renderScale == 0.75f);
+    mo::publish(next);
+    CHECK(mo::toJson(mo::current()) != before);
+    mo::RenderOptions back;
+    REQUIRE(tl::prepare(mo::current(), back, "RenderScale", "default") == tl::Result::Ok);
+    CHECK(back.renderScale == 1.0f);
+    CHECK(tl::prepare(now, next, "ShadowQuality", "0") == tl::Result::Latched);   // to or from Low applies after a mission load
+    CHECK(tl::prepare(now, next, "Grass", "0") == tl::Result::Ok);
+    CHECK_FALSE(next.grass);
+    // the override is no option key: the text written to options.cfg has no row for it
+    CHECK(mo::find("worn") == nullptr);
+    CHECK(mo::toJson(now) == before);
+    const bool wornBefore = mo::wornLook();
+    CHECK(tl::prepare(now, next, "worn", "0") == tl::Result::Ok);
+    CHECK_FALSE(mo::wornLook());
+    CHECK(tl::prepare(now, next, "worn", "default") == tl::Result::Ok);
+    CHECK(mo::wornLook() == wornBefore);
+    mo::publish({});
+}
