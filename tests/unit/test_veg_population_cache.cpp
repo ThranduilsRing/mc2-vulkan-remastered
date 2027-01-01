@@ -133,7 +133,10 @@ TEST_CASE("veg population producer tripwire") {
     CHECK_MESSAGE(mc2::content::fastHash(s.bytes)==15669633845614351006ull, "placement output changed: bump kProducer");
 }
 
+#include <atomic>
 #include <cstdlib>
+#include <random>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -143,10 +146,18 @@ void put(const fs::path& root, const std::string& rel, const std::string& text) 
     fs::create_directories((root / rel).parent_path());
     std::ofstream(root / rel, std::ios::binary) << text;
 }
+// A directory nobody else has: create_directory fails on an existing name, so a name in use is never reused or emptied.
+fs::path makePrivateDir(const fs::path& base) {
+    static std::atomic<unsigned> counter{0};
+    std::random_device rd;
+    for (;;) {
+        const fs::path dir = base / ("mc2_veg_guard_" + std::to_string(rd()) + "_" + std::to_string(counter++));
+        if (fs::create_directory(dir)) return dir;
+    }
+}
 // The caller check as the build runs it, on a fixture tree: the allowed users plus whatever the case adds.
-int runGuard(const std::string& extraRel, const std::string& extraText) {
-    const fs::path root = fs::temp_directory_path() / "mc2_veg_guard_fixture";
-    fs::remove_all(root);
+int runGuard(const fs::path& base, const std::string& extraRel, const std::string& extraText) {
+    const fs::path root = makePrivateDir(base);
     for (const char* rel : {"GameAdapters/GroundScatter.cpp", "GameAdapters/VegetationAdapter.cpp", "GameAdapters/vegetation_population_cache.h",
                             "GameOS/gameos/vulkan_terrain_island_run.cpp", "GameOS/gameos/vulkan_vfx_island.cpp"})
         put(root, rel, "void f() { GosVegetation::init(); }\n");
@@ -165,13 +176,31 @@ int runGuard(const std::string& extraRel, const std::string& extraText) {
 }
 }
 TEST_CASE("vegetation caller guard rejects a fifth production caller") {
-    CHECK(runGuard("", "") == 0);
-    CHECK(runGuard("GameOS/gameos/gos_other_tool.cpp", "void a() { GosVegetation::init(); }\n") != 0);
-    CHECK(runGuard("tools/toy_scene/toy_fx.cpp", "void a() { GosVegetation::init(); }\n") != 0);
-    CHECK(runGuard("GameAdapters/extra.h", "inline void a() { GosVegetation::init(); }\n") != 0);
-    CHECK(runGuard("code/x.cpp", "void a() { GosVegetation  ::init(); }\n") != 0);
-    CHECK(runGuard("code/x.cpp", "namespace gv = GosVegetation;\n") != 0);
-    CHECK(runGuard("GameOS/gameos/vk_vegetation_state.cpp", "void a() { GosVegetation::init(); }\n") == 0);
-    CHECK(runGuard("tests/unit/test_x.cpp", "void a() { GosVegetation::init(); }\n") == 0);
-    CHECK(runGuard("code/x.cpp", "// GosVegetation::init is documented here\n/* GosVegetation */\n") == 0);
+    const fs::path base = makePrivateDir(fs::temp_directory_path());
+    CHECK(runGuard(base, "", "") == 0);
+    CHECK(runGuard(base, "data_tools/makefst.cpp", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "code/x.cpp", "const char* u = \"http://a.b/c\"; void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "GameOS/gameos/gos_other_tool.cpp", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "tools/toy_scene/toy_fx.cpp", "void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "GameAdapters/extra.h", "inline void a() { GosVegetation::init(); }\n") != 0);
+    CHECK(runGuard(base, "code/x.cpp", "void a() { GosVegetation  ::init(); }\n") != 0);
+    CHECK(runGuard(base, "code/x.cpp", "namespace gv = GosVegetation;\n") != 0);
+    CHECK(runGuard(base, "GameOS/gameos/vk_vegetation_state.cpp", "void a() { GosVegetation::init(); }\n") == 0);
+    CHECK(runGuard(base, "tests/unit/test_x.cpp", "void a() { GosVegetation::init(); }\n") == 0);
+    CHECK(runGuard(base, "code/x.cpp", "// GosVegetation::init is documented here\n/* GosVegetation */\n") == 0);
+    fs::remove_all(base);
+}
+TEST_CASE("vegetation guard fixtures preserve existing and concurrent files") {
+    const fs::path base = makePrivateDir(fs::temp_directory_path());
+    put(base, "keep.txt", "sentinel");
+    put(base, "mc2_veg_guard_fixture/keep.txt", "sentinel");
+    int rc1 = -1, rc2 = -1;
+    std::thread other([&] { rc2 = runGuard(base, "", ""); });
+    rc1 = runGuard(base, "", "");
+    other.join();
+    CHECK(rc1 == 0);
+    CHECK(rc2 == 0);
+    CHECK(fs::exists(base / "keep.txt"));
+    CHECK(fs::exists(base / "mc2_veg_guard_fixture/keep.txt"));
+    fs::remove_all(base);
 }
