@@ -1476,6 +1476,8 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 	if ( !mc2::pilot::commandKeyPasses(false) )
 		bEnergyWeapons = false;
+	// Read once: an Escape row earlier in this loop closes the menu, and the Tab of the same frame is still the menu's.
+	const bool pauseMenuUpAtFrameStart = isPaused() && !isPausedWithoutMenu();
 	for ( ; i < last; i++ )
 	{
 		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
@@ -1497,19 +1499,19 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		if ( !gosdebugkeys::hotkeyRowAllowed(gosdebugkeys::isDeveloperRow(commands[i].hotKeyDescriptionText != -1, (key & ALT) != 0, lightRow, playerAltRow),
 				gosdebugkeys::devKeysOn()) )
 			continue;
-		if ( userInput->getKeyDown( gosEnum_KeyIndex(key & 0x0000000ff) ) )
+		const int rowKey = key & 0x0000000ff;
+		const bool rowDown = userInput->getKeyDown( gosEnum_KeyIndex(rowKey) );
+		const bool navKey = rowKey == KEY_TAB || rowKey == KEY_UP || rowKey == KEY_DOWN || rowKey == KEY_LEFT || rowKey == KEY_RIGHT || rowKey == KEY_RETURN || rowKey == KEY_SPACE;
+		const bool menuKeyTaken = mc2::menufocus::keyStaysOwned( rowKey, mc2::menufocus::menuOwnsKey( mc2::options::current().keyboardMenus, pauseMenuUpAtFrameStart, navKey ), rowDown );
+		if ( rowDown )
 		{
 			if ( commands[i].releaseFunction && gos_GetKeyStatus( gosEnum_KeyIndex(key & 0xff) ) == KEY_PRESSED )
 				commandActive[i] = false;
 			// The order menu claims Esc for its own cancel; releases are never filtered (the release branch below).
 			if ( orderMenu.pressBlocked( (key & 0x0000000ff) == KEY_ESCAPE ) )
 				continue;
-			{
-				const int k = key & 0x0000000ff;
-				const bool navKey = k == KEY_TAB || k == KEY_UP || k == KEY_DOWN || k == KEY_LEFT || k == KEY_RIGHT || k == KEY_RETURN || k == KEY_SPACE;
-				if ( mc2::menufocus::menuOwnsKey( mc2::options::current().keyboardMenus, isPaused() && !isPausedWithoutMenu(), navKey ) )
-					continue;
-			}
+			if ( menuKeyTaken )
+				continue;
 			// check for shifts and stuff
 			// must check way pt first, because it can be shift or ctrl
 			if ( (key & WAYPT) )

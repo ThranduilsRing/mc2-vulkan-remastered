@@ -218,3 +218,11 @@ TEST_CASE("menu focus/the pause menu owns the navigation keys only while it is u
     CHECK_FALSE(mf::menuOwnsKey(true, false, true));   // no pause menu: the camera keys scroll
     CHECK_FALSE(mf::menuOwnsKey(true, true, false));   // a letter hotkey is not the menu's
 }
+
+TEST_CASE("menu focus/a key the pause menu took stays the menu's until it comes up") {
+    constexpr int kKey = 7;
+    CHECK(mf::keyStaysOwned(kKey, true, true));         // pressed while the menu is up
+    CHECK(mf::keyStaysOwned(kKey, false, true));        // the menu closed, the key is still held: no camera scroll
+    CHECK_FALSE(mf::keyStaysOwned(kKey, false, false)); // released
+    CHECK_FALSE(mf::keyStaysOwned(kKey, false, true));  // the next press belongs to the mission
+}

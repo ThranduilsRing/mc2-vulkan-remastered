@@ -267,6 +267,17 @@ inline bool takeActivated(const void* screen, unsigned long& messageId) {
 // scroll) must not also take the press.
 inline bool menuOwnsKey(bool keyboardMenus, bool menuUp, bool navKey) { return keyboardMenus && menuUp && navKey; }
 
+// A key the menu took stays the menu's until it comes up: closing the menu (Escape, Resume) in the same frame or while the key is held must not
+// hand the same press to a hotkey row. `down` is the key's level this frame; call once per key per frame. `owns` is menuOwnsKey() for the
+// state at the START of the frame.
+inline bool keyStaysOwned(int key, bool owns, bool down) {
+    static bool owned[256] = {};
+    if (key < 0 || key >= 256) return owns;
+    if (!down) owned[key] = false;
+    else if (owns) owned[key] = true;
+    return owned[key];
+}
+
 // Pages whose screen already drives the keyboard itself (Game Rules: arrows nudge sliders, Tab moves rows, Enter launches; Campaign Options
 // keeps its own focus row, so Enter there must not also press the generic focus, which can sit on Back); the generic
 // focus stays off there so a key never acts twice.
