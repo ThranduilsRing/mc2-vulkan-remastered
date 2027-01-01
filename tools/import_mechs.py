@@ -48,6 +48,7 @@ MW5_NO_RECIPE = ("annihilator", "banshee", "battlemaster", "blackknight", "catap
 # BattleTech roster mechs whose bundles only a DLC carries.
 BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
                "raven", "rifleman", "vulcan")
+WINDOWS_ONLY = "MechWarrior 5: Windows only"   # its extractor and UE Viewer are Windows programs
 BT_LEFT_OUT = "left out: needs Flashpoint / Urban Warfare / Heavy Metal"
 LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fault
 METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
@@ -214,7 +215,9 @@ def requirements(kinds):
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
     rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
-    if "mw5" in kinds:
+    if unreal and os.name != "nt":
+        rows.append((WINDOWS_ONLY, unreal, None, WINDOWS_ONLY))
+    elif "mw5" in kinds:
         idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
         if idle_helper.is_file():
             rows.append(("Python package psutil", ("mw5",), importlib.util.find_spec("psutil") and "installed",
@@ -222,7 +225,7 @@ def requirements(kinds):
         rows.append(("UE Viewer (umodel_64)", ("mw5",),
                      tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"]),
                      "Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)"))
-    if unreal:
+    if unreal and os.name == "nt":
         rows.append((".NET 8 SDK (dotnet)", unreal, dotnet_sdk(), DOTNET_HOW))
     return rows
 
@@ -270,7 +273,7 @@ def preflight(games, work):
     if found.get("UE Viewer (umodel_64)"):
         env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
-        if found[".NET 8 SDK (dotnet)"]:
+        if found.get(".NET 8 SDK (dotnet)"):
             try:
                 run(["dotnet", "build", ROOT / "tools/mw5_kit/extract/Mw5Extract.csproj", "-c", "Release",
                      "--artifacts-path", work / "dotnet", "-p:RestoreLockedMode=true"],   # restore the shipped lock file; never rewrite it in the kit
@@ -525,7 +528,14 @@ def battletech(game, install, work, env, names, report):
     conv.mkdir()
     tex.mkdir()
     rows = []
-    for name in dict.fromkeys(["atlas", *names]):
+    gone = [n for n in names if n in BT_DLC_ONLY and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
+    report += [("bt", n, LEFT, BT_LEFT_OUT) for n in gone]
+    names = [n for n in names if n not in gone]
+    if not names:
+        return
+    todo = list(dict.fromkeys(["atlas", *names]))
+    for number, name in enumerate(todo, 1):
+        print(f"[{number} of {len(todo)}] {name}", flush=True)
         try:
             bundle = bundles / f"chrprfmech_{name}base-001"
             row = convert_bundle(bundle, name, conv, dump)
@@ -634,7 +644,8 @@ def main(argv=None):
         recipes = [(p, r) for p, r in recipes if r["family"] in only]
         bt_names = [n for n in bt_names if n in only]
     else:
-        print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
+        if sys.stdout.isatty():   # a window reads the run's lines: the hint is for a person at a terminal
+            print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
     env, errors = preflight(games, work)
     if "bt" in games and any(e.startswith(KTX_HOW[:40]) for e in errors["bt"]):
         print(KTX_HOW, flush=True)   # before any work: no half-finished mod
@@ -644,6 +655,9 @@ def main(argv=None):
         game_recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == kind]
         names = bt_names if kind == "bt" else [r["family"] for _, r in game_recipes]
         if not names:
+            continue
+        if errors[kind] and kind == "mw5" and os.name != "nt":
+            report.append((kind, "(all)", "SKIP", WINDOWS_ONLY))   # one line, not one per mech
             continue
         dest = work / kind
         dest.mkdir()
