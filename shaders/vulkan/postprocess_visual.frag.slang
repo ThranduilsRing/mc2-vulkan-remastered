@@ -32,17 +32,24 @@ float3 gradeSample(float3 sampleColor, float2 uv)
         color *= 1.0 + u.p7.w * (1.0 - smoothstep(0.05, 0.85, dot(color, float3(0.299, 0.587, 0.114))));
 
     color *= u.p4.rgb;
-    float lum = dot(color, float3(0.299, 0.587, 0.114));
+    // Neutral defaults (grade colours 1, vignette 0, warmth 0) multiply by exactly 1: skip the maths.
     float3 warm = u.p6.rgb;
     float3 cool = u.p5.rgb;
-    float3 grade = lerp(cool, warm, smoothstep(0.10, 0.75, lum));
-    color *= grade;
+    if (any(warm != float3(1.0)) || any(cool != float3(1.0)))
+    {
+        float lum = dot(color, float3(0.299, 0.587, 0.114));
+        color *= lerp(cool, warm, smoothstep(0.10, 0.75, lum));
+    }
 
-    float2 vdir = uv - float2(0.5);
-    float vdist = length(vdir * float2(1.0, 0.6));
-    float vignette = 1.0 - smoothstep(0.25, 0.85, vdist);
-    color *= lerp(1.0 - u.p4.w, 1.0, vignette);
+    if (u.p4.w != 0.0)
+    {
+        float2 vdir = uv - float2(0.5);
+        float vdist = length(vdir * float2(1.0, 0.6));
+        float vignette = 1.0 - smoothstep(0.25, 0.85, vdist);
+        color *= lerp(1.0 - u.p4.w, 1.0, vignette);
+    }
 
+    if (u.p5.w == 0.0) return color;
     float sunBias = pow(smoothstep(0.0, 1.0, 1.0 - uv.y), 1.5);
     return lerp(color, color * u.p7.rgb, sunBias * u.p5.w);
 }
