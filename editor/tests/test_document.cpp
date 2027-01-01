@@ -498,6 +498,8 @@ TEST_CASE("package/stock bytes export intact" * doctest::test_suite("stock-fixtu
 }
 
 namespace {
+// The tests' own cut-off journals are seconds old: repair them at once (the product waits a minute for another program's save).
+const int healAtOnce = (MissionDocument::healMinAgeSeconds = 0);
 std::filesystem::path saveScratch(const char* tag)
 {
     const auto dir = std::filesystem::temp_directory_path() / (std::string("mc2-") + tag + "-" +
@@ -534,30 +536,44 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
 {
     namespace fs = std::filesystem;
     for (const bool hadOld : {true, false}) {
+      for (const bool sidecar : {false, true}) {
         for (int cut = 1; cut <= 9; ++cut) {
-            CAPTURE(hadOld); CAPTURE(cut);
+            CAPTURE(hadOld); CAPTURE(sidecar); CAPTURE(cut);
             auto oldDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
             auto newDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
             REQUIRE((oldDoc && newDoc));
+            if (sidecar) { oldDoc->importBrainSidecars({std::string("old\r\n"), {}}); newDoc->importBrainSidecars({std::string("new\r\n"), {}}); }
             {
                 CommandHistory history(*newDoc);
                 REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+                auto edited = newDoc->archive().packets[0].decoded;
+                edited[12] = static_cast<std::byte>(0x42);   // the ground changes too: the PAK differs
+                REQUIRE(history.setTerrain(edited));
             }
             REQUIRE(oldDoc->fitBytes() != newDoc->fitBytes());
+            REQUIRE(!std::ranges::equal(oldDoc->pakBytes(), newDoc->pakBytes()));
             const auto dir = saveScratch("cut");
             if (hadOld) REQUIRE(oldDoc->save(dir / "m", {}));
             MissionDocument::saveCutAfter = cut;
             const auto cutSave = newDoc->save(dir / "m", {});
             MissionDocument::saveCutAfter = 0;
             REQUIRE_FALSE(cutSave);
+            if (cut == 5 && hadOld && !sidecar) {   // no read() in between: a Save As onto the cut map must not swallow the player's map
+                const auto asNew = newDoc->save(dir / "m", {}, true);
+                REQUIRE_FALSE(asNew);
+                CHECK(asNew.error().reason == "Mission name already in use");
+            }
             auto reopened = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
             if (reopened) {
-                const bool isOld = hadOld && reopened->fitBytes() == oldDoc->fitBytes();
-                const bool isNew = reopened->fitBytes() == newDoc->fitBytes();
+                const bool isOld = hadOld && reopened->fitBytes() == oldDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), oldDoc->pakBytes()) &&
+                    (!sidecar || reopened->brainSidecars()[0] == oldDoc->brainSidecars()[0]);
+                const bool isNew = reopened->fitBytes() == newDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), newDoc->pakBytes()) &&
+                    (!sidecar || reopened->brainSidecars()[0] == newDoc->brainSidecars()[0]);
                 CHECK((isOld || isNew));
             } else CHECK((!hadOld && reopened.error().reason != "recovery_required"));   // a new map may be absent, never refused
             CHECK(newDoc->save(dir / "m", {}));
             fs::remove_all(dir);
+      }
         }
     }
 }

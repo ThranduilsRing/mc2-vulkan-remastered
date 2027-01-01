@@ -111,6 +111,10 @@ bool conflictsWithMission(const std::filesystem::path& fit)
 bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& journalPath)
 {
     namespace fs = std::filesystem;
+    // A journal written a moment ago may belong to a save still running in another program: leave it (the caller refuses) until it is old.
+    std::error_code age;
+    const auto written = fs::last_write_time(journalPath, age);
+    if (age || fs::file_time_type::clock::now() - written < std::chrono::seconds(MissionDocument::healMinAgeSeconds)) return false;
     std::string text;
     {
         std::ifstream in(mc2::platform::StreamPath(journalPath), std::ios::binary);
@@ -906,6 +910,9 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     std::error_code ec;
     if (std::filesystem::exists(fitStage, ec) || std::filesystem::exists(pakStage, ec) || std::filesystem::exists(fitBackup, ec) || std::filesystem::exists(pakBackup, ec) || std::filesystem::exists(completedJournal, ec)) return reject("recovery_files_present");
     if (ec) return reject("destination_query_failed");
+    // Repair a cut-off save first: it can put the map's own files back, and the checks below must see them.
+    if (std::filesystem::exists(fit.parent_path().empty() ? std::filesystem::path(".") : fit.parent_path(), ec))
+        if (const auto recovery = recoveryState(fit); !recovery) return reject(recovery.error().reason);
     const bool hadFit = std::filesystem::exists(fit, ec);
     if (ec || (hadFit && !std::filesystem::is_regular_file(fit, ec))) return reject("destination_not_regular");
     const bool hadPak = std::filesystem::exists(pak, ec);

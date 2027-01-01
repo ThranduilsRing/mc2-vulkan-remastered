@@ -369,6 +369,8 @@ public:
     std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly = false, bool preview = false);
     // Tests only: end save() as if the process died after this numbered step (1 = journal written ... 9 = journal committed); 0 = off.
     static inline int saveCutAfter = 0;
+    // A pending journal younger than this may be another program's running save: it is not repaired yet (tests set 0).
+    static inline int healMinAgeSeconds = 60;
     static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:
