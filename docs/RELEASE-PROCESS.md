@@ -163,8 +163,6 @@ the following from the source root with Python 3.14, NumPy, and Pillow:
 
 ```bash
 PYTHONPATH=scripts python3.14 tools/mc2pak.py pack --install "$stage"
-PYTHONPATH=scripts python3.14 tools/assets/pack_assets.py build "$stage" "$packed"
-python3 tools/assets/apply_pack.py "$stage" "$packed"
 cmake --install build64-ninja --prefix "$stage" --component LinuxBeta
 ```
 
