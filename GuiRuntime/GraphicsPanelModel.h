@@ -350,6 +350,7 @@ enum class Applies { Now, Accept, NextMission, Restart };
 inline constexpr Applies rowApplies(const Row& row, int from, int to) {
     const std::string_view k = row.key;
     if (k == "ShadowQuality") return (from == 0 || to == 0) ? Applies::Restart : Applies::Now;
+    if (k == "BaseQuality") return ((from < 2) != (to < 2)) ? Applies::Restart : Applies::Now;   // the lean paths read the applied value, latched at start
     if (k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle" || k == "RestoredLeaves") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
     if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "GroundPebbles" || k == "GroundGrass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;

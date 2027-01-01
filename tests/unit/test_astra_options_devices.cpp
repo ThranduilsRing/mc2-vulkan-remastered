@@ -4,6 +4,8 @@
 #include "GameOS/gameos/gos_display_pick.h"
 #include "GameOS/gameos/device_enum_pick.h"
 #include "Gates/render_options.h"
+#include "../../GuiRuntime/GraphicsPanelModel.h"
+#include <string_view>
 
 using namespace mc2;
 
@@ -76,5 +78,25 @@ TEST_CASE("astra 25: selecting Low while High is applied does not turn the lean 
     CHECK(options::lowCost());
     CHECK(options::leanShadows());
     options::g_appliedShadowQuality = savedApplied;
+    options::g_current = saved;
+}
+
+TEST_CASE("Low preset or Rendering budget while Normal is applied keeps the lean paths off until restart") {
+    const auto saved = options::g_current;
+    const int savedShadow = options::g_appliedShadowQuality, savedBase = options::g_appliedBaseQuality;
+    options::g_current = {};
+    options::g_current.terrainLowKeep = 0;
+    options::g_appliedShadowQuality = 2;
+    options::g_appliedBaseQuality = 2;       // the renderer started on Normal
+    options::g_current.baseQuality = 1;      // the player picks Low
+    CHECK_FALSE(options::lowCost());
+    options::g_appliedBaseQuality = 1;       // after the restart
+    CHECK(options::lowCost());
+    for (const auto& row : mc2::options::gfxpanel::kRows)
+        if (std::string_view(row.key) == "BaseQuality") {
+            CHECK(mc2::options::gfxpanel::rowApplies(row, 2, 1) == mc2::options::gfxpanel::Applies::Restart);
+            CHECK(mc2::options::gfxpanel::rowApplies(row, 1, 0) == mc2::options::gfxpanel::Applies::Now);
+        }
+    options::g_appliedShadowQuality = savedShadow; options::g_appliedBaseQuality = savedBase;
     options::g_current = saved;
 }
