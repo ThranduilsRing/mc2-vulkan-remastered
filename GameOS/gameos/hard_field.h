@@ -227,8 +227,8 @@ inline bool prepare(Workspace& ws) {
     return true;
 }
 
-// A contour cell whose centre is within 4 samples of the block puts an opposite sample within 6 of a block
-// sample, so the block surely holds an edge byte, without the distance transform.
+// A contour cell in the scanned rectangle has its farthest corner less than 6 samples from a block sample, so
+// the block surely holds a non-saturated byte, without the distance transform.
 inline bool certainEdge(const Workspace& ws) {
     if (!ws.anyMixed) return false;
     for (int cj = 5; cj <= 45; ++cj)
@@ -286,8 +286,11 @@ Field build(int side, Level&& level, Info&& info) {
     // this tile (the tile, and the 10-sample strips and corners facing each neighbour) hold an inside / an outside
     // sample. A uniform tile whose neighbours show it nothing of the other sign has a uniform window and is never
     // read again. The tile is read in 3 x 3 groups that share one answer.
-    const size_t tiles = size_t(side) * side;
-    std::vector<detail::Seen> seen(2 * tiles);
+    // Only tile rows ty-1, ty and ty+1 are held, so this scratch grows with the map side, not its area.
+    const size_t tiles = size_t(side) * side, rowLen = 2 * size_t(side);
+    std::vector<detail::Seen> rows(3 * rowLen);
+    f.peakScratchBytes += rows.size() * sizeof(detail::Seen) + kBlockBytes;
+    auto seenAt = [&](int tx, int ty, int plane) -> detail::Seen& { return rows[(ty % 3) * rowLen + 2 * tx + plane]; };
     constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
     uint16_t groupBits[3][3];
     for (int gy = 0; gy < 3; ++gy)
@@ -299,10 +302,11 @@ Field build(int side, Level&& level, Info&& info) {
                     if (ok(dx, gx) && ok(dy, gy)) groupBits[gy][gx] |= 1 << ((dy + 1) * 3 + dx + 1);
                 }
         }
-    for (int ty = 0; ty < side; ++ty)
+    auto scanRow = [&](int ty) {
         for (int tx = 0; tx < side; ++tx)
             for (int plane = 0; plane < 2; ++plane) {
-                detail::Seen& s = seen[2 * (size_t(ty) * side + tx) + plane];
+                detail::Seen& s = seenAt(tx, ty, plane);
+                s = {};
                 for (int gy = 0; gy < 3; ++gy)
                     for (int gx = 0; gx < 3; ++gx) {
                         uint8_t mn = 255, mx = 0;
@@ -316,8 +320,13 @@ Field build(int side, Level&& level, Info&& info) {
                         if (mn < 128) s.out |= groupBits[gy][gx];
                     }
             }
+    };
+    auto loadRows = [&](int ty) {  // before visiting tile row ty
+        if (ty == 0) scanRow(0);
+        if (ty + 1 < side) scanRow(ty + 1);
+    };
     auto clsAt = [&](int tx, int ty, int plane) -> int {   // 0 all outside, 1 all inside, 2 mixed
-        const detail::Seen& s = seen[2 * (size_t(ty) * side + tx) + plane];
+        const detail::Seen& s = seenAt(tx, ty, plane);
         return s.out == 0 ? 1 : s.in == 0 ? 0 : 2;
     };
     auto needsWindow = [&](int tx, int ty, int plane) {
@@ -328,7 +337,7 @@ Field build(int side, Level&& level, Info&& info) {
                 if (!dx && !dy) continue;
                 const int nx = tx + dx, ny = ty + dy;
                 if (nx < 0 || ny < 0 || nx >= side || ny >= side) { if (c == 1) return true; continue; }
-                const detail::Seen& n = seen[2 * (size_t(ny) * side + nx) + plane];
+                const detail::Seen& n = seenAt(nx, ny, plane);
                 if ((c == 1 ? n.out : n.in) & (1 << ((dy + 1) * 3 + dx + 1))) return true;
             }
         return false;
@@ -337,26 +346,31 @@ Field build(int side, Level&& level, Info&& info) {
     // Budget first, before any record or block is allocated. Every real block is a window, so the windows bound
     // them; only when that bound is over the budget are the blocks counted.
     uint32_t count = 0;
-    for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty)
+    for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty) {
+        loadRows(ty);
         for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
             for (int plane = 0; plane < 2; ++plane)
                 if (needsWindow(tx, ty, plane)) ++count;
+    }
     if (count > kMaxBlocks) {
         count = 0;
-        for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty)
+        for (int ty = 0; ty < side && count <= kMaxBlocks; ++ty) {
+            loadRows(ty);
             for (int tx = 0; tx < side && count <= kMaxBlocks; ++tx)
                 for (int plane = 0; plane < 2; ++plane) {
                     if (!needsWindow(tx, ty, plane)) continue;
                     detail::fillWindow(*ws, side, level, plane, tx, ty);
                     if (detail::certainEdge(*ws) || detail::hasEdgeByte(*ws)) ++count;
                 }
+        }
         if (count > kMaxBlocks) { f.overflow = true; return f; }
     }
 
     f.records.assign(2 * tiles, 0);
     f.blocks.reserve(size_t(count) * kBlockBytes);
     uint8_t bytes[kBlockBytes];
-    for (int ty = 0; ty < side; ++ty)
+    for (int ty = 0; ty < side; ++ty) {
+        loadRows(ty);
         for (int tx = 0; tx < side; ++tx)
             for (int plane = 0; plane < 2; ++plane) {
                 uint32_t index;
@@ -395,6 +409,7 @@ Field build(int side, Level&& level, Info&& info) {
                     index | (std::max<uint32_t>(share, inside ? 1u : 0u) << 14) | (uint32_t(ti.source & 7) << 19) |
                     (uint32_t(ti.kind & 7) << 22) | (uint32_t(ti.owner & 3) << 25);
             }
+    }
     return f;
 }
 
@@ -402,7 +417,7 @@ Field build(int side, Level&& level, Info&& info) {
 inline float distanceAt(const Field& f, int plane, float wx, float wy, float halfMap) {
     const float px = wx + halfMap, py = halfMap - wy;
     const int col = static_cast<int>(std::floor(px / kTileWu)), row = static_cast<int>(std::floor(py / kTileWu));
-    if (col < 0 || row < 0 || col >= f.side || row >= f.side) return -32.0f;
+    if (f.records.empty() || col < 0 || row < 0 || col >= f.side || row >= f.side) return -32.0f;
     const uint32_t index = f.records[size_t(2) * (size_t(row) * f.side + col) + plane] & kIndexMask;
     if (index == 0) return -32.0f;
     if (index == 1) return decode(255);

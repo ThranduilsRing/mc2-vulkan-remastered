@@ -178,7 +178,7 @@ TEST_CASE("hard field: cost, determinism") {
             if ((uint32_t(tx) * 73856093u ^ uint32_t(ty) * 19349663u) % 100 >= 8) continue;
             ++chosen;
             for (int y = 12; y < 20; ++y)
-                for (int x = 12; x < 20; ++x) grid[size_t(ty * kTile + y) * n + tx * kTile + x] = 255;
+                for (int x = 12; x < 20; ++x) grid[size_t(ty * kTile + y) * n + tx * kTile + x + (tx + ty) % 4] = 255;  // distinct payloads
         }
     const auto level = [&](int plane, int sx, int sy) -> uint8_t { return plane ? 0 : grid[size_t(sy) * n + sx]; };
     const auto t0 = std::chrono::steady_clock::now();
@@ -187,7 +187,7 @@ TEST_CASE("hard field: cost, determinism") {
     std::printf("hard field t13 %d edge tiles: %.1f ms, %zu bytes, scratch %zu bytes, blocks %u\n", chosen, ms,
                 f.records.size() * 4 + f.blocks.size(), f.peakScratchBytes, f.realBlocks());
     // The aim is 80 ms; 280 ms measured on a busy PC. 400 guards against a regression, the aim stays open.
-    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024));
+    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024 && f.peakScratchBytes >= sizeof(Workspace) + 3 * 2 * side * sizeof(detail::Seen)));
     // Same input twice, and the same content with the real blocks stored in reverse order.
     Field r = f;
     const uint32_t count = r.realBlocks();
