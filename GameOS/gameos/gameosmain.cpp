@@ -1562,6 +1562,7 @@ int gameos_main(int argc, char** argv)
         if (n > 0 && n < static_cast<int>(sizeof why)) mc2_diag::writeEvent("EXIT_REASON", 1, g_mc2FrameCounter.load(std::memory_order_relaxed), why);
         mc2_diag::flush();
     }
+    graphics::g_processEnding.store(true, std::memory_order_relaxed);   // before any teardown: the loop is over and the frame counter stays still
     crashbundle_session_close();
     mc2vk::present_thread::stop();
     if (presentJoinPending) mc2::overlap::joinTail();

@@ -64,6 +64,14 @@ struct LoadHold {
     }
 };
 
+// The scope id LoadHold.stamp takes (0 = no hold). Once the program is ending, the frame counter stands still for good: static
+// destructors and driver unload run after main returns, where no load scope can stay open, and a graphics driver may need more than
+// kFrameMs there. The hold then covers the rest of the process and still ends at kCapMs, so a real hang in the exit gets its dump.
+inline std::uint32_t holdScope(int openLoads, bool ending, std::uint32_t newestScope) {
+    if (openLoads > 0) return (std::max)(newestScope, 1u);
+    return ending ? (std::max)(newestScope, 1u) : 0u;
+}
+
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.
 struct PhaseClock {
     static constexpr std::uint64_t kSlowFrameMs = 500;
