@@ -8,6 +8,7 @@
 //***************************************************************************
 
 #include "mc2_czstring.h"
+#include "../code/mod_limits.h"
 #include<stdio.h>
 #include<stdlib.h>
 #include<string.h>
@@ -1281,7 +1282,7 @@ void routine (void) {
 	if (routineIdPtr->defn.info.routine.flags & ROUTINE_FLAG_STATE) {
 		//-----------------------------------
 		// Add it to the state handle list...
-		if (NumStateHandles >= MAX_STATE_HANDLES_PER_MODULE || strlen(routineIdPtr->name) >= sizeof(StateHandleList[0].name))
+		if (!mc2::limits::stateFits(NumStateHandles, MAX_STATE_HANDLES_PER_MODULE, strlen(routineIdPtr->name), sizeof(StateHandleList[0].name)))
 			syntaxError(ABL_ERR_SYNTAX_TOO_MANY_STATES);
 		strcpy(StateHandleList[NumStateHandles].name, routineIdPtr->name);
 		StateHandleList[NumStateHandles].state = routineIdPtr;

@@ -6,6 +6,7 @@
 
 #include "doctest.h"
 #include "abl_bounds.h"
+#include "../../code/mod_limits.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -197,6 +198,21 @@ TEST_CASE("#2 constructed text is never a STOP or PAUSE format") {
         }
     }
     CHECK(scanned > 100);
+}
+
+TEST_CASE("state table: 127 states load, the 128th and a 128-letter name are refused") {
+    constexpr long table = 128;          // slot 0 stays unused, so the last entry index is table - 1
+    constexpr std::size_t nameBytes = 128;
+    for (long used : {0L, 1L, table - 1})
+        CHECK(mc2::limits::stateFits(used, table, 1, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(table, table, 1, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(table + 1, table, 1, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(-1, table, 1, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(0x7fffffffL, table, 1, nameBytes));
+    CHECK(mc2::limits::stateFits(0, table, 0, nameBytes));
+    CHECK(mc2::limits::stateFits(0, table, nameBytes - 1, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(0, table, nameBytes, nameBytes));
+    CHECK_FALSE(mc2::limits::stateFits(0, table, static_cast<std::size_t>(-1), nameBytes));
 }
 
 }
