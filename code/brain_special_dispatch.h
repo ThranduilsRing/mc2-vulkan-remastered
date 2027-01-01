@@ -158,6 +158,9 @@ struct SpecialIndexEntry {
     //   engine blocks have exactly one overridable section).
     // Unused (parsed but ignored) when the gate is OFF.
     std::string     variantOf;
+    // A strict file refused this Special (a line it does not understand): it never runs, and no
+    // variantOf child inherits from it.
+    bool            refused = false;
     BrainSpecialBody body; // verbs collected from that block's Body { DO ... } section
 };
 

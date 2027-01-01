@@ -28,6 +28,8 @@
 // TechBrain policy unconditionally, which is what every fixture here exercises.
 namespace mc2::brainpolicy {
 Policy g_policy = Policy::TechBrain;
-bool g_modCapability = false;
 std::uint32_t g_generation = 1;
 }  // namespace mc2::brainpolicy
+
+// TechScript strictness asks the file's owning mod; the harness has no mods, so a fixture is strict only when the manifest says so.
+bool ModOwnerHasCapability(std::string_view, std::string_view) { return false; }

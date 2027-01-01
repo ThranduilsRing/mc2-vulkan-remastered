@@ -1,0 +1,15 @@
+FITini
+; TechScript loader truth: a refused strict Special is not inherited through variantOf.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.base"
+    Body {
+        DO OPORD.CoreGuard
+        IF x
+    }
+}
+
+TechSpecial {
+    key  = "mission.mc2_01.scenario_main"
+    variantOf = "mission.mc2_01.special.base"
+}

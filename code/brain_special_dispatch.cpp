@@ -237,6 +237,8 @@ static bool parseCallVerbKey(mc2::czstring verbStr, char outKey[128]) {
     return true;
 }
 
+bool ModOwnerHasCapability(std::string_view dataPath, std::string_view capability);   // mclib/file.h
+
 // ---------------------------------------------------------------------------
 // TechScript messages: one writer for every load and run message.
 static std::vector<std::string>& techScriptMessageList() {
@@ -272,7 +274,8 @@ void techScriptMessagesClear() {
 void techScriptMarkStrict(std::string_view file) { techScriptStrictFiles().emplace_back(file); }
 
 static bool techScriptFileIsStrict(std::string_view file) {
-    if (mc2::brainpolicy::modCapabilityOnly()) return true;
+    // Strictness follows the file's owner, not which AI setting enabled execution.
+    if (ModOwnerHasCapability(file, "techscript")) return true;
     for (const std::string& f : techScriptStrictFiles())
         if (f == file) return true;
     return false;
@@ -2117,6 +2120,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         int d = 0;
         bool inStr = false;
         for (; *t; ++t) {
+            if (inStr && *t == '\\' && t[1]) { ++t; continue; }
             if (*t == '"') inStr = !inStr;
             else if (!inStr && *t == ';') break;
             else if (!inStr && *t == '{') ++d;
@@ -2150,8 +2154,10 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         std::string variantOf;  // BRAINSPECIAL-VARIANTOF-1
         std::vector<std::string> verbs;
         std::vector<BrainSpecialLine> where;
+        bool refused = false;   // strict file: a line of this Special was not understood
     };
     std::vector<RawBlock> rawBlocks;
+    size_t specialFirstBlock = 0;   // rawBlocks index where the Special being read starts
 
     // Commits the block being read; a strict file refuses a keyless or duplicate Special.
     const auto commitBlock = [&](bool withVerbs, int atLine) {
@@ -2159,7 +2165,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             techScriptMessage(fileName, atLine, "Special has neither a key nor an alias", currentKey);
             if (strict) return;
         }
-        if (!currentKey.empty()) {
+        if (!currentKey.empty() && !bodyCommittedThisSpecial) {   // a second Body of one Special is not a second Special
             for (const std::string& k : seenKeys) {
                 if (k == currentKey) {
                     techScriptMessage(fileName, atLine, strict ? "second Special with this key is refused"
@@ -2184,7 +2190,16 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             rb.verbs = currentVerbs;
             rb.where = currentWhere;
         }
+        rb.refused = currentUnusable;
         rawBlocks.push_back(std::move(rb));
+        if (currentUnusable) {
+            // One refused Body refuses the whole Special: an earlier valid Body of it must not run either.
+            for (size_t i = specialFirstBlock; i < rawBlocks.size(); ++i) {
+                rawBlocks[i].verbs.clear();
+                rawBlocks[i].where.clear();
+                rawBlocks[i].refused = true;
+            }
+        }
     };
 
     while (std::getline(inFile, line)) {
@@ -2192,6 +2207,12 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         // Guard line length.
         if (static_cast<int>(line.size()) > kMaxLineLen) {
             techScriptMessage(fileName, lineNo, "line too long (" + std::to_string(line.size()) + " bytes), skipped", currentKey);
+            // A strict file never runs a Body with a line it could not read (a comment line is harmless).
+            const size_t firstCh = line.find_first_not_of(" \t");
+            if (strict && state == IN_BODY && firstCh != std::string::npos && line[firstCh] != ';') {
+                currentUnusable = true;
+                ++currentUnusableCount;
+            }
             continue;
         }
 
@@ -2230,6 +2251,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                     currentWhere.clear();
                     currentUnusable = false;
                     currentUnusableCount = 0;
+                    specialFirstBlock = rawBlocks.size();
                     bodyCommittedThisSpecial = false;
                 }
             } else if (std::strncmp(p, "Body", 4) == 0 && brace_delta(p + 4) > 0) {
@@ -2275,10 +2297,31 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         } else if (state == IN_SKIP) {
             // Inside a nested named block: count braces; the block ends at its own brace.
             skipDepth += brace_delta(p);
-            if (skipDepth <= 0) state = skipReturn;
+            if (skipDepth < 0 && skipReturn == IN_SPECIAL) {
+                // The line closed the nested block and the Special together.
+                if (!bodyCommittedThisSpecial)
+                    commitBlock(false, lineNo);
+                state = OUTER;
+            } else if (skipDepth <= 0) {
+                state = skipReturn;
+            }
         } else if (state == IN_SPECIAL) {
             // Look for key=, type=, alias=, "Body {", a nested named block, or closing "}".
-            if (std::strncmp(p, "key", 3) == 0) {
+            const int lineDelta = brace_delta(p);
+            const bool bodyOpen = std::strncmp(p, "Body", 4) == 0 && (p[4] == ' ' || p[4] == '\t' || p[4] == '{');
+            if (lineDelta != 0 && !bodyOpen && *p != '}') {
+                // A nested named block (flags { }, Meta { }, keyframes { }, ...), by its structure and
+                // not by its name: skipped whole with its depth. Its closing brace is not the end of the Special.
+                if (lineDelta > 0) {
+                    skipDepth = lineDelta;
+                    skipReturn = IN_SPECIAL;
+                    state = IN_SKIP;
+                } else {
+                    if (!bodyCommittedThisSpecial)
+                        commitBlock(false, lineNo);
+                    state = OUTER;   // the line closes the nested block and the Special together
+                }
+            } else if (std::strncmp(p, "key", 3) == 0) {
                 const char* q = p + 3;
                 while (*q == ' ' || *q == '\t') ++q;
                 if (*q == '=') {
@@ -2325,12 +2368,6 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 if (!bodyCommittedThisSpecial)
                     commitBlock(false, lineNo);
                 state = OUTER;
-            } else if (brace_delta(p) > 0) {
-                // A nested named block (flags { }, Meta { }, ...): skipped whole with its depth.
-                // Its closing brace is not the end of the Special.
-                skipDepth = brace_delta(p);
-                skipReturn = IN_SPECIAL;
-                state = IN_SKIP;
             }
         } else { // IN_BODY
             if (*p == '}') {
@@ -2374,6 +2411,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                     techScriptMessage(fileName, lineNo,
                                       "more than " + std::to_string(kMaxVerbsPerBody) + " lines in one Body; the rest is skipped",
                                       currentKey);
+                    if (strict) { currentUnusable = true; ++currentUnusableCount; }
                     continue;
                 }
                 const char* verbStart = p + 3;
@@ -2432,6 +2470,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             entry.variantOf  = rb.variantOf;   // BRAINSPECIAL-VARIANTOF-1
             entry.body.verbs = rb.verbs;
             entry.body.where = rb.where;
+            entry.refused    = rb.refused;
             entry.body.loaded = !rb.verbs.empty();
             outIndex->push_back(std::move(entry));
         }
@@ -2579,7 +2618,7 @@ static void resolveVariantInheritance(SpecialIndex* index) {
     if (!index || !s_brainVariantOfGate()) return;
     static constexpr int kVariantMaxDepth = 8;
     for (SpecialIndexEntry& e : *index) {
-        if (e.variantOf.empty()) continue;
+        if (e.variantOf.empty() || e.refused) continue;   // a refused Special never inherits a body
         if (!e.body.verbs.empty()) {
             std::fprintf(stderr, "[BRAIN_VARIANTOF_OVERRIDE] child=%s parent=%s (body re-declared)\n",
                          e.key.c_str(), e.variantOf.c_str());
@@ -2601,7 +2640,7 @@ static void resolveVariantInheritance(SpecialIndex* index) {
             }
             if (cycle) break;
             visited.push_back(p->key);
-            if (!p->body.verbs.empty() || p->variantOf.empty()) { src = p; break; }
+            if (!p->body.verbs.empty() || p->variantOf.empty() || p->refused) { src = p; break; }   // a refused link ends the chain empty
             parentKey = p->variantOf;
             ++depth;
         }

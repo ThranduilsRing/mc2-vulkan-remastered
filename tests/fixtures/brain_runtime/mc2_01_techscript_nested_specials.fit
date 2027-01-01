@@ -1,0 +1,17 @@
+FITini
+; TechScript loader truth: nested named blocks are skipped by structure, whatever their name.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.nested"
+    keyframes {
+        k = 1
+    }
+    typeInfo {
+        inner {
+            z = 1
+        }
+    }
+    Body {
+        DO Brain.CorePower false
+    }
+}

@@ -696,5 +696,45 @@
         "notes": "lenient file: the DO line runs as before, one warning for the dropped IF line."
       }
     }
+    ,
+    {
+      "name": "strict-rejection-survives-resolution",
+      "file": "mc2_01_techscript_refused_inherit_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "apply_expectation": {
+        "expected_order_code": "NONE",
+        "expected_count": 0,
+        "notes": "the parent Special has an IF line in a strict file; its variantOf child must not run the parent's DO line."
+      }
+    },
+    {
+      "name": "nested-block-boundaries",
+      "file": "mc2_01_techscript_nested_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "expected_bodyHasPowerdown": true,
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
+        "expected_count": 1,
+        "notes": "keyframes { } and typeInfo { inner { } } before Body are skipped by structure; Body is read."
+      }
+    },
+    {
+      "name": "strict-overlength-body-refusal",
+      "file": "mc2_01_techscript_overlong_strict_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "apply_expectation": {
+        "expected_order_code": "NONE",
+        "expected_count": 0,
+        "notes": "an overlength line in a strict Body refuses the Special: the DO line before it does not run."
+      }
+    }
   ]
 }
