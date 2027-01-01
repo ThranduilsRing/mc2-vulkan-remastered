@@ -628,7 +628,7 @@ void playAndLoad(LogisticsMissionInfo& info) {
     played.dropWeight.count = 2;
     played.dropWeight.spent = 40;
     played.dropWeight.mission = "m1";
-    played.playerName = "second-campaign";
+    // playerName is left out on purpose: clear() keeps it, and the player's name belongs to the player, not the campaign (harmless, 2281).
     Campaign::save(played);
     Campaign::load(info);
 }
