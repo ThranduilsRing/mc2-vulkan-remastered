@@ -7,9 +7,9 @@ Game bytes stay in --work (outside git); the pack is written to <install>/mods/<
   py -3 tools/mw5_mechs/make_mech.py --recipe recipes/hunchback.json --work D:/mc2-tmp/x/hunchback \
       --install D:/mc2-installs/mw5-poc [--steps extract,glb,bake,pack] [--mod-id mw5_mechs]
 
-  --cockpit-interior builds the first-person interior (cockpit_interior.glb, rigid-skinned to j_COCKPIT, own materials and
-  BC5/BC7 KTX2 textures) into <install>/mods/<mod id>/data/cockpit_interior/<stem>/ from the body GLB left in --work by
-  the glb step. LOCAL ONLY: the release asset guard rejects every cockpit_interior name.
+  --cockpit-interior writes the first-person interior (one self-contained static .glb: eye-relative, embedded PNG pictures, glass
+  last) to <install>/mods/<mod id>/data/cockpits/cockpit_interior_<stem>.glb, the file the game's cockpit reader loads. It needs no
+  body step. LOCAL ONLY: the release asset guard rejects every cockpit_interior name.
 
 Environment: MW5_INSTALL (game root), MW5_EXTRACT_DLL (Mw5Extract.dll), UMODEL (umodel_64.exe), KTX (ktx.exe),
 MW5_MATERIAL_DEFAULTS (json of the shared painted-metal material's default parameters).
@@ -58,10 +58,11 @@ def env(name):
     return value
 
 
-def run(*cmd, ok=(0,)):
+def run(*cmd, ok=(0,)):   # ok=None: any exit code
     print("+", " ".join(str(c) for c in cmd))
     argv = [sys.executable, IDLE, *map(str, cmd)] if Path(IDLE).is_file() else list(map(str, cmd))
-    if subprocess.run(argv, **console_child.child_kwargs()).returncode not in ok:
+    code = subprocess.run(argv, **console_child.child_kwargs()).returncode
+    if ok is not None and code not in ok:
         raise SystemExit(f"failed: {cmd[0]}")
 
 
@@ -126,11 +127,13 @@ def extract(recipe, work):
     work.joinpath("hull.gltf").write_text(json.dumps(from_native.convert(native), allow_nan=False))
     objects = [ex["cockpit"]["hull"]] + ([ex["cockpit"]["glass"]] if ex["cockpit"].get("glass") else []) + list(ex["weapons"].values())
     objects += [row["source"] for row in recipe["mc2"]["model"]["attachments"]]
+    blanks = {Path(spec.rsplit("=", 1)[0]) for spec in blank_attachments(recipe, work)}
     for path in objects:
-        if not (work / "ex" / (path.lstrip("/") + ".gltf")).is_file():
+        out = work / "ex" / (path.lstrip("/") + ".gltf")
+        if not out.is_file():
             # umodel takes one exact object per call; a wildcard silently exports nothing
             run(env("UMODEL"), "-export", f"-path={game / 'MW5Mercs/Content/Paks'}", "-game=ue4.26", f"-out={work / 'ex'}",
-                "-gltf", "-png", "-nooverwrite", path)
+                "-gltf", "-png", "-nooverwrite", path, ok=None if out in blanks else (0,))
 
 
 def weapon_attachments(recipe, work):
@@ -144,6 +147,12 @@ def weapon_attachments(recipe, work):
     for row in recipe["mc2"]["model"]["attachments"]:
         out.append(f"{work / 'ex' / (row['source'].lstrip('/') + '.gltf')}={row['bone']}")
     return out
+
+
+def blank_attachments(recipe, work):
+    """The attachments of the rows without a node: they fill an empty slot and never cost the player the mech."""
+    weapons = dict(recipe, loadout=[row for row in recipe["loadout"] if row["node"]])
+    return set(weapon_attachments(recipe, work)) - set(weapon_attachments(weapons, work))
 
 
 def select_base_clips(recipe, available):
@@ -164,8 +173,11 @@ def hull_glb(recipe, work):
     ex, stem = recipe["extraction"], recipe["mc2"]["stem"]
     select_base_clips(recipe, {a["name"] for a in json.loads((work / "hull.gltf").read_text())["animations"]})
     base = work / "base.glb"
-    build_glb.build(work / "hull.gltf", None, base, f"{stem}_alb.png", attachments=weapon_attachments(recipe, work), recipe=recipe)
-    cockpit = ex["cockpit"]
+    cockpit, report = ex["cockpit"], []
+    shell = [(pos, tri) for pos, _, _, tri in add_cockpit.static_primitives(work / "ex" / (cockpit["hull"].lstrip("/") + ".gltf"))]
+    build_glb.build(work / "hull.gltf", None, base, f"{stem}_alb.png", attachments=weapon_attachments(recipe, work), recipe=recipe,
+                    optional=blank_attachments(recipe, work), report=report, cockpit=shell)
+    (work / "parts.json").write_text(json.dumps(report))   # import_mechs.py names the parts left out in its table
     keep_glass = cockpit.get("glass") and not recipe["cockpit"].get("drop_glass")   # a glass cage can read as black wire
     glass = work / "ex" / (cockpit["glass"].lstrip("/") + ".gltf") if keep_glass else None
     hull = [(uv, tri) for _, _, uv, tri in add_cockpit.static_primitives(work / "ex" / (cockpit["hull"].lstrip("/") + ".gltf"))]
@@ -265,23 +277,35 @@ def pack(recipe, work, install, mod_id):
 
 
 def interior(recipe, work, install, mod_id):
-    """Extract the chassis' cockpit interior + canopy glass, build cockpit_interior.glb and cook its textures (local mod only)."""
+    """Extract the chassis' cockpit interior + canopy glass and write the one file the game's reader loads (local mod only).
+
+    Any failure is a RuntimeError: the caller keeps the mech and notes the cockpit."""
     cfg = cockpit_interior.config(recipe)
     if cfg is None:
-        raise SystemExit(f"{recipe['family']}: the recipe has no cockpit_interior keys")
+        raise RuntimeError(f"{recipe['family']}: the recipe has no cockpit_interior keys")
     native = work / "interior-native"
     if not (native / "bridge.json").is_file():
         request = work / "interior-request.json"
         request.write_text(json.dumps({"mesh": cfg["mesh"], "clips": [], "materials": [], "loadouts": [], "textures": [], "statics": [cfg["glass"]]}))
         game = Path(env("MW5_INSTALL"))
-        run("dotnet", env("MW5_EXTRACT_DLL"), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
-            "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))   # 2 = base materials left on the bridge
-    out = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "cockpit_interior" / recipe["mc2"]["stem"]
-    out.mkdir(parents=True, exist_ok=True)
-    manifest = cockpit_interior.build_interior_glb(native, cfg, work / "final.glb", out / "cockpit_interior.glb")
-    written = cockpit_interior.cook_interior(env("KTX"), native, manifest, out, work / "interior-scratch")
-    (out / "cockpit_interior.json").write_text(json.dumps(manifest, indent=1))
-    print(f"cockpit interior: {len(manifest['slots'])} slots, {len(written)} textures -> {out}")
+        try:
+            run("dotnet", env("MW5_EXTRACT_DLL"), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
+                "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))   # 2 = base materials left on the bridge
+        except SystemExit as exc:
+            raise RuntimeError(f"interior extraction {exc}") from None
+    for row in json.loads((native / "bridge.json").read_text(encoding="utf-8-sig")):
+        if row["kind"] == "skeletal_mesh":   # no interior mesh, no cockpit; a file that is not there and one that cannot be read differ
+            raise RuntimeError("its cockpit is not in your MechWarrior 5 files" if "no game file" in row["reason"]
+                               else f"its cockpit could not be read from your MechWarrior 5 files ({row['reason']})")
+    out = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(out.name + ".part")   # a failed rebuild never removes the cockpit already there
+    try:
+        manifest = cockpit_interior.write_reader_glb(native, cfg, part)
+        os.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)
+    print(f"cockpit interior: {len(manifest['slots'])} slots, {out.stat().st_size} bytes -> {out}")
 
 
 def main():
@@ -312,7 +336,10 @@ def main():
     if "pack" in steps:
         pack(recipe, a.work, a.install, a.mod_id)
     if "interior" in steps:
-        interior(recipe, a.work, a.install, a.mod_id)
+        try:
+            interior(recipe, a.work, a.install, a.mod_id)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            raise SystemExit(f"cockpit not made: {exc}")
 
 
 if __name__ == "__main__":

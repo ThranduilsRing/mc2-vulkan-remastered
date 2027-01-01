@@ -2,7 +2,7 @@
 // are baked, the attach bone is read from extras, bad files are refused, and tonnage maps to the three kits. Offline, no engine.
 #include "doctest.h"
 
-#include "../../GameOS/gameos/cockpit_glb.h"
+#include "../../GameOS/gameos/cockpit_frame.h"
 
 #include <cstring>
 #include <string>
@@ -60,6 +60,46 @@ TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and e
     CHECK(m.boundsMax[1] == doctest::Approx(3.0f));
     // POSITION-only: the z=1 counter-clockwise triangle gets a +Z face normal (translation does not rotate it).
     for (const auto& v : m.vertices) { CHECK(v.nrm[0] == doctest::Approx(0.0f)); CHECK(v.nrm[1] == doctest::Approx(0.0f)); CHECK(v.nrm[2] == doctest::Approx(1.0f)); }
+}
+
+TEST_CASE("cockpit tail: world effects are drawn under the interior, the screen HUD over it, each in order") {
+    struct Draw { int id; bool worldFx; };
+    std::vector<Draw> draws{{1, false}, {2, true}, {3, false}, {4, true}};
+    const auto screen = mc2::cockpit::takeScreenDraws(draws);
+    REQUIRE((draws.size() == 2 && screen.size() == 2));
+    CHECK((draws[0].id == 2 && draws[1].id == 4));
+    CHECK((screen[0].id == 1 && screen[1].id == 3));
+}
+
+TEST_CASE("cockpit lookup follows a chassis override, changes of seat and remounts, including misses") {
+    mc2::cockpit::InteriorCache cache;
+    std::vector<std::string> requests;
+    auto load = [&](const std::string& path) -> std::shared_ptr<const mc2::cockpit::Model> {
+        requests.push_back(path);
+        if (path != "data/cockpits/cockpit_interior_mw4_toy.glb") return {};
+        return std::make_shared<mc2::cockpit::Model>();
+    };
+    CHECK_FALSE(cache.resolve("", nullptr, 1, load));
+    CHECK_FALSE(cache.resolve("", "Stock", 1, load));
+    CHECK_FALSE(cache.resolve("", "Stock", 1, load));
+    CHECK(requests.size() == 1);
+    CHECK(cache.resolve("data/objects/MW4_Toy.csv", "Stock", 1, load));
+    CHECK(cache.resolve("data/objects/MW4_Toy.csv", nullptr, 1, load));
+    CHECK(requests.size() == 2);
+    CHECK_FALSE(cache.resolve("", "Stock", 1, load));
+    CHECK_FALSE(cache.resolve("", "Stock", 2, load));
+    CHECK(requests.size() == 4);
+    CHECK(cache.resolve("", "mw4_toy", 2, load));
+}
+
+TEST_CASE("cockpit glb: transmission alone yields a translucent final draw") {
+    std::string json = kJson;
+    const std::string blend = R"("alphaMode":"BLEND")";
+    json.replace(json.find(blend), blend.size(), R"("extensions":{"KHR_materials_transmission":{"transmissionFactor":0.75}})");
+    const auto model = mc2::cockpit::parseGlb(makeGlb(json, triBin()), false);
+    REQUIRE(model.has_value());
+    CHECK(model->firstGlassDraw == 1);
+    CHECK(model->materials[model->draws.back().material].baseColor[3] == doctest::Approx(0.25f));
 }
 
 TEST_CASE("cockpit glb: malformed files are refused with a reason") {

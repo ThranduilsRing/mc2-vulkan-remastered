@@ -475,9 +475,11 @@ class WeaponBolt : public GameObject
         int salvoPlace = 0;
         int salvoSize = 0;
 		bool presentationStarted = false;
+		double muzzleStartTime = 0.0;              // scenarioTime at the first presentation frame (render only; not saved)
 		bool presentationImpactStarted = false;
 		glm::vec3 visualPosition = glm::vec3(0.0f);
-		glm::vec3 launchPoint = glm::vec3(0.0f);   // where the bolt left the launcher (render only; not saved)
+		glm::vec3 launchPoint = glm::vec3(0.0f);   // the drawn hardpoint at the frame the rocket first drew (render only; not saved)
+		bool launchDrawn = false;                  // it has left the rack: launchPoint stays
 		glm::vec3 visualOrigin = glm::vec3(0.0f);       // the owner's live hardpoint this presentation frame (render only; not saved)
 		glm::vec3 launchDrawOffset = glm::vec3(0.0f);   // live hardpoint minus the simulated launch point when drawing began (render only; not saved)
 		glm::vec3 drawVertices[4] = {};                 // laserVertices built from the drawn hardpoint (render only; the saved laserVertices keep the simulated origin)

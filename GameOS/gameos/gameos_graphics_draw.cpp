@@ -182,6 +182,7 @@ void gosRenderer::beginFrame()
     // HUD recording, tagging every call exempt and silently no-opping the 85%
     // HUD shrink (observed: [HUDSCALE] apply skipExempt=100 scaled=0).
     s_hud_scale_exempt = false;
+    s_hud_world_fx = false;
     hudBatch_.clear();
     hudFlushed_ = false;
     num_draw_calls_ = 0;
@@ -323,6 +324,7 @@ void gosRenderer::drawQuads(gos_VERTEX* vertices, int count) {
         call.fontTexId = 0;
         call.foregroundColor = 0;
         call.scaleExempt = s_hud_scale_exempt;
+        call.worldFx = s_hud_world_fx;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
         call.fullDrawable = s_hud_canvas_exempt_mode == gos_HudQuadFullDrawable;
@@ -353,6 +355,7 @@ void gosRenderer::drawLines(gos_VERTEX* vertices, int count) {
         call.fontTexId = 0;
         call.foregroundColor = 0;
         call.scaleExempt = s_hud_scale_exempt;
+        call.worldFx = s_hud_world_fx;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
         hudBatch_.push_back(std::move(call));
@@ -433,6 +436,7 @@ void gosRenderer::drawTris(gos_VERTEX* vertices, int count) {
             if (back.kind == kHudTriBatch &&
                 !back.vertices.empty() &&
                 back.scaleExempt == s_hud_scale_exempt &&
+                back.worldFx == s_hud_world_fx &&
                 memcmp(back.stateSnapshot, renderStates_, sizeof(back.stateSnapshot)) == 0 &&
                 memcmp(&back.projection, &projection_, sizeof(back.projection)) == 0)
             {
@@ -458,6 +462,7 @@ void gosRenderer::drawTris(gos_VERTEX* vertices, int count) {
         call.fontTexId = 0;
         call.foregroundColor = 0;
         call.scaleExempt = s_hud_scale_exempt;
+        call.worldFx = s_hud_world_fx;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
         hudBatch_.push_back(std::move(call));

@@ -1903,6 +1903,7 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
 // the present tail (Metal-gate: item 2/1 lose their present-tail caller).
 bool buildSharedImage(EnginePresentVk::Impl& s, uint32_t w, uint32_t h, std::string& reason) {
     // Tear down prior.
+    s.cockpit.reset();
     s.spatialAA.reset();
     if (s.upscaler) s.upscaler->resetHistory();
     s.motionVectors.reset();
@@ -2692,6 +2693,7 @@ void EnginePresentVk::setCaptureFrame(uint32_t renderFrame, uint32_t fireFrame) 
 
 bool EnginePresentVk::finishFrame() {
     Impl& s = *impl_;
+    s.pendingCockpit.model.reset(); // including a declined present, before the producer is released
     s.compositePending = false;
     presentImageVkOwned_ = false;
     health_.validation_errors = s.ctx->health().validationErrors;
@@ -3019,13 +3021,25 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     // present blit consumes the final image.
     {
         clearHdrUi(s, s.curCbuf());
-        ++health_.tail_hook_frames;
         uint32_t hudColorDraws = 0;
         uint32_t hudTexturedDraws = 0;
         uint32_t hudTextureUploads = 0;
         uint32_t hudDraws = 0;
-        { ZoneScopedN("VKIsl.Present.Tail.Hud"); mc2::battlebench::NsScope benchHud(mc2::battlebench::PresTailHudNs);
-          hudDraws = recordPendingHudColorProof(s, s.curCbuf(), &hudColorDraws, &hudTexturedDraws, &hudTextureUploads); }
+        const auto recordHud = [&] {
+            ZoneScopedN("VKIsl.Present.Tail.Hud"); mc2::battlebench::NsScope benchHud(mc2::battlebench::PresTailHudNs);
+            uint32_t color = 0, textured = 0, uploads = 0;
+            hudDraws += recordPendingHudColorProof(s, s.curCbuf(), &color, &textured, &uploads);
+            hudColorDraws += color; hudTexturedDraws += textured; hudTextureUploads += uploads;
+        };
+        // With an interior in view the world effects of the tail go under it, the screen HUD over it.
+        if (s.pendingCockpit.model) {
+            auto screen = mc2::cockpit::takeScreenDraws(s.pendingHudDraws);
+            recordHud();
+            s.pendingHudDraws = std::move(screen);
+        }
+        if (s.pendingCockpit.model || s.cockpit) recordCockpit(s);
+        ++health_.tail_hook_frames;
+        recordHud();
         if (hudDraws) {
             health_.hud_vk_draws_last = hudDraws;
             ++health_.hud_vk_consumed_frames;

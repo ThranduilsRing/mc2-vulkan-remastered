@@ -402,6 +402,158 @@ inline float locomotionPhase(float clipSec, float oldDuration, float newDuration
     return oldDuration > 0 && newDuration > 0 ? std::fmod(clipSec / oldDuration, 1.0f) * newDuration : 0.0f;
 }
 
+// Presentation only: a locomotion loop drawn as its animator made it. `speed` is the clip's OWN ground speed (world units/s
+// at rate 1, from the pack's ownSpeeds or measured from the standing foot); one loop is a full stride.
+struct Cycle {
+    std::string_view name;
+    float seconds = 0, speed = 0, left = 0;   // left: the phase at which the left foot is furthest forward
+    bool back = false;   // a forward clip played backward: a reverse gait
+    bool bare = false;   // the clip has no pelvis motion: the draw sets the body down on its lowest sole
+    bool same(const Cycle& c) const { return name == c.name && back == c.back; }
+    float frame(float phase) const {
+        const float p = (back ? -phase : phase) + left;
+        return (p - std::floor(p)) * seconds * 30;
+    }
+    float stride() const { return speed * seconds; }
+};
+struct Gait {
+    Cycle a, b;
+    float weight = 0, hz = 0, slip = 0;   // slip: share of the ground speed the drawn clip does not cover
+    bool same(const Gait& g) const { return a.same(g.a) && b.same(g.b); }
+    float bare(float w) const { return std::lerp(float(a.bare), float(b.bare), w); }
+};
+// A clip within this ratio of the ground speed plays at rate = ratio, alone.
+inline constexpr float kOwnRateLo = 0.8f, kOwnRateHi = 1.25f, kOwnRateMax = 1.6f, kOwnRateMin = 0.1f;
+
+// The forward clip whose OWN speed is nearest the ground speed (log ratio); the clip playing now keeps its place unless
+// another is better by the cadence hysteresis. Clips without a speed are never picked.
+inline int nearestOwnClip(std::span<const Cycle> clips, float speed, int current = -1) {
+    if (!(speed > 0)) return -1;
+    const auto off = [&](int i) { return clips[i].speed > 1e-3f ? std::fabs(std::log(speed / clips[i].speed)) : 1e30f; };
+    int best = -1;
+    for (int i = 0; i < static_cast<int>(clips.size()); ++i)
+        if (off(i) < 1e29f && (best < 0 || off(i) < off(best))) best = i;
+    if (best >= 0 && current >= 0 && current < static_cast<int>(clips.size()) && off(current) < 1e29f &&
+        off(current) <= off(best) + std::log(1.0f + kCadenceHysteresis))
+        return current;
+    return best;
+}
+
+// Rate = ground speed / the clip's own speed, inside 0.8-1.25 alone on the nearest clip. Outside it, where the speed lies
+// between the nearest clip and its neighbour in speed, a blend of the two at one even clock. Above the fastest, the rate
+// rises to 1.6 and the rest is slide (slip).
+inline Gait fitGait(std::span<const Cycle> clips, int primary, float speed) {
+    if (primary < 0 || primary >= static_cast<int>(clips.size()) || !(clips[primary].seconds > 0)) return {};
+    const Cycle a = clips[primary];
+    if (!(speed > 0 && a.speed > 0)) return {a, a, 0, 1 / a.seconds, 0};
+    const float ratio = speed / a.speed;
+    if (ratio < kOwnRateLo || ratio > kOwnRateHi) {
+        int other = -1;
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
+            if (i == primary || !(clips[i].speed > 0) || !(clips[i].seconds > 0)) continue;
+            const bool between = ratio > 1 ? clips[i].speed > a.speed && clips[i].speed >= speed
+                                           : clips[i].speed < a.speed && clips[i].speed <= speed;
+            if (between && (other < 0 || std::fabs(clips[i].speed - a.speed) < std::fabs(clips[other].speed - a.speed)))
+                other = i;
+        }
+        if (other >= 0) {
+            const Cycle& b = clips[other];
+            const float w = std::clamp((speed - a.speed) / (b.speed - a.speed), 0.0f, 1.0f);
+            return {a, b, w, speed / std::lerp(a.stride(), b.stride(), w), 0};
+        }
+    }
+    const float rate = std::clamp(ratio, kOwnRateMin, kOwnRateMax);
+    return {a, a, 0, rate / a.seconds, (speed - rate * a.speed) / speed};
+}
+// Between the loop as made and the solved pose (start, stop) the drawn bones pass over in this many seconds.
+inline constexpr float kLoopFade = 0.2f;
+struct DrawClock {
+    Gait gait, old;
+    float elapsed = 0, tickSec = 0, oldPhase = 0, lastWeight = 0;
+    float oldStep = 0, fade = kLoopFade;   // after the loop was left: its phase step this tick, and the length of that fade
+    // A cut in the middle of a blend keeps the pose that was drawn: the outgoing pose is `old` (the rest of its share), this
+    // gait at its frozen phase and the solved pose. The three shares add up to 1.
+    Gait under;
+    float underPhase = 0, underShare = 0, underSolved = 0;
+    float start = 0, step = 0;
+    float phase(float alpha) const {
+        const float p = start + step * alpha;
+        return p - std::floor(p);
+    }
+    // The share of the gait playing now in the drawn loops, the outgoing pose has the rest; 1 once that blend is over.
+    float gaitShare(float alpha) const {
+        const float in = std::max((elapsed + tickSec * alpha) / .15f, 0.0f);
+        return old.a.name.empty() || in >= 1 || 1 - underSolved < 1e-6f ? 1.0f : in / (1 - underSolved * (1 - in));
+    }
+    // The share of clips without pelvis motion in the outgoing pose and in the drawn loops: each counts by what is seen of it.
+    float outgoingBare() const {
+        const float loops = 1 - underSolved;
+        return loops < 1e-6f ? 0.0f : ((loops - underShare) * old.bare(old.weight) + underShare * under.bare(under.weight)) / loops;
+    }
+    float drawnBare(float alpha) const {
+        return std::lerp(outgoingBare(), gait.bare(std::lerp(lastWeight, gait.weight, alpha)), gaitShare(alpha));
+    }
+    float fadeShare(float alpha) const { return std::clamp((elapsed + tickSec * alpha) / fade, 0.0f, 1.0f); }
+    // leave: seconds the loop takes to fade if this tick leaves it; moving: the left loop's legs go on through that fade.
+    void tick(Gait next, float dt, float leave = kLoopFade, bool moving = true) {
+        start = phase(1);
+        elapsed += tickSec;
+        tickSec = dt;
+        oldPhase += oldStep;
+        oldStep = 0;
+        const bool left = gait.a.name.empty() && !old.a.name.empty() && elapsed < fade;
+        const Gait& like = left ? old : gait;
+        if (next.a.same(like.b) && next.b.same(like.a) && !next.a.same(next.b)) {
+            std::swap(next.a, next.b);
+            next.weight = 1 - next.weight;
+        }
+        // Back into the loop (or out of it again) before its fade is over: the fade runs back from the share it had.
+        if (left && !next.a.name.empty()) {
+            if (next.same(old) && underShare <= 0 && underSolved <= 0) {
+                elapsed = (1 - elapsed / fade) * kLoopFade;
+                fade = kLoopFade;
+                start = oldPhase;
+                step = next.hz * dt;
+                lastWeight = old.weight;
+                gait = next;
+                old = {};
+                return;
+            }
+            next = {};   // another loop waits for the end of the fade
+        }
+        const float back = !gait.a.name.empty() && old.a.name.empty() && elapsed < fade ? 1 - elapsed / fade : 0;
+        // A clip change waits for the fade that is running: a second change would drop its half-blended pose.
+        if (!next.same(gait) && !next.a.name.empty() && !gait.a.name.empty() &&
+            !old.a.name.empty() && elapsed < .15f)
+            next = gait;
+        lastWeight = gait.weight;
+        if (!next.same(gait)) {
+            // What is on screen now, from the share the running fade has reached: the new outgoing pose keeps all of it.
+            const bool blendIn = !gait.a.name.empty() && !old.a.name.empty() && elapsed < .15f;
+            const bool solvedIn = !gait.a.name.empty() && old.a.name.empty() && !next.a.name.empty() && elapsed < fade;
+            const float share = blendIn ? elapsed / .15f : solvedIn ? elapsed / fade : 1.0f;
+            const Gait wasOld = old;
+            const float wasPhase = oldPhase, wasTop = 1 - underShare - underSolved, wasSolved = underSolved;
+            under = {};
+            underShare = underSolved = 0;
+            if (blendIn) {
+                under = wasOld; underPhase = wasPhase;
+                underShare = wasTop * (1 - share);
+                underSolved = wasSolved * (1 - share);
+            } else if (solvedIn) underSolved = 1 - share;
+            old = gait;
+            oldPhase = start;
+            elapsed = 0;
+            lastWeight = next.weight;
+            fade = next.a.name.empty() ? std::max(leave, 1e-3f) : kLoopFade;
+            if (next.a.name.empty()) elapsed = back * fade;
+        }
+        if (next.a.name.empty() && moving) oldStep = old.hz * dt;
+        step = next.hz * dt;
+        gait = next;
+    }
+};
+
 } // namespace mc2clip
 
 #endif // MECH_CLIP_STATE_H

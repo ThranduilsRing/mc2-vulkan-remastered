@@ -127,6 +127,7 @@
     "Torso_Pitch": "j_Spine2",
     "COCKPIT": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "ToeIndex0_Left", "ToeIndex1_Left", "Foot1_Left", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "ToeIndex0_Right", "ToeIndex1_Right", "Foot1_Right", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "COCKPIT_CAM", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "COCKPIT", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "COCKPIT",
     "Pelvis",
@@ -158,6 +159,13 @@
       "attachments": [],
       "normal_source": "native:Mauler_Body_NRM"
     }
+  },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Mauler/Model/Cockpit/Mauler_Cockpit_SKM.Mauler_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Mauler/Model/Cockpit/Mauler_CockpitGlass_STM.Mauler_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-2.5401, 7.2901, 28.7859],
+    "camera_cm": [0, 0, 1]
   },
   "cockpit": {
     "bone": "j_COCKPIT",

@@ -7,6 +7,7 @@
 
 #include "../../RenderCore/TextureService.h"
 #include "engine_present_vk.h"
+#include "cockpit_frame.h"
 #include "vulkan_context.h"
 #include "vk_island_util.h"
 #include "vk_image_resource.h"
@@ -119,6 +120,8 @@ struct EnginePresentVk::Impl {
     std::vector<mc2vk::OwnedImageView> encodeViews;
     std::vector<mc2vk::OwnedFramebuffer> encodeFrames;
     VkImageResource sharedImg{};
+    mc2::cockpit::Frame pendingCockpit{};
+    std::shared_ptr<struct CockpitPass> cockpit; // lazy, tied to the present image
     VkImageResource scaledComposite{};
     unsigned long long compositeSceneGeneration = 0;
     mc2vk::OwnedFramebuffer scaledCompositeFramebuffer;
@@ -274,6 +277,7 @@ struct EnginePresentVk::Impl {
         spatialAA.reset();
         scaledCompositeFramebuffer.reset();
         if (dev != VK_NULL_HANDLE) vkImageResourceDestroy(&scaledComposite, dev);
+        cockpit.reset();
         imguiFramebuffer.reset();
         hudColorFramebuffer.reset();
         compositeFramebuffer.reset();
@@ -308,6 +312,7 @@ inline void fillLoadPassDeps(VkSubpassDependency (&deps)[2]) {
 }
 
 // engine_present_vk_imgui.cpp: the ImGui backend over the shared present image and the per-texture descriptor bridge.
+void recordCockpit(EnginePresentVk::Impl& s);
 bool ensureImguiVulkan(EnginePresentVk::Impl& s);
 void imguiTexReleaseAll(EnginePresentVk::Impl& s);
 bool recordPendingImgui(EnginePresentVk::Impl& s, VkCommandBuffer cb);

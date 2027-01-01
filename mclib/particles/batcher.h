@@ -55,6 +55,18 @@ struct GroupInfo {
                            //   col = atlasIndex % atlasColumns; row = atlasIndex / atlasColumns.
 };
 
+// Draws what is emitted `scale` times as big around `at` (Batcher::AtShooter). Outside the class: clang refuses a static member of a
+// nested type whose default values are not complete yet.
+struct Shrink {
+    float at[3] = {};
+    float scale = 1.0f;
+    void apply(GpuParticle& p) const {
+        if (scale == 1.0f) return;
+        for (int a = 0; a < 3; ++a) p.position[a] = at[a] + (p.position[a] - at[a]) * scale;
+        p.size *= scale;
+    }
+};
+
 class Batcher {
  public:
     // Per-frame budget. Stage 1' uses a fixed budget; Stage 2' may grow it
@@ -111,6 +123,20 @@ class Batcher {
     // (returns immediately without staging). Particle is appended to the
     // currently-open group (most recent BeginGroup call).
     void Emit(const GpuParticle& p);
+
+    // While one of these lives, every emitted particle is marked as drawn at the shooter (kGpuParticleAtShooter): a muzzle flash,
+    // a bolt, its exhaust. The mark limits the depth lift additive flares get, so the shooter's body hides them.
+    struct AtShooter {
+        AtShooter() { ++s_atShooter; }
+        // Everything emitted is also drawn `scale` times as big around `at` (render space). Cards turn to the camera on their own and drop a
+        // scale in the effect's matrix, so it is done on the finished corners.
+        AtShooter(const float at[3], float scale) : AtShooter() { s_shrink = {{at[0], at[1], at[2]}, scale}; }
+        ~AtShooter() { --s_atShooter; s_shrink = {}; }
+        AtShooter(const AtShooter&) = delete;
+        AtShooter& operator=(const AtShooter&) = delete;
+    };
+    static inline int s_atShooter = 0;   // draw thread only, like the staging buffer
+    static inline Shrink s_shrink;       // the same
 
     // Resolve MLR pool indices in each GroupInfo to GOS texture handles.
     // Must be called AFTER renderLists() (which triggers LoadImages()) and

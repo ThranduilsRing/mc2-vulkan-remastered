@@ -46,6 +46,7 @@ struct RenderOptions {
     int pilotDisplay = 0; // pilot-mode screen: 0 Automatic (MechWarrior 4 display in a mod whose campaign_group is "MechWarrior 4", else ours), 1 Standard, 2 MechWarrior 4
     int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
     float pilotMouseSens = 1.0f; // pilot-mode mouse sensitivity multiplier (0.25..4); 1 = the shipped gains (Gates/pilot_mouse.h)
+    bool cockpitFrame = true; // optional per-chassis interior, first person only
     bool pilotInvertY = false; // pilot-mode aim pitch: false = mouse up looks up (shipped), true = inverted
     float rotateSpeedMult = 1.0f; // camera rotate speed multiplier (0.5..4); 1 = shipped; read at mission load
     float cameraSmoothMs = 100.0f; // gameplay-camera smoothing time constant in ms (0 = legacy snap); 100 = the shipped default; MC2_CAMERA_SMOOTH overrides
@@ -242,6 +243,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
     detail::longOpt ("MissionDisplay",                &RenderOptions::missionDisplay, 0, 2),
     detail::longOpt ("PilotDisplay",                  &RenderOptions::pilotDisplay, 0, 2),
+    detail::boolOpt ("CockpitFrame",                  &RenderOptions::cockpitFrame),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::floatOpt("PilotMouseSens",                &RenderOptions::pilotMouseSens, 0.25, 4.0),
     detail::boolOpt ("PilotInvertY",                  &RenderOptions::pilotInvertY),
@@ -541,7 +543,8 @@ inline bool lowCost() { return costBaseQuality() < 2 || costShadowQuality() == 0
 inline bool leanDevice() {
     const auto& d = g_device;
     const bool deck = d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
-    return d.known && (d.apple || deck || d.type == 4 ||
+    const bool intelIntegrated = d.vendorId == 0x8086 && d.type == 1;   // shares the PC's memory, so its size says nothing: HD 630 with 16 GB, 2.5 fps on the worn airfield
+    return d.known && (d.apple || deck || intelIntegrated || d.type == 4 ||
         ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900);
 }
 inline bool leanGround() { return lowCost() || leanDevice(); }

@@ -162,7 +162,82 @@ def split_parts(g, buf):
     return parts, total, mixed, pairs
 
 
-def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None):
+TOUCH_M = .05   # a part this close to the body or to a mounted part sits on it
+
+
+def surface_points(pos, tri, step=.02):
+    """Points on the triangles, at most step metres apart along their edges (100 per edge at most)."""
+    p = pos[tri]
+    n = np.clip(np.ceil(np.linalg.norm(p - np.roll(p, 1, axis=1), axis=2).max(1) / step), 1, 100).astype(int)
+    out = []
+    for k in np.unique(n):
+        u, v = np.meshgrid(np.arange(k + 1), np.arange(k + 1))
+        u, v = u[u + v <= k] / k, v[u + v <= k] / k
+        out.append((np.stack([1 - u - v, u, v], 1) @ p[n == k]).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def least_distance(a, b, limit):
+    """The smallest distance between two point clouds when it is at most limit, else inf. numpy only: the Python that ships in
+    the modkit holds no scipy.spatial. Points go into cells of edge limit, so only neighbour cells can hold a pair."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    low = b.min(0) - limit
+    a = a[((a >= low) & (a <= b.max(0) + limit)).all(1)]
+    if not len(a):
+        return np.inf
+    span = np.floor((b.max(0) + limit - low) / limit).astype(np.int64) + 3
+    weight = np.array([1, span[0], span[0] * span[1]])
+    def keys(points):
+        return (np.floor((points - low) / limit).astype(np.int64) + 1) @ weight
+    order = np.argsort(key := keys(a))
+    a, key, home = a[order], key[order], keys(b)
+    best = np.inf
+    for step in np.stack(np.meshgrid(*[[-1, 0, 1]] * 3), -1).reshape(-1, 3) @ weight:
+        first, last = np.searchsorted(key, home + step, "left"), np.searchsorted(key, home + step, "right")
+        rows = np.flatnonzero(last > first)
+        count = (last - first)[rows]
+        ends = np.cumsum(count)
+        start = 0
+        while start < len(rows):   # blocks of about two million pairs
+            stop = max(start + 1, int(np.searchsorted(ends, (ends[start - 1] if start else 0) + 2_000_000, "right")))
+            n, r = count[start:stop], rows[start:stop]
+            inside = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+            d = b[np.repeat(r, n)] - a[np.repeat(first[r], n) + inside]
+            best = min(best, float(np.einsum("ij,ij->i", d, d).min()))
+            start = stop
+    return best ** .5 if best <= limit * limit else np.inf
+
+
+def nearest(a, b, limit, first):
+    """least_distance, tried with small cells first: a part that touches is found without the pairs of the wide search."""
+    while first < limit:
+        if (d := least_distance(a, b, first)) <= first:
+            return d
+        first *= 2
+    return least_distance(a, b, limit)
+
+
+def part_gaps(body, parts, limit=TOUCH_M, reach=1.0):
+    """Metres from each part to the body or to a part that is itself mounted (within limit of them); all are point clouds.
+    Measured up to reach: a part farther away gets reach."""
+    gaps, todo, near = [reach] * len(parts), set(range(len(parts))), [body]
+    while near:
+        for i in todo:   # the wide search costs minutes on all points, so only a part that touches nothing gets it, on some of them
+            for points in near:
+                d = nearest(points, parts[i], limit, limit / 8)
+                d = d if d <= limit else nearest(points, parts[i][::50], reach, limit)
+                gaps[i] = min(gaps[i], d)
+        mounted = [i for i in sorted(todo) if gaps[i] <= limit]
+        todo -= set(mounted)
+        near = [parts[i] for i in mounted]
+    return gaps
+
+
+def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None, optional=(), report=None, cockpit=()):
+    """optional: the attachments that only fill an empty slot. One that has no bone or file, or that floats, is left out with a
+    line; any other attachment without its bone stops the build. report: a list that gets (source, bone, gap in cm, why left out).
+    cockpit: (positions, triangles) on the cockpit bone that add_cockpit.py adds later; a head part may sit on them."""
+    report = [] if report is None else report
     recipe = load_recipe() if recipe is None else recipe
     rename = recipe["bone_rename"]
     node_map = recipe["mc2"]["nodes"]
@@ -247,14 +322,17 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
 
     hull = np.concatenate([q[0] for plist in parts.values() for q in plist])
     true_height = float(np.ptp(hull[:, 1]))
-    part_joints, part_names, attached = {}, {}, []
+    part_joints, part_names, attached, specs = {}, {}, [], []
     materials_in = list(g.get("materials") or [{}])
     by_name = {nodes[j]['name']: b for b, j in enumerate(joint_nodes)}
     for ai, spec in enumerate(attachments):
         source, bone = spec.rsplit('=', 1)
+        path = Path(source)
+        if spec in optional and (bone not in by_name or not path.is_file()):
+            report.append((path.stem, bone, None, f"no bone {bone}" if bone not in by_name else "no such part in the game"))
+            continue
         if bone not in by_name:
             raise ValueError(f"attachment bone not found: {bone}")
-        path = Path(source)
         ag = json.loads(path.read_text())
         abuf = read_buffer(ag, path)
         anodes = ag['nodes']
@@ -279,6 +357,25 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
             parts[key] = [((np.c_[p, np.ones(len(p))] @ frame.T)[:, :3].astype(np.float32),
                            (n @ frame[:3, :3].T).astype(np.float32), uv, tri, material_base + mat) for p, n, uv, tri, mat in plist]
         attached.append(entry)
+        specs.append((spec, bone))
+
+    if attached:
+        def cloud(keys):
+            return np.concatenate([surface_points(q[0], q[3]) for key in keys for q in parts[key]])
+        body = [cloud([b for b in parts if b not in part_joints])]
+        for pos, tri in cockpit:
+            frame = gmat(next(j for j in joint_nodes if rename.get(nodes[j]["name"], nodes[j]["name"]) == recipe["cockpit"]["bone"]))
+            body.append(surface_points(pos @ frame[:3, :3].T + frame[:3, 3], tri))
+        gaps = part_gaps(np.concatenate(body), [cloud(entry['meshes']) for entry in attached])
+        for entry, (spec, bone), gap in zip(list(attached), specs, gaps):
+            floats = spec in optional and gap > TOUCH_M
+            report.append((entry['source'], bone, round(gap * 100, 1), f"floats {gap * 100:.0f} cm from the mech" if floats else None))
+            if floats:
+                attached.remove(entry)
+                for key in entry['meshes']:
+                    del parts[key], part_joints[key], part_names[key]
+    for source, bone, gap, why in report:
+        print(f"part {source} on {bone}: " + (f"left out, {why}" if why else f"{gap} cm"))
 
     keep = set()
     for b in parts:

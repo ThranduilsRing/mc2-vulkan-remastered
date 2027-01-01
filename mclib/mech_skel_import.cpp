@@ -92,6 +92,12 @@ LocalTRS sampleTRS(const aiNodeAnim* ch, double t,
     return {scl, rot, pos};
 }
 
+aiVector3D cyclePos(const LocalRotation* extra, const aiNodeAnim* ch, double t, const aiAnimation* a, aiVector3D pos) {
+    if (!extra || !extra->cycleMotion || !ch || !clip::motionNode(ch->mNodeName.C_Str())) return pos;
+    const double sp = 1.0 / (a->mTicksPerSecond ? a->mTicksPerSecond : 1000.0);
+    return clip::cyclePosition<aiVectorKey, aiVector3D>({ch->mPositionKeys, ch->mNumPositionKeys}, t, sp, pos);
+}
+
 // Map node name -> parent node name across the whole tree.
 void mapParents(const aiNode* n, std::string_view parent,
                 std::map<std::string, std::string>& out) {
@@ -413,7 +419,7 @@ bool EvaluateClipGpuBones(const SkelPlan& plan,
         aiMatrix4x4 local = n->mTransformation;
         if (const aiNodeAnim* ch = chans[i]) {
             const LocalTRS l = sampleTRS(ch, t, plan.nodeDefaults[i], rotOnly, sp);
-            local = aiMatrix4x4(l.scl, l.rot, l.pos);
+            local = aiMatrix4x4(l.scl, l.rot, cyclePos(extra, ch, t, anim, l.pos));
         }
         applyLocalRotation(local, i, extra);
         globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * local : local;
@@ -456,12 +462,14 @@ bool EvaluateClipBlendGpuBones(const SkelPlan& plan,
             // A clip with no channel for this node contributes the node's rest TRS.
             const LocalTRS& rest = plan.nodeDefaults[i];
             LocalTRS A = ca ? sampleTRS(ca, ta, rest, rotOnly, spa) : rest;
+            A.pos = cyclePos(extra, ca, ta, aa, A.pos);
             if (source) {
                 aiMatrix4x4 saved;
                 std::memcpy(&saved, (*source)[i].data(), sizeof(saved));
                 saved.Decompose(A.scl, A.rot, A.pos);
             }
-            const LocalTRS B = cb ? sampleTRS(cb, tb, rest, rotOnly, spb) : rest;
+            LocalTRS B = cb ? sampleTRS(cb, tb, rest, rotOnly, spb) : rest;
+            B.pos = cyclePos(extra, cb, tb, ab, B.pos);
             aiQuaternion q;
             aiQuaternion::Interpolate(q, A.rot, B.rot, weightB);
             q.Normalize();

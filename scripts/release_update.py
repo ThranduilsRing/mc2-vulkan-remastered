@@ -155,7 +155,9 @@ DROPPED_SPV_PACKAGE = (
 DROPPED_TREE_SUMS = (
     "data/tree_maker/SHA256SUMS",
 )
-DROPPED_UNREAD = {name.casefold() for name in ("shaders/vulkan/terrain_tier1_skirt.frag.spv", *DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
+# The shoreline post pass left the engine in ba1393571d: no loader names its stage any more.
+DROPPED_SHORELINE = ("shaders/vulkan/shoreline.frag.spv", "shaders/vulkan/shoreline.frag.spv.d")
+DROPPED_UNREAD = {name.casefold() for name in ("shaders/vulkan/terrain_tier1_skirt.frag.spv", *DROPPED_SHORELINE, *DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
 PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-(\d+)\.(\d+)\.(\d+)\.zip")
 # What mc2.exe carries (gameosmain.cpp kReleaseName), ended by a zero: the update helper looks for the same bytes (tools/mc2_updater/apply.h exeHasVersion).

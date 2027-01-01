@@ -128,6 +128,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "ToeMiddle0_Left", "ToeMiddle1_Left", "Foot1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "TalonIndex2_Left", "TalonPinky0_Left", "TalonPinky1_Left", "TalonPinky2_Left", "TalonMiddle0_Left", "TalonMiddle1_Left", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "ToeMiddle0_Right", "ToeMiddle1_Right", "Foot1_Right", "TalonIndex0_Right", "TalonIndex1_Right", "TalonIndex2_Right", "TalonPinky0_Right", "TalonPinky1_Right", "TalonPinky2_Right", "TalonMiddle0_Right", "TalonMiddle1_Right", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Cockpit", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Vent_Torso_01", "Vent_Torso_02", "Vent_Torso_03", "Vent_Torso_04", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",

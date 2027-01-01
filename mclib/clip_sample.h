@@ -13,9 +13,11 @@
 // LINEAR / SLERP segments keep the pre-existing behaviour bit-for-bit (stock BT2018
 // clips are LINEAR); the quaternion slerp (and its normalise) is supplied by the caller.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <span>
+#include <string_view>
 
 namespace mc2skel::clip {
 
@@ -92,6 +94,48 @@ Vec sampleVec3(std::span<const Key> k, double t, double secPerTick) {
     const auto& m1 = k[g.inB].mValue;
     return Vec(h.at(p0.x, m0.x, p1.x, m1.x, g.dts), h.at(p0.y, m0.y, p1.y, m1.y, g.dts),
                h.at(p0.z, m0.z, p1.z, m1.z, g.dts));
+}
+
+// The pelvis is the one bone whose position is played; every other bone stays rotation only.
+inline bool motionNode(std::string_view n) {
+    const auto same = [&](std::string_view w) {
+        return n.size() == w.size() && std::equal(n.begin(), n.end(), w.begin(), [](char x, char y) {
+            return (x >= 'A' && x <= 'Z' ? x + 32 : x) == y; });
+    };
+    return same("pelvis") || same("j_pelvis");
+}
+// The key as the animator made it, with the fore and aft (+Z) travel minus its mean and minus what the track gains from its
+// first to its last key (a loop must close): the unit supplies the body's travel, the clip keeps the bob, sway, crouch and lean.
+// The time mean of the curve's +Z over the key span, by the segment's own interpolation (step holds, linear trapezoid,
+// cubic Hermite integral); tangents of a cubic track are not positions.
+template<class Key>
+double meanZ(std::span<const Key> k, double sp) {
+    const bool cubic = isCubic<Key>(k);
+    const std::size_t m = cubic ? k.size() / 3 : k.size();
+    auto idx = [cubic](std::size_t j) { return cubic ? 3 * j + 1 : j; };
+    const double span = k[idx(m - 1)].mTime - k[idx(0)].mTime;
+    if (m == 1 || !(span > 0.0)) return k[idx(0)].mValue.z;
+    double sum = 0.0;
+    for (std::size_t j = 0; j + 1 < m; ++j) {
+        const double dt = k[idx(j + 1)].mTime - k[idx(j)].mTime;
+        if (dt <= 0.0) continue;
+        const double p0 = k[idx(j)].mValue.z, p1 = k[idx(j + 1)].mValue.z;
+        if (static_cast<int>(k[idx(j)].mInterpolation) == kStep) sum += p0 * dt;
+        else if (cubic) sum += dt * ((p0 + p1) / 2 + dt * sp * (k[3 * j + 2].mValue.z - k[3 * (j + 1)].mValue.z) / 12);
+        else sum += dt * (p0 + p1) / 2;
+    }
+    return sum / span;
+}
+template<class Key, class V>
+V cyclePosition(std::span<const Key> keys, double t, double sp, V bind) {
+    if (keys.empty()) return bind;
+    V p = sampleVec3<Key, V>(keys, t, sp);
+    p.z = p.z - static_cast<float>(meanZ<Key>(keys, sp)) + bind.z;
+    const std::size_t first = isCubic<Key>(keys) ? 1 : 0;
+    const Key &a = keys[first], &b = keys[keys.size() - 1 - first];
+    if (b.mTime > a.mTime)
+        p.z -= (b.mValue.z - a.mValue.z) * static_cast<float>((std::clamp<double>(t, a.mTime, b.mTime) - a.mTime) / (b.mTime - a.mTime) - .5);
+    return p;
 }
 
 // slerp(out, from, to, f): caller-supplied spherical interpolation + normalise

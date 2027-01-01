@@ -100,6 +100,7 @@ struct LocalRotation {
     int node = -1;
     std::array<float, 3> axis{0.0f, 1.0f, 0.0f};
     float degrees = 0.0f;
+    bool cycleMotion = false; // Draw only. Keep periodic root and hip translation.
 };
 LocalRotation ResolveTorsoTwist(const SkelPlan& plan);
 

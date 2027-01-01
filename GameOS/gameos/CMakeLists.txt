@@ -254,6 +254,7 @@ if(MC2_VULKAN)
         # Shared Vulkan scene color and normal attachments.
         list(APPEND SOURCES vulkan_shared_scene_color.cpp)
         # Native Vulkan presentation on the shared engine device.
+        list(APPEND SOURCES cockpit_glb.cpp vulkan_cockpit_interior.cpp)
         list(APPEND SOURCES engine_present_vk.cpp engine_present_vk_imgui.cpp vulkan_spatial_aa.cpp vulkan_motion_vectors.cpp vk_upscalers.cpp)
         # FSR loads the Windows-only amd_fidelityfx_vk.dll through ffx-api (windows.h, __declspec); Linux has no provider.
         list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/FsrProvider.cpp")

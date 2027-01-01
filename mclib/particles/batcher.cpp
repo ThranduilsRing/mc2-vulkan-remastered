@@ -222,6 +222,10 @@ void Batcher::Emit(const GpuParticle& p) {
     }
     impl_->budgetSixths += sixths;
     impl_->staging.push_back(p);
+    if (s_atShooter > 0) {
+        impl_->staging.back().kind_flags |= kGpuParticleAtShooter;
+        s_shrink.apply(impl_->staging.back());
+    }
     if (mc2::battlebench::output) {
         ++mc2::battlebench::particleRecords;
         mc2::battlebench::particleSixths += sixths;

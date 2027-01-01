@@ -30,6 +30,12 @@ inline unsigned profileForTexture(std::string_view name) {
 // Vertex flag layout (RenderVertex::flags): bit 12 beam, 13..15 profile, 16..23 scroll phase (1/256 period), 24..31 period in world units,
 // 10..11 the beam's seed (0..3, beamSeed).
 inline constexpr uint32_t kBeamFlag = 4096u;
+
+// Depth-only lift toward the camera of everything drawn at the shooter (beam, bolt, muzzle flash, exhaust), world units; CPU twin of
+// vfx_particle.vert SHOOTER_LIFT / flareLift. It must stay below the thickness of a gun arm: a lift of 300 showed every shot through
+// the mech that fired it.
+inline constexpr float kShooterLift = 3.0f;
+inline float flareLift(float size, bool atShooter) { return atShooter ? std::min(4.0f * size, kShooterLift) : 4.0f * size; }
 inline constexpr int kBeamBlendBit = 512;   // gos_tube_ribbon_enqueue blendMode: bit 9 = beam, payload from bit 10, low byte = blend recipe 5 (ONE, 1-SRC_ALPHA)
 
 // `seed` picks the slice of the shader's turbulence the beam reads (beamSeed; 0 for the PPC).

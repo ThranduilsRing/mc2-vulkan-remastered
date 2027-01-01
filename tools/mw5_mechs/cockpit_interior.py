@@ -16,6 +16,7 @@ The interior is rigid, so every vertex is skinned to j_COCKPIT alone (weight 1, 
 twist and pitch because the bone sits under Torso_Twist > Torso_Animation > Torso_Pitch. It keeps its own materials (one per mesh slot) and
 cooks its own textures: BC7 base colour / ORM / emissive, BC5 normals, full mip chains, KTX2.
 """
+import io
 import json
 import math
 import struct
@@ -42,6 +43,7 @@ ROLES = {"BaseColor": "alb", "Emissive": "ems", "Emissive_Colour": "ems", "Norma
          "Tiling_Colour": "alb", "Tiling_NRM": "nrm", "Tiling_Roughness": "orm"}
 MASKED_PARENTS = ("alpha", "transparent")   # Basemech_Cockpit_Alpha_MTL / _transparent_MTL are BLEND_Masked in the pak
 ALPHA_CUTOFF = 0.3333                       # UE's default opacity-mask clip
+MAX_PX = {"alb": 1024, "ems": 512}           # embedded picture size caps (the pass samples base colour and emissive only)
 GLASS_RGBA = [0.02, 0.03, 0.04, 0.25]       # canopy glass: dark, faint, alpha blended
 
 
@@ -58,18 +60,6 @@ def config(recipe):
     if not -180.0 <= cfg.get("yaw_deg", 0.0) <= 180.0:
         raise ValueError("cockpit_interior yaw_deg out of range")
     return cfg
-
-
-def forward_yaw_deg(skeleton):
-    """Yaw (deg, UE sense about the vertical) that turns the interior mesh's own forward onto the -Y convention the attach uses.
-
-    The pak interior's forward is its Root bone's +X (the HUD and TargetInfo sockets sit at +X of Root). Javelin and Hunchback ship the Root
-    turned -90 deg (forward = mesh -Y); the Atlas ships it unturned (forward = mesh +X), so its whole interior needs -90 deg. The blueprint's own
-    CockpitCamera yaw (-90, identical on every chassis) and the cockpit component rotation (none) do not carry that difference."""
-    x, y, z, w = skeleton["bones"][0]["rotation"]
-    root_yaw = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
-    yaw = -90.0 - root_yaw
-    return round((yaw + 180.0) % 360.0 - 180.0, 3)
 
 
 def yaw_matrix(yaw_deg):
@@ -146,6 +136,9 @@ def slot_materials(native):
     files = {r["asset"].rsplit(".", 1)[-1].lower(): r["file"] for r in json.loads((native / "textures.json").read_text())}
     out = []
     for slot in slots:
+        if slot is None:   # an empty slot in the pak (Crab): plain dark paint instead of no cockpit
+            out.append({"name": "empty_slot", "textures": {}, "scalars": {}, "alpha": "OPAQUE", "base_material": False})
+            continue
         asset = slot.split("'")[1] if slot and "'" in slot else slot
         m = mats.get(asset)
         if m is None:
@@ -202,9 +195,6 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
     chain = bone_chain(body)
     world = bone_world(body["nodes"])
     skeleton = json.loads((native / "skeleton.json").read_text())
-    derived = forward_yaw_deg(skeleton)
-    if abs(cfg.get("yaw_deg", 0.0) - derived) > 0.5:
-        raise ValueError(f"recipe yaw_deg {cfg.get('yaw_deg', 0.0)} disagrees with the pak's Root bone forward ({derived})")
     vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
     sections = json.loads((native / "lods.json").read_text())[0]["sections"]
     slots = slot_materials(native) if slots is None else slots
@@ -258,6 +248,111 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
                 "eye_in_bone_m": eye_in_bone(cfg).tolist(), "eye_bind_world_m": eye_w.tolist(), "forward_in_bone": [0, 0, -1], "yaw_deg": cfg.get("yaw_deg", 0.0),
                 "slots": manifest_slots, "glass": bool(glass), "local_only": True}
     g.doc["extras"] = manifest
+    g.write(out_glb)
+    return manifest
+
+
+def eye_frame(points, cfg):
+    """Interior mesh points (glTF basis, m) -> the game reader's frame: origin at the pilot's eye, +Z forward, +Y up, +X to the pilot's left.
+    The attach puts the mesh in the bone frame, where the interior looks along -Z; a half turn about the vertical makes that +Z."""
+    pts = np.asarray(points, float) @ attach_matrix(cfg)[:3, :3].T + attach_matrix(cfg)[:3, 3] - eye_in_bone(cfg)
+    return pts * np.array([-1.0, 1.0, -1.0])
+
+
+def reader_png(path, max_px, cutout=False):
+    """A slot picture as PNG bytes for the reader (it decodes embedded PNG only): at most max_px on a side, alpha cut hard for masked slots."""
+    img = Image.open(path).convert("RGBA")
+    if max(img.size) > max_px:
+        img.thumbnail((max_px, max_px), Image.LANCZOS)
+    if cutout:
+        alpha = img.getchannel("A").point(lambda a: 255 if a >= round(ALPHA_CUTOFF * 255) else 0)
+        img.putalpha(alpha)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=False)
+    return buf.getvalue()
+
+
+def outward(indices):
+    """read_mesh returns triangles that face into the surface (against the normals); the game's pass culls back faces, so turn each one."""
+    return np.asarray(indices, np.uint32).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+
+
+def write_reader_glb(native, cfg, out_glb, slots=None):
+    """The one file the game's cockpit reader loads (GameOS/gameos/cockpit_glb.h): static, eye-relative, pictures embedded as PNG.
+
+    Only base colour and emissive pictures are embedded: the interior pass samples nothing else. Masked slots become blended draws with
+    a hard-cut alpha (the pass has no alpha test). The bone, the attach and the eye stay in the node and file extras for the torso twist.
+    The canopy glass is left out: the mesh is only a rim round each pane and came out as a hard-edged dark band in the view.
+    Returns the manifest (the file's own extras)."""
+    native = Path(native)
+    skeleton = json.loads((native / "skeleton.json").read_text())
+    vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
+    sections = json.loads((native / "lods.json").read_text())[0]["sections"]
+    slots = slot_materials(native) if slots is None else slots
+    g = Glb()
+    images, image_of = [], {}
+
+    def geometry(pos, nrm, uv):
+        p = eye_frame(pos, cfg).astype(np.float32)
+        n = np.asarray(nrm, float) @ yaw_matrix(cfg.get("yaw_deg", 0.0)).T * np.array([-1.0, 1.0, -1.0])
+        n = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)).astype(np.float32)
+        return {"POSITION": g.accessor(p, 5126, "VEC3", 34962, True), "NORMAL": g.accessor(n, 5126, "VEC3", 34962),
+                "TEXCOORD_0": g.accessor(np.asarray(uv, np.float32), 5126, "VEC2", 34962)}
+
+    materials, textures, manifest_slots = [], [], []
+
+    def texture(rel, cutout, cap):
+        key = (rel, cutout, cap)
+        if key not in image_of:
+            png = reader_png(native / rel, cap, cutout)
+            while len(g.blob) % 4:
+                g.blob.append(0)
+            g.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(g.blob), "byteLength": len(png)})
+            g.blob.extend(png)
+            while len(g.blob) % 4:
+                g.blob.append(0)
+            images.append({"bufferView": len(g.doc["bufferViews"]) - 1, "mimeType": "image/png"})
+            textures.append({"source": len(images) - 1})
+            image_of[key] = len(textures) - 1
+        return {"index": image_of[key]}
+
+    for i, s in enumerate(slots):
+        cut = s["alpha"] == "MASK"
+        # Rubber_Dash_CLR (the Atlas hoods) is an all-black picture, a hole in our light: dark rubber grey instead
+        # (the material's own Plastic_Color, 0.285, came out as pale plastic)
+        painted = "alb" in s["textures"] and any(hi for _, hi in Image.open(native / s["textures"]["alb"]).convert("RGB").getextrema())
+        grey = 0.045 if "alb" in s["textures"] else 0.1
+        pbr = {"baseColorFactor": [1, 1, 1, 1] if painted else [grey, grey, grey, 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}
+        if painted:
+            pbr["baseColorTexture"] = texture(s["textures"]["alb"], cut, MAX_PX["alb"])
+        mat = {"name": s["name"], "pbrMetallicRoughness": pbr, "alphaMode": "BLEND" if cut else "OPAQUE"}
+        if "ems" in s["textures"]:
+            mat["emissiveFactor"] = [1, 1, 1]
+            mat["emissiveTexture"] = texture(s["textures"]["ems"], False, MAX_PX["ems"])
+        materials.append(mat)
+        manifest_slots.append({"slot": i, "name": s["name"], "alpha": s["alpha"], "textures": sorted(s["textures"])})
+    prims = []
+    attrs = geometry([v[0] for v in vertices], [v[1] for v in vertices], [v[2] for v in vertices])
+    for sec in sections:
+        a, c = sec["firstIndex"], sec["indexCount"]
+        prims.append({"attributes": attrs, "indices": g.accessor(outward(indices[a:a + c]), 5125, "SCALAR", 34963),
+                      "material": sec["material"]})
+    for quad in cfg.get("seal_eye_m", []):   # a dark strip behind a crack between two parts of the game's own mesh, seen from both sides
+        p = np.asarray(quad, np.float32)
+        seal = {"POSITION": g.accessor(p, 5126, "VEC3", 34962, True), "TEXCOORD_0": g.accessor(np.zeros((4, 2), np.float32), 5126, "VEC2", 34962),
+                "NORMAL": g.accessor(np.tile(np.array([0, 0, -1], np.float32), (4, 1)), 5126, "VEC3", 34962)}
+        prims.append({"attributes": seal, "indices": g.accessor(np.array([0, 1, 2, 2, 1, 3, 2, 1, 0, 3, 1, 2], np.uint32), 5125, "SCALAR", 34963),
+                      "material": len(materials)})
+    if cfg.get("seal_eye_m"):
+        materials.append({"name": "seal", "pbrMetallicRoughness": {"baseColorFactor": [0.04, 0.04, 0.035, 1], "metallicFactor": 0.0}, "alphaMode": "OPAQUE"})
+    manifest = {"attach_bone": BONE, "scale": cfg["scale"], "offset_cm": cfg["offset_cm"], "camera_cm": cfg["camera_cm"],
+                "yaw_deg": cfg.get("yaw_deg", 0.0), "eye_in_bone_m": eye_in_bone(cfg).tolist(), "frame": "eye, +Z forward, +Y up, +X left",
+                "slots": manifest_slots, "glass": False, "local_only": True}
+    g.doc.update(materials=materials, textures=textures, images=images, meshes=[{"name": "cockpit_interior", "primitives": prims}],
+                 nodes=[{"name": "cockpit_interior_n", "mesh": 0, "extras": {"attach_bone": BONE}}], scenes=[{"nodes": [0]}], scene=0,
+                 extras=manifest)
+    if not textures:
+        del g.doc["textures"], g.doc["images"]
     g.write(out_glb)
     return manifest
 

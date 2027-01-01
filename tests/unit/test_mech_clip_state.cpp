@@ -40,6 +40,15 @@ namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
 // distance matching and skeleton evaluation below are the production source.
 struct ActorAnimState : mc2::sim::ImportedAnimState {
+    mc2clip::DrawClock visual;
+    unsigned tick = 0, cut = 0;
+    float cutAge = 0, cutFade = 0;
+    struct Hold {
+        std::vector<mc2skel::GpuBone> shown, from;
+        std::optional<float> lift, liftFrom;
+        unsigned tick = 0, cut = 0;
+        float in = 1;
+    } hold;
     std::vector<float> modelDelta;
     float gpuLift = 0.0f, turnRate = 0.0f, groundSpeed = 0.0f;
     std::array<mc2ground::FootAnchor, 2> anchors{};
@@ -52,6 +61,8 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::vector<mc2skel::GpuBone> lastGlobals;
 };
 struct ImportedAnimEntry {
+    std::map<std::string_view, mc2clip::Cycle> cycles;
+    std::map<std::string, float> ownSpeed;
     std::map<std::string, mc2ground::PlantTrack> plants;
     mc2ground::Rig grounding;
     std::shared_ptr<const mc2::skin::Rig> rig;   // PRECOOK-03 S4c-1: the clip table is read from it when set (entryClipDurationSec)
@@ -159,6 +170,67 @@ TEST_CASE("clip state: synthetic imported runtime is deterministic and clocks fo
             for (size_t bone = 0; bone < first.size(); ++bone)
                 for (int k = 0; k < 16; ++k) CHECK(first[bone].m[k] == second[bone].m[k]);
         }
+    }
+}
+
+TEST_CASE("draw clock: a fall, a death or a jump stops the loop's legs and fades with the event") {
+    using namespace imported_runtime_test;
+    ImportedAnimEntry e;
+    ActorAnimState s;
+    e.cycles["atlas_moveCoreRunFwd"] = {"atlas_moveCoreRunFwd", 1, 20};
+    s.activeClip = "atlas_moveCoreRunFwd"; s.locomotion = true; s.groundSpeed = 20;
+    for (int i = 0; i < 10; ++i) advanceVisual(e, s, mc2clip::kGestureRun, 1 / 30.f);
+    REQUIRE(s.visual.gait.a.name == "atlas_moveCoreRunFwd");
+    advanceVisual(e, s, mc2clip::kGestureRun, 1 / 30.f, "atlas_moveJumpUpStart");   // the cut wins over the gesture
+    CHECK(s.visual.gait.a.name.empty());
+    CHECK(s.visual.oldStep == 0);
+    CHECK(s.visual.fade == mc2clip::fadeDuration("atlas_moveCoreRunFwd", "atlas_moveJumpUpStart"));
+}
+
+TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its mean, leaving tick globals and saves alone") {
+    using namespace imported_runtime_test;
+    aiScene scene;
+    scene.mRootNode = new aiNode("Pelvis");
+    scene.mNumAnimations = 1;
+    scene.mAnimations = new aiAnimation*[1]{new aiAnimation};
+    auto& a = *scene.mAnimations[0];
+    a.mName = "atlas_moveCoreRunFwd"; a.mDuration = a.mTicksPerSecond = 1;
+    a.mNumChannels = 1; a.mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+    auto& c = *a.mChannels[0]; c.mNodeName = "Pelvis";
+    c.mNumPositionKeys = 3;
+    c.mPositionKeys = new aiVectorKey[3]{{0, {0, 1, 2}}, {.5, {1, 3, 4}}, {1, {0, 1, 2}}};   // z mean 3 (closing key dropped)
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, {"Pelvis"});
+    e.ownSpeed["atlas_moveCoreRunFwd"] = 4;
+    for (bool owned : {false, true}) {
+        if (owned) {
+            e.rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(scene));
+            e.rigPlan = mc2::skin::BuildRigPlan(e.rig, {"Pelvis"});
+            REQUIRE(e.rigPlan);
+        }
+        e.cycles.clear();
+        measureCycles(e);
+        REQUIRE(e.cycles.contains("atlas_moveCoreRunFwd"));
+        ActorAnimState s;
+        s.activeClip = a.mName.C_Str(); s.clipTimeSec = .5f;
+        s.groundSpeed = 4; s.locomotion = true;
+        REQUIRE(evaluateEntryActorClip(e, s, s.lastGlobals, nullptr));
+        mc2::save::Archive before, after;
+        before(s);
+        advanceVisual(e, s, mc2clip::kGestureRun, 1);
+        auto draw = s; draw.presentAlpha = 1;   // the loop took over at the sim clip's phase .5
+        REQUIRE(drawCycle(e, draw, {}));
+        CHECK(draw.lastGlobals[0].m[3] == doctest::Approx(1));
+        CHECK(draw.lastGlobals[0].m[7] == doctest::Approx(3));
+        CHECK(draw.lastGlobals[0].m[11] == doctest::Approx(1));   // z 4 minus the mean 3, plus the bind 0
+        CHECK(s.lastGlobals[0].m[7] == 0);
+        advanceVisual(e, s, 0, 1);      // parked: the solved path draws
+        draw = s;
+        CHECK_FALSE(drawCycle(e, draw, {}));
+        after(s);
+        REQUIRE(before.good());
+        REQUIRE(after.good());
+        CHECK(before.bytes() == after.bytes());
     }
 }
 
@@ -1831,4 +1903,165 @@ TEST_CASE("clip state: rate is speed over stride and the planted foot does not d
     CHECK(cadenceLegScale(5.0f) == doctest::Approx(1.0f));
     CHECK(cadenceLegScale(2.5f) > 1.0f);
     CHECK(cadenceLegScale(20.0f) == doctest::Approx(0.7f));
+}
+
+TEST_CASE("a loop's feet follow slopes, its legs never stretch, and flat ground leaves the clip alone") {
+    mc2ground::Rig rig;
+    std::vector<glm::mat4> clip(6, glm::mat4(1.0f));
+    const glm::vec3 at[6] = {{1, 10, 0}, {1, 5.4f, 1}, {1, 1, 2}, {-1, 10, 0}, {-1, 5.4f, 1}, {-1, 1, -2}};
+    for (int b = 0; b < 6; ++b) clip[b][3] = glm::vec4(at[b], 1);
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = rig.legs[side];
+        leg.thigh = side * 3; leg.calf = leg.thigh + 1; leg.foot = leg.thigh + 2;
+        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
+    }
+    auto pose = clip;
+    CHECK_FALSE(mc2ground::followGround(rig, pose, [](const glm::vec3&) { return 0.0f; }));
+    CHECK(std::memcmp(pose.data(), clip.data(), sizeof(glm::mat4) * 6) == 0);
+    for (float pitch : {.25f, -.25f, .6f}) {
+        pose = clip;
+        REQUIRE(mc2ground::followGround(rig, pose, [&](const glm::vec3& p) { return pitch * p.z; }));
+        for (const auto& leg : rig.legs) {
+            CHECK(glm::length(glm::vec3(pose[leg.calf][3] - pose[leg.thigh][3])) == doctest::Approx(glm::length(glm::vec3(clip[leg.calf][3] - clip[leg.thigh][3]))));
+            CHECK(glm::length(glm::vec3(pose[leg.foot][3] - pose[leg.calf][3])) == doctest::Approx(glm::length(glm::vec3(clip[leg.foot][3] - clip[leg.calf][3]))));
+            if (pitch < .5f) for (const auto& p : leg.sole) {
+                const glm::vec4 w = pose[p.bone] * glm::vec4(p.local, 1);
+                CHECK(std::abs(w.y - pitch * w.z) < .15f);
+            }
+        }
+        CHECK(pose[0][3].y >= clip[0][3].y - mc2ground::kHipDrop * 10);
+    }
+}
+
+namespace {
+// A pelvis over two bent legs (thigh, calf, foot each; ankles 3 above the floor at 0, the legs long enough to reach it),
+// one clip per entry: the pelvis plays the keys it is given, a clip without keys plays nothing.
+using ClipKeys = std::vector<std::pair<const char*, std::vector<aiVectorKey>>>;
+const std::vector<std::string> kLegBones = {"Pelvis", "LThigh", "LCalf", "j_LFoot", "RThigh", "RCalf", "j_RFoot"};
+void legScene(aiScene& scene, const ClipKeys& clips) {
+    const auto node = [](const char* name, float x, float y, float z, aiNode* parent) {
+        auto* n = new aiNode(name);
+        n->mTransformation.a4 = x; n->mTransformation.b4 = y; n->mTransformation.c4 = z;
+        n->mParent = parent;
+        return n;
+    };
+    scene.mRootNode = node("Pelvis", 0, 10, 0, nullptr);
+    scene.mRootNode->mNumChildren = 2;
+    scene.mRootNode->mChildren = new aiNode*[2];
+    for (int side = 0; side < 2; ++side) {
+        const char* const names[3] = {kLegBones[1 + 3 * side].c_str(), kLegBones[2 + 3 * side].c_str(), kLegBones[3 + 3 * side].c_str()};
+        const float at[3][3] = {{side ? -1.0f : 1.0f, 0, 0}, {0, -3.5f, 3.5f}, {0, -3.5f, -3.5f}};
+        aiNode* parent = nullptr;
+        for (int k = 0; k < 3; ++k) {
+            aiNode* n = node(names[k], at[k][0], at[k][1], at[k][2], parent ? parent : scene.mRootNode);
+            if (parent) { parent->mNumChildren = 1; parent->mChildren = new aiNode*[1]{n}; }
+            else scene.mRootNode->mChildren[side] = n;
+            parent = n;
+        }
+    }
+    scene.mNumAnimations = static_cast<unsigned>(clips.size());
+    scene.mAnimations = new aiAnimation*[clips.size()];
+    for (size_t i = 0; i < clips.size(); ++i) {
+        auto* a = scene.mAnimations[i] = new aiAnimation;
+        a->mName = clips[i].first; a->mDuration = a->mTicksPerSecond = 1;
+        if (clips[i].second.empty()) continue;
+        a->mNumChannels = 1; a->mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+        auto& c = *a->mChannels[0];
+        c.mNodeName = "Pelvis";
+        c.mNumPositionKeys = static_cast<unsigned>(clips[i].second.size());
+        c.mPositionKeys = new aiVectorKey[c.mNumPositionKeys];
+        std::copy(clips[i].second.begin(), clips[i].second.end(), c.mPositionKeys);
+    }
+}
+void standOn(imported_runtime_test::ImportedAnimEntry& e) {   // the soles of legScene, one below the ankle
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = e.grounding.legs[side];
+        leg.thigh = 1 + 3 * side; leg.calf = 2 + 3 * side; leg.foot = 3 + 3 * side;
+        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
+    }
+}
+}
+
+TEST_CASE("own-speed fallback measures the played pelvis motion") {
+    using namespace imported_runtime_test;
+    const auto sway = [](float from, float to) { return std::vector<aiVectorKey>{{0, {0, 10, from}}, {.5, {0, 10, to}}, {1, {0, 10, from}}}; };
+    aiScene scene;
+    legScene(scene, {{"atlas_moveCoreWalkFwd", sway(0, .75f)}, {"atlas_moveCoreWalkBwd", sway(.75f, 0)}, {"atlas_moveCoreRunFwd", {}}});
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
+    REQUIRE(e.plan != nullptr);
+    // What the import measured on the pose with the pelvis held still (measureClipStrides).
+    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreWalkBwd", "atlas_moveCoreRunFwd"}) e.strideSpeed[clip] = 2;
+    measureCycles(e);
+    const float played = 2 * .75f;   // both feet ride the pelvis
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == doctest::Approx(played));
+    CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
+    CHECK(e.cycles.at("atlas_moveCoreRunFwd").speed == 2);   // nothing played: the import's number stays
+    e.cycles.clear();
+    e.strideSpeed.clear();   // an old pack whose rotations alone show no stance
+    measureCycles(e);
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == doctest::Approx(played));
+    CHECK_FALSE(e.cycles.contains("atlas_moveCoreRunFwd"));
+    e.cycles.clear();
+    e.ownSpeed["atlas_moveCoreWalkFwd"] = 3;   // the pack's own number is not measured again
+    measureCycles(e);
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == 3);
+    CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
+}
+
+namespace {
+// One tick of the simulation and the pose drawn `alpha` of the way through it, in the order of CopyImportedActorPose.
+std::vector<mc2skel::GpuBone> drawnAt(const imported_runtime_test::ImportedAnimEntry& e, const mc2::sim::ImportedAnimState& before,
+                                      imported_runtime_test::ActorAnimState& s, float alpha) {
+    using namespace imported_runtime_test;
+    ActorAnimState draw = s;
+    mc2::sim::presentImportedAnimation(before, draw, alpha);
+    beginHold(draw);
+    if (!poseLoop(e, draw, e.torsoTwist, nullptr)) {
+        REQUIRE(solvedPose(e, draw, draw.lastGlobals, e.torsoTwist, nullptr));
+        fadeLeftLoop(e, draw, e.torsoTwist, nullptr);
+    }
+    s.hold = draw.hold;   // the game keeps it with the drawn shape
+    return draw.lastGlobals;
+}
+}
+
+TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is over has no say") {
+    using namespace imported_runtime_test;
+    const std::vector<aiVectorKey> bob = {{0, {0, 10, 0}}, {.5, {0, 11, 0}}, {1, {0, 10, 0}}};
+    aiScene scene;   // a pack that mixes both kinds: the walk has no pelvis motion, the run has
+    legScene(scene, {{"atlas_moveCoreIdle", {}}, {"atlas_moveCoreWalkFwd", {}}, {"atlas_moveCoreRunFwd", bob}, {"atlas_hitReactLgtFwd", {}}});
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
+    REQUIRE(e.plan != nullptr);
+    standOn(e);
+    e.ownSpeed = {{"atlas_moveCoreWalkFwd", 4.0f}, {"atlas_moveCoreRunFwd", 8.0f}};
+    measureCycles(e);
+    ActorAnimState s;
+    s.activeClip = "atlas_moveCoreIdle";
+    mc2mechanim::MechMotion motion;
+    std::vector<mc2skel::GpuBone> globals, last;
+    struct Part { int gesture, ticks; float speed; };
+    for (const Part& part : {Part{2, 10, 0}, {kGestureWalk, 30, 4}, {kGestureRun, 2, 8}, {kGestureHitFront, 10, 8}, {kGestureRun, 2, 8},
+                             {kGestureWalk, 30, 4}, {kGestureRun, 30, 8}, {kGestureWalk, 2, 4}, {kGestureHitFront, 10, 4}, {kGestureRun, 30, 8},
+                             {2, 10, 0}, {kGestureHitFront, 2, 0}, {kGestureFallForward, 10, 0}, {2, 12, 0}, {kGestureWalk, 6, 14}, {kGestureJump, 10, 14}}) {
+        // From here the walk has a foot lock: both feet stay back in the world. The pack has no jump clip: the walk stays, its lock goes.
+        if (part.ticks == 12) e.plants["atlas_moveCoreWalkFwd"] = {std::vector(2, std::array{glm::vec3(1, 1, 0), glm::vec3(-1, 1, 0)}),
+            std::vector(2, std::array{true, true}), std::vector(2, std::array{glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)})};
+        motion.gestureId = part.gesture; motion.gestureSpeed = part.speed;
+        for (int t = 0; t < part.ticks; ++t) {
+            motion.py -= part.speed / 30;
+            const mc2::sim::ImportedAnimState before = s;
+            REQUIRE(sampleActorClip(e, s, 1.0f / 30, motion, globals, true));
+            for (float alpha : {0.0f, 0.5f, 1.0f}) {
+                const auto now = drawnAt(e, before, s, alpha);
+                CAPTURE(part.gesture); CAPTURE(t); CAPTURE(alpha);
+                // The slowest fade carries 2 units in 0.15 s; what a snap loses is those 2 units in one picture.
+                for (size_t b = 0; b < now.size() && !last.empty(); ++b) CHECK(std::max(std::abs(now[b].m[7] - last[b].m[7]), std::abs(now[b].m[11] - last[b].m[11])) < 0.5f);
+                last = now;
+            }
+        }
+        if (part.ticks == 30) CHECK(last[0].m[7] - last[3].m[7] == doctest::Approx(7));   // the legs as made
+        if (part.gesture == kGestureWalk && part.ticks == 30) CHECK(last[3].m[7] == doctest::Approx(1));   // the walk stands
+    }
 }

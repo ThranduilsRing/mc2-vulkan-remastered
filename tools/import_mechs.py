@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import fnmatch
 import importlib.metadata
 import importlib.util
 import json
@@ -38,17 +39,19 @@ COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/co
 PERSONAL_USE = "Personal use, do not share."
 # The DLCs as the shop writes them; the pak holds each as /Game/DLC<n>. Whether a player owns one is not in any file: the importer only
 # sees whether its files are there.
-MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Heavy Metal", 4: "Rise of Rasalhague",
-                 5: "Tactical Ops", 6: "Attack of the Clones", 7: "Shadow of Kerensky"}
+MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Call to Arms", 4: "Rise of Rasalhague",
+                 5: "The Dragon's Gambit", 6: "Solaris Showdown", 7: "Shadow of Kerensky"}
 # Chassis of the MW5 pak with a body mesh and no recipe of ours (the 31 of the 17b report).
 MW5_NO_RECIPE = ("charger", "bullshark")
-# BattleTech roster mechs whose bundles only a DLC carries.
+# BattleTech roster mechs only a DLC carries: as bundles of their own, or inside one of the three DLC bundles (convert_bundle looks there).
+BT_DLC_BUNDLES = ("flashpoint", "heavymetal", "urbanwarfare")
 BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
                "raven", "rifleman", "vulcan")
 WINDOWS_ONLY = "MechWarrior 5: Windows only"   # its extractor and UE Viewer are Windows programs
 BT_LEFT_OUT = "left out: needs Flashpoint / Urban Warfare / Heavy Metal"
 LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fault
 METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
+INTERIOR_MAX_BYTES = 64 << 20   # the game reader refuses a cockpit file over 64 MB (code/pilot_drive.cpp loadInterior)
 
 
 def allowed(path):
@@ -375,9 +378,31 @@ def mark_personal_use(mod_json):
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
+def interior_problems(path):
+    """What the game's cockpit reader would refuse in a cockpit_interior_*.glb: a broken container, a file over its 64 MB cap,
+    pictures kept outside the file, or skin data it ignores. Interiors hold glass and pictures of their own, not data/tgl textures."""
+    from tools.bt2018_mechs.glb_guard import validate_glb
+    path = Path(path)
+    bad = validate_glb(path)
+    if path.stat().st_size > INTERIOR_MAX_BYTES:
+        bad.append(f"{path.stat().st_size} bytes is over the reader's {INTERIOR_MAX_BYTES} byte limit")
+    if bad:
+        return bad
+    length = int.from_bytes(path.read_bytes()[12:16], "little")
+    doc = json.loads(path.read_bytes()[20:20 + length])
+    if not doc.get("meshes") or any("uri" in image for image in doc.get("images", [])) or "skins" in doc:
+        bad.append("needs a mesh, embedded pictures and no skin")
+    return bad
+
+
 def validate(pack, dump=None, log=None):
-    from tools.bt2018_mechs.glb_guard import validate_pack_glbs
-    broken = validate_pack_glbs(pack)
+    from tools.bt2018_mechs.glb_guard import skin_texture_problems, validate_glb
+    broken = {}
+    for glb in sorted(pack.rglob("*.glb")):
+        rel = glb.relative_to(pack).as_posix()
+        bad = interior_problems(glb) if fnmatch.fnmatch(glb.name, "cockpit_interior_*.glb") else             validate_glb(glb) + (skin_texture_problems(glb, [pack / "data" / "tgl"]) if (pack / "data" / "tgl").is_dir() else [])
+        if bad:
+            broken[rel] = bad
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
         raise RuntimeError("builder produced no complete mod")
     mark_personal_use(pack / "mod.json")
@@ -433,7 +458,35 @@ def left_out(recipe, missing):
     return "left out: needs the DLC " + " and ".join(MW5_DLC_NAMES.get(n, f"DLC{n}") for n in gone) if gone else None
 
 
-def mercs(game, install, work, env, recipes, report, paint="camo"):
+def parts_left_out(work):
+    """The parts make_mech.py left off a mech that was built all the same, for its line in the table."""
+    path = work / "parts.json"
+    gone = [f"{source} ({why})" for source, _, _, why in json.loads(path.read_text()) if why] if path.is_file() else []
+    return "; without " + ", ".join(gone) if gone else ""
+
+
+def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
+    """Write the chassis' cockpit next to its mech and return the note for the table. Never raises: a cockpit that fails leaves the
+    mech as it is and costs only its own file."""
+    if "cockpit_interior" not in recipe:
+        return "cockpit not made: this import tool has no cockpit recipe for this mech yet"
+    print(f"{label}: cockpit", flush=True)
+    out = pack / "data/cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
+    log = dest / "cockpit.log"
+    try:
+        run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path, "--work", dest,
+             "--install", stage, "--cockpit-interior"], log, env)
+        bad = interior_problems(out)
+        if bad:
+            raise RuntimeError("; ".join(bad))
+        return f"cockpit made ({out.stat().st_size / 2**20:.1f} MB)"
+    except (OSError, ValueError, RuntimeError) as exc:
+        out.unlink(missing_ok=True)
+        said = [line for line in readable(log).splitlines() if line.startswith("cockpit not made")]
+        return f"cockpit not made: {(said[-1].split(':', 1)[1].strip() if said else exc)}"
+
+
+def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only=False):
     env = dict(env, MW5_INSTALL=str(game))
     recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
     missing = missing_dlcs(env, game, work, recipes)
@@ -444,18 +497,28 @@ def mercs(game, install, work, env, recipes, report, paint="camo"):
     material_defaults(env, game, work)
     stage = work / "base"
     base_install(install, stage)
+    print("Each cockpit adds about 1 minute and 7 MB to its mech (measured: Atlas 6.6 MB, Javelin 6.7 MB).", flush=True)
     for number, (recipe_path, recipe) in enumerate(recipes, 1):
         name = recipe["family"]
-        print(f"[{number} of {len(recipes)}] {name}", flush=True)
+        label = f"[{number} of {len(recipes)}] {name}"
         dest = work / name
         dest.mkdir()
         pack = stage / "mods/mw5_mechs"
         try:
-            run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
-                 "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
-            validate(pack)
+            if cockpits_only:   # the installed pack keeps its mechs; only the cockpit file is added
+                if not (install / "mods/mw5_mechs/data/tgl" / f"{recipe['mc2']['stem']}.glb").is_file():
+                    raise RuntimeError("not imported yet: run without --cockpits-only first")
+                pack.mkdir(parents=True)
+            else:
+                print(f"{label}: body", flush=True)
+                run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
+                     "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
+                validate(pack)
+            note = cockpit(recipe_path, recipe, dest, stage, pack, env, install, label)
             publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
-            report.append(("mw5", name, "PASS", str(dest / "build.log")))
+            failed = cockpits_only and note.startswith("cockpit not made")   # nothing else was done in this run: say so in the exit code
+            note += parts_left_out(dest)   # empty in a cockpits-only run: no body is built there
+            report.append(("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
         finally:
@@ -525,7 +588,8 @@ def battletech(game, install, work, env, names, report):
     conv.mkdir()
     tex.mkdir()
     rows = []
-    gone = [n for n in names if n in BT_DLC_ONLY and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
+    no_dlc = not any((bundles / d).is_file() for d in BT_DLC_BUNDLES)
+    gone = [n for n in names if n in BT_DLC_ONLY and no_dlc and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
     report += [("bt", n, LEFT, BT_LEFT_OUT) for n in gone]
     names = [n for n in names if n not in gone]
     if not names:
@@ -538,8 +602,12 @@ def battletech(game, install, work, env, names, report):
             row = convert_bundle(bundle, name, conv, dump)
             if name in names:
                 rows.append(row)
+        except FileNotFoundError as exc:   # the player has another DLC than the one with this mech
+            report.append(("bt", name, LEFT, BT_LEFT_OUT) if name in BT_DLC_ONLY else ("bt", name, "FAIL", str(exc)))
         except Exception as exc:
             report.append(("bt", name, "FAIL", str(exc)))
+    if all(("bt", n, LEFT, BT_LEFT_OUT) in report for n in names):
+        return
     if not rows or not (conv / "atlas.glb").is_file():
         raise RuntimeError("No BT models converted, or Atlas reference missing")
     # All converted mechs build as one pack; if that fails, each is built alone, so one broken mech never stops the others.
@@ -591,6 +659,20 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
             raise
 
 
+def clear_work(work, failed):
+    """A run removes its own temp folder; after a failed mech the .log files stay, because the result lines name them."""
+    for path in sorted(work.rglob("*"), reverse=True) if failed else ():
+        try:
+            if path.is_dir():
+                path.rmdir()   # only when no log is left in it
+            elif path.suffix != ".log":
+                path.unlink()
+        except OSError:
+            pass
+    if not failed:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", required=True, type=Path, help="your MC2 game folder (from modkit: ..)")
@@ -600,6 +682,8 @@ def main(argv=None):
     parser.add_argument("--only", default="", help="comma-separated mech names, for example atlas")
     parser.add_argument("--paint", choices=("camo", "mw5"), default="camo",
                         help="MechWarrior 5 mechs: camo (every mech in one camouflage palette, the default) or mw5 (each chassis' own colours)")
+    parser.add_argument("--cockpits-only", action="store_true",
+                        help="add the MW5 cockpits to mechs already imported, without building the mechs again")
     parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -625,7 +709,8 @@ def main(argv=None):
     if problem:
         shutil.rmtree(work, ignore_errors=True)
         parser.error(problem)
-    atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
+    failed = []
+    atexit.register(clear_work, work, failed)  # only the folder this run made
     print(f"Work/logs: {work}", flush=True)
     print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
     recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
@@ -653,7 +738,7 @@ def main(argv=None):
     for kind, game in games.items():
         game_recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == kind]
         names = bt_names if kind == "bt" else [r["family"] for _, r in game_recipes]
-        if not names:
+        if not names or (args.cockpits_only and kind != "mw5"):   # cockpits exist for MechWarrior 5 only
             continue
         if errors[kind] and kind == "mw5" and os.name != "nt":
             report.append((kind, "(all)", "SKIP", WINDOWS_ONLY))   # one line, not one per mech
@@ -664,7 +749,7 @@ def main(argv=None):
             if errors[kind]:
                 raise RuntimeError("; ".join(errors[kind]))
             if kind == "mw5":
-                mercs(game, install, dest, env, game_recipes, report, args.paint)
+                mercs(game, install, dest, env, game_recipes, report, args.paint, args.cockpits_only)
             elif kind == "clans":
                 clans(game, dest, env, game_recipes, report)
             else:
@@ -679,6 +764,7 @@ def main(argv=None):
         why += [(kind, f"no {GAME_NAMES[kind]} found: pass --{kind} <game folder>") for kind in offered
                 if name in offered[kind] and kind not in games]
         report.append((why[0][0] if why else next(iter(games)), name, "FAIL", "; ".join(w for _, w in why) or "not built"))
+    failed += [r for r in report if r[2] == "FAIL"]
     print("RESULT  GAME           MECH           DETAIL")
     for kind, name, result, detail in report:
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)

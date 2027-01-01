@@ -48,9 +48,7 @@
       "Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM",
       "Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM",
       "Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM",
-      "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM",
-      "Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM",
-      "Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM"
+      "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM"
     }
   },
   "clips": {
@@ -137,6 +135,7 @@
     "Flap_1_Flap_0_Foot0_Right": "Flap1_FootR",
     "Flap_1_Flap_0_Foot0_Left": "Flap1_FootL"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "ToeMiddle0_Left", "ToeMiddle1_Left", "Foot1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "TalonIndex2_Left", "TalonPinky0_Left", "TalonPinky1_Left", "TalonPinky2_Left", "Flap_0_Foot0_Left", "Flap_1_Flap_0_Foot0_Left", "Jet_0_Calf_Left_X", "Jet_1_Calf_Left_X", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Jet_0_Calf_Right_X", "Foot0_Right", "Flap_0_Foot0_Right", "Flap_1_Flap_0_Foot0_Right", "TalonIndex0_Right", "TalonIndex1_Right", "TalonIndex2_Right", "TalonPinky0_Right", "TalonPinky1_Right", "TalonPinky2_Right", "ToeMiddle0_Right", "ToeMiddle1_Right", "Foot1_Right", "Jet_1_Calf_Right_X", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Cockpit", "Jet_0_Torso_Pitch_S", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Vent_Torso_01", "Vent_Torso_02", "Vent_Torso_03", "Vent_Torso_04", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",
@@ -168,6 +167,13 @@
       "attachments": [],
       "normal_source": "native:Nova_Body_NRM"
     }
+  },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Cockpit/Nova_Cockpit_SKM.Nova_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Cockpit/Nova_CockpitGlass_STM.Nova_CockpitGlass_STM",
+    "scale": 1.0,
+    "offset_cm": [0.01, 0.6, -0.05],
+    "camera_cm": [0, 0, 1]
   },
   "cockpit": {
     "bone": "j_COCKPIT",
@@ -299,20 +305,6 @@
       "fires": [
         "Fire00"
       ]
-    },
-    {
-      "node": null,
-      "mesh": "Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM",
-      "bone": "Forearm_Right",
-      "type": 0,
-      "fires": []
-    },
-    {
-      "node": null,
-      "mesh": "Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM",
-      "bone": "Forearm_Left",
-      "type": 0,
-      "fires": []
     }
   ]
 }

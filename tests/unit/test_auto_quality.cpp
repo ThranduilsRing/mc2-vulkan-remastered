@@ -17,6 +17,20 @@ mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, 
 }
 }  // namespace
 
+TEST_CASE("An integrated Intel chip is a weak card whatever memory it reports") {
+    const auto before = mo::g_device;
+    auto hd = dev("Intel(R) HD Graphics 630", 1, 16321, false, true);
+    hd.vendorId = 0x8086;
+    mo::setDevice(hd);
+    CHECK(mo::leanDevice());
+    CHECK_FALSE(mo::loadWornLook());
+    CHECK_FALSE(mo::wornLook());
+    hd.type = 2; hd.unifiedMemory = false;   // an Arc card of its own keeps the full ground
+    mo::setDevice(hd);
+    CHECK_FALSE(mo::leanDevice());
+    mo::setDevice(before);
+}
+
 TEST_CASE("FSR modes follow their render scale and hide where no provider exists") {
     mo::RenderOptions r; gp::Toggles t;
     r.upscaler = 2; r.renderScale = 0.59f;

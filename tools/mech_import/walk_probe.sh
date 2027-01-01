@@ -29,3 +29,4 @@ py -3 scripts/run_pilot_sequence.py --mission mc2_01 --script "$O/idle.pilot" --
 grep -a -E "FOOT_DRIFT|MECH_STRIDE|MECH_GAIN|PLANT_DEBUG" "$O/run/mc2_01_pilot.log" > "$O/stride.log" || true
 wc -l "$O/stride.log"
 [ -s "$O/stride.log" ] || { echo "walk_probe: no stride lines recorded: the lance never spawned or MECH_STRIDE did not print" >&2; exit 1; }
+grep -q "FOOT_DRIFT.*lock=true" "$O/stride.log" || { echo "walk_probe: no walking foot was measured (no FOOT_DRIFT line with lock=true)" >&2; exit 1; }

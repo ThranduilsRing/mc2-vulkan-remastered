@@ -4,6 +4,7 @@
 #include "clip_sample.h"
 #include <cmath>
 #include <span>
+#include <vector>
 
 namespace {
 struct V3 { float x = 0, y = 0, z = 0; V3() = default; V3(float a, float b, float c) : x(a), y(b), z(c) {} };
@@ -71,4 +72,26 @@ TEST_CASE("clip sample: CUBICSPLINE quaternion stays unit length")
     const Q4 h = sampleQuat<QKey, Q4>(std::span<const QKey>(q, 6), 500, 0.001, nlerp);
     CHECK(std::sqrt(h.w * h.w + h.x * h.x + h.y * h.y + h.z * h.z) == doctest::Approx(1.0f));
     CHECK(h.w == doctest::Approx(0.70710678f));
+}
+
+TEST_CASE("clip sample: cycle position centers supported interpolation modes")
+{
+    const auto z = [](const std::vector<VKey>& k, double t) {
+        return cyclePosition<VKey, V3>(std::span<const VKey>(k.data(), k.size()), t, 0.001, V3()).z;
+    };
+    // Two constant z=10 cubic keys with zero tangents: the tangents are not positions, the mean is 10.
+    CHECK(z({{0, V3(), kCubic}, {0, V3(0, 0, 10), kCubic}, {0, V3(), kCubic},
+             {1000, V3(), kCubic}, {1000, V3(0, 0, 10), kCubic}, {1000, V3(), kCubic}}, 500) == doctest::Approx(0.0f));
+    CHECK(z({{0, V3(), kCubic}, {0, V3(0, 0, 7), kCubic}, {0, V3(), kCubic}}, 0) == doctest::Approx(0.0f));
+    // Uneven spacing: the long segment counts by its time. 0 to 1 s at z 0 to 0, 1 to 4 s at 6 (step).
+    const std::vector<VKey> step = {{0, V3(0, 0, 0), kStep}, {1000, V3(0, 0, 6), kStep}, {4000, V3(0, 0, 6), kStep}};
+    CHECK(z(step, 2000) == doctest::Approx(6.0f - 4.5f));
+    // Linear 0 -> 4 over 1 s, 4 -> 4 over 3 s: time mean (2 + 12) / 4 = 3.5.
+    const std::vector<VKey> lin = {{0, V3(0, 0, 0), kLinear}, {1000, V3(0, 0, 4), kLinear}, {4000, V3(0, 0, 4), kLinear}};
+    CHECK(z(lin, 2500) == doctest::Approx(4.0f - 3.5f - 4 * .125f));
+    CHECK(z(lin, 4000) == doctest::Approx(z(lin, 0)));   // a track that does not close gives up its travel
+    // A closed, evenly sampled track and an empty one keep their values.
+    const std::vector<VKey> closed = {{0, V3(0, 0, 2), kLinear}, {500, V3(0, 0, 4), kLinear}, {1000, V3(0, 0, 2), kLinear}};
+    CHECK(z(closed, 500) == doctest::Approx(1.0f));
+    CHECK(z({}, 0) == 0.0f);
 }

@@ -123,6 +123,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "ToeMiddle0_Left", "ToeMiddle1_Left", "Foot1_Left", "ToeIndex0_Left", "TalonIndex0_Left", "TalonIndex1_Left", "ToePinky0_Left", "Jet_0_Thigh_Left_S", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "ToeMiddle0_Right", "ToeMiddle1_Right", "Foot1_Right", "ToeIndex0_Right", "TalonIndex0_Right", "TalonIndex1_Right", "ToePinky0_Right", "Jet_0_Thigh_Right_S", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Weapon_Melee_Right", "Cockpit", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Jet_0_Torso_Pitch_M", "Jet_1_Torso_Pitch_M", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",
@@ -154,6 +155,13 @@
       "attachments": [{"source": "/Game/DLC3/Objects/Weapons/Melee/Model/Weapon_Melee_Medium_Hatchet_SKM", "bone": "Forearm_Right"}],
       "normal_source": "native:Hatchetman_Body_NRM"
     }
+  },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC3/Objects/Mechs/Hatchetman/Model/Cockpit/Hatchetman_Cockpit_SKM.Hatchetman_Cockpit_SKM",
+    "glass": "/Game/DLC3/Objects/Mechs/Hatchetman/Model/Cockpit/Hatchetman_CockpitGlass_STM.Hatchetman_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [0, -42.5464, -54.6239],
+    "camera_cm": [0, 0, 1]
   },
   "cockpit": {
     "bone": "j_COCKPIT",

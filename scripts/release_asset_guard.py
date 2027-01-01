@@ -119,10 +119,13 @@ NAME_PATTERNS = (
 
 # The mech importer the base zip carries in modkit/ (scripts/release_modkit_files.txt, docs/howto/import-your-own-mechs.md):
 # our code and authored tables, named one by one. Any other file under modkit/ with a BattleTech or MW5 name or content fails.
-MW5_KIT_RECIPES = ("archer assassin atlas awesome blackjack catapult centurion champion cicada commando crab crusader cyclops "
-                   "direwolf dragon executioner firestarter flea gargoyle highlander hunchback jagermech javelin jenner kitfox "
-                   "locust longbow madcat_alt maddog marauder orion panther puma quickdraw raven rifleman shadowcat shadowhawk "
-                   "stormcrow summoner urbanmech victor vindicator vulcan warhammer warhawk wolfhound zeus").split()
+MW5_KIT_RECIPES = ("annihilator archer assassin atlas awesome banshee battlemaster blackjack blackknight cataphract catapult "
+                   "centurion champion cicada commando corsair crab crusader cyclops dervish direwolf dragon enforcer "
+                   "executioner firemoth firestarter flea gargoyle grasshopper griffin hatamotochi hatchetman hellbringer "
+                   "highlander hunchback jagermech javelin jenner kingcrab kintaro kitfox locust longbow madcat_alt maddog "
+                   "marauder marauderii mauler mistlynx nightstar nova orion panther phoenixhawk puma quickdraw raven rifleman "
+                   "roughneck shadowcat shadowhawk spider stalker stormcrow summoner thunderbolt trebuchet urbanmech victor "
+                   "vindicator viper vulcan warhammer warhawk wolfhound wolverine zeus").split()
 MODKIT_IMPORTER = frozenset("modkit/" + name for name in (
     "tools/import_mechs.py", "scripts/bt2018_retarget_clips.py",
     *(f"tools/bt2018_import/{n}" for n in ("bake_clips.py", "check_mech_packages.py", "convert_all_bt2018.py",
@@ -317,12 +320,17 @@ def _modkit_python() -> dict[str, str]:
     return python
 
 
-MODKIT_PYTHON = _modkit_python()
+# KTX-Software 4.4.2 (Apache-2.0), the importer's texture packer; another build of it has to be reviewed first.
+MODKIT_BIN = {
+    "modkit/bin/ktx.exe": "9718ed380605db33e18a74621978434cedaf119fa4fe25e142a30cabe02c34ef",
+    "modkit/bin/ktx.dll": "6a5bfec1731cbb41e36a54bba56c67b58a78e05acef809fed20190588178d873",
+}
+MODKIT_PINNED = {**_modkit_python(), **MODKIT_BIN}
 
 
 def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
     name = name.casefold()
-    if name in MODKIT_PYTHON:   # content hash is checked when the member is scanned (_scan_member)
+    if name in MODKIT_PINNED:   # content hash is checked when the member is scanned (_scan_member)
         return False
     return PurePosixPath(name).suffix in EXECUTABLE_SUFFIXES and name not in allowed
 
@@ -477,9 +485,9 @@ def _scan_member(name, stream, trees):
     if name.lower().startswith(TREE_MAKER_PREFIX):
         return trees.take(name, stream)
     lowered = name.lower().replace("\\", "/")
-    if lowered.startswith("modkit/python/"):
+    if lowered.startswith("modkit/python/") or lowered in MODKIT_BIN:
         # Not a blanket pass: exactly the pinned files with exactly the pinned content.
-        pinned = MODKIT_PYTHON.get(lowered)
+        pinned = MODKIT_PINNED.get(lowered)
         if pinned is None:
             return [f"{name}: not one of the files pinned in scripts/release_modkit_python.sha256"]
         digest = hashlib.sha256()

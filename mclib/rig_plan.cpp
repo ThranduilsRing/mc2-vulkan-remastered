@@ -170,6 +170,17 @@ aiQuaternion sampleRot(const RigPlan& plan, const ClipRec& rc, int channel, size
             o.Normalize();
         });
 }
+
+aiVector3D cyclePos(const mc2skel::LocalRotation* extra, const ClipRec& rc, int index, ClipTime ct, aiVector3D pos) {
+    if (!extra || !extra->cycleMotion || index < 0) return pos;
+    const auto& ch = rc.channels[index];
+    if (!mc2skel::clip::motionNode(ch.nodeName)) return pos;
+    struct Key { double mTime; aiVector3D mValue; int mInterpolation; };
+    thread_local std::vector<Key> keys;
+    keys.clear();
+    for (const auto& k : ch.pos) keys.push_back({k.time, {k.v[0], k.v[1], k.v[2]}, k.interp});
+    return mc2skel::clip::cyclePosition<Key, aiVector3D>(keys, ct.t, ct.sp, pos);
+}
 }  // namespace
 
 mc2skel::LocalRotation ResolveTorsoTwist(const RigPlan& plan) {
@@ -230,7 +241,8 @@ bool EvaluateRigClipGpuBones(const RigPlan& plan, std::string_view clip, float f
         if (chans[i] >= 0) {
             const NodeDefault& d = plan.nodeDefaults[i];
             const aiQuaternion q = sampleRot(plan, rc, chans[i], i, ct);
-            local = aiMatrix4x4(aiVector3D(d.scl[0], d.scl[1], d.scl[2]), q, aiVector3D(d.pos[0], d.pos[1], d.pos[2]));
+            const aiVector3D p(d.pos[0], d.pos[1], d.pos[2]);
+            local = aiMatrix4x4(aiVector3D(d.scl[0], d.scl[1], d.scl[2]), q, cyclePos(extra, rc, chans[i], ct, p));
         }
         applyLocalRotation(local, i, extra);
         globals[i] = plan.parent[i] >= 0 ? globals[plan.parent[i]] * local : local;
@@ -268,8 +280,9 @@ bool EvaluateRigClipBlendGpuBones(const RigPlan& plan, std::string_view clipA, f
             const NodeDefault& d = plan.nodeDefaults[i];
             aiQuaternion qa = ca[i] >= 0 ? sampleRot(plan, ra, ca[i], i, ta) : defaultRot(d);
             const aiQuaternion qb = cb[i] >= 0 ? sampleRot(plan, rb, cb[i], i, tb) : defaultRot(d);
-            const aiVector3D scl(d.scl[0], d.scl[1], d.scl[2]), pos(d.pos[0], d.pos[1], d.pos[2]);
-            aiVector3D sclA = scl, posA = pos;
+            const aiVector3D scl(d.scl[0], d.scl[1], d.scl[2]), bind(d.pos[0], d.pos[1], d.pos[2]);
+            const auto pos = cyclePos(extra, rb, cb[i], tb, bind);
+            aiVector3D sclA = scl, posA = cyclePos(extra, ra, ca[i], ta, bind);
             if (source) toMatrix((*source)[i]).Decompose(sclA, qa, posA);
             aiQuaternion q;
             aiQuaternion::Interpolate(q, qa, qb, weightB);

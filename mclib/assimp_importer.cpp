@@ -902,6 +902,16 @@ namespace {
 // mutable state. (The CPU re-bake path uses one shared instance — it mutates the shared
 // listOfTypeVertices, so it cannot be per-actor without per-instance vertex buffers.)
 struct ActorAnimState : mc2::sim::ImportedAnimState {
+    mc2clip::DrawClock visual;
+    unsigned tick = 0, cut = 0;              // ticks so far, and cuts among them (see beginHold)
+    float cutAge = 0, cutFade = 0;           // seconds since the last cut, and how long its fade takes
+    struct Hold {                            // of a drawn actor: what it showed last, and what the running cut fades from
+        std::vector<mc2skel::GpuBone> shown, from;
+        struct Height { float pose, slope; };   // gpuLift and the ground's fallenLift
+        std::optional<Height> lift, liftFrom;
+        unsigned tick = 0, cut = 0;
+        float in = 1;
+    } hold;
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
@@ -944,6 +954,8 @@ struct ImportedAnimEntry {
     std::string         initialClip;       // clip seeded into each new actor state
     std::string         showcaseClip;      // optional package clips.showcase
     std::map<std::string, std::string> groundingRoles; // package clip -> feet/body/none
+    std::map<std::string_view, mc2clip::Cycle> cycles;   // forward and reverse loops as the clip has them (draw only)
+    std::map<std::string, float> ownSpeed;               // package ownSpeeds: the clip's own ground speed (source units/s)
     std::map<std::string, float> strideSpeed;  // P9: locomotion clip -> planted-foot speed (world units/s)
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
     std::map<std::string, float> clipHold;     // locomotion clip -> share of samples with no foot travel (before refinement)
@@ -1069,6 +1081,18 @@ inline void aiToRowMajor(const aiMatrix4x4& M, float* out16) {
     out16[12]=M.d1; out16[13]=M.d2; out16[14]=M.d3; out16[15]=M.d4;
 }
 
+// The bones between the loop as made and the solved pose (mc2clip::kLoopFade).
+void mixBones(std::vector<mc2skel::GpuBone>& to, const std::vector<mc2skel::GpuBone>& from, float weight) {
+    for (size_t i = 0; i < std::min(to.size(), from.size()); ++i) {
+        aiVector3D sa, pa, sb, pb;
+        aiQuaternion qa, qb, q;
+        rowMajorToAi(from[i].m).Decompose(sa, qa, pa);
+        rowMajorToAi(to[i].m).Decompose(sb, qb, pb);
+        aiQuaternion::Interpolate(q, qa, qb, weight);
+        aiToRowMajor(aiMatrix4x4(sa + (sb - sa) * weight, q.Normalize(), pa + (pb - pa) * weight), to[i].m);
+    }
+}
+
 // Clip loop length in seconds, or nullopt if the scene has no such clip.
 std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip) {
     for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
@@ -1114,6 +1138,146 @@ bool evaluateEntryActorClip(const ImportedAnimEntry& e, mc2::sim::ImportedAnimSt
                             std::vector<mc2skel::GpuBone>& out, const mc2skel::LocalRotation* extra) {
     if (e.rigPlan) return mc2::skin::EvaluateActorClipGpuBones(*e.rigPlan, state, out, extra);
     return mc2skel::EvaluateActorClipGpuBones(*e.plan, state, out, extra);
+}
+
+using DrawLocals = std::vector<std::array<float, 16>>;
+bool sampleCycle(const ImportedAnimEntry& e, mc2clip::Gait g, float phase, mc2skel::LocalRotation twist,
+                 std::vector<mc2skel::GpuBone>& out, DrawLocals* save = nullptr, const DrawLocals* from = nullptr) {
+    twist.cycleMotion = true;
+    const auto a = g.a.frame(phase), b = g.b.frame(phase);
+    if (e.rigPlan) return mc2::skin::EvaluateRigClipBlendGpuBones(*e.rigPlan, g.a.name, a, g.b.name, b,
+        g.weight, out, &twist, from, save);
+    return mc2skel::EvaluateClipBlendGpuBones(*e.plan, g.a.name, a, g.b.name, b, g.weight, out, &twist, from, save);
+}
+
+void measureCycles(ImportedAnimEntry& e) {
+    const int l = entryCarryingBones(e, "j_LFoot").bone, r = entryCarryingBones(e, "j_RFoot").bone;
+    for (unsigned i = 0; i < entryClipCount(e); ++i) {
+        const auto name = entryClipName(e, i);
+        if (e.cycles.contains(name)) continue;
+        if (name != "atlas_moveCoreWalkFwd" && name != "atlas_moveCoreRunFwd" && name != "atlas_moveCoreSprintFwd" &&
+            name != "atlas_moveCoreWalkBwd") continue;
+        const float t = entryClipDurationSec(e, name).value_or(0);
+        if (!(t > 0 && std::isfinite(t))) continue;
+        // The clip's own speed: the pack's ownSpeeds, else the standing foot of the pose as played (pelvis included), else the
+        // import's measure on the rotations alone (strideSpeed); never the travel curve.
+        const std::string key(name);
+        const float stored = e.strideSpeed.contains(key) ? e.strideSpeed.at(key) : 0.0f;
+        mc2clip::Cycle c{name, t, e.ownSpeed.contains(key) ? e.ownSpeed.at(key) * e.scale : stored};
+        const int n = l < 0 || r < 0 ? 0 : static_cast<int>(std::clamp(std::ceil(t * 30), 8.0f, 600.0f));
+        const int hip = e.grounding.legs[0].thigh;
+        std::vector<glm::vec3> feet[2];
+        std::vector<mc2skel::GpuBone> bones, plain;
+        glm::vec3 low(1e30f), high(-1e30f);   // the travel the clip's pelvis track gives the hip
+        float best = -1e30f, left = 0;
+        const auto at = [](const std::vector<mc2skel::GpuBone>& from, int b) {
+            const auto& m = from[static_cast<size_t>(b)].m;
+            return glm::vec3(m[3], m[7], m[11]);
+        };
+        for (int f = 0; f < n; ++f) {
+            const float phase = float(f) / n;
+            if (!sampleCycle(e, {c, c}, phase, {}, bones) || bones.size() <= static_cast<size_t>(std::max({l, r, hip}))) break;
+            feet[0].push_back(at(bones, l));
+            feet[1].push_back(at(bones, r));
+            const float split = feet[0].back().z - feet[1].back().z;
+            if (split > best) { best = split; left = phase; }
+            if (hip < 0 || !evaluateEntryClip(e, name, phase * t * 30, plain)) continue;
+            low = glm::min(low, at(bones, hip) - at(plain, hip));
+            high = glm::max(high, at(bones, hip) - at(plain, hip));
+        }
+        if (n > 0 && feet[0].size() == static_cast<size_t>(n)) {
+            c.left = left;
+            c.bare = hip >= 0 && glm::length(high - low) * e.scale < 0.02f;   // half a centimetre: numeric noise, not a track
+            if (!e.ownSpeed.contains(key) && (!c.bare || !(stored > 0.5f))) {
+                auto stride = mc2clip::measureStride(feet, t);
+                stride.planted *= static_cast<float>(n) / (t * 30.0f);
+                if (stride.speed() * e.scale > 0.5f) c.speed = stride.speed() * e.scale;
+            }
+        }
+        if (c.speed > 0.5f) e.cycles[name] = c;
+    }
+}
+
+// The loop the draw plays this tick, or none (idle, turn on the spot, event clips: the solved path draws those).
+// gesture: the sim's gait; event: the clip a hit, fall, death or jump cuts to this tick (empty: none): the loop stands still
+// and fades no longer than that cut's own fade.
+void advanceVisual(const ImportedAnimEntry& e, ActorAnimState& s, int gesture, float dt, std::string_view event = {}) {
+    mc2clip::Gait g;
+    if (event.empty() && s.locomotion && s.groundSpeed > 1.0f) {
+        std::array<mc2clip::Cycle, 3> store;
+        size_t count = 0;
+        const auto add = [&](std::string_view n) { if (const auto c = e.cycles.find(n); c != e.cycles.end()) store[count++] = c->second; };
+        if (gesture == mc2clip::kGestureReverse) {
+            add("atlas_moveCoreWalkBwd");
+            // A walk backward far slower than the unit glides: the forward loops run back instead, where the pack has one.
+            const float most = s.visual.gait.a.back ? 1.4f : mc2clip::kOwnRateMax;
+            if (!count || s.groundSpeed > most * store[0].speed) {
+                const size_t slow = count;
+                add("atlas_moveCoreWalkFwd");
+                add("atlas_moveCoreRunFwd");
+                if (count > slow) {
+                    std::shift_left(store.begin(), store.begin() + count, slow);
+                    count -= slow;
+                    for (size_t i = 0; i < count; ++i) store[i].back = true;
+                }
+            }
+        } else if (gesture == mc2clip::kGestureWalk || gesture == mc2clip::kGestureRun) {
+            // A run never plays the walk clip unless the pack has nothing faster.
+            if (gesture == mc2clip::kGestureWalk) add("atlas_moveCoreWalkFwd");
+            add("atlas_moveCoreRunFwd");
+            add("atlas_moveCoreSprintFwd");
+            if (!count) add("atlas_moveCoreWalkFwd");
+        }
+        const std::span<const mc2clip::Cycle> clips(store.data(), count);
+        int current = -1;
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i) if (clips[i].same(s.visual.gait.a)) current = i;
+        g = mc2clip::fitGait(clips, mc2clip::nearestOwnClip(clips, s.groundSpeed, current), s.groundSpeed);
+    }
+    if (std::abs(g.slip) > .03f && std::abs(s.visual.gait.slip) <= .03f && mc2_diag::tagRequested("MECH_STRIDE"))
+        mc2::fmt::print_err("[GAIT] {} {} speed {:.1f} beyond the clip's own rate range, slide {:.1f}%\n", e.sourcePath,
+            g.a.name, s.groundSpeed, 100 * g.slip);
+    // The loop takes over at the phase the solved pose is in, so the same foot stays in front.
+    if (s.visual.gait.a.name.empty() && !g.a.name.empty() && s.durationSec > 0)
+        if (const auto c = e.cycles.find(s.activeClip); c != e.cycles.end()) {
+            s.visual.start = s.clipTimeSec / s.durationSec - c->second.left;
+            s.visual.step = 0;
+        }
+    if (event.empty()) s.visual.tick(g, dt, mc2clip::kLoopFade, s.groundSpeed > 1.0f);
+    else s.visual.tick({}, dt, mc2clip::fadeDuration(s.activeClip, event), false);
+}
+
+// The outgoing loop as it was drawn when it was cut: `old` at `phase` and, under it, the gait it was cut from (frozen), at
+// their shares without the solved pose's. `save` gets the local pose for a blend over it.
+bool sampleOutgoing(const ImportedAnimEntry& e, const mc2clip::DrawClock& v, float phase, const mc2skel::LocalRotation& twist,
+                    std::vector<mc2skel::GpuBone>& out, DrawLocals* save) {
+    if (!(v.underShare > 0)) return sampleCycle(e, v.old, phase, twist, out, save);
+    const float top = 1 - v.underShare - v.underSolved, all = top + v.underShare;
+    thread_local DrawLocals below;
+    const mc2clip::Gait& g = v.old;
+    if (!sampleCycle(e, v.under, v.underPhase, twist, out, &below)) return false;
+    const float share = top / all;   // the old gait over the one it was cut from
+    if (g.a.name == g.b.name) return sampleCycle(e, {g.a, g.a, share}, phase, twist, out, save, &below);
+    thread_local DrawLocals part;
+    const float second = g.weight * share, first = second < 1 ? 1 - (1 - share) / (1 - second) : 0;
+    return sampleCycle(e, {g.a, g.a, first}, phase, {}, out, &part, &below) &&
+           sampleCycle(e, {g.b, g.b, second}, phase, twist, out, save, &part);
+}
+
+bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRotation twist) {
+    const auto& v = s.visual;
+    if (v.gait.a.name.empty()) return false;
+    auto now = v.gait;
+    now.weight = std::lerp(v.lastWeight, now.weight, s.presentAlpha);
+    float p = v.phase(s.presentAlpha), q = v.oldPhase;
+    const float fade = v.gaitShare(s.presentAlpha);   // the solved pose a cut kept is mixed in by poseLoop
+    if (fade >= 1) return sampleCycle(e, now, p, twist, s.lastGlobals);
+    // Both sides can be a mix of two clips: the old mix, then each new clip over it, with the shares of a blend of two mixes.
+    thread_local DrawLocals locals, part;
+    if (!sampleOutgoing(e, v, q, {}, s.lastGlobals, &locals)) return false;
+    if (now.a.name == now.b.name) return sampleCycle(e, {now.a, now.a, fade}, p, twist, s.lastGlobals, nullptr, &locals);
+    const float second = now.weight * fade, first = second < 1 ? 1 - (1 - fade) / (1 - second) : 0;
+    return sampleCycle(e, {now.a, now.a, first}, p, {}, s.lastGlobals, &part, &locals) &&
+           sampleCycle(e, {now.b, now.b, second}, p, twist, s.lastGlobals, nullptr, &part);
 }
 
 // Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
@@ -1281,7 +1445,8 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
                      std::string* showcaseOut = nullptr,
                      std::map<std::string, std::string>* groundingOut = nullptr,
                      std::map<std::string, float>* strideOut = nullptr,
-                     std::map<std::string, mc2clip::DistanceCurve>* distanceOut = nullptr) {
+                     std::map<std::string, mc2clip::DistanceCurve>* distanceOut = nullptr,
+                     std::map<std::string, float>* ownOut = nullptr) {
     if (!glbPath) return;
     std::string p(glbPath);
     size_t dot = p.rfind(".glb");
@@ -1342,8 +1507,8 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
             if (curve.valid()) (*distanceOut)[clip] = std::move(curve);
         }
     }
-    if (strideOut) {
-        const size_t key = buf.find("\"strideSpeeds\"");
+    const auto readSpeeds = [&](const char* name, std::map<std::string, float>& values) {
+        const size_t key = buf.find(name);
         const size_t start = key == std::string::npos ? key : buf.find('{', key);
         const size_t end = start == std::string::npos ? start : buf.find('}', start);
         size_t i = start == std::string::npos ? start : start + 1;
@@ -1354,11 +1519,13 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
             if (colon >= end) break;
             float speed = 0;
             if (sscanf(buf.c_str() + colon + 1, "%f", &speed) == 1 && std::isfinite(speed) && speed > 0)
-                (*strideOut)[buf.substr(k0 + 1, k1 - k0 - 1)] = speed;
+                values[buf.substr(k0 + 1, k1 - k0 - 1)] = speed;
             const size_t comma = buf.find(',', colon + 1);
             i = comma < end ? comma + 1 : end;
         }
-    }
+    };
+    if (strideOut) readSpeeds("\"strideSpeeds\"", *strideOut);
+    if (ownOut) readSpeeds("\"ownSpeeds\"", *ownOut);
     // P10: "socketOffsets" flat map, socket -> "x y z" in the joint's local frame
     // (tools/bt2018_mechs/sockets.py). Muzzles sit on the geometry, not at joint centres.
     if (socketOut) {
@@ -1453,7 +1620,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         e.plan = mc2skel::BuildPlan(scene, e.names);
         e.torsoTwist = mc2skel::ResolveTorsoTwist(*e.plan);
     }
-    LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves);
+    LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves, &e.ownSpeed);
     if (!e.showcaseClip.empty() && !entryClipDurationSec(e, e.showcaseClip)) {
         if (mc2_diag::tagRequested("MECH_IMPORT"))
             mc2::fmt::print_err("[MECH_IMPORT] unknown showcase clip '{}' in '{}'; using fallback\n", e.showcaseClip, path);
@@ -1604,6 +1771,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             e.simRestLift = simLowest < 1e29f ? -simLowest : 0.0f;
         }
         measureClipStrides(e);
+        if (e.pinnedClip.empty() && !mc2::gate::get<"MC2_MECH_IMPORT_FORCE_POSE">()) measureCycles(e);
         MECH_SKEL_TRACE("file='%s' 1B-GPU registered joints=%zu verts=%d axis=%d (bbox y[%.2f..%.2f])",
                         path, bake.rest.size(), nv, mechImportGpuAxis(),
                         out->minBox.y, out->maxBox.y);
@@ -1762,6 +1930,79 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
                 for (int c = 0; c < 4; ++c) globals[b].m[r * 4 + c] = pose[b][c][r];
     }
 }
+// The drawn loop on its ground. A clip without pelvis motion (packs made before the importer kept it) hangs at the bind height:
+// the body is set down until its lowest sole stands, which is the height the clip's own pelvis had. bare: the share of such
+// clips in the pose. The feet then follow uneven ground (mc2ground::followGround); on flat ground the clip stays as made.
+void groundLoop(const ImportedAnimEntry& e, std::vector<mc2skel::GpuBone>& globals, const mc2mechanim::VisualGround* ground, float bare) {
+    thread_local std::vector<glm::mat4> pose;
+    pose.resize(globals.size());
+    for (size_t b = 0; b < globals.size(); ++b)
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) pose[b][c][r] = globals[b].m[r * 4 + c];
+    const float gap = bare > 0 ? bare * mc2ground::soleGap(e.grounding, pose) : 0.0f;
+    if (gap != 0) for (auto& bone : pose) bone[3].y -= gap;
+    const auto under = [&](const glm::vec3& at) {
+        const aiVector3D model = e.AS1 * aiVector3D(at.x, at.y, at.z);
+        return ground->under(ground->ctx, &model.x) / e.scale;
+    };
+    const bool followed = ground && e.scale > 0 && mc2ground::followGround(e.grounding, pose, under);
+    if (!followed && gap == 0) return;
+    for (size_t b = 0; b < globals.size(); ++b)
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) globals[b].m[r * 4 + c] = pose[b][c][r];
+}
+
+// A cut (a hit, a fall, a stop, or the walk after one of them) changes the grounding and the foot lock with the clip. What was
+// drawn of that pose last stays and fades out over the new clip: no cut can move a foot in one picture.
+void beginHold(ActorAnimState& s) {
+    auto& h = s.hold;
+    if (h.cut != s.cut) {
+        const bool seen = s.tick - h.tick <= 6;   // a mech that was not drawn for 0.2 s has nothing to go on from
+        h.from = seen ? h.shown : decltype(h.from){};
+        h.liftFrom = seen ? h.lift : decltype(h.lift){};
+        h.cut = s.cut;
+    }
+    h.tick = s.tick;
+    h.in = s.cutFade > 0 ? std::clamp((s.cutAge - (1 - s.presentAlpha) * s.visual.tickSec) / s.cutFade, 0.0f, 1.0f) : 1.0f;
+}
+
+// The pose of the clip state on its ground.
+bool solvedPose(const ImportedAnimEntry& e, ActorAnimState& s, std::vector<mc2skel::GpuBone>& out, const mc2skel::LocalRotation& twist,
+                const mc2mechanim::VisualGround* ground) {
+    if (!evaluateEntryActorClip(e, s, out, &twist)) return false;
+    groundActorPose(e, s, out, s.lastFrame, ground);
+    if (s.hold.in < 1 && s.hold.from.size() == out.size()) mixBones(out, s.hold.from, s.hold.in);
+    s.hold.shown = out;
+    return true;
+}
+
+// The loop as drawn, on its ground, fading in over the solved pose; false when no loop plays.
+bool poseLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::LocalRotation& twist,
+              const mc2mechanim::VisualGround* ground) {
+    if (!drawCycle(e, s, twist)) return false;
+    const auto& v = s.visual;
+    groundLoop(e, s.lastGlobals, ground, v.drawnBare(s.presentAlpha));
+    // The share of the drawn loops against the solved pose: rising from it at the start, or what a cut kept of it.
+    const float fade = v.old.a.name.empty() ? v.fadeShare(s.presentAlpha)
+        : 1 - v.underSolved * (1 - std::clamp((v.elapsed + v.tickSec * s.presentAlpha) / .15f, 0.0f, 1.0f));
+    thread_local std::vector<mc2skel::GpuBone> solved;
+    if (fade < 1 && solvedPose(e, s, solved, twist, ground)) mixBones(s.lastGlobals, solved, fade);
+    if (fade >= 1) s.hold.shown.clear();   // only the loop is seen: a later cut has no such pose to go on from
+    return true;
+}
+
+// The loop just left fades out over the solved pose.
+void fadeLeftLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::LocalRotation& twist,
+                  const mc2mechanim::VisualGround* ground) {
+    const auto& v = s.visual;
+    const float fade = v.fadeShare(s.presentAlpha);
+    thread_local std::vector<mc2skel::GpuBone> loop;
+    if (v.old.a.name.empty() || fade >= 1 || 1 - v.underSolved < 1e-6f ||
+        !sampleOutgoing(e, v, v.oldPhase + v.oldStep * s.presentAlpha, twist, loop, nullptr)) return;
+    groundLoop(e, loop, ground, v.outgoingBare());
+    mixBones(s.lastGlobals, loop, fade + (1 - fade) * v.underSolved);
+}
+
 // FOOT-GROUNDING-1 (draw side): extra lift for a fallen clip. The pose rests on its lowest bone points; each of them
 // stays on or above the visual surface under itself, against the surface under the root.
 float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
@@ -1789,71 +2030,99 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
         const auto found = entry.actors.find(source);
         if (found != entry.actors.end()) {
             const auto& [foundKey, foundState] = *found;
-            entry.actors[destination] = foundState;
             auto& draw = entry.actors[destination];
+            auto hold = std::move(draw.hold);
+            draw = foundState;
+            draw.hold = std::move(hold);
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
+            beginHold(draw);
+            const auto holdHeight = [&] {   // the height passes over with the pose
+                auto& h = draw.hold;
+                float slope = ground ? ground->fallenLift : 0.0f;
+                if (h.in < 1 && h.liftFrom) {
+                    draw.gpuLift = std::lerp(h.liftFrom->pose, draw.gpuLift, h.in);
+                    slope = std::lerp(h.liftFrom->slope, slope, h.in);
+                }
+                if (ground) ground->fallenLift = slope;
+                h.lift = {draw.gpuLift, slope};
+            };
+            // The planted feet of the drawn pose against the world: `clip` at `phase` says which foot stands.
+            const auto audit = [&](const std::string& clip, float phase, bool walking, bool anchored) {
+                if (!ground || !ground->world || !mc2_diag::tagRequested("MECH_STRIDE")) return;
+                auto& foot = entry.drift[destination];
+                const auto now = std::chrono::steady_clock::now();
+                const float dt = std::chrono::duration<float>(now - foot.last).count();
+                const auto track = entry.plants.contains(clip) ? &entry.plants.at(clip) : nullptr;
+                const bool lock = walking && track && !track->feet.empty();
+                for (int side = 0; side < 2; ++side) {
+                    const int bone = entry.grounding.legs[side].foot;
+                    if (bone < 0 || static_cast<size_t>(bone) >= draw.lastGlobals.size()) continue;
+                    const auto& m = draw.lastGlobals[bone].m;
+                    const auto model = entry.AS1 * aiVector3D(m[3], m[7], m[11]);
+                    glm::vec3 world;
+                    ground->world(ground->ctx, &model.x, &world.x);
+                    bool planted = false;
+                    if (lock) {
+                        const auto& contacts = track->contact;
+                        const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
+                        // A step the body forced is the foot leaving its stance on purpose, not a planted foot sliding.
+                        planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side] &&
+                                  !(anchored && mc2ground::steppingAt(draw.anchors[side], phase));
+                    }
+                    if (planted && foot.contact[side] && dt > 0 && dt < .5f) {
+                        // Sliding is the foot's travel ALONG the ground (render Y is up); the rise and fall of a foot over
+                        // uneven ground is reported separately as the lift and the anchor miss.
+                        const glm::vec3 along(1.0f, 0.0f, 1.0f);
+                        foot.jump[side] = std::max(foot.jump[side], glm::length((world - foot.previous[side]) * along));
+                        foot.velocity[side] = std::max(foot.velocity[side], glm::length((world - foot.previous[side]) * along) / dt);
+                        foot.stance[side] = std::max(foot.stance[side], glm::length((world - foot.touchdown[side]) * along));
+                    } else foot.touchdown[side] = world;
+                    foot.previous[side] = world;
+                    foot.contact[side] = planted;
+                    foot.miss[side] = std::max(foot.miss[side], draw.anchorMiss[side]);
+                }
+                foot.last = now;
+                entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
+                if (std::chrono::duration<float>(now - foot.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
+                    const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
+                    mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} gain={:.2f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f} jump_cm={:.3f},{:.3f}\n",
+                        destination, entry.sourcePath, clip, lock, entry.gpuMode,
+                        mc2ground::contactCurveAllowed(entry.sourcePath, clip), entry.scale, draw.playRate, draw.strideGain,
+                        phase, foot.contact[0], foot.contact[1],
+                        foot.velocity[0] * cm, foot.velocity[1] * cm, foot.stance[0] * cm, foot.stance[1] * cm,
+                        draw.turnRate, entry.driftPeakTurn, draw.groundSpeed, draw.lockWeight,
+                        foot.miss[0] * entry.scale * cm, foot.miss[1] * entry.scale * cm,
+                        draw.anchorLift[0] * entry.scale * cm, draw.anchorLift[1] * entry.scale * cm, foot.jump[0] * cm, foot.jump[1] * cm);
+                    entry.driftPeakTurn = 0;
+                    foot.report = now; foot.velocity = {}; foot.stance = {}; foot.miss = {}; foot.jump = {};
+                }
+            };
+            auto twist = entry.torsoTwist;
+            twist.degrees = torsoYawDeg;
+            if (poseLoop(entry, draw, twist, ground)) {
+                const auto& v = draw.visual;
+                const auto& loop = v.gait.weight < .5f ? v.gait.a : v.gait.b;
+                audit(std::string(loop.name), loop.frame(v.phase(draw.presentAlpha)) / (30 * loop.seconds), v.fadeShare(draw.presentAlpha) >= 1, false);
+                if (entry.gpuMode) {
+                    buildGpuModelDelta(entry, draw, draw.lastGlobals);
+                    if (!entry.grounding.legs[0].sole.empty() && !entry.grounding.legs[1].sole.empty()) draw.gpuLift = entry.restLift;
+                    holdHeight();
+                } else rebakeImportedPresentation(entry, draw.lastGlobals);
+                continue;
+            }
             if (draw.presentTravel)
                 if (const auto found = entry.distanceCurves.find(draw.activeClip); found != entry.distanceCurves.end())
                     draw.clipTimeSec = std::get<1>(*found).advanceWorld(draw.previousTickClipTimeSec,
                         draw.presentAlpha * draw.travelStep, entry.scale);
-            auto twist = entry.torsoTwist;
-            twist.degrees = torsoYawDeg;
-            if (evaluateEntryActorClip(entry, draw, draw.lastGlobals, &twist)) {
-                groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
+            if (solvedPose(entry, draw, draw.lastGlobals, twist, ground)) {
+                fadeLeftLoop(entry, draw, twist, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
-                if (ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE")) {
-                    auto& audit = entry.drift[destination];
-                    const auto now = std::chrono::steady_clock::now();
-                    const float dt = std::chrono::duration<float>(now - audit.last).count();
-                    const auto track = entry.plants.contains(draw.activeClip) ? &entry.plants.at(draw.activeClip) : nullptr;
-                    const bool lock = draw.locomotion && track && !track->feet.empty();
-                    for (int side = 0; side < 2; ++side) {
-                        const int bone = entry.grounding.legs[side].foot;
-                        if (bone < 0 || static_cast<size_t>(bone) >= draw.lastGlobals.size()) continue;
-                        const auto& m = draw.lastGlobals[bone].m;
-                        const auto model = entry.AS1 * aiVector3D(m[3], m[7], m[11]);
-                        glm::vec3 world;
-                        ground->world(ground->ctx, &model.x, &world.x);
-                        bool planted = false;
-                        if (lock) {
-                            const auto& contacts = track->contact;
-                            const float phase = draw.clipTimeSec / draw.durationSec;
-                            const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
-                            // A step the body forced is the foot leaving its stance on purpose, not a planted foot sliding.
-                            planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side] &&
-                                      !mc2ground::steppingAt(draw.anchors[side], phase);
-                        }
-                        if (planted && audit.contact[side] && dt > 0 && dt < .5f) {
-                            // Sliding is the foot's travel ALONG the ground (render Y is up); the rise and fall of a foot over
-                            // uneven ground is reported separately as the lift and the anchor miss.
-                            const glm::vec3 along(1.0f, 0.0f, 1.0f);
-                            audit.jump[side] = std::max(audit.jump[side], glm::length((world - audit.previous[side]) * along));
-                            audit.velocity[side] = std::max(audit.velocity[side], glm::length((world - audit.previous[side]) * along) / dt);
-                            audit.stance[side] = std::max(audit.stance[side], glm::length((world - audit.touchdown[side]) * along));
-                        } else audit.touchdown[side] = world;
-                        audit.previous[side] = world;
-                        audit.contact[side] = planted;
-                        audit.miss[side] = std::max(audit.miss[side], draw.anchorMiss[side]);
-                    }
-                    audit.last = now;
-                    entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
-                    if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
-                        const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
-                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} gain={:.2f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f} jump_cm={:.3f},{:.3f}\n",
-                            destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
-                            mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate, draw.strideGain,
-                            draw.clipTimeSec / draw.durationSec, audit.contact[0], audit.contact[1],
-                            audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm,
-                            draw.turnRate, entry.driftPeakTurn, draw.groundSpeed, draw.lockWeight,
-                            audit.miss[0] * entry.scale * cm, audit.miss[1] * entry.scale * cm,
-                            draw.anchorLift[0] * entry.scale * cm, draw.anchorLift[1] * entry.scale * cm, audit.jump[0] * cm, audit.jump[1] * cm);
-                        entry.driftPeakTurn = 0;
-                        audit.report = now; audit.velocity = {}; audit.stance = {}; audit.miss = {}; audit.jump = {};
-                    }
-                }
+                audit(draw.activeClip, draw.clipTimeSec / draw.durationSec, draw.locomotion, true);
             }
-            if (entry.gpuMode) buildGpuModelDelta(entry, draw, draw.lastGlobals);
-            else rebakeImportedPresentation(entry, draw.lastGlobals);
+            if (entry.gpuMode) {
+                buildGpuModelDelta(entry, draw, draw.lastGlobals);
+                holdHeight();
+            } else rebakeImportedPresentation(entry, draw.lastGlobals);
         }
     }
 }
@@ -2053,6 +2322,8 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     // BOTH the clip clock and the motion-driven clip selection, then fall through to
     // re-sample the pose at the frozen clipTimeSec. This re-bakes the SAME pose every
     // paused frame (geometry/skinning still runs) instead of striding in place.
+    if (!advanceClock) s.visual.tick(s.visual.gait, 0);
+    else { ++s.tick; s.cutAge += dt; }
     auto* preview = motion.preview ? mc2mechanim::previewAnimation : nullptr;
     bool adopted = false;
     mc2ground::AnchorStep bodyStep;   // this tick's body travel and turn, in the clip's frame: carries the planted feet
@@ -2104,6 +2375,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         const bool finished = (s.mode == mc2clip::Mode::Once) && s.clipTimeSec >= s.durationSec - 1e-4f;
         mc2clip::Choice want = mc2clip::select(motion.gestureId, speed, turnRate, s.turnStreak,
                                                      motion.destroyed, finished, s.activeClip.c_str(), s.phase);
+        advanceVisual(e, s, motion.gestureId, dt, want.immediate ? std::string_view(want.clip) : std::string_view());
         want.clip = mc2clip::resolveClip(want.clip, s.activeClip,
             [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); }).data();
         want.clip = mc2clip::standingClip(want.clip,
@@ -2135,6 +2407,11 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 motion.gestureSpeed, mc2clip::cadenceLegScale(legMetres), current);
             if (pick) want.clip = clips[*pick].name.data();
         }
+        const auto cut = [&](std::string_view next) {
+            ++s.cut;
+            s.cutAge = 0;
+            s.cutFade = mc2clip::fadeDuration(s.activeClip, next);
+        };
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = entryClipDurationSec(e, c.clip)) {
                 const float nextTime = mc2clip::locomotionPhase(s.clipTimeSec, s.durationSec, *nd);
@@ -2156,6 +2433,8 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                     const float phase = solved ? mc2ground::adoptionPhase(std::get<1>(*plant), feet) : -1.0f;
                     if (phase >= 0.0f) entry = phase * *nd;
                 }
+                if (c.immediate || mc2clip::groundingRole(e.groundingRoles, c.clip) != mc2clip::groundingRole(e.groundingRoles, s.activeClip))
+                    cut(c.clip);
                 beginEntryFade(e, s);
                 adopted = true;
                 s.previousGain = s.strideGain;
@@ -2173,6 +2452,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         };
         if (s.activeClip == want.clip) {
             s.pendingStreak = 0;
+            if (s.locomotion != want.locomotion) cut(want.clip);   // an event the pack has no clip for: the clip stays, its foot lock goes
             s.locomotion = want.locomotion;
         } else if (want.immediate || (s.activeClip == "atlas_moveJumpDownLand" && speed > 1.0f)) {
             adopt(want, true);

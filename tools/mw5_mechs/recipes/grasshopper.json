@@ -125,6 +125,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Jet_0_Thigh_Left_S", "Knee_Left", "Calf_Left", "Jet_0_Calf_Left_S", "Foot0_Left", "ToeMiddle0_Left", "ToeMiddle1_Left", "Foot1_Left", "TalonPinky0_Left", "TalonPinky1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "TalonMiddle0_Left", "TalonMiddle1_Left", "Hip_Right", "Thigh_Right", "Jet_0_Thigh_Right_S", "Knee_Right", "Calf_Right", "Jet_0_Calf_Right_S", "Foot0_Right", "Foot1_Right", "TalonPinky0_Right", "TalonPinky1_Right", "ToeMiddle0_Right", "ToeMiddle1_Right", "TalonMiddle0_Right", "TalonMiddle1_Right", "TalonIndex0_Right", "TalonIndex1_Right", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Cockpit", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Weapon_Melee_Right", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",
@@ -156,6 +157,13 @@
       "attachments": [],
       "normal_source": "native:Grasshopper_Body_NRM"
     }
+  },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Grasshopper/Model/Cockpit/Grasshopper_Cockpit_SKM.Grasshopper_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Grasshopper/Model/Cockpit/Grasshopper_CockpitGlass_STM.Grasshopper_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-42.7782, -47.7508, 19.6403],
+    "camera_cm": [0, 0, 1]
   },
   "cockpit": {
     "bone": "j_COCKPIT",

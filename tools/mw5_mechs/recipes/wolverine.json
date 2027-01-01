@@ -122,6 +122,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Right", "Thigh_Right", "Flap_0_Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "ToeIndex0_Right", "ToeIndex1_Right", "Foot1_Right", "TalonIndex0_Right", "TalonIndex1_Right", "TalonIndex2_Right", "Jet_0_Calf_Right_S", "Jet_1_Calf_Right_S", "Flap_0_Pelvis", "Flap_2_Pelvis", "Hip_Left", "Thigh_Left", "Flap_0_Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "Foot1_Left", "ToeIndex0_Left", "ToeIndex1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "TalonIndex2_Left", "Jet_0_Calf_Left_S", "Jet_1_Calf_Left_S", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Weapon_Melee_Left", "Cockpit", "Jet_0_Torso_Pitch_M", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Flap_3_Pelvis", "Flap_1_Pelvis", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",
@@ -153,6 +154,13 @@
       "attachments": [],
       "normal_source": "native:Wolverine_Body_NRM"
     }
+  },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Wolverine/Model/Cockpit/Wolverine_Cockpit_SKM.Wolverine_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Wolverine/Model/Cockpit/Wolverine_CockpitGlass_STM.Wolverine_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-0.2652, 0.0003, 0],
+    "camera_cm": [0, 0, 1]
   },
   "cockpit": {
     "bone": "j_COCKPIT",

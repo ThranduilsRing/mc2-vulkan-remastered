@@ -15,6 +15,7 @@
 
 struct SDL_Window;
 struct ImDrawData;
+namespace mc2::cockpit { struct Frame; }
 
 namespace mc2vk {
 // Main event pump signals the present worker; no Vulkan work on the pump thread.
@@ -111,6 +112,7 @@ struct VkHudDraw {
     // gos_DestroyTexture/txmmgr cache-out. null == no mirror (was: empty()).
     std::shared_ptr<const std::vector<uint8_t>> textureRgba;
     std::vector<VkHudVertex> vertices;
+    bool worldFx = false;   // a world effect (gosFX, weapon bolt): the cockpit interior covers it
     // SHADERIZE-05 (MC2_HUD_VS_XFORM): flush transform still to apply to x/y (identity when the gate is off).
     mc2::HudVsXform xform;
 };
@@ -192,6 +194,7 @@ public:
     void setMotionVectorsDebug(bool on);
     // False in menus: there is only the clear colour under the HUD, so spatial AA is skipped.
     void setSceneHasWorld(bool on);
+    void setCockpit(mc2::cockpit::Frame frame);
 
     // P13b: the visible GL game window we present onto (borrowed, not owned).
     SDL_Window* window() const { return window_; }
