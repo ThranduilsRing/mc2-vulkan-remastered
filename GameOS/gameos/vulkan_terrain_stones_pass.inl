@@ -6,6 +6,59 @@
 // and on moon-type ground.
 #include "terrain_stones.h"
 #include "Gates/ground_looks.h"
+#include "gos_smoke.h"
+#include <atomic>
+#include <mutex>
+#include <thread>
+
+// The packs are read on a worker started with the mission load (code/terrain_clutter_collect.h), once per start of the game;
+// the first island takes them over. Any later island reads them itself.
+namespace mc2::stones {
+struct PackData {
+    bool ok = false;
+    std::vector<Vertex> verts;
+    std::vector<Mesh> meshes, tiny, feet, feetFar;
+    std::vector<uint32_t> atlas;
+    double ms = 0;
+};
+struct PackRead {
+    std::atomic<bool> done{false};
+    std::array<PackData, kSetCount> set;
+};
+namespace {
+std::mutex g_packMutex;
+std::shared_ptr<PackRead> g_packRead;
+bool g_packStarted = false, g_packTaken = false;
+}
+void startRead() {
+    std::lock_guard<std::mutex> lock(g_packMutex);
+    if (g_packStarted) return;
+    g_packStarted = true;
+    g_packRead = std::make_shared<PackRead>();
+    std::thread([job = g_packRead] {
+        for (int k = 0; k < kSetCount; ++k) {
+            const auto start = std::chrono::steady_clock::now();
+            PackData& p = job->set[size_t(k)];
+            p.ok = loadPack(kSets[k].pack, p.verts, p.meshes, p.atlas)
+                && (coarse(p.verts, p.meshes, p.tiny), feet(p.verts, p.meshes, p.feet, p.feetFar), true);
+            p.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        job->done = true;
+    }).detach();
+}
+// The worker's packs, once; null when none was started or they went to an island already.
+std::shared_ptr<PackRead> takeRead() {
+    std::shared_ptr<PackRead> job;
+    {
+        std::lock_guard<std::mutex> lock(g_packMutex);
+        if (!g_packStarted || g_packTaken) return nullptr;
+        g_packTaken = true;
+        job = g_packRead;
+    }
+    while (!job->done) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return job;
+}
+}  // namespace mc2::stones
 
 struct StoneDraws {
     VkPipeline solid = VK_NULL_HANDLE, foot = VK_NULL_HANDLE;
@@ -51,7 +104,57 @@ struct StoneCpu {
     }
 };
 StoneCpu g_stoneCpu;   // record is written between two prepares, never beside one
+// One placing, on a worker with its own copies of what it reads. The island holds it by pointer: a worker that outlives the
+// island only keeps its own data alive.
+struct StonePlaced {
+    mc2::stones::Field field;
+    std::vector<StoneRun> runs;
+    std::vector<uint32_t> runFirst;
+    std::vector<float> sizes;
+    double ms = 0;
+};
+struct StoneJob {
+    std::atomic<bool> done{false};
+    uint64_t version = 0;
+    std::vector<float> heights;
+    std::vector<uint8_t> weights;
+    mc2::clutter::World world;
+    mc2::stones::Land land;   // points into heights and weights
+    std::array<std::vector<mc2::stones::Mesh>, mc2::stones::kSetCount> meshes;
+    std::array<StonePlaced, mc2::stones::kSetCount> out;
+};
+void stonePlace(const std::shared_ptr<StoneJob>& job) {
+    using namespace mc2::stones;
+    for (int k = 0; k < kSetCount; ++k) {
+        const std::vector<Mesh>& meshes = job->meshes[size_t(k)];
+        if (meshes.empty()) continue;
+        StonePlaced& o = job->out[size_t(k)];
+        const auto start = std::chrono::steady_clock::now();
+        o.field = kSets[k].place(job->land, job->world, meshes);
+        // Within a region the pieces of one mesh lie together, so a region is a few draws of the whole list.
+        o.runFirst.assign(1, 0);
+        const uint32_t kinds = uint32_t(meshes.size() / kLods);
+        for (const Region& r : o.field.regions) {
+            const auto first = o.field.instances.begin() + r.first, last = first + r.count;
+            std::stable_sort(first, last, [](const Instance& a, const Instance& b) {
+                return (a.pick & 0xffu) != (b.pick & 0xffu) ? (a.pick & 0xffu) < (b.pick & 0xffu) : a.size > b.size; });
+            for (uint32_t i = r.first; i < r.first + r.count;) {
+                const uint32_t mesh = o.field.instances[i].pick & 0xffu;
+                uint32_t end = i + 1;
+                while (end < r.first + r.count && (o.field.instances[end].pick & 0xffu) == mesh) ++end;
+                if (mesh < kinds) o.runs.push_back({mesh, i, end - i, o.field.instances[i].size, o.field.instances[end - 1].size});
+                i = end;
+            }
+            o.runFirst.push_back(uint32_t(o.runs.size()));
+        }
+        for (const Instance& i : o.field.instances) o.sizes.push_back(i.size);
+        o.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    }
+    job->done = true;
+}
 struct StonePassState {
+    std::shared_ptr<StoneJob> job;   // the placing in flight
+    double readMs = 0;
     bool tried = false;
     uint64_t heightVersion = ~0ull;
     mc2vk::OwnedShaderModule vert, frag, sunFrag;   // sunFrag: ray-traced sun (tree, building and mech shadows)
@@ -131,12 +234,23 @@ void stoneLoad(TerrainIsland* s) {
         c.sunFrag = load_spv(s->device, spv_dir() + "terrain_stones_rt.frag.spv");
         if (!c.sunFrag || !stonePipeline(s, c.sunSolid, c.sunFrag.get(), false)) vlog("[STONES] ray-traced shadow pipeline failed, stones take the mapped shadows");
     }
+    const std::shared_ptr<mc2::stones::PackRead> read = mc2::stones::takeRead();
     for (int k = 0; k < mc2::stones::kSetCount; ++k) {
         StoneSetState& set = c.set[size_t(k)];
         std::vector<mc2::stones::Vertex> verts;
         std::vector<uint32_t> atlas;
-        set.packed = mc2::stones::loadPack(mc2::stones::kSets[k].pack, verts, set.meshes, atlas)
-            && (mc2::stones::coarse(verts, set.meshes, set.tiny), mc2::stones::feet(verts, set.meshes, set.feet, set.feetFar), true)
+        const auto start = std::chrono::steady_clock::now();
+        if (read) {
+            mc2::stones::PackData& p = read->set[size_t(k)];
+            set.packed = p.ok;
+            if (p.ok) { verts = std::move(p.verts); atlas = std::move(p.atlas); set.meshes = std::move(p.meshes); set.tiny = std::move(p.tiny); set.feet = std::move(p.feet); set.feetFar = std::move(p.feetFar); }
+            c.readMs += p.ms;
+        } else {
+            set.packed = mc2::stones::loadPack(mc2::stones::kSets[k].pack, verts, set.meshes, atlas)
+                && (mc2::stones::coarse(verts, set.meshes, set.tiny), mc2::stones::feet(verts, set.meshes, set.feet, set.feetFar), true);
+            c.readMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        set.packed = set.packed
             && stoneFill(s, set.verts, verts.data(), verts.size() * sizeof(mc2::stones::Vertex), verts.size() * sizeof(mc2::stones::Vertex), kStoneAddress, "stones.verts")
             && stoneFill(s, set.atlas, atlas.data(), atlas.size() * 4, atlas.size() * 4, kStoneAddress, "stones.atlas");
         if (!set.packed) fprintf(stderr, "[STONES] %s is missing or not readable: that set is not drawn\n", mc2::stones::kSets[k].pack);
@@ -157,46 +271,54 @@ StoneDraws stonePrepare(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, uint3
     const mc2::clutter::World& world = mc2::clutter::g_world;
     const uint64_t version = ((feed.heightVersion * 1000003ull + (fine ? feed.visualHeightVersion : 0)) * 31ull + world.version) * 31ull
         + s->materialCoverageVersion + s->materialSurfaceVersion * 7ull;
-    if (c.heightVersion != version && !s->materialFinal.empty()) {
+    // A finished placing: taken over when it is for this ground, dropped when the ground has changed since it began.
+    const auto take = [&] {
+        const std::shared_ptr<StoneJob> job = std::move(c.job);
+        c.job.reset();
+        if (job->version != version) {
+            c.heightVersion = ~0ull;   // placed again below, from the ground as it is now
+        } else {
+            for (int k = 0; k < kSetCount; ++k) {
+                StoneSetState& set = c.set[size_t(k)];
+                if (!set.packed) continue;
+                StonePlaced& o = job->out[size_t(k)];
+                set.field = std::move(o.field); set.runs = std::move(o.runs); set.runFirst = std::move(o.runFirst); set.sizes = std::move(o.sizes);
+                const size_t bytes = set.field.instances.size() * sizeof(Instance);
+                if (set.all) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_stones_rebuild"); set.all = {}; for (auto& a : set.args) a = {}; }
+                if (bytes && !stoneFill(s, set.all, set.field.instances.data(), bytes, bytes, kStoneAddress, "stones.all")) set.field = {};
+                ++set.built;
+                fprintf(stderr, "[STONES] set=%d pieces=%zu regions=%zu runs=%zu sites=%zu cells=%d water=%.1f read_ms=%.0f place_ms=%.0f mb=%.1f\n", k, set.field.instances.size(), set.field.regions.size(), set.runs.size(), job->world.sites.size(), job->world.side, job->land.water, c.readMs, o.ms, double(bytes) / 1048576.0);
+            }
+        }
+    };
+    if (c.job && c.job->done) take();
+    if (!c.job && c.heightVersion != version && !s->materialFinal.empty()) {
         c.heightVersion = version;
-        Land g;
-        g.h = static_cast<const float*>(fine ? static_cast<const void*>(feed.visualHeightCpu) : static_cast<const void*>(feed.heightCpu));
-        g.side = fine ? feed.visualSide : feed.mapSide;
+        const auto job = std::make_shared<StoneJob>();
+        job->version = version;
+        const size_t cells = size_t(fine ? feed.visualSide : feed.mapSide);
+        const float* h = static_cast<const float*>(fine ? static_cast<const void*>(feed.visualHeightCpu) : static_cast<const void*>(feed.heightCpu));
+        job->heights.assign(h, h + cells * cells);
+        job->weights = s->materialFinal;
+        job->world = world;
+        Land& g = job->land;
+        g.h = job->heights.data();
+        g.side = int(cells);
         g.spacing = fine ? 32.0f : 128.0f;
         g.half = feed.halfMap;
         g.water = feed.shorelineWaterElev;
-        g.weights = s->materialFinal.data(); g.w = static_cast<int>(s->materialW); g.hgt = static_cast<int>(s->materialH);
+        g.weights = job->weights.data(); g.w = static_cast<int>(s->materialW); g.hgt = static_cast<int>(s->materialH);
         g.left = s->colormapCookParams[0]; g.top = s->colormapCookParams[1]; g.inv = s->colormapCookParams[2];
-        for (int k = 0; k < kSetCount; ++k) {
-            StoneSetState& set = c.set[size_t(k)];
-            if (!set.packed) continue;
-            const auto start = std::chrono::steady_clock::now();
-            set.field = kSets[k].place(g, world, set.meshes);
-            // Within a region the pieces of one mesh lie together, so a region is a few draws of the whole list.
-            set.runs.clear(); set.runFirst.assign(1, 0);
-            const uint32_t kinds = uint32_t(set.meshes.size() / kLods);
-            for (const Region& r : set.field.regions) {
-                const auto first = set.field.instances.begin() + r.first, last = first + r.count;
-                std::stable_sort(first, last, [](const Instance& a, const Instance& b) {
-                    return (a.pick & 0xffu) != (b.pick & 0xffu) ? (a.pick & 0xffu) < (b.pick & 0xffu) : a.size > b.size; });
-                for (uint32_t i = r.first; i < r.first + r.count;) {
-                    const uint32_t mesh = set.field.instances[i].pick & 0xffu;
-                    uint32_t end = i + 1;
-                    while (end < r.first + r.count && (set.field.instances[end].pick & 0xffu) == mesh) ++end;
-                    if (mesh < kinds) set.runs.push_back({mesh, i, end - i, set.field.instances[i].size, set.field.instances[end - 1].size});
-                    i = end;
-                }
-                set.runFirst.push_back(uint32_t(set.runs.size()));
-            }
-            set.sizes.clear();
-            for (const Instance& i : set.field.instances) set.sizes.push_back(i.size);
-            const size_t bytes = set.field.instances.size() * sizeof(Instance);
-            if (set.all) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("terrain_stones_rebuild"); set.all = {}; for (auto& a : set.args) a = {}; }
-            if (bytes && !stoneFill(s, set.all, set.field.instances.data(), bytes, bytes, kStoneAddress, "stones.all")) set.field = {};
-            ++set.built;
-            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            fprintf(stderr, "[STONES] set=%d pieces=%zu regions=%zu runs=%zu sites=%zu cells=%d water=%.1f load_ms=%.0f mb=%.1f\n", k, set.field.instances.size(), set.field.regions.size(), set.runs.size(), world.sites.size(), world.side, g.water, ms, double(bytes) / 1048576.0);
-        }
+        for (int k = 0; k < kSetCount; ++k)
+            if (c.set[size_t(k)].packed) job->meshes[size_t(k)] = c.set[size_t(k)].meshes;
+        c.job = job;
+        std::thread([job] { stonePlace(job); }).detach();
+        // Until it is ready the frame draws no stones. A normal load waits for it a little, so the first picture has them; a
+        // fixed-clock capture waits for all of it, or its pictures would change.
+        static const bool exact = SmokeMode::fixedTimestepEnabled() || std::getenv("MC2_VISUAL_CAPTURE_FRAME") || std::getenv("MC2_VISUAL_BOOKMARK_CAPTURE");
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!job->done && (exact || std::chrono::steady_clock::now() < limit)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (job->done) take();
     }
 
     // Pick whole cells (a region of one size class, bounds made at load): no loop over stones. The list of draws of this
