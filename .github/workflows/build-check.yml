@@ -78,9 +78,9 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o sccache.zip https://github.com/mozilla/sccache/releases/download/v0.23.0/sccache-v0.23.0-x86_64-pc-windows-msvc.zip
-          echo "7c206a459043cedd80071427ab405001db4dc839fef9eb39989f24246d3d201e *sccache.zip" | sha256sum -c -
-          unzip -q sccache.zip -d sccache
+          curl -fsSL --retry 3 -o sccache.tgz https://github.com/mozilla/sccache/releases/download/v0.23.0/sccache-v0.23.0-x86_64-pc-windows-msvc.tar.gz
+          echo "46af930d69ee37e5a2153813d726b77597517c77a01d0744c56e2d19a4e7bc9d *sccache.tgz" | sha256sum -c -
+          mkdir sccache; tar -xzf sccache.tgz -C sccache
           cygpath -w "$(dirname "$(find "$PWD/sccache" -name sccache.exe)")" >> "$GITHUB_PATH"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
