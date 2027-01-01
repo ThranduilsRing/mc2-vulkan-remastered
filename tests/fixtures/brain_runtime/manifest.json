@@ -845,6 +845,27 @@
       "apply_expectation": {"expected_count": 2, "expected_codes": ["WITHDRAW", "WITHDRAW"], "notes": "order 1988: the WAIT of section a must not keep section b from being left and entered again."}
     },
     {
+      "name": "scope-right-side-tab",
+      "file": "mc2_01_scope_tab_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "1", "go": "0"}}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: the operand that owns the scope is found by its words, not by a blank after Var."}
+    },
+    {
+      "name": "bridge-budget-includes-self",
+      "file": "mc2_01_budget_self_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}],
+      "expected_trace_substrings": ["more than 64 bridge calls in one step"],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: self in an argument is a call too: the DO that would be the 65th is not made."}
+    },
+    {
       "name": "read-after-select",
       "file": "mc2_01_read_after_select_specials.fit",
       "mission": "mc2_01",

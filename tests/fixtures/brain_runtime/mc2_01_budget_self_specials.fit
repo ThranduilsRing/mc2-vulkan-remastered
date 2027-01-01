@@ -1,0 +1,75 @@
+FITini
+
+; order 1988: the 64 bridge calls of a step include the ones `self` makes: 63 of them, then a DO whose self argument is the 64th, leave no slot for the DO itself.
+
+TechSpecial {
+    key = "budget_self"
+    type = "MissionSpecial"
+    Body {
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        LET id = self
+        DO Unit.Setintegermemory 0 self
+        DO Unit.Retreat
+    }
+}

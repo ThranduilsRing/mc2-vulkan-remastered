@@ -1,0 +1,14 @@
+FITini
+
+; order 1988: the scope of a Var stays with it when the words are separated by a tab: unit a is 1, mission go is 1 (unit go is 0).
+
+TechSpecial {
+    key = "scope_tab"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set [go] 1 scope=Mission
+        IF Var [a] == Var	[go] scope=Mission
+        DO Unit.Retreat
+        ENDIF
+    }
+}
