@@ -124,6 +124,31 @@ TEST_CASE("HUD layout count: missing, below the fixed buttons and above 4096 fal
     CHECK_FALSE(layoutCountValid(true, 0x7fffffffL, fixedButtons));
 }
 
+TEST_CASE("layoutCount validates the parsed FIT value: valid kept, bad or missing replaced by the minimum") {
+    using mc2::limits::readLayoutCount;
+    constexpr long required = 21;
+    struct Case { bool present; long parsed; long want; bool bad; };
+    const Case cases[] = {
+        {true, required + 6, required + 6, false},   // stock staticCount above the minimum is kept
+        {true, required, required, false},
+        {true, required - 1, required, true},
+        {true, 4096, 4096, false},
+        {true, 4097, required, true},
+        {true, -1, required, true},
+        {true, 0x7fffffffL, required, true},
+        {false, 99, required, true},                 // key missing: the reader leaves a value behind, it is ignored
+    };
+    for (const Case& c : cases) {
+        bool bad = !c.bad;
+        const long got = readLayoutCount([&](long& v) { v = c.parsed; return c.present; }, required, bad);
+        CHECK(got == c.want);
+        CHECK(bad == c.bad);
+    }
+    bool bad = true;
+    CHECK(readLayoutCount([](long& v) { v = 0; return true; }, 0, bad) == 0);
+    CHECK_FALSE(bad);
+}
+
 TEST_CASE("difficulty from options.cfg is held to 0 through 3") {
     using mc2::limits::clampDifficulty;
     CHECK(clampDifficulty(0) == 0);

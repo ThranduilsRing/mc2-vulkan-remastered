@@ -23,6 +23,16 @@ constexpr bool layoutCountValid(bool readOk, long count, long required, long max
 	return readOk && count >= required && count <= maxCount;
 }
 
+// Reads a layout count through read(count) (true when the key was read) and returns it when usable, else
+// required; badCount is set when the fallback was taken. The value is read before it is judged.
+template <class Read>
+long readLayoutCount(Read&& read, long required, bool& badCount, long maxCount = 4096) {
+	long count = 0;
+	const bool readOk = read(count);
+	badCount = !layoutCountValid(readOk, count, required, maxCount);
+	return badCount ? required : count;
+}
+
 // options.cfg difficulty: anything outside 0 to 3 is pulled to the nearest end.
 constexpr long clampDifficulty(long value) {
 	return value < 0 ? 0 : (value > 3 ? 3 : value);
