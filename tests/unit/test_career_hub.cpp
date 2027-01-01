@@ -189,11 +189,14 @@ TEST_CASE("Career hub (astra r8 HIGH): the dialog runs board entry before the of
     const auto refresh = dialog.find("void CareerDialog::refresh()");
     REQUIRE(refresh != std::string::npos);
     const auto enter = dialog.find("previewEnter()", refresh);
-    const auto lines = dialog.find("previewLines()", refresh);
+    const auto lines = dialog.find("page().lines()", refresh);
     REQUIRE(enter != std::string::npos);
     CHECK(enter < lines);
-    CHECK(dialog.find("previewCancelPress()") != std::string::npos);
-    CHECK(dialog.find("previewOrderPress()") != std::string::npos);
+    CHECK(dialog.find("page().pressCancel()") != std::string::npos);
+    CHECK(dialog.find("page().pressOrder()") != std::string::npos);
+    const std::string pages = readSource("/code/career_pages.h");
+    CHECK(pages.find("previewCancelPress") != std::string::npos);
+    CHECK(pages.find("previewOrderPress") != std::string::npos);
     const std::string page = readSource("/data/defs/ui/packages/default/game/mcl_career.fit");
     CHECK(page.find("game.mcl_career.button.cancel") != std::string::npos);
     CHECK(page.find("legacyId = 91") != std::string::npos);

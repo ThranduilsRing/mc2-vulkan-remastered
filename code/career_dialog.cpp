@@ -1,5 +1,5 @@
 #include "career_dialog.h"
-#include "career_preview.h"
+#include "career_pages.h"
 #include "imgui.h"
 #include "mainmenu.h"
 #include "mclib.h"
@@ -52,6 +52,7 @@ void CareerDialog::begin()
 	bDone = false;
 	confirmLeave = false;
 	mc2::career::previewOpen = true;
+	mc2::career::openPage( "classic" );
 	// This window opens on the title menu, where no mission runs: a contract still marked as deployed was left before its end (the player quit
 	// the bay, or its map did not load). Only here: refresh() also runs right after a LAUNCH.
 	if ( LogisticsData::instance && LogisticsData::instance->career.recall() )
@@ -64,17 +65,17 @@ void CareerDialog::begin()
 void CareerDialog::refresh()
 {
 	mc2::career::previewEnter();   // the depleted-roster recovery runs before the offers decide whether PICK is shown
-	const auto lines = mc2::career::previewLines();
+	const auto lines = mc2::career::page().lines();
 	for ( int i = 0; i < kLines; ++i ) setDefsElementText( lineKey( i ), i < static_cast<int>( lines.size() ) ? lines[i].c_str() : "" );
 	if ( confirmLeave ) setDefsElementText( lineKey( 0 ), "Save failed. RETRY saves the company. BACK leaves without saving." );
-	const std::string primary = confirmLeave ? "RETRY" : mc2::career::previewPrimaryLabel();
+	const std::string primary = confirmLeave ? "RETRY" : mc2::career::page().primary();
 	setDefsElementVisible( "game.mcl_career.button.accept", !primary.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.accept", primary.empty() );
 	if ( !primary.empty() ) setDefsElementText( "game.mcl_career.button.accept", primary.c_str() );
-	const std::string cancel = confirmLeave ? "" : mc2::career::previewCancelLabel();
+	const std::string cancel = confirmLeave ? "" : mc2::career::page().cancel();
 	setDefsElementVisible( "game.mcl_career.button.cancel", !cancel.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.cancel", cancel.empty() );
-	const std::string order = confirmLeave ? "" : mc2::career::previewOrderLabel();
+	const std::string order = confirmLeave ? "" : mc2::career::page().order();
 	setDefsElementVisible( "game.mcl_career.button.order", !order.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.order", order.empty() );
 	if ( !order.empty() ) setDefsElementText( "game.mcl_career.button.order", order.c_str() );
@@ -92,14 +93,14 @@ int CareerDialog::handleMessage( unsigned long, unsigned long who )
 			refresh();
 			return 0;
 		}
-		const auto action = mc2::career::previewPrimary();
+		const auto action = mc2::career::page().pressPrimary();
 		if ( action == mc2::career::Action::launch ) { launchRequested = true; status = YES; bDone = true; }
 		if ( action == mc2::career::Action::start ) startRequested = true;
 		if ( action == mc2::career::Action::trip ) tripRequested = true;
 		refresh();
 	}
-	else if ( who == kCancel ) { mc2::career::previewCancelPress(); refresh(); }
-	else if ( who == kOrder ) { mc2::career::previewOrderPress(); refresh(); }
+	else if ( who == kCancel ) { mc2::career::page().pressCancel(); refresh(); }
+	else if ( who == kOrder ) { mc2::career::page().pressOrder(); refresh(); }
 	else if ( who == kBack || who == NO ) {
 		auto* data = LogisticsData::instance;
 		if ( !confirmLeave && data && data->career.active() && data->hubSaveFailed ) {
