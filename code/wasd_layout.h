@@ -66,6 +66,9 @@ inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {
 inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { return !keyTaken(keys, a.key); }
 
 // Dispatch ignores the old extended-key bit. It stays in saved bindings.
+// Rows of a saved [Keyboard] block that still mean the same command: commands are only ever added at the end, so an older block
+// (fewer rows) keeps its rows and the new commands keep their defaults. A newer or unreadable block keeps none.
+inline int storedKeyRows(long savedCount, int commandCount) { return savedCount > 0 && savedCount <= commandCount ? static_cast<int>(savedCount) : 0; }
 inline bool sameKey(long a, long b) { return (a & ~0x100L) == (b & ~0x100L); }
 
 // A key the hotkey page must ask about: a pan letter while the layout is on, or the key of a command that has no list row

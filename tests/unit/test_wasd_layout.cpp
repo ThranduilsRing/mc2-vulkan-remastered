@@ -317,3 +317,10 @@ TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own his
 		}
 	}
 }
+
+TEST_CASE("wasd: an older saved key block keeps its rows, a newer or empty one keeps none") {
+	CHECK(mc2::wasdkeys::storedKeyRows(108, 108) == 108);
+	CHECK(mc2::wasdkeys::storedKeyRows(107, 108) == 107);   // one command added at the end: only it takes its default
+	CHECK(mc2::wasdkeys::storedKeyRows(109, 108) == 0);
+	CHECK(mc2::wasdkeys::storedKeyRows(-1, 108) == 0);
+}

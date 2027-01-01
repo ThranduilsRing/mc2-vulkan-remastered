@@ -548,14 +548,15 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 	{
 		long version = -1;
 		file.readIdLong( "KeyboardVersion", version );
-		if ( version != MAX_COMMAND )
-		{
-			// Stale save (different command count — e.g. a key was added/removed).
-			// Silently discard and keep compiled-in defaults.
+		// An older block has fewer rows: commands are added at the end, so keep its rows and leave the new commands their defaults.
+		// A newer or unreadable block keeps the compiled-in defaults.
+		const int rows = mc2::wasdkeys::storedKeyRows( version, MAX_COMMAND );
+		if ( rows == 0 )
 			return -1;
-		}
+		if ( rows != MAX_COMMAND )
+			mc2::fmt::print_err( "[KEYS v1] event=older_block rows={:d} commands={:d}\n", mc2::fmt::as_i32( rows ), mc2::fmt::as_i32( MAX_COMMAND ) );
 
-		for ( int i = 0; i < MAX_COMMAND; i++ )
+		for ( int i = 0; i < rows; i++ )
 		{
 			char header[256];
 			mc2::fmt::to_buf(header, "Key{:d}", mc2::fmt::as_i32(i));
