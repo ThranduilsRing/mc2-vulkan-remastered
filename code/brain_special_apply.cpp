@@ -397,14 +397,8 @@ bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f) {
     // NOTE: NOT an order call — relaxed_guard_doc setGeneralTacOrder count = 6 (unchanged).
     MechBrainRuntime* fsm_rt = warrior ? warrior->getBrainRuntime() : nullptr;
     if (fsm_rt) {
-        // Parse quoted state name: verb is "Unit.SetState \"stateName\""
-        const char* sp = vpCanon + 13;
-        while (*sp == ' ' || *sp == '\t') ++sp;
-        if (*sp == '"') ++sp;
-        char newState[32] = {};
-        int ni = 0;
-        while (*sp && *sp != '"' && ni < 31) newState[ni++] = *sp++;
-        newState[ni] = '\0';
+        char newState[32];
+        brainStateName(vpCanon + 13, newState);
         std::strncpy(fsm_rt->prevState, fsm_rt->currentState, 31);
         fsm_rt->prevState[31] = '\0';
         std::strncpy(fsm_rt->currentState, newState, 31);
@@ -432,46 +426,6 @@ bool applySetStatePrev(MechWarrior* warrior, int wid) {
     }
     return true;  // early exit — no subsequent verbs after SetStatePrev
     return false;
-}
-
-// Close the state gate unless the brain is in the named state (Unit.InState).
-void applyInState(MechWarrior* warrior, int wid, bool& stateGateOpen, BrainVerbFrame& f) {
-    auto& vpCanon = f.vpCanon;
-    // BRAIN-FSM-1K-A: Unit.InState "x" — guard verb; does NOT call any order function.
-    // If currentState != x, stateGateOpen←false; subsequent verbs in this body are skipped.
-    MechBrainRuntime* fsm_rt = warrior ? warrior->getBrainRuntime() : nullptr;
-    const char* sp = vpCanon + 12;
-    while (*sp == ' ' || *sp == '\t') ++sp;
-    if (*sp == '"') ++sp;
-    char testState[32] = {};
-    int ni = 0;
-    while (*sp && *sp != '"' && ni < 31) testState[ni++] = *sp++;
-    testState[ni] = '\0';
-    const char* cur = fsm_rt ? fsm_rt->currentState : "";
-    int match = (std::strcmp(cur, testState) == 0) ? 1 : 0;
-    if (!match) stateGateOpen = false;
-    mc2::fmt::print_err("[BRAIN_FSM_INSTATE] state={} match={:d} wid={:d}\n", mc2::fmt::safe(testState), mc2::fmt::as_i32(match), mc2::fmt::as_i32(wid));
-    std::fflush(stderr);
-}
-
-// Close the state gate when the brain is in the named state (Unit.NotInState).
-void applyNotInState(MechWarrior* warrior, int wid, bool& stateGateOpen, BrainVerbFrame& f) {
-    auto& vpCanon = f.vpCanon;
-    // BRAIN-FSM-1K-A: Unit.NotInState "x" — inverse guard; does NOT call any order function.
-    // If currentState == x, stateGateOpen←false; subsequent verbs in this body are skipped.
-    MechBrainRuntime* fsm_rt = warrior ? warrior->getBrainRuntime() : nullptr;
-    const char* sp = vpCanon + 15;
-    while (*sp == ' ' || *sp == '\t') ++sp;
-    if (*sp == '"') ++sp;
-    char testState[32] = {};
-    int ni = 0;
-    while (*sp && *sp != '"' && ni < 31) testState[ni++] = *sp++;
-    testState[ni] = '\0';
-    const char* cur = fsm_rt ? fsm_rt->currentState : "";
-    int match = (std::strcmp(cur, testState) == 0) ? 1 : 0;
-    if (match) stateGateOpen = false;
-    mc2::fmt::print_err("[BRAIN_FSM_NOTINSTATE] state={} match={:d} wid={:d}\n", mc2::fmt::safe(testState), mc2::fmt::as_i32(match), mc2::fmt::as_i32(wid));
-    std::fflush(stderr);
 }
 
 // Transition the brain state when a unit variable matches (Unit.SetStateIf).

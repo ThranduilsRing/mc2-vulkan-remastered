@@ -3,6 +3,10 @@
 #include "Platform/DataPath.hpp"
 #include "brain_execution_policy.h"
 #include "brain_special_dispatch.h"
+#include "mc2fmt.h"
+#include "techscript_bridge.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -11,9 +15,12 @@ static bool s_network = false;
 static bool testOwnerHasCapability(std::string_view file, std::string_view) { return file == s_capableFile; }
 namespace mc2::brainpolicy { static bool networkMatch() { return s_network; } static bool testTechBrain() { return true; } }
 static bool s_brainFlowGate() { return true; }
+namespace techscript { static const BridgeRow* noBridge(const char*) { return nullptr; } }
 #define ModOwnerHasCapability testOwnerHasCapability
 #define techBrain testTechBrain
+#define bridgeFind noBridge
 #include "techscript_scan.inc"
+#undef bridgeFind
 #undef techBrain
 #undef ModOwnerHasCapability
 
@@ -65,7 +72,8 @@ TEST_CASE("TechScript scan: no block loses what follows it") {
 }
 
 TEST_CASE("TechScript scan: a control line that cannot be read refuses its Special in a lenient file too") {
-    CHECK(readSpecials("controllines", false) == " / badelseif: badcase: badside: singleeq: badlet: fine:OPORD.CoreGuard badbracket: badnots: badquotedlet:");
+    CHECK(readSpecials("controllines", false) == " / badelseif: badcase: badside: singleeq: badlet: fine:OPORD.CoreGuard badbracket: badnots: badquotedlet: badright: badelseright: badglued: badtwice: badelse:");
+    CHECK(said("(95): an unclosed quote or bracket"));
     CHECK(said("a condition needs a value on each side"));
     CHECK(said("a condition compares with =="));
     CHECK(said("ELSE IF needs a condition"));

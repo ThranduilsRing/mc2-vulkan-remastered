@@ -88,3 +88,52 @@ TechSpecial {
         DO Unit.Retreat
     }
 }
+
+TechSpecial {
+    key = "badright"
+    Body {
+        IF 1 != [broken
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badelseright"
+    Body {
+        IF 0
+        ELSE IF 1 == "broken
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badglued"
+    Body {
+        IF 0
+        LET p = Position.New 1 2 "3 4"5
+        ENDIF
+        DO Unit.Retreat
+    }
+}
+
+TechSpecial {
+    key = "badtwice"
+    Body {
+        IF 1 == 1 == 1
+        ELSE
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badelse"
+    Body {
+        IF 0
+        ELSE 1
+        DO Unit.Retreat
+        ENDIF
+    }
+}

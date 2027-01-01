@@ -54,8 +54,7 @@ void applySetTargetPriority(int wid, MechBrainRuntime* runtime, BrainVerbFrame& 
 void applyCorePatrol(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bool& appliedEffect, BrainVerbFrame& f);
 bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f);
 bool applySetStatePrev(MechWarrior* warrior, int wid);
-void applyInState(MechWarrior* warrior, int wid, bool& stateGateOpen, BrainVerbFrame& f);
-void applyNotInState(MechWarrior* warrior, int wid, bool& stateGateOpen, BrainVerbFrame& f);
+void brainStateName(const char* p, char (&out)[32]);   // the one reader of a state's name (brain_special_dispatch.cpp)
 bool applySetStateIf(MechWarrior* warrior, int wid, VarStore* varStore, bool varGate, BrainVerbFrame& f);
 
 #endif  // CODE_BRAIN_SPECIAL_INTERNAL_H

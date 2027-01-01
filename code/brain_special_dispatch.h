@@ -87,6 +87,7 @@ mc2::player::UnitIntent producePlayerIntent(MechWarrior* warrior,
 //   Calls ONLY std::ifstream + std::regex + fprintf. NO order functions, NO movement/attack/OPORD calls.
 //   Verified by inspection: no warrior pointer, no MechWarrior type, no tac-order writes.
 
+#include <memory>
 #include <vector>
 #include <string>
 #include <string_view>
@@ -120,15 +121,47 @@ struct BrainSpecialLine {
     int         line = 0;
 };
 
+// Order 1988: a script line as the run sees it. compileBrainBody (brain_special_dispatch.cpp) is the only code that reads
+// the text of a line; the load check is its error, and the run works on this form alone.
+enum class BrainLineKind : uint8_t { Order, If, ElseIf, Else, EndIf, Let, Wait, WaitUntil, Stop, State };
+struct BrainOperand {
+    // Word: an argument of a command that is the text of the unit variable of that name, or itself. LetVar: a name that a
+    // LET of the body sets; 0 until then. Read: a bridge read, text = its command, args = its arguments.
+    enum class Kind : uint8_t { Text, Word, Self, LetVar, Var, PositionNew, MathRandom, Read };
+    Kind        kind = Kind::Text;
+    bool        mission = false;        // Var: scope=Mission
+    bool        afterSelect = false;    // Read: a Select line stands earlier in the body
+    std::string text;
+    std::vector<BrainOperand> args;
+};
+enum class BrainCompare : uint8_t { Truth, Eq, Ne, Lt, Le, Gt, Ge };
+struct BrainCondition {
+    bool         negate = false;
+    bool         state = false;         // Unit.InState / Unit.NotInState (notIn) with stateName, cut as Unit.SetState cuts it
+    bool         notIn = false;
+    char         stateName[32] = {};
+    BrainCompare op = BrainCompare::Truth;
+    BrainOperand a, b;
+};
+struct BrainLine {
+    BrainLineKind  kind = BrainLineKind::Order;
+    bool           bridge = false;      // Order: a command of the bridge, with args
+    bool           malformed = false;   // WAIT / WAIT_UNTIL of a lenient file: opens at once / never opens, as before
+    int16_t        next = -1, end = -1; // IF, ELSE IF: the line after their branch; IF, ELSE IF, ELSE: the line of the ENDIF
+    float          seconds = 0;         // WAIT
+    std::string    name;                // the line with its alias resolved
+    std::string    let;                 // LET: the variable
+    BrainCondition cond;                // IF, ELSE IF, WAIT_UNTIL, state lines; LET: its value is cond.a
+    std::vector<BrainOperand> args;
+};
+
 struct BrainSpecialBody {
     std::vector<std::string>   verbs;      // raw DO-verb tokens from BrainSpecial Body block
     // Parallel to verbs when the raw scanner filled it (same size); empty for other loaders.
     std::vector<BrainSpecialLine> where;
-    // Order 1988: the blocks of IF / ELSE IF / ELSE / ENDIF lines, matched at load. Parallel to verbs, or empty when the
-    // body has no such line. next: for IF and ELSE IF the line of the ELSE IF / ELSE / ENDIF that follows its branch;
-    // end: for IF, ELSE IF and ELSE the line of the ENDIF. -1 on every other line.
-    struct FlowLink { int16_t next = -1; int16_t end = -1; };
-    std::vector<FlowLink>      flow;
+    // Parallel to verbs (saves hold these indices), never changed after the load: every copy of the body shares it.
+    std::shared_ptr<const std::vector<BrainLine>> lines;
+    bool                       flowBody = false;   // a line that is no plain order: the body runs again at every brain step
     bool                       loaded = false;
     // TechScript bridge (order 1986): one bit per line (kBridgeLines) for the DO lines that ran, so a bridge line runs once
     // however many lines the body has. Not saved: the body is rebuilt on load, like the rest of this struct.
@@ -214,10 +247,6 @@ bool bodyHasUnitRetreat(const BrainSpecialBody& body);
 // DISPATCH-EFFECT-UNITRETREAT-1: Returns true if body has ANY GENERAL-slot-claiming effect verb.
 // (currently: POWERDOWN || EJECT || GUARD || MOVETO || ATTACK || RETREAT)
 bool bodyHasEffect(const BrainSpecialBody& body);
-
-// BRAINSPECIAL-FLOW-WAIT-1: Returns true if the body carries WAIT/WAIT_UNTIL/STOP verbs.
-// (The scanner only emits these when MC2_BRAIN_FLOW=1.)
-bool bodyHasFlowControl(const BrainSpecialBody& body);
 
 // BRAINSPECIAL-FLOW-WAIT-1: gate + flow-verb check combined — warrior.cpp switches to
 // every-tick re-dispatch (skipping the class-level once-guard pre-set) when true.

@@ -1,0 +1,30 @@
+FITini
+
+; order 1988: every spelling of a line means the same: aliased LET without blanks and with tabs, a comparison without blanks,
+; Var[x] without a blank, a comment behind a control line; the aliases stand after the Body that uses them.
+
+TechSpecial {
+    key = "spellings"
+    type = "MissionSpecial"
+    Body {
+        DO bind n=1
+        DO bind	m	=	2
+        IF n ; a comment
+        DO OPORD.CoreGuard
+        ENDIF
+        IF m>1
+        DO Unit.Retreat
+        ELSE ; a comment
+        DO Unit.Eject
+        ENDIF
+        WAIT_UNTIL Var[go]==1 ; a comment
+        IF unit.instate "x"
+        DO Unit.Eject
+        ENDIF
+        DO Brain.CorePower false
+    }
+}
+
+Aliases {
+    bind = "LET"
+}

@@ -1,0 +1,12 @@
+FITini
+
+; order 1988: a state name of 32 characters is kept as 31 by Unit.SetState and by every test of it: the order is given once.
+
+TechSpecial {
+    key = "state_long_name"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.InState "abcdefghijklmnopqrstuvwxyz012345"
+        DO Unit.Retreat
+    }
+}
