@@ -164,6 +164,13 @@
       "normal_source": "native:Corsair_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC1/Objects/Mechs/Corsair/Model/Cockpit/Corsair_Cockpit_SKM.Corsair_Cockpit_SKM",
+    "glass": "/Game/DLC1/Objects/Mechs/Corsair/Model/Cockpit/Corsair_CockpitGlass_STM.Corsair_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2328, -15.6975, 5.6272],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

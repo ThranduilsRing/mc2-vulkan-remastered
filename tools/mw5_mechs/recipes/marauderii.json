@@ -159,6 +159,13 @@
       "normal_source": "native:marauderii_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Cockpit/Marauderii_Cockpit_SKM.Marauderii_Cockpit_SKM",
+    "glass": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Cockpit/Marauderii_CockpitGlass_STM.Marauderii_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [0, 3.3027, -34.1675],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

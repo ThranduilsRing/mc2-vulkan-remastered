@@ -293,6 +293,10 @@ def interior(recipe, work, install, mod_id):
                 "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))   # 2 = base materials left on the bridge
         except SystemExit as exc:
             raise RuntimeError(f"interior extraction {exc}") from None
+    for row in json.loads((native / "bridge.json").read_text(encoding="utf-8-sig")):
+        if row["kind"] == "skeletal_mesh":   # no interior mesh, no cockpit; a file that is not there and one that cannot be read differ
+            raise RuntimeError("its cockpit is not in your MechWarrior 5 files" if "no game file" in row["reason"]
+                               else f"its cockpit could not be read from your MechWarrior 5 files ({row['reason']})")
     out = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")   # a failed rebuild never removes the cockpit already there

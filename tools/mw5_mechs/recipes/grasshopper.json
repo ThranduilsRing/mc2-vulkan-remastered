@@ -158,6 +158,13 @@
       "normal_source": "native:Grasshopper_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Grasshopper/Model/Cockpit/Grasshopper_Cockpit_SKM.Grasshopper_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Grasshopper/Model/Cockpit/Grasshopper_CockpitGlass_STM.Grasshopper_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-42.7782, -47.7508, 19.6403],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

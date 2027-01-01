@@ -160,6 +160,13 @@
       "normal_source": "native:Annihilator_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Annihilator/Model/Cockpit/Annihilator_Cockpit_SKM.Annihilator_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Annihilator/Model/Cockpit/Annihilator_CockpitGlass_STM.Annihilator_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [0, 30, -75],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

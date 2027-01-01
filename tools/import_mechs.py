@@ -468,7 +468,7 @@ def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
     """Write the chassis' cockpit next to its mech and return the note for the table. Never raises: a cockpit that fails leaves the
     mech as it is and costs only its own file."""
     if "cockpit_interior" not in recipe:
-        return "no cockpit in the game files for this chassis"
+        return "cockpit not made: this import tool has no cockpit recipe for this mech yet"
     print(f"{label}: cockpit", flush=True)
     out = pack / "data/cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
     log = dest / "cockpit.log"

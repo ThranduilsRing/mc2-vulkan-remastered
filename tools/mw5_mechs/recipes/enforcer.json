@@ -155,6 +155,13 @@
       "normal_source": "native:Enforcer_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Enforcer/Model/Cockpit/Enforcer_Cockpit_SKM.Enforcer_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Enforcer/Model/Cockpit/Enforcer_CockpitGlass_STM.Enforcer_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [1.2329, 28, 2.741],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

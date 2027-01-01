@@ -168,6 +168,13 @@
       "normal_source": "native:Nova_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Cockpit/Nova_Cockpit_SKM.Nova_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Cockpit/Nova_CockpitGlass_STM.Nova_CockpitGlass_STM",
+    "scale": 1.0,
+    "offset_cm": [0.01, 0.6, -0.05],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

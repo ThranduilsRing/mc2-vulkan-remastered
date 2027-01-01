@@ -158,6 +158,13 @@
       "normal_source": "native:Cataphract_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Cataphract/Model/Cockpit/Cataphract_Cockpit_SKM.Cataphract_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Cataphract/Model/Cockpit/Cataphract_CockpitGlass_STM.Cataphract_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-0.7609, -65.341, 31.9385],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,
