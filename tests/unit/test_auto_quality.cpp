@@ -142,19 +142,18 @@ TEST_CASE("auto quality/Steam Deck gets Medium at 75 percent with ray-traced sha
     CHECK(aq::pickPreset(other).preset == gp::Preset::High);
 }
 
-TEST_CASE("auto quality/Intel HD 630 by device id gets Medium at 75 percent with reflection 1 above the memory line only") {
+TEST_CASE("auto quality/Intel HD 630 by device id gets Low above the memory line only") {
     auto hd = dev("Intel(R) HD Graphics 630", 1, 16321, false, true);
     hd.vendorId = 0x8086; hd.deviceId = 0x591B;
     const aq::Pick p = aq::pickPreset(hd);
     CHECK(p.tier == aq::Tier::IntelHd630);
-    CHECK(p.preset == gp::Preset::Medium);
+    CHECK(p.preset == gp::Preset::Low);
     mo::RenderOptions r; gp::Toggles t;
     aq::applyPick(p, r, t);
     CHECK(r.renderScale == doctest::Approx(0.75f));
-    CHECK(r.reflectionQuality == 1);
-    CHECK(r.waterDetail == 1);   // Medium's own water detail stays
+    CHECK(r.waterDetail == 0);
     mo::clampToDevice(r, hd);
-    CHECK(aq::shownPreset(r, t, hd).preset == gp::Preset::Medium);
+    CHECK(aq::shownPreset(r, t, hd).preset == gp::Preset::Low);
     auto small = hd; small.vramBytes = 8192 * aq::kMiB;   // 2048 MiB share: SmallMemory keeps Low
     CHECK(aq::pickPreset(small).tier == aq::Tier::SmallMemory);
     CHECK(aq::pickPreset(small).preset == gp::Preset::Low);

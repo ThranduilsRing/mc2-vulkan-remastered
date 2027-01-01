@@ -46,10 +46,9 @@ inline bool isSteamDeck(const DeviceInfo& d) {
     return d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
 }
 
-// Intel HD 630 (vendor 0x8086, device 0x591B, the laptop's 16 GiB shared chip): High ran mc2_01 at 22 to 26 fps at 1280x720, so above the
-// SmallMemory line it gets Medium's rows at 75% render scale and reflection quality 1. Other Intel chips (Xe, Arc) are not caught by this id.
-// The measured Low / Medium / High table for this chip is in the hand-in of item 2298.
-inline constexpr float kHd630RenderScale = 0.75f;
+// Intel HD 630 (vendor 0x8086, device 0x591B, the laptop's 16 GiB shared chip), mc2_01 at 1280x720: Low 120 fps (60 at 1920x1080), Medium 24,
+// Medium at 75% scale 34, High 23 (worn airfield off). Medium never nears 60 on this chip, so above the SmallMemory line it gets Low too.
+// Other Intel chips (Xe, Arc) are not caught by this id.
 inline bool isIntelHd630(const DeviceInfo& d) { return d.vendorId == 0x8086 && d.deviceId == 0x591B; }
 
 // Data behind the thresholds: Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
@@ -63,7 +62,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
     if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
     if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, -1, false};
     if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
-    if (isIntelHd630(d)) return {Tier::IntelHd630, gp::Preset::Medium, false, "Intel HD 630: Medium at 75% render scale, reflection quality 1", kHd630RenderScale, -1, 1, true};
+    if (isIntelHd630(d)) return {Tier::IntelHd630, gp::Preset::Low, false, "Intel HD 630: Low"};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
     return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
