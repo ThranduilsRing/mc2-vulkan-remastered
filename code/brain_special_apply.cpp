@@ -409,7 +409,7 @@ bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f) {
         std::strncpy(fsm_rt->currentState, newState, 31);
         fsm_rt->currentState[31] = '\0';
         publishStateEntry(fsm_rt);
-        mc2::fmt::print_err("[BRAIN_FSM_SETSTATE]from={} to={} wid={:d}\n", mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
+        mc2::fmt::print_err("[BRAIN_FSM_SETSTATE] from={} to={} wid={:d}\n", mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
     return true;  // early exit — no subsequent verbs after SetState
