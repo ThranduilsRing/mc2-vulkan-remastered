@@ -35,6 +35,7 @@
 #include "airfield_footprints.h"
 #include "snow_footprints.h"
 #include "mission_input_guard.h"
+#include "mission_facts_game.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "terrain_clutter_collect.h"
 
@@ -1003,6 +1004,8 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 	x1=GetCycles();
 	MCTimeCommanderLoad=x1-x;
 #endif
+
+	mc2::facts::reportLoadedMission(missionFileName, authoredMissionText);
 
 	LastTimeGetTime = 0xffffffff;
 	scenarioTime = 0.0;

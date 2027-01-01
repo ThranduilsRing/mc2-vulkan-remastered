@@ -621,6 +621,8 @@ set(SOURCES
     "code/mission_init.cpp"
     "code/mission_scope_rows.cpp"
     "code/mission_init_load.cpp"
+    "code/mission_facts.cpp"
+    "code/mission_facts_game.cpp"
     "code/startup_preload.cpp"
     "code/mission_init_parts.cpp"
     "code/mission_parts_archive.cpp"
