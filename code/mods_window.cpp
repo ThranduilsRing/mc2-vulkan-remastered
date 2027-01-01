@@ -139,6 +139,21 @@ void pollClean(size_t i) {
     if (result == im::Sweep::Busy && ImGui::GetTime() <= r.cleanUntil) return;
     r.cleaning = false;
     loaded = false;
+    {   // the killed import never reached its own cleanup: remove its mc2-import-mechs-* folder, only directly inside the temp folder and never a link
+        std::ifstream in(logOf(im::games()[i].key, "run"));
+        for (std::string l; std::getline(in, l);) {
+            const auto at = l.find("Work/logs: ");
+            if (at == std::string::npos) continue;
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            std::error_code ec;
+            const auto w = std::filesystem::u8path(l.substr(at + 11));
+            const auto tmp = std::filesystem::temp_directory_path(ec);
+            if (ec || w.filename().string().rfind("mc2-import-mechs-", 0) != 0) continue;
+            if (!std::filesystem::equivalent(w.parent_path(), tmp, ec) || ec) continue;
+            if (std::filesystem::is_symlink(std::filesystem::symlink_status(w, ec)) || ec) continue;
+            if (std::filesystem::is_directory(std::filesystem::symlink_status(w, ec)) && !ec) std::filesystem::remove_all(w, ec);
+        }
+    }
     if (result == im::Sweep::Gone) r.last = "Cancelled. The unfinished work was removed.";
     else if (result == im::Sweep::NotOurs) r.last = "Cancelled.";
     else r.last = std::string("Cancelled, but mods\\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";

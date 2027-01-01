@@ -9,6 +9,7 @@ tool directories. Extracted game bytes and logs stay in the system temp folder.
 from __future__ import annotations
 
 import argparse
+import atexit
 import importlib.metadata
 import importlib.util
 import json
@@ -554,6 +555,7 @@ def main(argv=None):
     if problem:
         shutil.rmtree(work, ignore_errors=True)
         parser.error(problem)
+    atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
     print(f"Work/logs: {work}", flush=True)
     print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
     recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
