@@ -2031,3 +2031,101 @@ TEST_CASE("a loop's feet follow slopes, its legs never stretch, and flat ground 
         CHECK(pose[0][3].y >= clip[0][3].y - mc2ground::kHipDrop * 10);
     }
 }
+
+namespace {
+// A pelvis over two bent legs (thigh, calf, foot each; ankles 3 above the floor at 0, the legs long enough to reach it),
+// one clip per entry: the pelvis plays the keys it is given, a clip without keys plays nothing.
+using ClipKeys = std::vector<std::pair<const char*, std::vector<aiVectorKey>>>;
+const std::vector<std::string> kLegBones = {"Pelvis", "LThigh", "LCalf", "j_LFoot", "RThigh", "RCalf", "j_RFoot"};
+void legScene(aiScene& scene, const ClipKeys& clips) {
+    const auto node = [](const char* name, float x, float y, float z, aiNode* parent) {
+        auto* n = new aiNode(name);
+        n->mTransformation.a4 = x; n->mTransformation.b4 = y; n->mTransformation.c4 = z;
+        n->mParent = parent;
+        return n;
+    };
+    scene.mRootNode = node("Pelvis", 0, 10, 0, nullptr);
+    scene.mRootNode->mNumChildren = 2;
+    scene.mRootNode->mChildren = new aiNode*[2];
+    for (int side = 0; side < 2; ++side) {
+        const char* const names[3] = {kLegBones[1 + 3 * side].c_str(), kLegBones[2 + 3 * side].c_str(), kLegBones[3 + 3 * side].c_str()};
+        const float at[3][3] = {{side ? -1.0f : 1.0f, 0, 0}, {0, -3.5f, 3.5f}, {0, -3.5f, -3.5f}};
+        aiNode* parent = nullptr;
+        for (int k = 0; k < 3; ++k) {
+            aiNode* n = node(names[k], at[k][0], at[k][1], at[k][2], parent ? parent : scene.mRootNode);
+            if (parent) { parent->mNumChildren = 1; parent->mChildren = new aiNode*[1]{n}; }
+            else scene.mRootNode->mChildren[side] = n;
+            parent = n;
+        }
+    }
+    scene.mNumAnimations = static_cast<unsigned>(clips.size());
+    scene.mAnimations = new aiAnimation*[clips.size()];
+    for (size_t i = 0; i < clips.size(); ++i) {
+        auto* a = scene.mAnimations[i] = new aiAnimation;
+        a->mName = clips[i].first; a->mDuration = a->mTicksPerSecond = 1;
+        if (clips[i].second.empty()) continue;
+        a->mNumChannels = 1; a->mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+        auto& c = *a->mChannels[0];
+        c.mNodeName = "Pelvis";
+        c.mNumPositionKeys = static_cast<unsigned>(clips[i].second.size());
+        c.mPositionKeys = new aiVectorKey[c.mNumPositionKeys];
+        std::copy(clips[i].second.begin(), clips[i].second.end(), c.mPositionKeys);
+    }
+}
+}
+
+TEST_CASE("own-speed fallback measures the played pelvis motion") {
+    using namespace imported_runtime_test;
+    const auto ramp = [](float from, float to) { return std::vector<aiVectorKey>{{0, {0, 10, from}}, {1, {0, 10, to}}}; };
+    aiScene scene;
+    legScene(scene, {{"atlas_moveCoreWalkFwd", ramp(0, .75f)}, {"atlas_moveCoreWalkBwd", ramp(.75f, 0)}, {"atlas_moveCoreRunFwd", {}}});
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
+    REQUIRE(e.plan != nullptr);
+    // What the import measured on the pose with the pelvis held still (measureClipStrides).
+    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreWalkBwd", "atlas_moveCoreRunFwd"}) e.strideSpeed[clip] = 2;
+    measureCycles(e);
+    const float played = 2 * .75f * 29 / 30;   // both feet ride the pelvis over the 29 steps of the 30 samples
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == doctest::Approx(played));
+    CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
+    CHECK(e.cycles.at("atlas_moveCoreRunFwd").speed == 2);   // nothing played: the import's number stays
+    e.cycles.clear();
+    e.ownSpeed["atlas_moveCoreWalkFwd"] = 3;   // the pack's own number is not measured again
+    measureCycles(e);
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == 3);
+    CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
+}
+
+TEST_CASE("legacy rotation-only gait retains grounded stance") {
+    using namespace imported_runtime_test;
+    const std::vector<aiVectorKey> bob = {{0, {0, 10, 0}}, {.5, {0, 11, 0}}, {1, {0, 10, 0}}};
+    aiScene scene;
+    legScene(scene, {{"atlas_moveCoreWalkFwd", {}}, {"atlas_moveCoreRunFwd", bob}});
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
+    REQUIRE(e.plan != nullptr);
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = e.grounding.legs[side];
+        leg.thigh = 1 + 3 * side; leg.calf = 2 + 3 * side; leg.foot = 3 + 3 * side;
+        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
+    }
+    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd"}) {
+        e.ownSpeed[clip] = 4;
+        e.groundingRoles[clip] = "feet";
+    }
+    measureCycles(e);
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").bare);
+    CHECK_FALSE(e.cycles.at("atlas_moveCoreRunFwd").bare);
+    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd"}) {
+        CAPTURE(clip);
+        const auto& c = e.cycles.at(clip);
+        ActorAnimState s;
+        s.activeClip = clip; s.presentAlpha = 1;
+        s.visual.gait = {c, c, 0, 1, 0};
+        s.visual.elapsed = 1;   // the loop is fully in
+        REQUIRE(poseLoop(e, s, {}, nullptr));
+        // The rotation-only clip holds its raised soles; the solver puts them on the floor. A clip with a pelvis of its
+        // own keeps its authored pose.
+        CHECK(s.lastGlobals[3].m[7] == doctest::Approx(c.bare ? 1.0f : 3.0f).epsilon(0.01));
+    }
+}
