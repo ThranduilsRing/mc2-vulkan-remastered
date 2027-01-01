@@ -1561,7 +1561,8 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 // a control line comes with the links of the scanner's block check; one that does not (a loader that
                 // skipped the check, an IF without a condition) stops the body rather than run every branch
                 if (bareIf || static_cast<size_t>(verbIdx) >= body.flow.size() ||
-                    ((isIf || isElseIf) && (body.flow[static_cast<size_t>(verbIdx)].next < 0 || body.flow[static_cast<size_t>(verbIdx)].end < 0))) {
+                    ((isIf || isElseIf) && (body.flow[static_cast<size_t>(verbIdx)].next < 0 || body.flow[static_cast<size_t>(verbIdx)].end < 0)) ||
+                    (isElse && body.flow[static_cast<size_t>(verbIdx)].end < 0)) {
                     FlowEval ev = evaluator(vi);
                     flowReport(ev, bareIf ? "IF needs a condition; the body stops" : "this IF / ELSE has no matching ENDIF from the loader; the body stops");
                     break;
@@ -2689,7 +2690,9 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             const std::string& v = reading.verbs[i];
             const int line = reading.where[i].line;
             const bool isIf = starts(v, "IF"), isElseIf = starts(v, "ELSE IF"), isElse = v == "ELSE", isEnd = v == "ENDIF";
-            if (!stack.empty() && (starts(v, "Unit.InState") || starts(v, "Unit.NotInState"))) {
+            std::string first = v.substr(0, v.find_first_of(" \t"));   // the run folds case and takes a tab as a blank
+            for (char& c : first) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+            if (!stack.empty() && (first == "unit.instate" || first == "unit.notinstate")) {
                 error = "a Unit.InState / Unit.NotInState line cannot stand inside an IF block"; errorLine = line; break;
             }
             if (!isIf && !isElseIf && !isElse && !isEnd) continue;
@@ -2795,7 +2798,16 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         std::string why;   // a control line that is not well formed says what is wrong
         if (word == "STOP") verb = word;
         else if ((word == "WAIT" || word == "WAIT_UNTIL") && !semicolon) verb = text;
-        else if (word == "DO" && !semicolon) verb = text.substr(std::min(text.find_first_not_of(" \t", wl), text.size()));
+        else if (word == "DO" && !semicolon) {
+            verb = text.substr(std::min(text.find_first_not_of(" \t", wl), text.size()));
+            // a control word after DO is no order and no control line: the run and the block check would read it differently
+            std::string first = verb.substr(0, verb.find_first_of(" \t"));
+            for (char& c : first) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+            if (first == "if" || first == "else" || first == "elseif" || first == "endif" || first == "let") {
+                why = "write " + first + " as a line of its own, without DO";
+                verb.clear();
+            }
+        }
         else if (!semicolon && (word == "IF" || word == "ELSE" || word == "ELSEIF" || word == "ENDIF" || word == "LET")) {
             // Order 1988: IF <cond>, ELSE IF <cond>, ELSE, ENDIF, LET <name> = <value>; stored with one blank between the words.
             const auto tail = [](const std::string& s, size_t from) {

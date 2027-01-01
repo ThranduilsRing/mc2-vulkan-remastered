@@ -737,7 +737,9 @@
         "errors_specials.fit(9): IF without an ENDIF",
         "errors_specials.fit(19): ENDIF without an IF",
         "errors_specials.fit(35): IF is nested deeper than 8 levels",
-        "errors_specials.fit(55): a Unit.InState"
+        "errors_specials.fit(55): a Unit.InState",
+        "errors_specials.fit(66): a Unit.InState",
+        "errors_specials.fit(76): write else as a line of its own"
       ],
       "apply_expectation": {"expected_order_code": "NONE", "expected_count": 0, "notes": "order 1988: each unbalanced or too deep block makes its Special unusable; the message names the line."}
     },

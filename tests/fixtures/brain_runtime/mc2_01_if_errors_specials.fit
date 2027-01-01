@@ -57,3 +57,23 @@ TechSpecial {
         ENDIF
     }
 }
+
+TechSpecial {
+    key = "state_in_if_case"
+    type = "MissionSpecial"
+    Body {
+        IF Var [x] == 1
+        DO unit.notinstate "b"
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "control_after_do"
+    type = "MissionSpecial"
+    Body {
+        IF Var [x] == 1
+        DO Else
+        ENDIF
+    }
+}
