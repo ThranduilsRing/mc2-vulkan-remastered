@@ -1472,6 +1472,11 @@ void OptionsGraphics::drawPanel()
 							padRejectNote = "Take / release mech cannot use a trigger or a button the tactical view already uses. Choose another button.";
 							padRebind = -1;
 						}
+						else if (gpad::rebindConflict(gpad::g_bindings, padRebind, gpad::g_heldSource))
+						{
+							padRejectNote = "That button is already in use by another action of the same kind. Choose another button.";
+							padRebind = -1;
+						}
 						else if (gpad::tacticalConflict(gpad::g_bindings, padRebind, gpad::g_heldSource))
 						{
 							padRejectNote = "That button is already in use in tactical view. Choose another button.";
