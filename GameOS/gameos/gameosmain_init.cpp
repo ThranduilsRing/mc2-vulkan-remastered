@@ -222,6 +222,13 @@ void initResolutionFromConfig() {
                             Environment.screenWidth = pick.w;
                             Environment.screenHeight = pick.h;
                         }
+                        // A fullscreen start without a picked size runs at desktop size once shown: create the window at that size, so the
+                        // swapchain and scene images are made once and not again after the show.
+                        if (Environment.fullScreen && mc2::earlycfg::savedPick(cfg.width, cfg.height, cfg.picked).w == 0)
+                        {
+                            Environment.screenWidth = dm->w;
+                            Environment.screenHeight = dm->h;
+                        }
                     }
                 }
             }
