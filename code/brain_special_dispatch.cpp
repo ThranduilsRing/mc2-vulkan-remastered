@@ -1875,15 +1875,16 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         } else if (s_brainPatrolGate() && std::strncmp(vpCanon, "OPORD.CorePatrol", 16) == 0 &&
                    (vpCanon[16] == ' ' || vpCanon[16] == '\t' || vpCanon[16] == '\0')) {
             const auto idx = static_cast<uint16_t>(verbIdx);
-            if (runtime && flowVerbFired(runtime, idx)) continue;
+            // The fired mark belongs to the running body, so another body or event instance is not held back by it.
+            if (flowRt && flowVerbFired(flowRt, idx)) continue;
             const bool starting = runtime && !runtime->patrolActive;
             applyCorePatrol(warrior, wid, runtime, appliedEffect, f);
-            if (starting && runtime->patrolActive && !runtime->patrolLoop) { if (!flowMarkFired(runtime, idx)) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this patrol is not marked"); } }
+            if (starting && runtime->patrolActive && !runtime->patrolLoop && flowRt) { if (!flowMarkFired(flowRt, idx)) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this patrol is not marked"); } }
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetState", 13) == 0 &&
                    (vpCanon[13] == ' ' || vpCanon[13] == '\t' || vpCanon[13] == '\0')) {
-            if (applySetState(warrior, wid, f)) return appliedEffect;
+            if (applySetState(warrior, wid, f)) { if (finished) *finished = true; return appliedEffect; }
         } else if (fsmGate && std::strcmp(vpCanon, "Unit.SetStatePrev") == 0) {
-            if (applySetStatePrev(warrior, wid)) return appliedEffect;
+            if (applySetStatePrev(warrior, wid)) { if (finished) *finished = true; return appliedEffect; }
         } else if (stateLine) {   // BRAIN-FSM-1K-A: the lines after it run only in (not in) the state
             const bool open = flowStateMatches(flowRt, l.cond);
             if (!open) stateGateOpen = false;
@@ -1891,7 +1892,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             std::fflush(stderr);
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetStateIf", 15) == 0 &&
                    (vpCanon[15] == ' ' || vpCanon[15] == '\t' || vpCanon[15] == '\0')) {
-            if (applySetStateIf(warrior, wid, varStore, varGate, f)) return appliedEffect;
+            if (applySetStateIf(warrior, wid, varStore, varGate, f)) { if (finished) *finished = true; return appliedEffect; }
         } else if (isRecognizedVerb(vpCanon)) {
             // Recognized but no effect implemented this slice — trace only.
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d (apply-mode: no effect this verb)\n", vp, wid);
@@ -3099,7 +3100,19 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     size_t chosen = 0;
     int chosenRank = -1;
     for (const RawSpecial& sp : specials) {
-        for (const BrainSpecialBody& body : sp.bodies) {
+        // A strict file's Special is one executable body: its Body blocks run in file order as one. A lenient file keeps one entry per Body.
+        std::vector<BrainSpecialBody> merged;
+        if (strict && sp.bodies.size() > 1) {
+            merged.emplace_back();
+            for (const BrainSpecialBody& b : sp.bodies) {
+                merged.back().verbs.insert(merged.back().verbs.end(), b.verbs.begin(), b.verbs.end());
+                merged.back().where.insert(merged.back().where.end(), b.where.begin(), b.where.end());
+            }
+        }
+        // A Special a Trigger runs is an event handler: it starts only when its event does, never as a unit's own body.
+        const bool handler = strict && std::any_of(triggers.begin(), triggers.end(),
+            [&sp](const RawTrigger& t) { return !t.bad && t.decl.run == sp.key; });
+        for (const BrainSpecialBody& body : merged.empty() ? sp.bodies : merged) {
             SpecialIndexEntry entry;
             entry.special   = static_cast<int>(&sp - specials.data());
             entry.key       = sp.key;
@@ -3110,7 +3123,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             if (!entry.refused) entry.body = body;
             entry.body.loaded = !entry.body.verbs.empty();
             // A strict file's MissionSpecial belongs to the mission runner, never to a unit as its own body.
-            const bool missionOwned = strict && sp.type == "MissionSpecial";
+            const bool missionOwned = (strict && sp.type == "MissionSpecial") || handler;
             const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
             if (!missionOwned && rank > chosenRank) {
                 chosen = blocks.size();

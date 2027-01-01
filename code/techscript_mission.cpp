@@ -15,7 +15,9 @@
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace techscript {
@@ -29,6 +31,7 @@ constexpr int kUnitBits = 8;
 
 // One running Special: a MissionSpecial of the file, or the Special an event started.
 struct Instance {
+	size_t								entry = 0;			// its place in missionSpecialIndex()
 	std::string							key;
 	std::unique_ptr<MechBrainRuntime>	flow;	// its wait latches, fired marks and variables
 	int									owner = 0;			// warrior index, 0 for the mission
@@ -52,8 +55,9 @@ struct Runner {
 	std::vector<Poll>		polls;			// one per trigger, file order
 	// Trigger ids stored by the alarm hook: the smallest per (runtime, bit), so delivery does not depend on the order alarms arrived in.
 	std::map<const MechBrainRuntime*, std::array<int32_t, kUnitBits>> stored;
+	std::map<int, int32_t>	killed;			// warrior index -> killer id, destroyed and not yet delivered
+	std::set<int>			killedDone;		// delivered: a unit's death is delivered once
 	bool					started = false;	// OnMissionStart delivered
-	bool					messaged = false;
 };
 
 std::unique_ptr<Runner> g_runner;
@@ -73,7 +77,14 @@ bool bridgeRead(const char* word, int arg, MechWarrior* unit, double& out) {
 }
 
 bool readValue(const char* word, int arg, MechWarrior* unit, double& out) {
-	return g_readHook ? g_readHook(word, arg, unit, out) : bridgeRead(word, arg, unit, out);
+	if (g_readHook) return g_readHook(word, arg, unit, out);
+	// istriggerareahit is a latch that leaving never clears; entering again needs the area's current occupancy.
+	if (std::string_view(word) == "areaoccupied") {
+		if (!Mover::triggerAreaMgr) return false;
+		out = Mover::triggerAreaMgr->takeOccupied(arg) ? 1.0 : 0.0;
+		return true;
+	}
+	return bridgeRead(word, arg, unit, out);
 }
 
 MechWarrior* warriorAt(int index) {
@@ -107,6 +118,7 @@ void startSpecial(Runner& r, size_t ti, int owner, int32_t target, bool unitStep
 		owner, static_cast<int>(target));
 	std::fflush(stderr);
 	Instance inst;
+	inst.entry = static_cast<size_t>(entry - missionSpecialIndex().data());
 	inst.key = entry->key;
 	inst.flow = std::make_unique<MechBrainRuntime>();
 	inst.owner = owner;
@@ -121,20 +133,20 @@ void startSpecial(Runner& r, size_t ti, int owner, int32_t target, bool unitStep
 	if (!finished) r.instances.push_back(std::move(inst));
 }
 
-// Runs the live instances that belong to this step; `ownerFilter` < 0 is the mission step.
+// Runs the live instances that belong to this step: the unit's own in its brain step, the mission's in the mission step.
 bool continueInstances(Runner& r, bool unitStep, int owner, MechWarrior* warrior, int wid, size_t upTo) {
 	bool ran = false;
+	const SpecialIndex& index = missionSpecialIndex();
 	for (size_t i = 0; i < upTo && i < r.instances.size(); ++i) {
 		Instance& inst = r.instances[i];
 		if (inst.done || inst.unitStep != unitStep) continue;
 		if (unitStep && inst.owner != owner) continue;
-		const SpecialIndexEntry* entry = specialIndexFind(missionSpecialIndex(), inst.key);
-		if (!entry) { inst.done = true; continue; }
+		if (inst.entry >= index.size()) { inst.done = true; continue; }
+		const SpecialIndexEntry& entry = index[inst.entry];
 		MechWarrior* who = unitStep ? warrior : warriorAt(inst.owner);
 		const int id = unitStep ? wid : 0;
 		bool finished = false;
-		executeSpecialBody_Apply(entry->body, who, id, &inst.flow->varStore, &missionSpecialIndex(), inst.key.c_str(),
-			inst.flow.get(), &finished);
+		executeSpecialBody_Apply(entry.body, who, id, &inst.flow->varStore, &index, inst.key.c_str(), inst.flow.get(), &finished);
 		inst.done = finished;
 		ran = true;
 	}
@@ -145,46 +157,64 @@ void dropFinished(Runner& r) {
 	r.instances.erase(std::remove_if(r.instances.begin(), r.instances.end(), [](const Instance& i) { return i.done; }), r.instances.end());
 }
 
-// The truth a polled trigger watches, or false in `known` when the read failed.
-bool pollTruth(const TriggerDecl& t, Poll& p, bool& known) {
-	known = true;
+// What a polled trigger saw this step: `known` is false when the read failed, `fire` when the event happens now, `target` what it is about.
+struct Sample {
+	bool		known = false;
+	bool		fire = false;
+	int32_t		target = 0;
+};
+
+// A change (an objective moved, a timer ran out) fires every step it is seen; a level (armor low, no weapon ready, a unit in an area)
+// fires on its false-to-true edge.
+Sample sample(const TriggerDecl& t, Poll& p) {
+	Sample s;
 	MechWarrior* unit = warriorAt(t.unit);
 	double v = 0.0;
+	bool level = false;
 	switch (t.event) {
 		case Event::OnAreaEntered:
-			if (t.area < 0 || !readValue("istriggerareahit", t.area, nullptr, v)) break;
-			return v != 0.0;
-		case Event::OnTimerExpired: {
-			if (t.timer < 0 || !readValue("checktimer", t.timer, nullptr, v)) break;
+			if (t.area < 0 || !readValue("areaoccupied", t.area, nullptr, v)) return s;
+			level = v != 0.0;
+			s.target = t.area;
+			break;
+		case Event::OnTimerExpired:
+			if (t.timer < 0 || !readValue("checktimer", t.timer, nullptr, v)) return s;
 			// A timer not yet started also reads zero: it counts as expired only after it was seen running.
-			const bool expired = p.seen && p.prevValue > 0.0 && v <= 0.0;
+			s.fire = p.seen && p.prevValue > 0.0 && v <= 0.0;
+			s.target = t.timer;
 			p.prevValue = v;
 			p.seen = true;
-			return expired;
-		}
-		case Event::OnObjectiveChanged: {
-			if (t.objective < 0 || !readValue("checkobjectivestatus", t.objective, nullptr, v)) break;
-			const bool changed = p.seen && v != p.prevValue;
+			s.known = true;
+			return s;
+		case Event::OnObjectiveChanged:
+			if (t.objective < 0 || !readValue("checkobjectivestatus", t.objective, nullptr, v)) return s;
+			s.fire = p.seen && v != p.prevValue;
+			s.target = t.objective;
 			p.prevValue = v;
 			p.seen = true;
-			return changed;
-		}
+			s.known = true;
+			return s;
 		case Event::OnLowArmor: {
-			MoverPtr mover = unit ? unit->getVehicle() : nullptr;
-			if (!mover) break;
-			const int id = static_cast<int>(mover->getWatchID());
+			if (!unit) return s;
+			// -1 is the selected unit: the armor reads take a part id, which is not the watch id. A unit with no vehicle reads nothing.
 			double cur = 0.0, max = 0.0;
-			if (!readValue("getarmorpts", id, unit, cur) || !readValue("getmaxarmor", id, unit, max) || max <= 0.0) break;
-			return cur / max < static_cast<double>(t.threshold);
+			if (!readValue("getarmorpts", -1, unit, cur) || !readValue("getmaxarmor", -1, unit, max) || max <= 0.0) return s;
+			level = cur / max < static_cast<double>(t.threshold);
+			s.target = t.unit;
+			break;
 		}
 		case Event::OnNoWeapons:
-			if (!unit || !unit->getVehicle() || !readValue("getweaponsready", -1, unit, v)) break;
-			return v <= 0.0;
-		default:
+			if (!unit || !readValue("getweaponsready", -1, unit, v)) return s;
+			level = v <= 0.0;
+			s.target = t.unit;
 			break;
+		default:
+			return s;
 	}
-	known = false;
-	return false;
+	s.known = true;
+	s.fire = level && !p.prev;
+	p.prev = level;
+	return s;
 }
 
 bool isPolled(Event e) {
@@ -204,9 +234,11 @@ void missionRunnerStart() {
 	g_runner = std::make_unique<Runner>();
 	++g_created;
 	g_runner->polls.resize(triggers.size());
-	for (const SpecialIndexEntry& e : idx) {
+	for (size_t i = 0; i < idx.size(); ++i) {
+		const SpecialIndexEntry& e = idx[i];
 		if (e.type != "MissionSpecial" || e.refused) continue;
 		Instance inst;
+		inst.entry = i;
 		inst.key = e.key;
 		inst.flow = std::make_unique<MechBrainRuntime>();
 		g_runner->instances.push_back(std::move(inst));
@@ -238,6 +270,13 @@ void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId) {
 	it->second[bit] = std::min(it->second[bit], triggerId);
 }
 
+void unitKilledNote(int warriorIndex, int32_t killerId) {
+	if (!g_runner || !g_unitEventsWanted) return;
+	Runner& r = *g_runner;
+	if (r.killedDone.count(warriorIndex)) return;
+	r.killed.emplace(warriorIndex, killerId);	// the first record of a death stands
+}
+
 void missionRunnerStep() {
 	if (!g_runner) return;
 	Runner& r = *g_runner;
@@ -247,25 +286,33 @@ void missionRunnerStep() {
 
 	for (size_t ti = 0; ti < triggers.size(); ++ti) {
 		const TriggerDecl& t = triggers[ti];
-		Poll& p = r.polls[ti];
 		bool fire = false;
+		int32_t target = 0;
 		if (t.event == Event::OnMissionStart) {
 			fire = !r.started;
 		} else if (t.event == Event::OnTick) {
 			fire = true;
 		} else if (isPolled(t.event)) {
-			bool known = false;
-			const bool truth = pollTruth(t, p, known);
-			if (known) {
-				fire = truth && !p.prev;	// the false-to-true change only
-				p.prev = truth;
-			}
+			const Sample s = sample(t, r.polls[ti]);
+			fire = s.known && s.fire;
+			target = s.target;
 		}
 		if (!fire) continue;
-		MechWarrior* who = warriorAt(t.unit);
-		startSpecial(r, ti, t.unit > 0 ? t.unit : 0, static_cast<int32_t>(ti), false, who, 0);
+		startSpecial(r, ti, t.unit > 0 ? t.unit : 0, target, false, warriorAt(t.unit), 0);
 	}
 	r.started = true;
+
+	// Destroyed units, in warrior order: the unit's own brain no longer runs, so its death is delivered here.
+	std::map<int, int32_t> dead;
+	dead.swap(r.killed);
+	for (const auto& [owner, killer] : dead) {
+		r.killedDone.insert(owner);
+		for (size_t ti = 0; ti < triggers.size(); ++ti) {
+			const TriggerDecl& t = triggers[ti];
+			if (t.event != Event::OnUnitKilled || (t.unit > 0 && t.unit != owner)) continue;
+			startSpecial(r, ti, owner, killer, false, warriorAt(owner), 0);
+		}
+	}
 	dropFinished(r);
 }
 
@@ -286,7 +333,7 @@ bool deliverUnitEvents(MechWarrior* unit, MechBrainRuntime* rt, int wid) {
 			r.stored.erase(it);
 		}
 		const auto& triggers = missionTriggers();
-		for (int bit = 0; bit < kUnitBits; ++bit) {
+		for (const int bit : kUnitEventOrder) {
 			if (!(mask & (1u << bit))) continue;
 			const Event ev = unitEventOfBit(bit);
 			for (size_t ti = 0; ti < triggers.size(); ++ti) {
@@ -299,6 +346,79 @@ bool deliverUnitEvents(MechWarrior* unit, MechBrainRuntime* rt, int wid) {
 	}
 	dropFinished(r);
 	return ran;
+}
+
+bool missionRunnerExport(RunnerImage& img) {
+	if (!g_runner) return false;
+	const Runner& r = *g_runner;
+	img = RunnerImage{};
+	img.started = r.started;
+	for (const Poll& p : r.polls)
+		img.polls.push_back({p.seen, p.prev, p.prevValue, p.lastStartMs, p.everStarted, p.starts});
+	for (const Instance& i : r.instances) {
+		RunnerImage::InstanceImage v;
+		v.entry = static_cast<uint32_t>(i.entry);
+		v.owner = i.owner;
+		v.trigger = i.trigger;
+		v.unitStep = i.unitStep;
+		v.flow = std::make_unique<MechBrainRuntime>(*i.flow);
+		img.instances.push_back(std::move(v));
+	}
+	for (int id = 1; id < MAX_WARRIORS; ++id) {
+		MechWarrior* w = MechWarrior::warriorList[id];
+		if (!w || !w->getBrainRuntime()) continue;
+		if (auto it = r.stored.find(w->getBrainRuntime()); it != r.stored.end()) img.stored.push_back({id, it->second});
+	}
+	for (const auto& [owner, killer] : r.killed) img.killed.push_back({owner, killer});
+	img.killedDone.assign(r.killedDone.begin(), r.killedDone.end());
+	return true;
+}
+
+bool missionRunnerAccepts(const RunnerImage& img) {
+	if (!g_runner) return false;
+	const SpecialIndex& idx = missionSpecialIndex();
+	const auto& triggers = missionTriggers();
+	if (img.polls.size() != triggers.size()) return false;
+	for (const auto& i : img.instances) {
+		if (i.entry >= idx.size() || !i.flow || i.owner < 0 || i.owner >= MAX_WARRIORS) return false;
+		if (i.trigger >= static_cast<int>(triggers.size())) return false;
+	}
+	return true;
+}
+
+bool missionRunnerImport(RunnerImage&& img) {
+	if (!missionRunnerAccepts(img)) return false;
+	const SpecialIndex& idx = missionSpecialIndex();
+	auto next = std::make_unique<Runner>();
+	next->started = img.started;
+	for (const auto& p : img.polls) {
+		Poll q;
+		q.seen = p.seen;
+		q.prev = p.prev;
+		q.prevValue = p.prevValue;
+		q.lastStartMs = p.lastStartMs;
+		q.everStarted = p.everStarted;
+		q.starts = p.starts;
+		next->polls.push_back(q);
+	}
+	for (auto& i : img.instances) {
+		Instance v;
+		v.entry = i.entry;
+		v.key = idx[i.entry].key;
+		v.flow = std::move(i.flow);
+		v.owner = i.owner;
+		v.trigger = i.trigger;
+		v.unitStep = i.unitStep;
+		next->instances.push_back(std::move(v));
+	}
+	for (const auto& s : img.stored) {
+		MechWarrior* w = warriorAt(s.warrior);
+		if (w && w->getBrainRuntime()) next->stored[w->getBrainRuntime()] = s.ids;
+	}
+	for (const auto& k : img.killed) next->killed[k.warrior] = k.killer;
+	next->killedDone.insert(img.killedDone.begin(), img.killedDone.end());
+	g_runner = std::move(next);
+	return true;
 }
 
 }  // namespace techscript

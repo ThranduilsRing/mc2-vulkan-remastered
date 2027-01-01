@@ -52,11 +52,11 @@ inline constexpr int unitEventBit(Event e) { return static_cast<int>(e) - static
 inline constexpr Event unitEventOfBit(int bit) { return static_cast<Event>(static_cast<int>(Event::OnUnitDamaged) + bit); }
 static_assert(unitEventBit(Event::OnOPORDComplete) == 7, "the eight unit events fill the eight mask bits");
 
-// The event bit a unit alarm raises; -1 for an alarm that raises none.
+// The event bit a unit alarm raises; -1 for an alarm that raises none. The destruction of a unit raises none: it is delivered by the
+// mission step (unitKilledNote), since the unit's own brain no longer runs.
 inline int alarmEventBit(long alarmCode) {
 	switch (alarmCode) {
 		case PILOT_ALARM_HIT_BY_WEAPONFIRE:				return unitEventBit(Event::OnUnitDamaged);
-		case PILOT_ALARM_VEHICLE_DESTROYED:				return unitEventBit(Event::OnUnitKilled);
 		case PILOT_ALARM_TARGET_OF_WEAPONFIRE:
 		case PILOT_ALARM_NEW_MOVER:						return unitEventBit(Event::OnContact);
 		case PILOT_ALARM_PLAYER_ORDER:					return unitEventBit(Event::OnPlayerOrder);
@@ -66,6 +66,12 @@ inline int alarmEventBit(long alarmCode) {
 		default:										return -1;
 	}
 }
+
+// The order co-occurring unit events run in: by the lowest alarm code that raises each (target of weapon fire 0, hit 1, death of a mate 3,
+// vehicle destroyed 7, player order, no move path, new mover), then the two events that are no alarm.
+inline constexpr int kUnitEventOrder[8] = {
+	unitEventBit(Event::OnContact), unitEventBit(Event::OnUnitDamaged), unitEventBit(Event::OnMateKilled), unitEventBit(Event::OnUnitKilled),
+	unitEventBit(Event::OnPlayerOrder), unitEventBit(Event::OnNoPath), unitEventBit(Event::OnBrainStateEnter), unitEventBit(Event::OnOPORDComplete)};
 
 // True while a mission runner with a unit-event Trigger exists: a stock mission stores nothing.
 extern bool g_unitEventsWanted;

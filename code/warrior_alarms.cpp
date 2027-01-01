@@ -258,7 +258,10 @@ long MechWarrior::triggerAlarm (long alarmCode, unsigned long triggerId) {
 	if (alarmHistory[alarmCode].numTriggers == MAX_ALARM_TRIGGERS)
 		return(-1);
 
-	brainStoreEvent(brainRuntime, techscript::alarmEventBit(alarmCode),static_cast<int32_t>(triggerId));
+	if (alarmCode == PILOT_ALARM_VEHICLE_DESTROYED)
+		techscript::unitKilledNote(static_cast<int>(index), static_cast<int32_t>(triggerId));
+	else
+		brainStoreEvent(brainRuntime, techscript::alarmEventBit(alarmCode),static_cast<int32_t>(triggerId));
 	alarm[alarmCode].trigger[alarm[alarmCode].numTriggers++] = triggerId;
 	alarmHistory[alarmCode].trigger[alarmHistory[alarmCode].numTriggers++] = triggerId;
 	return(NO_ERR);
@@ -325,6 +328,10 @@ long MechWarrior::handleAlarm (long alarmCode, unsigned long triggerId) {
 
 	MoverPtr myVehicle = getVehicle();
 	Assert(myVehicle != nullptr, 0, " bad vehicle for pilot ");
+
+	// A mech's destruction comes here directly, not through triggerAlarm.
+	if (alarmCode == PILOT_ALARM_VEHICLE_DESTROYED)
+		techscript::unitKilledNote(static_cast<int>(index), static_cast<int32_t>(triggerId));
 
 	if (!myVehicle->getAwake())
 		return(NO_ERR);

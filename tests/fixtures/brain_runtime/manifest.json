@@ -1043,6 +1043,16 @@
       "strict": true,
       "partial": true,
       "notes": "read by the mission runner test (test_brain_dispatch_rows.cpp): a MissionSpecial, two Triggers that load and one refused event."
+    },
+    {
+      "name": "mission-runner-review-specials",
+      "file": "mc2_01_techscript_runner_review_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "partial": true,
+      "notes": "read by the mission runner review test (test_brain_dispatch_rows.cpp): a handler first, a two-Body MissionSpecial, state-changing handlers and a Trigger for each polled or delivered event."
     }
   ]
 }

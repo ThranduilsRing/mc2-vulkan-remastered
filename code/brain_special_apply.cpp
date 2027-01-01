@@ -389,6 +389,11 @@ void applyCorePatrol(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, b
     }
 }
 
+// Every successful transition into a brain state publishes its entry event from here.
+static void publishStateEntry(MechBrainRuntime* rt) {
+    brainStoreEvent(rt, techscript::unitEventBit(techscript::Event::OnBrainStateEnter), 0);
+}
+
 // Transition the brain state and end the body (Unit.SetState).
 bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f) {
     auto& vpCanon = f.vpCanon;
@@ -403,8 +408,8 @@ bool applySetState(MechWarrior* warrior, int wid, BrainVerbFrame& f) {
         fsm_rt->prevState[31] = '\0';
         std::strncpy(fsm_rt->currentState, newState, 31);
         fsm_rt->currentState[31] = '\0';
-        brainStoreEvent(fsm_rt, techscript::unitEventBit(techscript::Event::OnBrainStateEnter), 0);
-        mc2::fmt::print_err("[BRAIN_FSM_SETSTATE] from={} to={} wid={:d}\n", mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
+        publishStateEntry(fsm_rt);
+        mc2::fmt::print_err("[BRAIN_FSM_SETSTATE]from={} to={} wid={:d}\n", mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
     return true;  // early exit — no subsequent verbs after SetState
@@ -422,6 +427,7 @@ bool applySetStatePrev(MechWarrior* warrior, int wid) {
         std::strncpy(fsm_rt->prevState, fsm_rt->currentState, 31);
         fsm_rt->prevState[31] = '\0';
         std::memcpy(fsm_rt->currentState, tmp, 32);
+        publishStateEntry(fsm_rt);
         mc2::fmt::print_err("[BRAIN_FSM_SETSTATEPREV] now={} wid={:d}\n", mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
@@ -492,6 +498,7 @@ bool applySetStateIf(MechWarrior* warrior, int wid, VarStore* varStore, bool var
                 fsm_rt->prevState[31] = '\0';
                 std::strncpy(fsm_rt->currentState, stateName, 31);
                 fsm_rt->currentState[31] = '\0';
+                publishStateEntry(fsm_rt);
                 mc2::fmt::print_err("[BRAIN_FSM_SETSTATEIF] var={} cur={} want={} match=1 from={} to={} wid={:d}\n", mc2::fmt::safe(varKey), mc2::fmt::safe(curVal), mc2::fmt::safe(varValue), mc2::fmt::safe(fsm_rt->prevState), mc2::fmt::safe(fsm_rt->currentState), mc2::fmt::as_i32(wid));
             } else {
                 mc2::fmt::print_err("[BRAIN_FSM_SETSTATEIF] var={} cur={} want={} match=1 from=(no-rt) to={} wid={:d}\n", mc2::fmt::safe(varKey), mc2::fmt::safe(curVal), mc2::fmt::safe(varValue), mc2::fmt::safe(stateName), mc2::fmt::as_i32(wid));

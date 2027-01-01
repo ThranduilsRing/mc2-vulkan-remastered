@@ -116,6 +116,7 @@ MoverPtr MechWarrior::getVehicle() { return nullptr; }
 void MechWarrior::setBrainRuntimeMode(BrainRuntimeMode) {}
 MovePath* MechWarrior::getMovePath() { return nullptr; }
 int Mover::ammoReachable(long) { return 0; }
+TriggerAreaManager* Mover::triggerAreaMgr = nullptr;
 GameObjectPtr GameObjectManager::get(int) { return nullptr; }
 MoverPtr Team::getMover(long) { return nullptr; }
 bool Team::teamLineOfSight(glm::vec3, float) { return false; }
