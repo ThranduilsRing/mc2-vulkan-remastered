@@ -489,6 +489,7 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
     material_defaults(env, game, work)
     stage = work / "base"
     base_install(install, stage)
+    print("Each cockpit adds about 1 minute and 7 MB to its mech (measured: Atlas 6.6 MB, Javelin 6.7 MB).", flush=True)
     for number, (recipe_path, recipe) in enumerate(recipes, 1):
         name = recipe["family"]
         label = f"[{number} of {len(recipes)}] {name}"

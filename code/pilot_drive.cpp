@@ -2166,7 +2166,7 @@ static void queueInterior(BattleMech* mech) {
 	if (!model) return;
 
 	const auto light = eye->currentLighting();
-	const auto direction = camera::eyeDirection({light.sunDir[0], light.sunDir[1], light.sunDir[2]}, g.camYaw, g.state.aimPitchDeg);
+	const auto direction = camera::eyeDirection({light.sunDir[0], light.sunDir[1], light.sunDir[2]}, s_frame.yawDeg, g.state.aimPitchDeg);
 	cockpit::Frame frame{model, {direction.x, direction.y, direction.z}};
 	frame.focal = 1.0f / std::tan(camera::rad(camera::kCockpitFovDeg * 0.5f));
 	for (int i = 0; i < 3; ++i) {
