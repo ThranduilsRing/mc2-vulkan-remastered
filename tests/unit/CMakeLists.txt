@@ -1822,6 +1822,9 @@ if(MC2_UNIT_ONLY_SOURCES)
         list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_preferences.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
     endif()
+    if("test_save_other_systems.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+        list(APPEND MC2_UNIT_ONLY_SOURCES test_object_value_codec.cpp)   # it holds the mover init stubs the record codecs link against
+    endif()
     if("test_object_value_codec.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         # The codec archive pulls tick_commit; its device-free texture seam lives here.
         list(APPEND MC2_UNIT_ONLY_SOURCES test_tick_commit.cpp)
