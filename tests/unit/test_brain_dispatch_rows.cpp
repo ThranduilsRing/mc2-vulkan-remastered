@@ -352,6 +352,7 @@ struct Seated {
     Seated(Pilot& p, int i) : was(MechWarrior::warriorList[i]), index(i) { p.setIndex(i); MechWarrior::warriorList[i] = &p; }
     ~Seated() { MechWarrior::warriorList[index] = was; }
 };
+size_t occurrences(const std::string& t, const std::string& w) { size_t n = 0; for (size_t at = t.find(w); at != std::string::npos; at = t.find(w, at + w.size())) ++n; return n; }
 }  // namespace
 
 TEST_CASE("mission runner: the cases of its review") {
@@ -512,7 +513,7 @@ TEST_CASE("mission runner: the cases of its review") {
         REQUIRE(contact != std::string::npos);
         REQUIRE(order != std::string::npos);
         CHECK(contact < order);
-        CHECK(trace.find("event=OnContact") == trace.rfind("event=OnContact"));
+        CHECK(occurrences(trace, "event=OnContact") == 1);
     }
 }
 
@@ -572,8 +573,7 @@ TEST_CASE("mission runner: the second round of its review") {
         captureStderr([] { techscript::missionRunnerStep(); });
         techscript::setReadHook(nullptr);
         REQUIRE(missionTriggers().size() == 2);   // the refused Trigger is dropped
-        CHECK(techscript::triggerStarts(0) == 1);
-        CHECK(techscript::triggerStarts(1) == 1);
+        CHECK((techscript::triggerStarts(0) == 1 && techscript::triggerStarts(1) == 1));
         CHECK(s_destructiveReads == 1);   // the area was read once for the step
     }
     resetMissionSpecialCache();
