@@ -386,7 +386,7 @@ TEST_CASE("campaign menu/a layer switch applies the mounted layers' mod.json set
     using Env = std::vector<std::pair<std::string, std::string>>;
     const std::string a = "MC2_UNIT_PROFILE_DATA", b = "MC2_EQUIPMENT_ADD";
     CHECK(layerEnv(root, "camp", "addon;plain,addon") == Env{{a, "addon"}, {b, "camp"}});   // non-MC2_ and non-string skipped
-    CHECK(layerEnv(root, "", "addon") == Env{{a, "addon"}, {b, "addon"}});
+    CHECK(layerEnv(root, "", "addon") == Env{{b, "addon"}, {a, "addon"}});   // the json object reads in key order
     CHECK(layerEnv(root, "missing", "").empty());   // a layer with no manifest sets nothing
     put(root / "wild" / "mod.json", "{\"env\":{\"MC2_COMMAND_REPLAY_RECORD\":\"x.txt\",\"MC2_VK_PRESENT_DUMP_PPM\":\"y.ppm\","
                                     "\"MC2_ACTIVE_MOD\":\"z\",\"MC2_MOD_DEPS\":\"z\",\"MC2_INVENTED\":\"1\",\"MC2_UNIT_PROFILE_DATA\":\"1\","
