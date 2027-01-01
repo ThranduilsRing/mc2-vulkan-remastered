@@ -13,6 +13,7 @@
 #include "brain_missionfit_oporbd.h"
 #include "game_rules.h"
 #include "multplyr.h"
+#include "net/runtime.h"
 
 namespace mc2::brainpolicy {
 
@@ -56,7 +57,7 @@ bool missionFitHasBrainBlock(std::string_view missionFitPath) {
 // Never in a network match: the capability is local mod metadata that a guest's transferred files do not carry (TS09), so peers would choose
 // different brains.
 bool modDeclaresTechScript(std::string_view missionFitPath, std::string_view base) {
-	if (MPlayer) return false;
+	if (MPlayer || mc2::net::active()) return false;
 	const std::string stem(base);
 	return ModOwnerHasCapability(missionFitPath, "techscript") || ModOwnerHasCapability(stem + "_specials.fit", "techscript") ||
 		ModOwnerHasCapability(stem + "_ai.fit", "techscript");
@@ -78,9 +79,6 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 		why = "forced-legacy";
 	} else if (mc2::gate::is<"MC2_BRAIN_POLICY", "techbrain">()) {
 		p = Policy::TechBrain; why = "forced-techbrain";
-	} else if (modDeclaresTechScript(missionFitPath, base)) {
-		// The mission's own mod asked for TechScript in its mod.json: on every AI rule, below the legacy kill switch only.
-		p = Policy::TechBrain; why = "mod-capability-techscript"; g_modCapability = true;
 	} else if (mc2::rules::current().ai >= 2) {
 		// The TechBrain option: every mission, stock or modded, runs the TechBrain layer (code/techbrain_layer.h) over its ABL brains.
 		p = Policy::TechBrain; why = "player-techbrain";
@@ -92,6 +90,11 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 		else if (!mc2::gate::str<"MC2_BRAIN_SPECIAL_FIT">().empty())    { p = Policy::TechBrain; why = "special-fit-gate"; }
 	} else {
 		why = "player-stock";
+	}
+	// The mission's own mod asked for TechScript in its mod.json: on every AI rule, below the legacy kill switch only. Decided after the
+	// rules above so that a mission they already select TechBrain for keeps its reason and its Smarter-rule behaviour unchanged.
+	if (p == Policy::Legacy && !mc2::gate::is<"MC2_BRAIN_POLICY", "legacy">() && modDeclaresTechScript(missionFitPath, base)) {
+		p = Policy::TechBrain; why = "mod-capability-techscript"; g_modCapability = true;
 	}
 	g_policy = p;
 	++g_generation;

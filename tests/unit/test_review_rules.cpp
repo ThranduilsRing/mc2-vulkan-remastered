@@ -15,7 +15,8 @@ std::uint32_t g_generation = 1;
 bool g_modCapability = false;
 const char* name(Policy p) { return p == Policy::Legacy ? "legacy" : "techbrain"; }
 static bool missionFitHasBrainBlock(std::string_view) { return false; }
-static bool overlayBrainFile(std::string_view) { return false; }
+static bool s_overlay = false;
+static bool overlayBrainFile(std::string_view) { return s_overlay; }
 static bool s_modTechScript = false;
 static bool modDeclaresTechScript(std::string_view, std::string_view) { return s_modTechScript; }
 bool profileInstalled(std::string_view) { return true; }
@@ -82,9 +83,18 @@ TEST_CASE("ReviewRules/a mod's techscript capability selects TechBrain on every 
             mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
             CHECK(mc2::brainpolicy::techBrain() == (!legacy && (capability || ai >= 2)));
             // The Smarter-rule attack fallback (warrior_brain.cpp) stays off whenever the capability chose the policy.
-            CHECK(mc2::brainpolicy::modCapabilityOnly() == (!legacy && capability));
+            CHECK(mc2::brainpolicy::modCapabilityOnly() == (!legacy && capability && ai < 2));
         }
     }
+    // Smarter rule with an authored sidecar already selects TechBrain: the capability must not take over the fallback decision.
+    rules.ai = 1;
+    mc2::rules::publish(rules);
+    mc2::brainpolicy::s_overlay = true;
+    mc2::brainpolicy::s_modTechScript = true;
+    mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
+    CHECK(mc2::brainpolicy::techBrain());
+    CHECK_FALSE(mc2::brainpolicy::modCapabilityOnly());
+    mc2::brainpolicy::s_overlay = false;
     mc2::brainpolicy::s_modTechScript = false;
     mc2::rules::publish(oldRules);
     mc2::brainpolicy::g_policy = oldPolicy;

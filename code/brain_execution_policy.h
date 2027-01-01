@@ -57,7 +57,8 @@ extern Policy g_policy;                 // written only by decide(), on the miss
 
 inline Policy current() { return g_policy; }
 inline bool   techBrain() { return g_policy == Policy::TechBrain; }
-// True when the policy came from a mod's techscript capability alone: the Smarter-rule fallbacks for unauthored units stay off then.
+// True when a mod's techscript capability alone turned TechBrain on (no AI rule or authored data did): the Smarter-rule fallbacks for
+// unauthored units stay off then.
 extern bool g_modCapability;
 inline bool   modCapabilityOnly() { return g_modCapability; }
 // Bumped by every decide(); readers that cache a policy-derived value across ticks compare it to re-derive per mission.
