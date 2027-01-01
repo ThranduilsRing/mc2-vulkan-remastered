@@ -24,3 +24,16 @@ TEST_CASE("jump order ingress requires a counted destination") {
     order.validate(counted);
     CHECK(counted.good());
 }
+
+#include "gate_in_the_way.h"
+TEST_CASE("gate in the way: only a foreign undestroyed gate on a path that needs closed areas stops the order") {
+    const GateOnPath own{true, false, true}, foreign{true, false, false}, dead{true, true, false}, none{false, false, false};
+    const GateOnPath mixed[] = {own, dead, none, foreign};
+    CHECK(gateInTheWay(true, mixed, 4) == -1);      // a path was found: untouched
+    CHECK(gateInTheWay(false, mixed, 4) == 3);      // the first foreign shut gate
+    CHECK(gateInTheWay(false, mixed, 3) == -1);     // own, destroyed, unresolved: none
+    CHECK(gateInTheWay(false, mixed, 0) == -1);     // no gate on the way
+    CHECK(gateNoticeDue(10.0f, -1.0f, 20.0f));
+    CHECK_FALSE(gateNoticeDue(29.9f, 10.0f, 20.0f));
+    CHECK(gateNoticeDue(30.0f, 10.0f, 20.0f));
+}
