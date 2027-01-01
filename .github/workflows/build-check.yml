@@ -4,7 +4,7 @@
 name: build-check
 on:
   push:
-    branches: [main, claude/build-check-1231]
+    branches: [main]
     paths-ignore: ['docs/**', '**.md', 'LICENSE', '.claude/**']
   workflow_dispatch:
     inputs:
@@ -150,7 +150,7 @@ jobs:
       fail-fast: false
       matrix:
         # The checkers build and run the unit tests only: without game data the game itself does not start.
-        include: ${{ fromJSON(github.event_name == 'schedule' && '[{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || (inputs.checkers || contains(github.event.head_commit.message, '[checkers]')) && '[{"name":"Linux (clang)","check":""},{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || '[{"name":"Linux (clang)","check":""}]') }}
+        include: ${{ fromJSON(github.event_name == 'schedule' && '[{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || inputs.checkers && '[{"name":"Linux (clang)","check":""},{"name":"Linux address checker","check":"address"},{"name":"Linux thread checker","check":"thread"}]' || '[{"name":"Linux (clang)","check":""}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
         with:
