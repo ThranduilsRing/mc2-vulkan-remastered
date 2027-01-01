@@ -1,4 +1,5 @@
 #include "../RenderCore/TextureService.h"
+#include "mod_limits.h"
 // ControlGui: button, static and rect initialisation from the .fit files and resolution swap.
 // Declared in the class headers; shared names in controlgui_internal.h.
 #include "controlgui_internal.h"
@@ -23,7 +24,7 @@ namespace {
 // when a count is missing, and don't turn a bad count into thousands of seeks.
 long layoutCount(FitIniFile& file, const char* key, long required = 0) {
     long count = 0;
-    if (file.readIdLong(key, count) != NO_ERR || count < required || count > 4096) {
+    if (!mc2::limits::layoutCountValid(file.readIdLong(key, count) == NO_ERR, count, required)) {
         mc2::fmt::print_err("[LAYOUT_COUNT] invalid {} in {}, using {}\n", key, mc2::fmt::safe(file.getFilename()), required);
         return required;
     }
