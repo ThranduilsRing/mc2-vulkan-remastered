@@ -152,11 +152,11 @@ inline const Body* choose(const std::vector<Body>& table, const Mech& mech, Wish
             case WishKind::OneGame:
                 if (wish.game == Source::MW1) {
                     // MW1 shares no mech with the original game: the nearest weight within 10 t stands in.
-                    float best = 10.01f;
+                    float best = 0;
                     for (const Body* b : sorted) {
                         if (b->source != Source::MW1) continue;
                         const float d = std::fabs(b->tons - mech.tons);
-                        if (d < best) { best = d; result = b; }
+                        if (d <= 10.0f && (!result || d < best)) { best = d; result = b; }
                     }
                 } else {
                     for (const Body* b : same)
@@ -167,6 +167,32 @@ inline const Body* choose(const std::vector<Body>& table, const Mech& mech, Wish
     }
     if (result && sameText(result->stem, mech.stem)) return nullptr;
     return result;
+}
+
+// The loader's rule for the object class: a missing block or a missing ObjectTypeNum means the mech class 2 (the reader
+// leaves 0 behind when the key is absent).
+inline long packageObjectType(bool blockFound, bool readOk, long value) { return blockFound && readOk ? value : 2; }
+
+// "HouseID,<id>" (vehicles carry -1) and "MechName,<name>,,Tonnage,<n>" of a chassis csv; false for a csv without a
+// chassis header (a variant-only overlay, or a stock table that is no chassis).
+inline bool chassisCsv(const std::string& text, int& house, float& tons) {
+    bool houseSeen = false;
+    house = -1;
+    tons = 0;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t end = text.find(char(10), pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.starts_with("HouseID,")) { house = std::atoi(line.c_str() + 8); houseSeen = true; }
+        if (line.starts_with("MechName,")) {
+            const size_t t = line.find("Tonnage,");
+            if (t != std::string::npos) tons = static_cast<float>(std::atof(line.c_str() + t + 8));
+        }
+        if (line.starts_with("DescIndex")) break;
+    }
+    return houseSeen;
 }
 
 // A package chassis is a vehicle when it says so, else when its object class is the vehicle class (the same rule

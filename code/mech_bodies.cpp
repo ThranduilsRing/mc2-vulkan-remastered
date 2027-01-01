@@ -64,27 +64,6 @@ Source sourceOf(std::string_view chassisId) {
     return Source::Other;
 }
 
-// "HouseID,<id>" (vehicles carry -1) and "MechName,<name>,,Tonnage,<n>" of a chassis csv; houseSeen is false for a csv that only overlays variants.
-bool chassisCsv(const std::string& text, int& house, float& tons) {
-    bool houseSeen = false;
-    house = -1;
-    tons = 0;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t end = text.find(char(10), pos);
-        if (end == std::string::npos) end = text.size();
-        const std::string line = text.substr(pos, end - pos);
-        pos = end + 1;
-        if (line.starts_with("HouseID,")) { house = std::atoi(line.c_str() + 8); houseSeen = true; }
-        if (line.starts_with("MechName,")) {
-            const size_t t = line.find("Tonnage,");
-            if (t != std::string::npos) tons = static_cast<float>(std::atof(line.c_str() + t + 8));
-        }
-        if (line.starts_with("DescIndex")) break;
-    }
-    return houseSeen;
-}
-
 void build() {
     g_generation = mc2::vfs::generation();
     g_built = true;
@@ -104,8 +83,10 @@ void build() {
         const std::string id = mc2id::canonicalizeQualifiedId(readStr(f, "ChassisId"));
         const std::string stem = readStr(f, "Stem");
         if (id.empty() || stem.empty()) continue;
-        long objectType = 2;
-        if (f.seekBlock("ObjectClass") == NO_ERR && f.readIdLong("ObjectTypeNum", objectType) != NO_ERR) objectType = 2;
+        long objectType = 0;
+        const bool block = f.seekBlock("ObjectClass") == NO_ERR;
+        const bool read = block && f.readIdLong("ObjectTypeNum", objectType) == NO_ERR;
+        objectType = packageObjectType(block, read, objectType);
         f.seekBlock("Chassis");
         bool flag = false;
         const auto vehicle = packageVehicle(objectType, f.readIdBoolean("Vehicle", flag) == NO_ERR ? std::optional<bool>(flag) : std::nullopt);

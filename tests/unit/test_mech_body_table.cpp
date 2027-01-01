@@ -99,12 +99,28 @@ TEST_CASE("bodies: stock mechs survive an overlay or a stock pack, vehicles and 
     CHECK(packageVehicle(2, std::nullopt) == false);
     CHECK(packageVehicle(2, true) == true);
     CHECK(packageVehicle(7, false) == std::nullopt);
-    const auto n = realNames();
     const std::vector<Body> t{{Source::MW1, "mw1_x", "x", 27.5f}};
     CHECK(choose(t, {"y", "y", 20.0f}, {WishKind::OneGame, Source::MW1}, "", "m", 1) != nullptr);   // 7.5 t apart, within 10
+    const std::vector<Body> far{{Source::MW1, "mw1_x", "x", 30.005f}};
+    CHECK(choose(far, {"y", "y", 20.0f}, {WishKind::OneGame, Source::MW1}, "", "m", 1) == nullptr);   // just over 10 t
+    float tons = 0;
+    int house = 0;
+    CHECK(chassisCsv("HouseID,105\r\nMechName,Atlas,,Tonnage,52.5\r\nDescIndex,1\r\n", house, tons));
+    CHECK(tons == 52.5f);
 }
 
-TEST_CASE("catalogue excludes implicit package vehicles") {
-    CHECK(packageVehicle(3, std::nullopt) == true);
-    CHECK(packageVehicle(2, std::nullopt) == false);
+TEST_CASE("catalogue excludes non-chassis CSVs and reads the object class like the loader") {
+    int house = 0;
+    float tons = 0;
+    CHECK(!chassisCsv("Component,Name\nAC2,x\n", house, tons));   // stock tables without a chassis header
+    CHECK(!chassisCsv("Variant,Name\nAtlas,x\n", house, tons));   // a variant-only overlay
+    CHECK(chassisCsv("HouseID,-1\nMechName,Tank,,Tonnage,20\n", house, tons));
+    CHECK(house == -1);   // a vehicle: csvSource refuses it
+    CHECK(packageObjectType(true, false, 0) == 2);   // block without ObjectTypeNum
+    CHECK(packageObjectType(false, false, 0) == 2);  // no block
+    CHECK(packageObjectType(true, true, 3) == 3);
+    CHECK(packageVehicle(packageObjectType(true, false, 0), std::nullopt) == false);
+    CHECK(packageVehicle(packageObjectType(true, true, 3), std::nullopt) == true);
+    CHECK(packageVehicle(packageObjectType(true, true, 3), false) == false);
+    CHECK(packageVehicle(packageObjectType(true, true, 7), false) == std::nullopt);
 }
