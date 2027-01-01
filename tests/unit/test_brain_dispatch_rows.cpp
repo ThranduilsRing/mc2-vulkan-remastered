@@ -7,6 +7,7 @@
 #include "mech_brain_runtime.h"
 #include "gameobj.h"
 #include "objmgr.h"
+#include "techscript_mission.h"
 #include "warrior.h"
 #include <cstdio>
 #include <fstream>
@@ -227,5 +228,98 @@ TEST_CASE("brain dispatch rows: every manifest row gives the orders it names") {
         if (!fsm && !flow && fixture.contains("apply_expectation")) applyOne(r, exp);
     }
     CHECK(ran >= 40);
+}
+
+namespace {
+double s_areaHit = 0.0;
+bool readAreaHit(const char* word, int, MechWarrior*, double& out) {
+    if (std::string(word) != "istriggerareahit") return false;
+    out = s_areaHit;
+    return true;
+}
+size_t triggerOf(techscript::Event e) {
+    const auto& t = missionTriggers();
+    for (size_t i = 0; i < t.size(); ++i)
+        if (t[i].event == e) return i;
+    FAIL("no trigger of that event in the fixture");
+    return 0;
+}
+std::string runnerFixture(const char* file) { return std::string(MC2_REPO_ROOT) + "/tests/fixtures/brain_runtime/" + file; }
+}  // namespace
+
+TEST_CASE("mission runner: MissionSpecials and Trigger events of a strict file") {
+    const std::string path = runnerFixture("mc2_01_techscript_runner_strict_specials.fit");
+    techScriptMarkStrict(path);
+    resetMissionVarStore();
+    brainrows::timeMs = 0;
+    const uint32_t createdBefore = techscript::missionRunnersCreated();
+    std::string trace;
+    const std::string loadText = captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+    REQUIRE(techscript::missionRunnerActive());
+    CHECK(techscript::missionRunnersCreated() == createdBefore + 1);
+
+    SUBCASE("a refused event gives a message and the rest of the file loads") {
+        bool named = false;
+        for (const std::string& m : techScriptMessages()) named = named || (m.find("OnMoraleBreak") != std::string::npos && m.find("not available") != std::string::npos);
+        CHECK_MESSAGE(named, loadText);
+        CHECK(missionTriggers().size() == 2);
+    }
+
+    SUBCASE("a MissionSpecial runs with no unit: WAIT, then the line") {
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        CHECK(g_missionVarStore.get("runner_done") == nullptr);
+        brainrows::timeMs = 6000;
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        REQUIRE(g_missionVarStore.get("runner_done") != nullptr);
+        CHECK(std::string(g_missionVarStore.get("runner_done")) == "1");
+    }
+
+    SUBCASE("a unit hit twice in one step starts the Special once, with the first attacker") {
+        const size_t trig = triggerOf(techscript::Event::OnUnitDamaged);
+        const int bit = techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE);
+        Pilot other, pilot;
+        other.setIndex(3);
+        pilot.setIndex(4);
+        brainStoreEvent(&other.runtime, bit, 7);
+        brainStoreEvent(&pilot.runtime, bit, 9);
+        brainStoreEvent(&pilot.runtime, bit, 5);
+        trace = captureStderr([&] {
+            techscript::deliverUnitEvents(&other, &other.runtime, 1);
+            techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2);
+        });
+        CHECK(techscript::triggerStarts(trig) == 1);
+        CHECK(trace.find("key=event.target value=5") != std::string::npos);
+        CHECK(pilot.runtime.pendingEventMask == 0);
+    }
+
+    SUBCASE("an alarm to a unit without a runtime stores nothing") {
+        brainStoreEvent(nullptr, techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE), 1);
+        Pilot pilot;
+        pilot.setIndex(4);
+        MechBrainRuntime* none = nullptr;
+        CHECK_FALSE(techscript::deliverUnitEvents(&pilot, none, 2));
+        CHECK(techscript::triggerStarts(triggerOf(techscript::Event::OnUnitDamaged)) == 0);
+    }
+
+    SUBCASE("OnAreaEntered starts on the false-to-true change: hit, left, hit is two starts") {
+        const size_t trig = triggerOf(techscript::Event::OnAreaEntered);
+        techscript::setReadHook(readAreaHit);
+        for (const double hit : {1.0, 0.0, 1.0}) {
+            s_areaHit = hit;
+            trace = captureStderr([] { techscript::missionRunnerStep(); });
+        }
+        techscript::setReadHook(nullptr);
+        CHECK(techscript::triggerStarts(trig) == 2);
+    }
+    resetMissionSpecialCache();
+    brainrows::timeMs = 0;
+}
+
+TEST_CASE("mission runner: a file that is not strict makes none") {
+    const uint32_t createdBefore = techscript::missionRunnersCreated();
+    cacheMissionSpecialBodyFromPath(runnerFixture("mc2_01_flow_wait_specials.fit").c_str());
+    CHECK_FALSE(techscript::missionRunnerActive());
+    CHECK(techscript::missionRunnersCreated() == createdBefore);
+    resetMissionSpecialCache();
 }
 #endif  // MC2_BRAIN_ROWS

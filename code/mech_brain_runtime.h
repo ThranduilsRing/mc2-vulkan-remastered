@@ -16,6 +16,7 @@ static_assert(tactic_table::kCount == 12, "saved brain section (BRN1) stores exa
 #include <cstdint>
 #include "brain_special_dispatch.h"
 #include "brain_order_intent.h"
+#include "techscript_events.h"
 
 // ---------------------------------------------------------------------------
 // Per-warrior Var store (TECHSCRIPT-DISPATCH-1D).
@@ -262,3 +263,13 @@ struct MechBrainRuntime {
         return "Unknown";
     }
 };
+
+// A unit event (an alarm, a state entered, a patrol slot done) on a unit that has a runtime: one bit and the id of what caused
+// it, stored and never delivered from here. The unit's own brain step delivers the bits in unit order, so the order of the
+// callers of triggerAlarm cannot matter. Nothing is stored unless a mission runner has a unit-event Trigger.
+namespace techscript { void unitEventNote(const MechBrainRuntime* rt, int bit, int32_t triggerId); }
+inline void brainStoreEvent(MechBrainRuntime* rt, int bit, int32_t triggerId) {
+    if (!rt || bit < 0 || !techscript::g_unitEventsWanted) return;
+    rt->pendingEventMask |= static_cast<uint8_t>(1u << bit);
+    techscript::unitEventNote(rt, bit, triggerId);
+}

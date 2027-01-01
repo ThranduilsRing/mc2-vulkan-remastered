@@ -1934,7 +1934,8 @@ if(MC2_UNIT_ONLY_SOURCES)
         target_sources(mc2_tests_selected PRIVATE brain_dispatch_stubs.cpp
             ${MC2_WORKTREE_ROOT}/code/brain_special_dispatch.cpp ${MC2_WORKTREE_ROOT}/code/brain_special_apply.cpp
             ${MC2_WORKTREE_ROOT}/code/brain_special_fsm_scan.cpp ${MC2_WORKTREE_ROOT}/code/brain_special_vars.cpp
-            ${MC2_WORKTREE_ROOT}/code/brain_symbol_resolve.cpp ${MC2_WORKTREE_ROOT}/code/fitblockwriter.cpp)
+            ${MC2_WORKTREE_ROOT}/code/brain_symbol_resolve.cpp ${MC2_WORKTREE_ROOT}/code/fitblockwriter.cpp
+            ${MC2_WORKTREE_ROOT}/code/techscript_mission.cpp)
         set_source_files_properties(test_brain_dispatch_rows.cpp brain_dispatch_stubs.cpp PROPERTIES COMPILE_DEFINITIONS MC2_BRAIN_ROWS)
     endif()
     target_link_libraries(mc2_tests_selected PRIVATE mc2_unit_stubs mc2_unit_archive)

@@ -258,6 +258,7 @@ long MechWarrior::triggerAlarm (long alarmCode, unsigned long triggerId) {
 	if (alarmHistory[alarmCode].numTriggers == MAX_ALARM_TRIGGERS)
 		return(-1);
 
+	brainStoreEvent(brainRuntime, techscript::alarmEventBit(alarmCode),static_cast<int32_t>(triggerId));
 	alarm[alarmCode].trigger[alarm[alarmCode].numTriggers++] = triggerId;
 	alarmHistory[alarmCode].trigger[alarmHistory[alarmCode].numTriggers++] = triggerId;
 	return(NO_ERR);

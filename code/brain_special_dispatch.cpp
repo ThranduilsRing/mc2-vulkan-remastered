@@ -67,6 +67,7 @@
 #include "team.h"
 #include "objective.h"
 #include "terrain.h"
+#include "techscript_mission.h"
 
 #include <cmath>
 #include <array>
@@ -1310,6 +1311,7 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
     if (!techscript::bridgeFind(word)) return false;   // not ours: the caller prints the unknown-word line
     techscript::BridgeCaller who;
     who.unit = warrior;
+    who.missionRunner = warrior == nullptr;   // only the mission runner runs a Special without a unit
     who.vars = vars;
     if (runtime) {
         for (int k = 0; k < runtime->pendingIntentCount; ++k)
@@ -1556,8 +1558,9 @@ void flowClearMarks(MechBrainRuntime* rt, size_t from, size_t to) {
 // returns true and the orchestrator returns appliedEffect.
 bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior, int wid,
                                VarStore* varStore, const SpecialIndex* index,
-                               mc2::czstring callerKey) {
+                               mc2::czstring callerKey, MechBrainRuntime* flowState, bool* finished) {
     bool appliedEffect = false;
+    if (finished) *finished = false;
     // BRAIN-DECISION-INTENT-QUEUE-1: get runtime for intent emit (gate ON only).
     MechBrainRuntime* runtime = (warrior && s_intentQueueEnabled()) ? warrior->getBrainRuntime() : nullptr;
     const bool varGate  = s_dispatchVarGate();
@@ -1578,7 +1581,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         return false;
     }
     const std::vector<BrainLine>& lines = *body.lines;
-    MechBrainRuntime* flowRt = warrior ? warrior->getBrainRuntime() : nullptr;
+    MechBrainRuntime* flowRt = flowState ? flowState : warrior ? warrior->getBrainRuntime() : nullptr;
     const bool flowActive = flowRt != nullptr && brainFlowActiveForBody(body);
     bool flowGateOpen = true;
     int  verbIdx = -1;
@@ -1830,8 +1833,18 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (l.kind == BrainLineKind::Stop) {
                 std::fprintf(stderr, "[BRAIN_FLOW_STOP] idx=%d wid=%d\n", verbIdx, wid);
                 std::fflush(stderr);
-                break;                   // end this tick's body execution
+                if (finished) *finished = true;
+                return appliedEffect;    // end this tick's body execution
             }
+        }
+
+        // A mission Special gives no unit order: there is no unit to give it to.
+        if (!warrior && (std::strncmp(vpCanon, "Unit.", 5) == 0 || std::strncmp(vpCanon, "OPORD.", 6) == 0 ||
+                         std::strncmp(vpCanon, "Brain.", 6) == 0 || std::strncmp(vpCanon, "UnitQuery.", 10) == 0)) {
+            const std::string why = std::string(vp) + ": a unit order; a mission Special has no unit";
+            if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, why, callerKey ? callerKey : "");
+            else techScriptMessage("specials", 0, why, callerKey ? callerKey : "");
+            continue;
         }
 
         // BRAINSPECIAL-ALIAS-1: compare via vpCanon (== verb text when no alias
@@ -1929,6 +1942,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (!flowMarkFired(flowRt, static_cast<uint16_t>(verbIdx))) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this one is not marked and is given again every step"); }
     }
 
+    if (finished) *finished = flowGateOpen;
     return appliedEffect;
 }
 
@@ -2559,6 +2573,7 @@ bool tickOpordMove(MechWarrior* warrior, MechBrainRuntime* runtime, int wid) {
 // stored (finite-move successors with their own routes are not a carver pattern). Terminal OPORDs
 // (looping Patrol, Guard, Sentry) never reach here. Returns true if it advanced a slot.
 static bool advanceOpordSlot(MechBrainRuntime* runtime, int wid) {
+    if (runtime) brainStoreEvent(runtime, techscript::unitEventBit(techscript::Event::OnOPORDComplete), runtime->opordCursor);
     if (!runtime || runtime->opordCursor >= 2) return false;
     uint8_t next = runtime->opordType[runtime->opordCursor + 1];
     if (next == 255 || next == 9) return false;          // no further slot / PlayerControlled
@@ -2757,7 +2772,8 @@ static std::string parseQuotedField(mc2::czstring p) {
 
 static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBody& outBody,
                                            SpecialIndex* outIndex,
-                                           std::string* outChosenKey = nullptr, bool compile = true) {
+                                           std::string* outChosenKey = nullptr, bool compile = true,
+                                           std::vector<techscript::TriggerDecl>* outTriggers = nullptr) {
     std::ifstream inFile = mc2::platform::OpenDataStream(fitPath);
     if (!inFile.is_open())
         return false;
@@ -2791,8 +2807,11 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
 
     // The blocks that are open around the cursor. Inner: a brace pair inside a Body. Skipped: a nested named block
     // (flags { }, Meta { }, ...), known by its structure and not by its name.
-    enum class Block { Special, Body, Inner, Aliases, Skipped };
+    enum class Block { Special, Body, Inner, Aliases, Skipped, Trigger };
     std::vector<Block> open;
+    // `Trigger { }` blocks at file top level; checked against the Specials once the whole file is read.
+    struct RawTrigger { techscript::TriggerDecl decl; std::string eventName; std::string unitText; bool bad = false; };
+    std::vector<RawTrigger> triggers;
 
     const auto finishSpecial = [&](const char* unclosed) {
         RawSpecial& sp = specials.back();
@@ -2828,6 +2847,61 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         if (closed == Block::Body) pushBody();
         else if (closed == Block::Special) finishSpecial(nullptr);
     };
+    // One `name = value` of a Trigger block. The values are numbers, so unlike a Special's fields they are not quoted.
+    const auto triggerField = [&](const std::string& name, const std::string& value) {
+        RawTrigger& t = triggers.back();
+        const auto number = [&](int& slot) {
+            char* end = nullptr;
+            const long v = std::strtol(value.c_str(), &end, 10);
+            if (value.empty() || *end != '\0' || v < 0 || v > 1000000) {
+                techScriptMessage(fileName, lineNo, name + " needs a whole number, not \"" + value + "\"");
+                t.bad = true;
+            } else {
+                slot = static_cast<int>(v);
+            }
+        };
+        const auto real = [&](float& slot) {
+            char* end = nullptr;
+            const float v = std::strtof(value.c_str(), &end);
+            if (value.empty() || *end != '\0' || !std::isfinite(v) || v < 0.0f) {
+                techScriptMessage(fileName, lineNo, name + " needs a number of 0 or more, not \"" + value + "\"");
+                t.bad = true;
+            } else {
+                slot = v;
+            }
+        };
+        if (name == "event") t.eventName = value;
+        else if (name == "run") t.decl.run = value;
+        else if (name == "unit") t.unitText = value;
+        else if (name == "area") number(t.decl.area);
+        else if (name == "objective") number(t.decl.objective);
+        else if (name == "timer") number(t.decl.timer);
+        else if (name == "threshold") real(t.decl.threshold);
+        else if (name == "cooldown") real(t.decl.cooldown);
+        else {
+            techScriptMessage(fileName, lineNo, "Trigger has no field " + name);
+            t.bad = true;
+        }
+    };
+    // The load checks of every Trigger (known event, existing Special key, unit in range); a bad one is dropped, the rest load.
+    const auto checkTriggers = [&] {
+        for (RawTrigger& t : triggers) {
+            const auto say = [&](const std::string& reason) { techScriptMessage(fileName, t.decl.line, reason); t.bad = true; };
+            if (techscript::eventRefused(t.eventName)) say("event " + t.eventName + " is not available in this engine");
+            else if (!techscript::eventFromName(t.eventName, t.decl.event)) say("unknown event \"" + t.eventName + "\"");
+            if (t.decl.run.empty()) say("Trigger has no run = \"<key>\"");
+            else if (std::none_of(specials.begin(), specials.end(), [&](const RawSpecial& s) { return s.key == t.decl.run; }))
+                say("Trigger runs \"" + t.decl.run + "\", and the file has no Special with that key");
+            if (!t.unitText.empty()) {
+                const std::string_view prefix = "Warrior";
+                char* end = nullptr;
+                const long n = t.unitText.compare(0, prefix.size(), prefix) == 0 ? std::strtol(t.unitText.c_str() + prefix.size(), &end, 10) : -1;
+                if (n < 1 || n >= MAX_WARRIORS || !end || *end != '\0') say("unit \"" + t.unitText + "\" is not a Warrior1 to Warrior" + std::to_string(MAX_WARRIORS - 1));
+                else t.decl.unit = static_cast<int>(n);
+            }
+            if (!t.bad && outTriggers) outTriggers->push_back(t.decl);
+        }
+    };
     // False: the file has too many Specials, the rest is not read.
     const auto openBlock = [&](const std::string& header) {
         if (!open.empty() && header == "TechSpecial") {   // never inside another block: a missing brace must not swallow it
@@ -2844,6 +2918,11 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             }
             specials.emplace_back();
             open.push_back(Block::Special);
+        } else if (header == "Trigger") {
+            triggers.emplace_back();
+            triggers.back().decl.file = fileName;
+            triggers.back().decl.line = lineNo;
+            open.push_back(Block::Trigger);
         } else if (header == "Aliases") {
             open.push_back(Block::Aliases);
         } else if (header == "Body") {
@@ -2980,6 +3059,14 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 ++p;
                 p += std::strspn(p, " \t");
                 if (*p == '{') continue;   // `flags = {`: a block too
+                if (!open.empty() && open.back() == Block::Trigger) {
+                    const std::string value = *p == '"' || *p == '[' ? parseQuotedField(p) : std::string(p, p + std::strcspn(p, " \t\r;{}\""));
+                    triggerField(trimmed(text), value);
+                    text.clear();
+                    header.clear();
+                    p = *p == '"' || *p == '[' ? past(p, true) : p + std::strcspn(p, " \t\r;{}\"");
+                    continue;
+                }
                 const bool ours = field(trimmed(text), parseQuotedField(p));
                 text.clear();
                 header.clear();
@@ -2997,6 +3084,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     }
     if (!open.empty() && open.front() == Block::Special)
         finishSpecial("the file ends inside a Special (a closing brace is missing)");
+    checkTriggers();
 
     if (droppedLines > 0) {
         techScriptMessage(fileName, firstDroppedLine,
@@ -3017,11 +3105,14 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             entry.key       = sp.key;
             entry.alias     = sp.alias;       // BRAINSPECIAL-ALIAS-1
             entry.variantOf = sp.variantOf;   // BRAINSPECIAL-VARIANTOF-1
+            entry.type      = sp.type;
             entry.refused   = sp.state == SpecialState::Refused;
             if (!entry.refused) entry.body = body;
             entry.body.loaded = !entry.body.verbs.empty();
+            // A strict file's MissionSpecial belongs to the mission runner, never to a unit as its own body.
+            const bool missionOwned = strict && sp.type == "MissionSpecial";
             const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
-            if (rank > chosenRank) {
+            if (!missionOwned && rank > chosenRank) {
                 chosen = blocks.size();
                 chosenRank = rank;
             }
@@ -3032,13 +3123,14 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         return false;
 
     if (compile) compileSpecials(blocks);   // the whole file is read, so every alias is known
-    outBody = blocks[chosen].body;
+    // Every Special of a strict file may belong to the mission runner: the units get no body then.
+    if (chosenRank >= 0) outBody = blocks[chosen].body;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
     // outBody after variantOf inheritance resolves (the chosen block may be an
     // empty-body variant whose verbs only exist post-resolution).
     if (outChosenKey)
-        *outChosenKey = blocks[chosen].refused ? std::string() : blocks[chosen].key;
+        *outChosenKey = blocks[chosen].refused || chosenRank < 0 ? std::string() : blocks[chosen].key;
     if (outIndex)
         *outIndex = std::move(blocks);
     return true;
@@ -3257,7 +3349,7 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
 // Caller passes missionName like "mc2_01" (no path prefix, no extension).
 // Returns true if at least one verb was loaded.
 bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
-                            SpecialIndex* outIndex) {
+                            SpecialIndex* outIndex, std::vector<techscript::TriggerDecl>* outTriggers) {
     outBody = {};
     techScriptMessagesClear();
 
@@ -3275,7 +3367,7 @@ bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
     // Try raw brace-block scanner first.
     // CALL-CHAIN-1A: outIndex forwarded (may be nullptr if caller doesn't need it).
     std::string chosenKey;  // BRAINSPECIAL-VARIANTOF-1: entry-body key for post-resolve re-sync
-    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey);
+    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, outTriggers);
 
     if (!ok) {
         // No TechSpecial brace blocks found — try legacy bracket-form fallback.
@@ -3329,17 +3421,38 @@ bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
 static BrainSpecialBody g_missionSpecialBody;
 static SpecialIndex     g_missionSpecialIndex;
 static bool             g_missionSpecialCached = false;
+static std::vector<techscript::TriggerDecl> g_missionTriggers;
+static bool             g_missionSpecialsStrict = false;
+
+const SpecialIndex& missionSpecialIndex() { return g_missionSpecialIndex; }
+const std::vector<techscript::TriggerDecl>& missionTriggers() { return g_missionTriggers; }
+bool missionSpecialsStrict() { return g_missionSpecialsStrict; }
 
 void resetMissionSpecialCache() {
     g_missionSpecialBody = BrainSpecialBody();
     g_missionSpecialIndex.clear();
+    g_missionTriggers.clear();
+    g_missionSpecialsStrict = false;
     g_missionSpecialCached = false;
+    techscript::missionRunnerStop();
 }
 
 void cacheMissionSpecialBody(mc2::czstring specialFitName) {
     resetMissionSpecialCache();
-    if (parseBrainSpecialBody(specialFitName, g_missionSpecialBody, &g_missionSpecialIndex)) {
+    if (parseBrainSpecialBody(specialFitName, g_missionSpecialBody, &g_missionSpecialIndex, &g_missionTriggers)) {
         g_missionSpecialCached = g_missionSpecialBody.loaded;
+        g_missionSpecialsStrict = techScriptFileIsStrict("data/missions/" + std::string(specialFitName) + "_specials.fit");
+        techscript::missionRunnerStart();
+    }
+}
+
+// The same cache from an explicit path, so a test reads a fixture file the way the mission load reads its own.
+void cacheMissionSpecialBodyFromPath(mc2::czstring fitPath) {
+    resetMissionSpecialCache();
+    if (parseBrainSpecialBodyFromPath(fitPath, g_missionSpecialBody, &g_missionSpecialIndex, &g_missionTriggers)) {
+        g_missionSpecialCached = g_missionSpecialBody.loaded;
+        g_missionSpecialsStrict = techScriptFileIsStrict(fitPath);
+        techscript::missionRunnerStart();
     }
 }
 
@@ -3361,7 +3474,7 @@ bool applyCachedSpecialBodyToRuntime(MechBrainRuntime* rt) {
 // Directly opens fitPath without the "data/missions/<name>_specials.fit" construction.
 // Same scanner logic (raw brace-block first, FitIni fallback).
 bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outBody,
-                                    SpecialIndex* outIndex) {
+                                    SpecialIndex* outIndex, std::vector<techscript::TriggerDecl>* outTriggers) {
     outBody = {};
     techScriptMessagesClear();
 
@@ -3373,7 +3486,7 @@ bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outB
     bool haveGlobal = parseGlobalSpecials(fitPath, gIndex);
 
     std::string chosenKey;  // BRAINSPECIAL-VARIANTOF-1
-    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey);
+    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, outTriggers);
     if (!ok) {
         std::fprintf(stderr, "[BRAIN_DISPATCH_RAW] no TechSpecial blocks in %s — trying FitIni fallback\n", fitPath);
         std::fflush(stderr);

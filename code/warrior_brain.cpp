@@ -22,6 +22,7 @@
 #include <utility>
 #include "sim_trace.h"
 #include "net/runtime.h"
+#include "techscript_mission.h"
 
 // ABL-VM-FACTS-1: TU-local definitions for the abl_trace externs.
 namespace mc2_abl_trace {
@@ -523,6 +524,11 @@ long MechWarrior::runBrain (void) {
 				dispatcherAppliedEffect = true;
 			} else if (tickOpordMove(this, brainRuntime, vehicleWID)) {
 				// BRAIN-OPORD-MOVE-1: Escort follow / ReturnToPost leash issued a move.
+				dispatcherAppliedEffect = true;
+			}
+			// Events stored since the last step start their Specials after this unit's own body.
+			if (techscript::deliverUnitEvents(this, brainRuntime, vehicleWID)) {
+				if (s_intentQueue && !s_brainCommitPhase) commitBrainIntents(this, brainRuntime);
 				dispatcherAppliedEffect = true;
 			}
 		}
