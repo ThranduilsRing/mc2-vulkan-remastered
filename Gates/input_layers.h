@@ -16,6 +16,7 @@ struct Layer {
     bool takesPointer = false;
     bool modal = false;
     bool takesKeys = false;
+    bool reopened = false;   // closed and opened again within one frame: a new appearance of the same id
     bool holds(float x, float y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; }
 };
 

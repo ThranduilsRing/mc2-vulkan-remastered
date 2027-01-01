@@ -57,6 +57,11 @@ static bool s_gameModalActive = false;
 static bool s_blockedKeys[512] = {};
 static capture::PendingEdges<512> s_keyEdges;
 static capture::PendingEdges<MouseInfo::NUM_BUTTONS> s_mouseEdges;
+static actions::Resolver s_actions;
+
+static_assert(actions::kKeyReturn == KEY_RETURN && actions::kKeyEscape == KEY_ESCAPE && actions::kKeyTab == KEY_TAB);
+static_assert(actions::kKeyUp == KEY_UP && actions::kKeyDown == KEY_DOWN && actions::kKeyLeft == KEY_LEFT && actions::kKeyRight == KEY_RIGHT);
+static_assert(actions::kStatusPressed == std::to_underlying(KS_PRESSED) && actions::kStatusReleased == std::to_underlying(KS_RELEASED));
 
 // Legacy edit-box dialogs confirm/cancel on release even while ImGui owns text.
 static bool isDialogKey(int scancode) {
@@ -70,6 +75,7 @@ static void applyInputFocus(bool focused) {
     if (!focused) {
         memset(g_keyboard_info.last_state_, 0, sizeof(g_keyboard_info.last_state_));
         resetKeypress();
+        s_actions.focusLost();
     }
 }
 
@@ -326,6 +332,7 @@ void handleMouseWheel(const SDL_Event* event) {
 
 static int frameWidth, frameHeight;
 void beginUpdateMouseState() {
+    s_actions.beginFrame();
     frameWidth = Environment.drawableWidth;
     frameHeight = Environment.drawableHeight;
     g_mouse_info.rel_x_ = 0;
@@ -487,6 +494,9 @@ void handleKeyEvent(const SDL_Event* event) {
     if (!g_script.active && !event->key.repeat && scancode > 0 && scancode < 512)
         s_keyEdges.events.push_back({static_cast<std::size_t>(scancode), event->key.down});
 }
+void pushLayer(const layers::Layer& layer) { s_actions.push(layer); }
+bool took(actions::Action action, const void* id) { return s_actions.take(action, id); }
+
 static layers::Frame s_layers;
 const layers::Frame& frameLayers() { return s_layers; }
 
@@ -566,6 +576,8 @@ void updateKeyboardState() {
         if (next == capture::Edge::Pressed && firstCandidate)
             ki->first_pressed_ = static_cast<std::uint32_t>(i);
     }
+    s_actions.poll([](int key) { return static_cast<int>(gos_GetKeyStatus(static_cast<gosEnum_KeyIndex>(key))); },
+                   gos_GetKeyStatus(KEY_LSHIFT) != KEY_FREE);
     fillFrameLayers();
 }
 namespace {

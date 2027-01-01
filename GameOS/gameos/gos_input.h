@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <SDL3/SDL.h>
+#include "Gates/input_actions.h"
 #include "Gates/input_layers.h"
 
 namespace input
@@ -85,5 +86,9 @@ void setGameModalActive(bool v);
 
 // The one answer to who owns pointer and keys this frame (diagnostic: no reader uses it yet).
 const layers::Frame& frameLayers();
+// A screen's layer for this frame; the keys of the next frame are read against it (Gates/input_actions.h).
+void pushLayer(const layers::Layer& layer);
+// True once per key release for the layer that owned the press.
+bool took(actions::Action action, const void* id);
 
 } // namespace input
