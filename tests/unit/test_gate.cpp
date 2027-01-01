@@ -1519,6 +1519,53 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
+TEST_CASE("every render option saves and loads a value other than its default inside its bounds, and refuses one outside them or text") {
+    namespace mo = mc2::options;
+    const mo::RenderOptions def{};
+    const std::string base = "[MechCommander2]\n";
+    const auto value = [](const mo::RenderOptions& o, const mo::Option& opt) {
+        return mo::withValue(o, opt, [](const auto& field) { return double(field); });
+    };
+    const auto numText = [](const mo::Option& opt, double v) {
+        char buf[64];
+        const auto r = opt.kind == mo::Kind::Float ? std::to_chars(buf, buf + sizeof buf, float(v))
+                                                   : std::to_chars(buf, buf + sizeof buf, long(v));
+        return std::string(buf, r.ptr);
+    };
+    for (const mo::Option& opt : mo::kOptions) {
+        INFO(opt.key);
+        const double dv = value(def, opt);
+        std::vector<std::string> candidates;
+        if (opt.kind == mo::Kind::Bool) candidates = {"TRUE", "FALSE"};
+        else {
+            CHECK(dv >= opt.lo);
+            CHECK(dv <= opt.hi);
+            for (double v : {opt.lo, (opt.lo + opt.hi) / 2, opt.hi}) candidates.push_back(numText(opt, v));
+        }
+        std::string chosen;
+        double chosenValue = dv;
+        for (const std::string& c : candidates) {
+            mo::RenderOptions probe{};
+            if (mo::setFromText(probe, opt, c) == mo::Verdict::Ok && value(probe, opt) != dv) { chosen = c; chosenValue = value(probe, opt); break; }
+        }
+        REQUIRE_MESSAGE(!chosen.empty(), "no value inside the bounds differs from the default");
+        mo::RenderOptions loaded{};
+        CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set(base, opt, chosen)) == 1);
+        CHECK(value(loaded, opt) == chosenValue);
+
+        std::vector<std::string> refused = {"abc"};
+        if (opt.kind != mo::Kind::Bool) {
+            refused.push_back(numText(opt, opt.lo - 1));
+            refused.push_back(numText(opt, opt.hi + 1));
+        }
+        for (const std::string& t : refused) {
+            INFO(t);
+            mo::RenderOptions untouched{};
+            CHECK(mo::cfg::loadFromText(untouched, mo::cfg::set(base, opt, t)) == 0);
+            CHECK(value(untouched, opt) == dv);
+        }
+    }
+}
 TEST_CASE("Pilot mode option defaults on, an old options.cfg without the key gets it on, and FALSE still turns it off") {
     namespace mo = mc2::options;
     mo::RenderOptions loaded{};
