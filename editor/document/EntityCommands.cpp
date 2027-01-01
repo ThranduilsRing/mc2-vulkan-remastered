@@ -71,17 +71,20 @@ bool validText(std::string_view text)
 std::string real(double value) { return std::format("{:.9g}", static_cast<float>(value)); }
 std::string newline(std::string_view bytes) { return bytes.find("\r\n") == std::string::npos ? "\n" : "\r\n"; }
 std::unexpected<LoadError> reject(std::string reason) { return std::unexpected(LoadError{"entity", std::move(reason), 0}); }
+// The cell a control building stands in, as the record stores it; 0 = off the map.
+std::uint32_t controllerCell(const MissionDocument& doc, const std::array<double, 3>& position)
+{
+    const float half = static_cast<float>(doc.terrainSide()) * 64.0f;
+    const float row = (half - static_cast<float>(position[1])) * (3.0f / 128.0f);
+    const float col = (half + static_cast<float>(position[0])) * (3.0f / 128.0f);
+    const float side = static_cast<float>(doc.terrainSide() * 3);
+    if (row < 0 || col < 0 || row >= side || col >= side) return 0;
+    return (static_cast<std::uint32_t>(row) << 16) | static_cast<std::uint32_t>(col);
+}
 std::expected<void, LoadError> updateLinks(const MissionDocument& doc, const Entity& entity,
     std::vector<std::byte>& placements, const Transform* move)
 {
-    const auto cell = [&](const std::array<double, 3>& position) -> std::uint32_t {
-        const float half = static_cast<float>(doc.terrainSide()) * 64.0f;
-        const float row = (half - static_cast<float>(position[1])) * (3.0f / 128.0f);
-        const float col = (half + static_cast<float>(position[0])) * (3.0f / 128.0f);
-        const float side = static_cast<float>(doc.terrainSide() * 3);
-        if (row < 0 || col < 0 || row >= side || col >= side) return 0;
-        return (static_cast<std::uint32_t>(row) << 16) | static_cast<std::uint32_t>(col);
-    };
+    const auto cell = [&](const std::array<double, 3>& position) { return controllerCell(doc, position); };
     const auto before = cell(entity.position), after = move ? cell(move->position) : 0;
     if (before == after) return {};
     bool linked = false, occupied = false;
@@ -342,6 +345,26 @@ std::expected<void, LoadError> CommandHistory::transform(EntityId id, const Tran
         fit = edited(std::move(fit), std::move(edits));
     }
     return commitStructure(std::move(fit), std::move(placements), identities(document_), "Transform entity");
+}
+
+std::expected<void, LoadError> CommandHistory::setController(EntityId child, std::optional<EntityId> controller)
+{
+    const auto* entity = document_.entity(child);
+    if (!entity || !entity->packetRecord) return reject("invalid_controller");
+    std::uint32_t value = 0xffffffffU;
+    if (controller) {
+        const auto* building = document_.entity(*controller);
+        if (!building || !building->packetRecord || building->id == entity->id) return reject("invalid_controller");
+        value = controllerCell(document_, building->position);
+        if (!value) return reject("invalid_controller_cell");
+        for (const auto& other : document_.entities())
+            if (other.id != building->id && controllerCell(document_, other.position) == value)
+                return reject("ambiguous_controller_cell");
+    }
+    if (mc2::mission::objectRecord(document_.placements_, *entity->packetRecord).parentId == value) return {};
+    auto placements = document_.placements_;
+    put(placements, 4 + *entity->packetRecord * 40 + 28, value);
+    return commitStructure(document_.fitBytes(), std::move(placements), identities(document_), "Link");
 }
 
 std::expected<void, LoadError> CommandHistory::erase(EntityId id)

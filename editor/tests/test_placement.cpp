@@ -254,6 +254,53 @@ TEST_CASE("placement/marker transform delete and renumber have exact atomic hist
     CHECK(next->value == reserved->value + 1);
 }
 
+TEST_CASE("placement/controller link set, cleared, undone, refused and moved") {
+    auto doc = baseline(); REQUIRE(doc);
+    CommandHistory history(*doc);
+    const auto place = [&](unsigned number, double x) {
+        BuildingPlacement b; b.objectNumber = number; b.transform = {{x, 3900, 0}, 0};
+        const auto id = history.insertBuilding(b); REQUIRE(id); return *id;
+    };
+    const auto controller = place(263, -4000), turret = place(525, -4200), gate = place(157, -4400);
+    const auto cellOf = [&](double x, double y) {
+        const float half = static_cast<float>(doc->terrainSide()) * 64.0f;
+        return std::array<std::uint32_t, 2>{static_cast<std::uint32_t>((half - static_cast<float>(y)) * (3.0f / 128.0f)),
+            static_cast<std::uint32_t>((half + static_cast<float>(x)) * (3.0f / 128.0f))};
+    };
+    CHECK_FALSE(doc->parentCell(turret));
+    REQUIRE(history.setController(turret, controller));
+    CHECK(doc->parentCell(turret) == cellOf(-4000, 3900));
+    const auto revision = doc->revision(); const auto budget = history.bytesUsed();
+    REQUIRE(history.setController(turret, controller));   // same value: no step
+    CHECK(doc->revision() == revision); CHECK(history.bytesUsed() == budget);
+    REQUIRE(history.setController(gate, controller));
+    REQUIRE(history.setController(gate, std::nullopt));
+    CHECK_FALSE(doc->parentCell(gate));
+    REQUIRE(history.undo()); CHECK(doc->parentCell(gate) == cellOf(-4000, 3900));
+    REQUIRE(history.redo()); CHECK_FALSE(doc->parentCell(gate));
+    REQUIRE(history.setController(gate, controller));
+    const auto out = editor::tests::inputs().placementOutput / "controller-link";
+    REQUIRE(doc->save(out, {}));
+    auto reopened = MissionDocument::read(out.string() + ".fit", out.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reopened);
+    CHECK(reopened->parentCell(turret) == cellOf(-4000, 3900));
+    // Moving the control building carries the number of a link made by the command.
+    REQUIRE(history.transform(controller, {{-3000, 3900, 0}, 0}));
+    CHECK(doc->parentCell(turret) == cellOf(-3000, 3900));
+    CHECK(doc->parentCell(gate) == cellOf(-3000, 3900));
+    REQUIRE(history.transform(controller, {{-4000, 3900, 0}, 0}));
+    // Refusals leave revision and history alone.
+    const auto neighbour = place(263, -4000.01);
+    const auto fit = doc->fitBytes(); const auto at = doc->revision(); const auto used = history.bytesUsed();
+    CHECK_FALSE(history.setController(turret, turret));
+    CHECK_FALSE(history.setController(turret, controller));   // shares its cell with the neighbour
+    const auto unit = std::ranges::find_if(doc->entities(), [](const Entity& e) { return !e.packetRecord; });
+    REQUIRE(unit != doc->entities().end());
+    CHECK_FALSE(history.setController(unit->id, neighbour));
+    CHECK_FALSE(history.setController(turret, unit->id));
+    CHECK(doc->fitBytes() == fit); CHECK(doc->revision() == at); CHECK(history.bytesUsed() == used);
+}
+
 TEST_CASE("placement/mod override is inserted and keeps resolved provenance") {
     const auto& paths = editor::tests::inputs();
     auto resolver = FileResolver::mount({paths.placementBase, paths.placementMods, "MC2X-CVE-G"}); REQUIRE(resolver);

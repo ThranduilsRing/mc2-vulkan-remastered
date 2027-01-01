@@ -62,6 +62,8 @@ public:
     std::expected<void, LoadError> erase(EntityId entity);
     std::expected<void, LoadError> transform(EntityId entity, const Transform& transform);
     std::expected<void, LoadError> setTeam(EntityId entity, std::int64_t team);
+    // Sets the control building of a turret or gate record; none clears it. The caller picks the kinds.
+    std::expected<void, LoadError> setController(EntityId child, std::optional<EntityId> controller);
     std::expected<void, LoadError> setObjectProperty(EntityId entity, std::string_view key, Scalar value);
     std::expected<void, LoadError> changeObjectType(EntityId entity, const CatalogEntry& from, const CatalogEntry& to);
     std::expected<void, LoadError> assignLance(EntityId entity, int group);
