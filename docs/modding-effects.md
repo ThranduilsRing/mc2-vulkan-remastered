@@ -168,7 +168,7 @@ TODO(screenshot): the stock `Fireball` next to the `my-explosions` retune, same 
 ## Verification
 
 - Run in a game build for the how-to example (release 0.1.3 code): `[FXDEF] added new effect 'Howto_Plasma_hit' id 904 (clone of 'Fireball', ...)`, `applied overlay`, the `effects_add.csv` row 84 line, and the green burst in the picture above.
-- Offline at this release: `tests/fxlint/test_fxlint.py` passes (22 tests); `fxlint` results on `howto-plasma`, `my-explosions` and the broken fixtures are as quoted above.
+- Offline at this release: the fxlint tests (source repository only) pass (22 tests); `fxlint` results on `howto-plasma`, `my-explosions` and the broken fixtures are as quoted above.
 - Read in code only: the class table, the field rules, the other log lines.
 - Not run for this page: the `my-explosions` retune in game.
 

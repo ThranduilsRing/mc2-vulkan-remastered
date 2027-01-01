@@ -117,12 +117,13 @@ set MC2_LOG=1
 mc2.exe >stderr.log 2>&1
 ```
 
-Play the Howto Ridge mission (see [add-a-campaign.md](add-a-campaign.md) for starting it from New Campaign) and fire the Werewolf Burst's Burst Laser. From a source checkout the test harness starts the mission directly, with every weapon firing on a loop:
+Play the Howto Ridge mission (see [add-a-campaign.md](add-a-campaign.md) for starting it from New Campaign) and fire the Werewolf Burst's Burst Laser. To see the effect on every shot, start the mission with every weapon firing on a loop and read the log:
 
 ```
 set MC2_DEV=1
 set MC2_FX_FORCE_SPAWN=loop
-py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-mission --duration 20
+set MC2_LOG=1
+mc2.exe >stderr.log 2>&1
 ```
 
 ## How it works
@@ -196,7 +197,7 @@ Any of these leaves the game running on the stock effects. After adding a file t
 
 - Run in the game on a development build that is part of 0.1.3: mission `howto_01` with `howto-weapons`, `howto-werewolf`, `howto-campaign` and `howto-plasma`, `MC2_FX_FORCE_SPAWN=loop`, a pulled-back camera (`docs/howto/examples/add-an-effect/bookmark_wide.json`, altitude 600, pitch 35, four directions). With `howto-plasma` the end of the beam was green; a control run with only `howto-campaign` showed the stock orange flash. The log had the four lines in "Check it worked".
 - Run for this page: steps 4 and 5 from a copy of the 0.1.3 `modkit` folder inside a game folder (the output shown is from that run).
-- Checked offline: `tests/fxlint/test_fxlint.py` (22 tests) and the unit test `fx_clone/added effect takes the next id and no stock id moves` (`tests/unit/test_vfx_native_playback.cpp`, on the 904-effect stock library).
+- Checked offline: the fxlint tests (22 tests, source repository only) and the unit test `fx_clone/added effect takes the next id and no stock id moves` (`tests/unit/test_vfx_native_playback.cpp`, on the 904-effect stock library).
 - Not run: the New Campaign route to Howto Ridge with this mod; the "Debugging" lines other than `unknown curve key` (read from the code).
 
 ## Related

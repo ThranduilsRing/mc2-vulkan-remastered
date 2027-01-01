@@ -93,11 +93,12 @@ set MC2_ACTIVE_MOD=howto-campaign
 mc2.exe -mission howto_01 >stderr.log 2>&1
 ```
 
-Or start it from the menu through its campaign ([add-a-campaign.md](add-a-campaign.md)). In a source checkout, the test harness runs it for 20 seconds and writes a report:
+Or start it from the menu through its campaign ([add-a-campaign.md](add-a-campaign.md)). To check it, start the mission and read the log:
 
 ```
 set MC2_ACTIVE_MOD=howto-campaign
-py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-mission --duration 20
+set MC2_LOG=1
+mc2.exe >stderr.log 2>&1
 ```
 
 ## How it works
