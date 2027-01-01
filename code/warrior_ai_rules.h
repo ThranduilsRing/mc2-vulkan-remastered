@@ -37,6 +37,12 @@ constexpr bool techBrainEngaged(bool authoredPursuit, bool withdrawing, bool own
 // TechBrain layer: the retreat mark is dropped once another order replaced the layer's retreat order and morale has recovered.
 constexpr bool dropsWithdrawMark(bool withdrawing, bool engaged, bool moraleBroken) { return withdrawing && !engaged && !moraleBroken; }
 
+// Goal plan (runBrain): a unit on its withdraw order is not sent back by the plan's repeat of its stored move goal. That write is
+// no order of anyone: it replaces the withdraw every brain turn, and executing it ends the vehicle's withdrawing, so the 3 s
+// counter never ran out (mc1_0303: convoys parked at their exit for ever). Every real order (script, player, alarm) is written
+// through its own path and still cancels the withdrawal, on the same tick or later.
+constexpr bool goalPlanMoveKeepsWithdraw(bool curIsWithdraw, bool planIsMove) { return curIsWithdraw && planIsMove; }
+
 // TechBrain layer: contacts count for a unit that is not on the authored pursuit order only while it withdraws, and the morale step
 // runs for a withdrawing unit even with no enemy in sight (that is how it steadies); an idle unit with nothing in sight sleeps.
 constexpr bool techBrainCountsContacts(bool authoredPursuit, bool withdrawing) { return authoredPursuit || withdrawing; }

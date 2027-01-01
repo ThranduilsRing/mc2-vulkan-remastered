@@ -293,7 +293,8 @@ long MechWarrior::runBrain (void) {
 								techState.morale.state == mc2::techbrain::MoraleState::Retreating || techState.morale.state == mc2::techbrain::MoraleState::Routed,
 								curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT && curTacOrder.origin == ORDER_ORIGIN_SELF, curTacOrder.code == TACTICAL_ORDER_NONE);
 							 mc2::warrior_ai::goalPlanWritesOrder(mc2::brainpolicy::techBrain() && mc2::rules::current().ai >= 2, tacOrder.code == curTacOrder.code,
-							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0), layerWithdraws))
+							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0), layerWithdraws)
+								 && !mc2::warrior_ai::goalPlanMoveKeepsWithdraw(curTacOrder.code == TACTICAL_ORDER_WITHDRAW, tacOrder.code == TACTICAL_ORDER_MOVETO_POINT))
 						setGeneralTacOrder(tacOrder);
 				}
 				}
