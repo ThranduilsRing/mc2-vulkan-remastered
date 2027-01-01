@@ -1255,6 +1255,23 @@ void advanceVisual(const ImportedAnimEntry& e, ActorAnimState& s, int gesture, f
     else s.visual.tick({}, dt, mc2clip::fadeDuration(s.activeClip, event), false);
 }
 
+// The outgoing loop as it was drawn when it was cut: `old` at `phase` and, under it, the gait it was cut from (frozen), at
+// their shares without the solved pose's. `save` gets the local pose for a blend over it.
+bool sampleOutgoing(const ImportedAnimEntry& e, const mc2clip::DrawClock& v, float phase, const mc2skel::LocalRotation& twist,
+                    std::vector<mc2skel::GpuBone>& out, DrawLocals* save) {
+    if (!(v.underShare > 0)) return sampleCycle(e, v.old, phase, twist, out, save);
+    const float top = 1 - v.underShare - v.underSolved, all = top + v.underShare;
+    thread_local DrawLocals below;
+    const mc2clip::Gait& g = v.old;
+    if (!sampleCycle(e, v.under, v.underPhase, twist, out, &below)) return false;
+    const float share = top / all;   // the old gait over the one it was cut from
+    if (g.a.name == g.b.name) return sampleCycle(e, {g.a, g.a, share}, phase, twist, out, save, &below);
+    thread_local DrawLocals part;
+    const float second = g.weight * share, first = second < 1 ? 1 - (1 - share) / (1 - second) : 0;
+    return sampleCycle(e, {g.a, g.a, first}, phase, {}, out, &part, &below) &&
+           sampleCycle(e, {g.b, g.b, second}, phase, twist, out, save, &part);
+}
+
 bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRotation twist) {
     const auto& v = s.visual;
     if (v.gait.a.name.empty()) return false;
@@ -1263,9 +1280,13 @@ bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRota
     float p = v.phase(s.presentAlpha), q = v.oldPhase;
     float fade = (v.elapsed + v.tickSec * s.presentAlpha) / .15f;
     if (old.a.name.empty() || fade >= 1) return sampleCycle(e, now, p, twist, s.lastGlobals);
+    // The solved pose a cut kept in the outgoing pose is mixed in by poseLoop: here the drawn gaits take its place.
+    const float loops = 1 - v.underSolved * (1 - std::max(fade, 0.0f));
+    if (1 - v.underSolved < 1e-6f) return sampleCycle(e, now, p, twist, s.lastGlobals);
+    fade = std::max(fade, 0.0f) / loops;
     // Both sides can be a mix of two clips: the old mix, then each new clip over it, with the shares of a blend of two mixes.
     thread_local DrawLocals locals, part;
-    if (!sampleCycle(e, old, q, {}, s.lastGlobals, &locals)) return false;
+    if (!sampleOutgoing(e, v, q, {}, s.lastGlobals, &locals)) return false;
     if (now.a.name == now.b.name) return sampleCycle(e, {now.a, now.a, fade}, p, twist, s.lastGlobals, nullptr, &locals);
     const float second = now.weight * fade, first = second < 1 ? 1 - (1 - fade) / (1 - second) : 0;
     return sampleCycle(e, {now.a, now.a, first}, p, {}, s.lastGlobals, &part, &locals) &&
@@ -1953,10 +1974,13 @@ void groundLoop(const ImportedAnimEntry& e, ActorAnimState& s, bool bare, std::v
 bool poseLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::LocalRotation& twist,
               const mc2mechanim::VisualGround* ground) {
     if (!drawCycle(e, s, twist)) return false;
-    groundLoop(e, s, bareLoop(s.visual.gait) || bareLoop(s.visual.old), s.lastGlobals, ground);
-    const float fade = s.visual.fadeShare(s.presentAlpha);
+    const auto& v = s.visual;
+    groundLoop(e, s, bareLoop(v.gait) || bareLoop(v.old) || (v.underShare > 0 && bareLoop(v.under)), s.lastGlobals, ground);
+    // The share of the drawn loops against the solved pose: rising from it at the start, or what a cut kept of it.
+    const float fade = v.old.a.name.empty() ? v.fadeShare(s.presentAlpha)
+        : 1 - v.underSolved * (1 - std::clamp((v.elapsed + v.tickSec * s.presentAlpha) / .15f, 0.0f, 1.0f));
     thread_local std::vector<mc2skel::GpuBone> solved;
-    if (s.visual.old.a.name.empty() && fade < 1 && evaluateEntryActorClip(e, s, solved, &twist)) {
+    if (fade < 1 && evaluateEntryActorClip(e, s, solved, &twist)) {
         groundActorPose(e, s, solved, s.lastFrame, ground);
         mixBones(s.lastGlobals, solved, fade);
     }
@@ -1969,9 +1993,10 @@ void fadeLeftLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::
     const auto& v = s.visual;
     const float fade = v.fadeShare(s.presentAlpha);
     thread_local std::vector<mc2skel::GpuBone> loop;
-    if (v.old.a.name.empty() || fade >= 1 || !sampleCycle(e, v.old, v.oldPhase + v.oldStep * s.presentAlpha, twist, loop)) return;
-    groundLoop(e, s, bareLoop(v.old), loop, ground);
-    mixBones(s.lastGlobals, loop, fade);
+    if (v.old.a.name.empty() || fade >= 1 || 1 - v.underSolved < 1e-6f ||
+        !sampleOutgoing(e, v, v.oldPhase + v.oldStep * s.presentAlpha, twist, loop, nullptr)) return;
+    groundLoop(e, s, bareLoop(v.old) || (v.underShare > 0 && bareLoop(v.under)), loop, ground);
+    mixBones(s.lastGlobals, loop, fade + (1 - fade) * v.underSolved);
 }
 
 // FOOT-GROUNDING-1 (draw side): extra lift for a fallen clip. The pose rests on its lowest bone points; each of them

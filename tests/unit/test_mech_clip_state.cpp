@@ -2129,3 +2129,62 @@ TEST_CASE("legacy rotation-only gait retains grounded stance") {
         CHECK(s.lastGlobals[3].m[7] == doctest::Approx(c.bare ? 1.0f : 3.0f).epsilon(0.01));
     }
 }
+
+TEST_CASE("interrupted gait transitions preserve the displayed pose") {
+    using namespace imported_runtime_test;
+    static constexpr const char* names[4] = {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd", "atlas_moveCoreIdle"};
+    aiScene scene;
+    scene.mRootNode = new aiNode("Pelvis");
+    scene.mNumAnimations = 4;
+    scene.mAnimations = new aiAnimation*[4];
+    for (int i = 0; i < 4; ++i) {
+        auto* a = scene.mAnimations[i] = new aiAnimation;
+        a->mName = names[i]; a->mDuration = a->mTicksPerSecond = 1;
+        a->mNumChannels = 1; a->mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+        a->mChannels[0]->mNodeName = "Pelvis"; a->mChannels[0]->mNumPositionKeys = 1;
+        a->mChannels[0]->mPositionKeys = new aiVectorKey[1]{{0, {0, float(std::array<int, 4>{1, 10, 100, 1000}[i]), 0}}};
+    }
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, {"Pelvis"});
+    const mc2clip::Cycle walk{names[0], 1, 10}, run{names[1], 1, 20};
+    const mc2clip::Gait one{walk, walk, 0, 1, 0}, two{run, run, 0, 1, 0};
+    constexpr float dt = 1 / 30.f;
+    const auto height = [&](ActorAnimState& s, float alpha) {   // the drawn pelvis height, as CopyImportedActorPose builds it
+        s.presentAlpha = alpha;
+        if (!poseLoop(e, s, {}, nullptr)) {
+            REQUIRE(evaluateEntryActorClip(e, s, s.lastGlobals, nullptr));
+            fadeLeftLoop(e, s, {}, nullptr);
+        }
+        return s.lastGlobals[0].m[7];
+    };
+    const auto start = [&](ActorAnimState& s, int ticks) {
+        s.activeClip = names[3];
+        for (int i = 0; i < ticks; ++i) s.visual.tick(one, dt);
+    };
+    // A blend cut by a stop, a hit, a fall or a jump goes on from the pose it had, and then fades to the solved one.
+    for (const auto& [leave, moving] : {std::pair{mc2clip::kLoopFade, true}, std::pair{.3f, false}}) {
+        ActorAnimState s;
+        start(s, 20);
+        s.visual.tick(two, dt);
+        s.visual.tick(two, dt);
+        const float shown = height(s, 1);
+        CHECK(shown == doctest::Approx(std::lerp(1.0f, 10.0f, 2 * dt / .15f)));
+        s.visual.tick({}, dt, leave, moving);
+        CHECK(height(s, 0) == doctest::Approx(shown));
+        CHECK(height(s, 1) == doctest::Approx(std::lerp(shown, 1000.0f, dt / leave)));
+    }
+    // The loop still fading in from the solved pose, cut by another loop.
+    ActorAnimState s;
+    start(s, 2);
+    const float rising = height(s, 1);
+    CHECK(rising == doctest::Approx(std::lerp(1000.0f, 1.0f, 2 * dt / mc2clip::kLoopFade)));
+    s.visual.tick(two, dt);
+    CHECK(height(s, 0) == doctest::Approx(rising));
+    s.visual.tick(two, dt);
+    CHECK(height(s, 0) < rising);   // the walk and the solved pose both give way to the run
+    // A loop that was complete, and a pair that was not cut, are as they were.
+    ActorAnimState done;
+    start(done, 20);
+    done.visual.tick({}, dt);
+    CHECK(height(done, 0) == doctest::Approx(1));
+}

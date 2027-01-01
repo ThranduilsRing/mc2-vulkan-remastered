@@ -470,6 +470,10 @@ struct DrawClock {
     Gait gait, old;
     float elapsed = 0, tickSec = 0, oldPhase = 0, lastWeight = 0;
     float oldStep = 0, fade = kLoopFade;   // after the loop was left: its phase step this tick, and the length of that fade
+    // A cut in the middle of a blend keeps the pose that was drawn: the outgoing pose is `old` (the rest of its share), this
+    // gait at its frozen phase and the solved pose. The three shares add up to 1.
+    Gait under;
+    float underPhase = 0, underShare = 0, underSolved = 0;
     float start = 0, step = 0;
     float phase(float alpha) const {
         const float p = start + step * alpha;
@@ -491,7 +495,7 @@ struct DrawClock {
         }
         // Back into the loop (or out of it again) before its fade is over: the fade runs back from the share it had.
         if (left && !next.a.name.empty()) {
-            if (next.same(old)) {
+            if (next.same(old) && underShare <= 0 && underSolved <= 0) {
                 elapsed = (1 - elapsed / fade) * kLoopFade;
                 fade = kLoopFade;
                 start = oldPhase;
@@ -510,6 +514,19 @@ struct DrawClock {
             next = gait;
         lastWeight = gait.weight;
         if (!next.same(gait)) {
+            // What is on screen now, from the share the running fade has reached: the new outgoing pose keeps all of it.
+            const bool blendIn = !gait.a.name.empty() && !old.a.name.empty() && elapsed < .15f;
+            const bool solvedIn = !gait.a.name.empty() && old.a.name.empty() && !next.a.name.empty() && elapsed < fade;
+            const float share = blendIn ? elapsed / .15f : solvedIn ? elapsed / fade : 1.0f;
+            const Gait wasOld = old;
+            const float wasPhase = oldPhase, wasTop = 1 - underShare - underSolved, wasSolved = underSolved;
+            under = {};
+            underShare = underSolved = 0;
+            if (blendIn) {
+                under = wasOld; underPhase = wasPhase;
+                underShare = wasTop * (1 - share);
+                underSolved = wasSolved * (1 - share);
+            } else if (solvedIn) underSolved = 1 - share;
             old = gait;
             oldPhase = start;
             elapsed = 0;
