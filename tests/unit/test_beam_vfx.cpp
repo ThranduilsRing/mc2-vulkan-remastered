@@ -60,6 +60,7 @@ TEST_CASE("thin ribbons widen to the minimum and fade; wide ones are untouched")
 }
 
 #include "../../GameOS/gameos/ppc_arcs.h"
+#include "../../mclib/math/glm_config.h"
 
 TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, core fades at both ends") {
     using namespace mc2::ppc_arcs;
@@ -79,8 +80,8 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == kCoreVerts);
     CHECK(c.color[0][3] == 0.0f);
     CHECK(c.color[2][3] == 1.0f);
-    CHECK(c.color[4][3] == doctest::Approx(0.9f));
-    CHECK(c.color[6][3] == 0.0f);   // trail end
+    CHECK(c.color[2 * kCoreSections - 4][3] == doctest::Approx(0.9f));
+    CHECK(c.color[2 * kCoreSections - 2][3] == 0.0f);   // trail end
     const float same[3] = {1, 2, 3};
     buildArcs(c, same, same, 1, 1, 1, 1, 0u, rgb);
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
@@ -101,10 +102,29 @@ TEST_CASE("ppc arcs: the width of an arc on screen is limited near the eye") {
             CHECK(std::sqrt(w) <= kMaxArcAngle * d * 1.5f + 1e-4f);   // the spiral offset moves a point off the axis by at most its own (also scaled) radius
         }
     }
-    const float farHead[3] = {6200, 0, 0}, farTail[3] = {6000, 0, 0};
-    buildArcs(m, farHead, farTail, 13, 220, 20, 60, 1u, rgb, eye);
-    CHECK(std::sqrt((m.position[1][0] - m.position[0][0]) * (m.position[1][0] - m.position[0][0]) + (m.position[1][1] - m.position[0][1]) * (m.position[1][1] - m.position[0][1]) +
-                    (m.position[1][2] - m.position[0][2]) * (m.position[1][2] - m.position[0][2])) == doctest::Approx(20.0f));   // far away: the approved width
+}
+
+TEST_CASE("ppc bolt: the core keeps its limit past the eye, the flash shrinks near it, from 15 m on nothing changes") {
+    using namespace mc2::ppc_arcs;
+    const float rgb[3] = {0.2f, 0.4f, 1.0f}, gun[3] = {0, 0, 0}, head[3] = {60, 0, 0}, tail[3] = {40, 0, 0};   // the stock 20 unit bolt
+    static Mesh core, arcs, core0, arcs0;
+    const float near_[3] = {25, 6, 4}, far_[3] = {30, 75, 0};
+    buildBolt(core, arcs, head, tail, gun, rgb, near_);
+    REQUIRE(core.numVerts == kCoreVerts);
+    for (unsigned i = 0; i < core.numVerts; i += 2) {
+        const glm::vec3 a(core.position[i][0], core.position[i][1], core.position[i][2]), b(core.position[i + 1][0], core.position[i + 1][1], core.position[i + 1][2]);
+        CHECK(glm::length(b - a) <= kMaxCoreAngle * glm::length(0.5f * (a + b) - glm::vec3(near_[0], near_[1], near_[2])) + 1e-4f);
+    }
+    buildBolt(core, arcs, head, tail, gun, rgb, far_);
+    buildBolt(core0, arcs0, head, tail, gun, rgb);
+    for (unsigned i = 0; i < kCoreVerts; ++i) for (int a = 0; a < 3; ++a) CHECK(core.position[i][a] == core0.position[i][a]);
+    bool same = true;
+    for (unsigned i = 0; i < kArcVerts; ++i) for (int a = 0; a < 3; ++a) same = same && arcs.position[i][a] == arcs0.position[i][a];
+    CHECK(same);
+    CHECK(flashScale(near_, near_) == 0.0f);
+    CHECK(flashScale(far_, head) == 1.0f);
+    const float eye15[3] = {15, 0, 0};
+    CHECK(flashScale(eye15, gun) == doctest::Approx(0.2f));
 }
 
 TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each ribbon marked with its foreshortening") {
