@@ -152,6 +152,7 @@ inline float relBearingDeg(float dx, float dy, float hx, float hy) {
 // home team but belong to another commander. The order is the object manager's, so the choice is deterministic.
 struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; bool onGui = true; };
 inline bool mechEligible(const MechCand& c) { return c.own && c.alive && !c.disabled; }
+inline bool takesLanceOrder(const MechCand& c) { return mechEligible(c); }   // the filter of issueLanceOrder; the roster shows a tag only for these
 
 // F8: the selected own mech, else the first eligible one, or no result ("No mech to pilot").
 inline std::optional<int> pickInitialMech(std::span<const MechCand> c) {

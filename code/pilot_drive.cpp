@@ -9,6 +9,7 @@
 #include "pilot_targeting.h"
 #include "game_rules.h"
 #include "mission.h"
+#include "missiongui.h"
 #include "loadscreen.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
@@ -964,7 +965,8 @@ int drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float f
 		if (m->isDestroyed()) return "DEAD";
 		if (pl && pl->hasEjected()) return "EJECTED";
 		if (m->isDisabled()) return "DOWN";
-		return m != me ? lanceOrderTag(g.lanceMode) : "";
+		MechCand mc; mc.own = Commander::home && m->getCommanderId() == Commander::home->getId() && pl; mc.alive = true; mc.disabled = false;   // the order skips another commander's mech
+		return (m != me && takesLanceOrder(mc)) ? lanceOrderTag(g.lanceMode) : "";
 	};
 	float nameW = 0, pilotW = 0, tagW = 0;
 	int count = 0;
@@ -1233,7 +1235,7 @@ void sampleFrameInput() {
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	const bool pilotView = g.mech && g.view != View::Tactical;
-	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen, nx, ny);   // focus, menu, tactical: the baseline is dropped
+	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen && !(mission && mission->missionInterface && mission->missionInterface->isPaused()), nx, ny);   // focus, menu, pause, tactical: the baseline is dropped
 	g.mouseAccX += md.dx; g.mouseAccY += md.dy;
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (pilotView)
