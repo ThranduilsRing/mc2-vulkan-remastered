@@ -711,6 +711,7 @@ std::string lobbyStopText(const SessionStopped& stopped) {
     // Only the transfer limit (a mount too big for the lobby) and a Leave get the restart sentence; every other reason is shown as it was.
     return stopped.reason.empty() || stopped.reason == transferLimitText ? std::string(restartText) : stopped.reason;
 }
+std::uint32_t lobbyRtt() { return lobbyConnected() ? lobbyTransport->measuredRtt() : 0; }
 bool lobbyConnected() { return lobbyTransport && !lobby.returning && lobbyTransport->connected() && lobby.error.empty(); }
 bool enterRoom() {
     if (!roomSession) return false;

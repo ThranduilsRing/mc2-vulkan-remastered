@@ -19,6 +19,7 @@
 #include "net/lobby_client.h"
 #include "match_stop.h"
 #include "diagnostic_trace.h"
+#include "../GameOS/gameos/player_screenshot.h"   // connectionLine
 #include "../mclib/campaign_mods.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
 #include <algorithm>
@@ -700,6 +701,8 @@ void drawWaitingRoom(const mc2::net::LobbyState& state) {
     };
     row(state.hostName, state.hosting ? state.localReady : state.peerReady);
     row(state.guestName, state.hosting ? state.peerReady : state.localReady);
+    if (const std::string line = mc2::player_screenshot::connectionLine(mc2::net::lobbyRtt()); !line.empty())
+        ImGui::TextUnformatted(line.c_str());
     ImGui::Dummy(ImVec2(0, 12 * s));
     ImGui::BeginDisabled(!state.offered || state.committed());
     if (mcButton(state.localReady ? "NOT READY" : "I AM READY", 240 * s, state.localReady, true)) mc2::net::lobbyReady(!state.localReady);

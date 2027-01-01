@@ -41,6 +41,7 @@ std::string internetBuildText();   // 16 hex digits of rules number and changed 
 void closeLobby();
 const LobbyState& lobbyState();
 bool lobbyConnected();
+std::uint32_t lobbyRtt();   // read only: the measured round trip in ms of the room's link; 0 while nothing is measured
 void pumpLobby();
 void lobbyReady(bool value);
 // The mounted packs of this PC as "name=version;" (cleanPacks); the next hello carries them so the room can name the one that differs.
