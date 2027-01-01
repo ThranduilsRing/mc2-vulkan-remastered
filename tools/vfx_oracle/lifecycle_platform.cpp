@@ -31,3 +31,4 @@ int InternalFunctionStop(const char* message, const char* value)
     std::fprintf(stderr, "%s %s\n", message, value);
     std::abort();
 }
+bool gos_NoUserPresentRequested() { return false; }   // the posix System.cpp asks it; no engine here, not an unattended session
