@@ -5,6 +5,7 @@
 #include "../editor/document/ObjectCatalog.h"
 #include "../editor/document/PlacementPolicy.h"
 #include "../3rdparty/glm/glm/vec3.hpp"
+#include "vertex.h"
 #include <array>
 #include <cstdint>
 #include <expected>
@@ -51,6 +52,14 @@ inline std::string openChoice, openRequested, replaceArmed;
 inline std::vector<std::string> openList;
 inline bool saveUnverified = false;
 inline EntityId waypointPick;
+enum class TerrainBrush { select, raise, lower, flatten, smooth, paint };
+inline TerrainBrush terrainBrush = TerrainBrush::select;
+inline float brushRadius = 180.0f;
+inline float brushStrength = 32.0f;
+inline int brushMaterial = 1;
+inline std::vector<PostcompVertex> terrainBeforeStroke;
+inline std::vector<bool> terrainTouched;
+inline std::uint64_t liveTerrainRevision = 0;
 
 bool hasEdits();
 void select(EntityId id);
@@ -58,6 +67,20 @@ void focus();
 void result(std::expected<void, LoadError> edit);
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value);
 void sync();
+
+// editor_panels/place.cpp: the Place Tool window (its Tools button stays in game_editor.cpp) and the armed click.
+void drawPlacement();
+void placeObject(const glm::vec3& hit);
+// editor_panels/properties.cpp: called from the Inspector.
+void drawTeam(const Entity& entity);
+void drawObjectProperties(const Entity& entity);
+void drawNavigation(const Entity& entity, std::optional<PatrolPath>& route);
+// editor_panels/terrain.cpp: the "Terrain editing" section body, the brush stroke and its commit.
+void traceTerrain(std::string_view event);
+void drawTerrainTools();
+void paintTerrain(const glm::vec3& hit, bool begin);
+void finishTerrainStroke();
+void settleTerrainStroke();
 
 // A panel registers itself with a static object in its own file.
 // open != nullptr: a window; the Tools window shows one button named `name` that toggles it and `draw` runs while it is open.

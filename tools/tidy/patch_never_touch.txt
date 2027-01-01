@@ -50,6 +50,7 @@ GameOS/gameos/vulkan_water_island.h
 GameOS/gameos/vulkan_water_reflect_bake.cpp
 code/brain_tactic_select.cpp
 code/contact.cpp
+code/editor_panels/terrain.cpp
 code/game_editor.cpp
 code/gameobj.cpp
 code/mechcmd2.cpp
