@@ -223,7 +223,7 @@ TEST_CASE("import: one more row in the table is enough; a damaged table gives no
             CHECK_MESSAGE(noRows(), "mistyped ", field.key());
         }
     }
-    for (const auto& [field, value] : {std::pair<const char*, nlohmann::json>{"key", ""}, {"key", "a/b"}, {"key", "--find"}, {"key", "MC1"}, {"key", "mw4\u0000x"},
+    for (const auto& [field, value] : {std::pair<const char*, nlohmann::json>{"key", ""}, {"key", "a/b"}, {"key", "--find"}, {"key", "MC1"}, {"key", std::string("mw4\0x", 5)},
                                        {"key", "mc1"}, {"brings", "both"}, {"shown", "no"}}) {   // a key names a log and a work folder; mc1 twice
         auto table = kit;
         table[1][field] = value;
