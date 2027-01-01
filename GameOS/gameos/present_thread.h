@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -79,8 +80,8 @@ void hungWait(std::string_view reason);
 void notePresented();
 // SDL ticks of the last notePresented() (0 = none yet).
 uint64_t lastPresentedMs();
-// vkQueuePresentKHR outlived its bound and is still parked on its own thread (SLOW_FRAME row).
-void notePresentParked(bool parked);
+// The flag of the present call's BoundedCall: true while vkQueuePresentKHR outlived its bound and is still parked on its own thread.
+void setPresentParkedFlag(std::shared_ptr<std::atomic<bool>> flag);
 // Present worker: one step of a swapchain rebuild finished (idle, swapchain, images). Main's 30 s hang limit counts from the last step.
 void noteStep();
 bool presentParked();

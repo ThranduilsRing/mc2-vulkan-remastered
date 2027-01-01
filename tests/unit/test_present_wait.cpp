@@ -354,6 +354,20 @@ TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the b
     CHECK(inits == 1);
 }
 
+TEST_CASE("bounded WSI call: the parked flag lasts from the timeout to the call's own return, so a finished call leaves no stale park") {
+    std::atomic<bool> release = false;
+    d::BoundedCall call;
+    const auto parked = call.parkedFlag();
+    CHECK(!parked->load());
+    CHECK(call.run([&] { while (!release.load()) std::this_thread::yield(); }, 30ms) == d::BoundedCall::Result::Pending);
+    CHECK(parked->load());
+    release = true;
+    CHECK(idleWithin(call, 20s));
+    CHECK(!parked->load());   // the queue lock wait in lockSubmit keeps its 30 s exit for a stall that is not this call
+    CHECK(call.run([] {}, 10s) == d::BoundedCall::Result::Done);
+    CHECK(!parked->load());
+}
+
 TEST_CASE("bounded WSI call: destroying it while the driver still holds the call does not block") {
     auto release = std::make_shared<std::atomic<bool>>(false);
     auto exited = std::make_shared<std::atomic<bool>>(false);
