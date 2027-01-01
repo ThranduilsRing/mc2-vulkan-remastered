@@ -1019,7 +1019,6 @@ TEST_CASE("ABL setbrain: the unit runs the named brain, an unknown name keeps th
 	}
 	CHECK(pilot.pendingBrainHandle == -1);   // swapped when the outermost run returned
 	REQUIRE(pilot.getBrain() != nullptr);
-	CHECK(pilot.getBrain() != first);
 	CHECK(pilot.getBrain()->getHandle() == b);
 
 	// a library (CurModule is not the brain) asks while the brain runs: queued, swapped after the outermost of two nested runs

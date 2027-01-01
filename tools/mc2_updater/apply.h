@@ -540,10 +540,17 @@ inline bool undo(const Options& o, const Journal& j) {
             if (!moveFile(game, fresh, o.retry)) return false;
             continue;
         }
-        if (!fs::exists(old, ec)) continue;   // no kept copy: the file in the game folder is never touched
+        if (!fs::exists(old, ec)) {
+            // No kept copy. The new file in the game folder with no copy to give back is no undo (old exe, new data): stop, never "undone".
+            if (placed) {
+                writeLog(o.game, "undo stops: the kept copy of " + it->target + " is gone; the update cannot be undone");
+                return false;
+            }
+            continue;   // otherwise the file in the game folder is never touched
+        }
         if (placed) {
             if (!sameBytes(old, game) && !moveFile(old, game, o.retry)) return false;   // one replacing rename back
-            if (fs::exists(old, ec) && sameBytes(old, game)) removeFile(old);
+            // A kept copy equal to the file in place stays: a retry after a cut must still find it (the game removes old/ at the menu).
         } else if (!fs::exists(game, ec)) {
             if (!moveFile(old, game, o.retry)) return false;   // an older journal moved it away
         } else if (sameBytes(old, game)) {
@@ -713,9 +720,8 @@ inline bool giveRecordsBack(const Options& o, const Journal& j) {
 
 // The first file that had an old copy, lies in the game as the new file, and has lost its kept copy (empty when none): such an undo would
 // give new exe with old data, so it is refused before anything moves. Placed is judged as in undo().
-// A file that cannot be read now says nothing: the first run refuses it too (it could turn out placed with no copy once the undo had begun),
-// a resumed one goes on (undo() waits for it and does not end as "undone").
-inline std::string undoMissingCopy(const Options& o, const Journal& j, bool firstRun) {
+// A file that cannot be read now says nothing, so it is refused too (it could turn out placed with no copy once the undo had begun).
+inline std::string undoMissingCopy(const Options& o, const Journal& j) {
     const fs::path work = workFolder(o.game, j.version);
     std::error_code ec;
     const auto written = readJournal(work);
@@ -725,7 +731,7 @@ inline std::string undoMissingCopy(const Options& o, const Journal& j, bool firs
         if (fs::exists(old, ec) || fs::exists(fresh, ec) || !fs::exists(game, ec)) continue;
         const bool placedLogged = written && (written->began("replace " + s.target) || written->began("new " + s.target));
         const int state = s.hasSum ? planState(game, s) : 1;
-        if (state == 2 && firstRun) return s.target;
+        if (state == 2) return s.target;
         const bool placed = s.hasSum ? state == 0 : placedLogged;
         if (placed) return s.target;
     }
@@ -749,8 +755,10 @@ inline Outcome undoCommitted(const Options& o) {
     if (j->undone) return j->undoing && !j->records ? recordsDone() : Outcome{Result::RolledBack, "the update of " + o.version + " was already undone"};
     if (!j->committed) return {Result::Failed, "the update of " + o.version + " is not finished: start the game, it finishes or undoes it"};
     if (!fs::is_directory(work / "old", ec)) return {Result::Failed, "the old files are gone: the new version reached its main menu"};
-    const auto lost = undoMissingCopy(o, *j, !j->undoing);   // also on a resume: a copy lost between two tries must not end as "undone"
-    if (!lost.empty()) return {Result::Failed, "the old copy of " + lost + " is gone or the file cannot be read: the update cannot be undone" + (j->undoing ? "" : ", nothing was changed")};
+    if (!j->undoing) {   // before "undoing" is written; a resumed undo is stopped inside undo() where a copy is missing
+        const auto lost = undoMissingCopy(o, *j);
+        if (!lost.empty()) return {Result::Failed, "the old copy of " + lost + " is gone or the file cannot be read: the update cannot be undone, nothing was changed"};
+    }
     if (!j->undoing && !durableAppend(work / "journal.txt", "undoing")) return {Result::Failed, "the working folder cannot be written"};
     if (!undo(o, *j)) return {Result::Failed, "could not undo the update; the next start tries again"};
     return recordsDone();
