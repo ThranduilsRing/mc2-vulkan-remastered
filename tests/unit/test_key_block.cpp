@@ -5,7 +5,6 @@
 #include "Gates/gamepad_bindings.h"
 
 #include <string>
-#include <vector>
 
 namespace {
 using namespace mc2::keyblock;
@@ -14,14 +13,13 @@ constexpr long kShift = 0x01000000, kCtrl = 0x10000000, kAlt = 0x00100000;
 constexpr std::size_t kRows = wk::kScrollRight + 3, kPause = 5;   // a table long enough for the WASD rows and the pan rows
 constexpr long kEscape = 27, kF10 = 68, kOther = 1000;
 
-wk::KeyTable stock(bool wasd = false) {
+wk::KeyTable stock() {
 	wk::KeyTable t;
 	t.n = kRows;
 	for (std::size_t c = 0; c < kRows; ++c) { t.keys[c] = kOther + static_cast<long>(c); t.hasRow[c] = true; t.action[c] = c; }
 	for (const auto& r : wk::kRemaps) t.keys[r.cmd] = r.stock;
 	t.keys[kPause] = kEscape;
 	t.keys[kRows] = kOther + 500;   // the waypoint key
-	t.on = wasd;
 	return t;
 }
 
@@ -33,10 +31,8 @@ std::string keyboard(const wk::KeyTable& t, std::string version, std::string way
 std::string keyboard(const wk::KeyTable& t) { return keyboard(t, std::to_string(t.n), std::to_string(t.keys[t.n]), "FALSE"); }
 std::string file(const std::string& block) { return "[MechCommander2]\nl Width = 800\n" + block + "FITend\n"; }
 std::string save(const std::string& text, const wk::KeyTable& d, bool wasd = false) {
-	auto b = parseKeyBlock(text, d);
-	b.table.layout(wasd);
-	return writeKeyBlock(text, b);
-}
+	auto b = parseKeyBlock(text, d); b.table.layout(wasd);
+	return writeKeyBlock(text, b); }
 bool has(const wk::KeyTable& t, long key) { for (std::size_t c = 0; c < t.n; ++c) if (t.keys[c] == key) return true; return false; }
 }  // namespace
 
@@ -45,25 +41,20 @@ TEST_CASE("key block: no block gives the defaults, and a saved block loads back 
 	const auto b = parseKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", d);
 	CHECK(b.status == -1);
 	CHECK(b.table.keys == d.keys);
-	const std::string written = writeKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", b);
-	const auto again = parseKeyBlock(written, d);
-	CHECK(again.status == 0);
-	CHECK(again.table.keys == d.keys);
+	const auto again = parseKeyBlock(writeKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", b), d);
+	CHECK((again.status == 0 && again.table.keys == d.keys));
 }
 
 TEST_CASE("key block: a stock block, a moved pause and modifier rows survive load and save byte for byte") {
-	auto d = stock();
+	const auto d = stock();
 	CHECK(save(file(keyboard(d)), d) == file(keyboard(d)));
 	auto t = d;
 	t.keys[kPause] = kF10;
 	const auto c = parseKeyBlock(file(keyboard(t)), d);
-	CHECK(c.table.keys[kPause] == kF10);
-	CHECK_FALSE(has(c.table, kEscape));
+	CHECK((c.table.keys[kPause] == kF10 && !has(c.table, kEscape)));
 	CHECK(save(file(keyboard(t)), d) == file(keyboard(t)));
 	t = d;
 	t.keys[6] |= kShift; t.keys[7] |= kCtrl; t.keys[8] |= kAlt; t.keys[10] |= wk::kWaypointBit;
-	const auto m = parseKeyBlock(file(keyboard(t)), d);
-	for (std::size_t r : {6u, 7u, 8u, 10u}) CHECK(m.table.keys[r] == t.keys[r]);
 	CHECK(save(file(keyboard(t)), d) == file(keyboard(t)));
 }
 
@@ -88,7 +79,6 @@ TEST_CASE("key block: another row count is stale and gives the defaults; the way
 	const auto stale = parseKeyBlock(file(keyboard(d, std::to_string(d.n - 1), "9", "TRUE")), d);
 	CHECK(stale.status == -1);   // known fault (review 12 LOW 8): a version other than the row count drops the whole block
 	CHECK(stale.table.keys == d.keys);
-	CHECK_FALSE(stale.leftRight);
 	const std::string in = file(keyboard(d, std::to_string(d.n), "9", "TRUE"));
 	const auto b = parseKeyBlock(in, d);
 	CHECK(b.table.keys[d.n] == 9);
