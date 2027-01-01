@@ -1,5 +1,7 @@
 // Gates/input_actions.h: key presses as named actions, resolved against the snapshot of the frame before (offline).
-input_actions.h"/input_actions.h"
+#include "doctest.h"
+#include <initializer_list>
+#include "Gates/input_actions.h"
 
 using namespace input::actions;
 using input::layers::Layer;
