@@ -621,7 +621,7 @@ void PilotReadyScreen::update()
 			}
 			else if ( input::capture::startsWidgetDrag(userInput->isLeftDrag(),
 				pIcons[i].pointInside(userInput->getMouseDragX(), userInput->getMouseDragY())
-				&& !pointerOnHirePanel( static_cast<float>( userInput->getMouseDragX() ), static_cast<float>( userInput->getMouseDragY() ) ) ) )
+				&& !pointerOnHirePanel( static_cast<float>( userInput->getMouseDragX() ), static_cast<float>( userInput->getMouseDragY() ) ) )
 				&& pIcons[i].getMech() )
 			{
 				auto* pilot = pIcons[i].getMech()->getPilot();
