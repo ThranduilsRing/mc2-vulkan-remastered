@@ -32,7 +32,7 @@ TEST_CASE("player screenshot: the next name when one is taken at the last moment
     CHECK(nthName("dir/mc2-2027-01-01-113501-2.png", 3) == "dir/mc2-2027-01-01-113501-2-3.png");
 }
 
-TEST_CASE("player screenshot: a name taken after the check moves on to the next name, a real failure stops") {
+TEST_CASE("exclusive_create_collision_retries") {
     int calls = 0;
     const auto clash = [&](const std::string& name) {
         ++calls;
@@ -44,7 +44,7 @@ TEST_CASE("player screenshot: a name taken after the check moves on to the next 
     CHECK(claimName("p.png", [](const std::string&) { return Claim::exists; }).empty());   // 20 names taken: gives up
 }
 
-TEST_CASE("player screenshot: a non-ASCII folder survives the trip through the path type") {
+TEST_CASE("utf8_destination_with_legacy_windows_code_page") {
     const std::string folder = "C:/Users/J\xC3\xBCrgen/screenshots/mc2-1.png";   // UTF-8 u-umlaut
     CHECK(utf8Of(pathFromUtf8(folder)) == folder);
 }
