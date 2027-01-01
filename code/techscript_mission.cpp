@@ -4,6 +4,7 @@
 #include "brain_order_intent.h"
 #include "brain_special_dispatch.h"
 #include "mech_brain_runtime.h"
+#include "mover.h"
 #include "techscript_bridge.h"
 #include "techscript_events.h"
 #include "warrior.h"
