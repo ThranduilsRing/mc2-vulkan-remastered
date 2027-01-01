@@ -20,6 +20,60 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
+#include <unordered_map>
+#include "gate.h"
+#include "controlgui.h"
+#include "objective_script_bridge.h"
+#include "gate_in_the_way.h"
+
+
+// Imported campaigns only: an order past another team's shut gate finds no path and the unit stands still without a word.
+// The unit goes to its own side of that gate instead and the player is told why. It does not shoot: the player may want the
+// control building. True when the order was changed.
+static bool stopAtShutGate (Mover* mover, TacticalOrder& order) {
+	const bool move = order.code == TACTICAL_ORDER_MOVETO_POINT;
+	GameObjectPtr target = order.code == TACTICAL_ORDER_ATTACK_OBJECT ? order.getTarget() : nullptr;
+	if (!move && !target) return false;
+	if (target && target->getObjectClass() == GATE) return false;
+	glm::vec3 place = move ? order.getWayPoint(0) : target->getPosition();
+	if (target && mover->distanceFrom(place) <= mover->getMaxFireRange()) return false;
+	GlobalPathStep path[MAX_GLOBAL_PATH];
+	const bool found = mover->calcGlobalPath(path, target, &place, false) > 0;
+	if (found) return false;
+	const long steps = mover->calcGlobalPath(path, target, &place, true);
+	GateOnPath gates[MAX_GLOBAL_PATH];
+	GameObjectPtr gateObject[MAX_GLOBAL_PATH];
+	long count = 0;
+	for (long i = 0; i < steps; ++i) {
+		const auto& area = GlobalMoveMap[mover->moveLevel]->areas[path[i].thruArea];
+		if (area.type != _AreaType::AREA_TYPE_GATE) continue;
+		GameObjectPtr gate = ObjectManager->getByWatchID(area.ownerWID);
+		const bool isGate = gate && gate->getObjectClass() == GATE;
+		gateObject[count] = isGate ? gate : nullptr;
+		gates[count++] = {isGate, isGate && gate->isDestroyed(), isGate && gate->getTeam() == mover->getTeam()};
+	}
+	const long hit = gateInTheWay(found, gates, count);
+	if (hit < 0) return false;
+	GameObjectPtr gate = gateObject[hit];
+	const glm::vec3 away = mover->getPosition() - gate->getPosition();
+	const float length = glm::length(away), keep = 3.0f * Terrain::worldUnitsPerVertex;
+	if (length <= keep) return false;
+	order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT);
+	order.setWayPoint(0, gate->getPosition() + away * (keep / length));
+	order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+
+	// One line per gate per 20 s, never one per unit of the group (the notice line is the chat line, 5 s).
+	static std::unordered_map<long, float> lastNotice;
+	float& last = lastNotice.try_emplace(static_cast<long>(gate->getWatchID()), -1.0f).first->second;
+	const bool due = gateNoticeDue(scenarioTime, last, 20.0f);
+	if (due) {
+		last = scenarioTime;
+		if (ControlGui::instance)
+			ControlGui::instance->setChatText("", "A closed gate blocks the way. Destroy it, or capture its control building.", 0xf0000000, 0, 5);
+		mc2::fmt::print_err("[GATE_IN_THE_WAY v1] unit={} gate={} order goes to the gate\n", static_cast<long>(mover->getPartId()), static_cast<long>(gate->getPartId()));
+	}
+	return true;
+}
 
 
 long Mover::handleTacticalOrder (TacticalOrder tacOrder, long priority, bool queuePlayerOrder) {
@@ -175,6 +229,11 @@ if (queuePlayerOrder)
 		}
 		return NO_ERR;
 	}
+
+	// A queued order behind others is left alone: only the first point of a fresh order is judged.
+	if (processOrder && !queuePlayerOrder && !MPlayer && tacOrder.origin == ORDER_ORIGIN_PLAYER &&
+		objective_script_bridge::missionIsScriptHeld())
+		stopAtShutGate(this, tacOrder);
 
 	if (pilot)
 		pilot->radioMessage(message, true);
