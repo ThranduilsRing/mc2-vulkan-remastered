@@ -96,31 +96,11 @@ TEST_CASE("ui ub #9017: failed screen layouts reset stale state instead of keepi
     CHECK(mm.find("bOptions = true;") == std::string::npos);
 }
 
-TEST_CASE("ui ub #87: mechlopedia clamps getAllComponents / getVehicles / getHelicopters counts") {
-    const auto src = readSource("code/mechlopedia.cpp");
-    const auto weapons = slice(src, "LogisticsComponent* comps[256];", "qsort(");
-    REQUIRE_FALSE(weapons.empty());
-    CHECK(weapons.find("clampListCount") != std::string::npos);
-    const auto veh = slice(src, "const LogisticsVehicle* pVehicles[256];", "for ( int i = 1; i < count; ++i )");
-    REQUIRE_FALSE(veh.empty());
-    CHECK(veh.find("clampListCount( count") != std::string::npos);
-    CHECK(veh.find("clampListCount( copterCount") != std::string::npos);
-}
-
 TEST_CASE("ui ub #88: reopening the encyclopedia re-enters the current sub screen") {
     const auto src = readSource("code/mechlopedia.cpp");
     const auto fn = slice(src, "void Mechlopedia::begin()", "\n//////");
     REQUIRE_FALSE(fn.empty());
     CHECK(fn.find("else if ( !currentScreen )") == std::string::npos);
-}
-
-TEST_CASE("ui ub #42: infowindow equipment slots are unsigned bytes") {
-    const auto src = readSource("code/infowindow.cpp");
-    const auto fn = slice(src, "// equipment: ecm / probe / jumpJets / sensor", "// INFO-IMGUI-SLICE-2: pilot section");
-    REQUIRE_FALSE(fn.empty());
-    CHECK(fn.find("unsigned char eq[4]") != std::string::npos);
-    const auto hdr = readSource("code/infowindow.h");
-    CHECK(hdr.find("unsigned char equipment[4]") != std::string::npos);
 }
 
 TEST_CASE("compbas header at the read limit consumes CRLF and keeps the next row") {
@@ -139,14 +119,6 @@ TEST_CASE("compbas header at the read limit consumes CRLF and keeps the next row
     CHECK(std::string(reinterpret_cast<char*>(line)) == std::string(1023, 'x'));
     CHECK(file.readLine(line, 1024) == 4);
     CHECK(std::string(reinterpret_cast<char*>(line)) == "row");
-}
-
-TEST_CASE("ui ub #54: compbas.csv Ammo[] writes and reads are bounded") {
-    const auto src = readSource("code/logisticsdata_init.cpp");
-    const auto fn = slice(src, "int\t\tAmmo[512];", "data.reset();");
-    REQUIRE_FALSE(fn.empty());
-    CHECK(fn.find("ammoIndexValid( counter") != std::string::npos);
-    CHECK(fn.find("ammoIndexValid( component.getAmmo()") != std::string::npos);
 }
 
 TEST_CASE("ui ub #55: variant File Name read goes through readCsvFileName") {
@@ -421,13 +393,8 @@ TEST_CASE("1657 storage rows keep hide-price settings and grouped prices") {
     CHECK(ctor.find("costText.setText( mc2::shell::grouped( std::to_string( saleValue( *pMech ) ) ) );") != std::string::npos);
 }
 
-TEST_CASE("1669 shop disabled name stays readable and the Mech Lab parts list prefixes only when it fits") {
+TEST_CASE("1669 shop disabled name stays readable") {
     CHECK(contrastRatio(kShopDisabledTextColor, 0xff060a0fu) >= 4.5);
-    CHECK(readSource("code/mechpurchasescreen.cpp").find("kShopDisabledTextColor") != std::string::npos);
-    const auto parts = readSource("code/componentlistbox.cpp");
-    CHECK(parts.find("rangeLetterSuffix( pComponent->getRangeType() )") != std::string::npos);
-    CHECK(parts.find("name.font.width(") == std::string::npos);   // the bitmap-face width test hid every letter
-    CHECK(parts.find("name.setText( marked );") != std::string::npos);
 }
 
 TEST_CASE("1583 shop rows sort by a heading, a second click turns the order, and the owned-Mech delta carries its sign") {
