@@ -5,6 +5,7 @@
 #include "match_keys.h"
 #include "mc2fmt.h"
 #include "wasd_layout.h"
+#include "key_block.h"
 #include "Gates/render_options_cfg.h"
 
 
@@ -524,17 +525,13 @@ unsigned long long MissionInterfaceManager::hotKeysFingerprint() {
     return hash;
 }
 int MissionInterfaceManager::saveHotKeys(std::string& text) {
-    auto set = [&](const auto& key, char type, const auto& value) {
-        text = mc2::options::cfg::setRaw(std::move(text), "Keyboard", key, type, std::string(value));
-    };
-    set("KeyboardVersion", 'l', std::to_string(MAX_COMMAND));
-    const auto keys = wasdKeys();
-    for (int i = 0; i < MAX_COMMAND; ++i) set("Key" + std::to_string(i), 'l', std::to_string(mc2::wasdkeys::persistedKey(keys, wasdMoved[i], i)));
-    set("WayPointKey", 'l', std::to_string(static_cast<long>(WAYPOINT_KEY)));
-    set("UseLeftRightMouseProfile", 'b', useLeftRightMouseProfile ? "TRUE" : "FALSE");
+    mc2::keyblock::KeyBlock block;
+    block.table = keyTable();
+    block.leftRight = useLeftRightMouseProfile;
+    text = mc2::keyblock::writeKeyBlock(std::move(text), block);
     return 0;
 }
-int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
+int MissionInterfaceManager::loadHotKeys( std::string_view text )
 {
 	if ( OldKeys[0] == -1 )
 	{
@@ -544,35 +541,14 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 		}
 	}
 
-	if ( NO_ERR == file.seekBlock( "Keyboard" ) )
-	{
-		long version = -1;
-		file.readIdLong( "KeyboardVersion", version );
-		if ( version != MAX_COMMAND )
-		{
-			// Stale save (different command count — e.g. a key was added/removed).
-			// Silently discard and keep compiled-in defaults.
-			return -1;
-		}
-
-		for ( int i = 0; i < MAX_COMMAND; i++ )
-		{
-			char header[256];
-			mc2::fmt::to_buf(header, "Key{:d}", mc2::fmt::as_i32(i));
-			file.readIdLong( header, commands[i].key );
-			wasdMoved[i] = false;	// the file holds the user's bindings; syncWasdLayout re-applies the layout on top
-		}
-
-		long tmp;
-		file.readIdLong( "WayPointKey", tmp );
-		WAYPOINT_KEY = gosEnum_KeyIndex( tmp );
-
-		file.readIdBoolean( "UseLeftRightMouseProfile", useLeftRightMouseProfile );
-		return 0;
-	}
-
-
-	return -1;
+	// No block, or a stale one (different command count): keep the compiled-in defaults.
+	const auto block = mc2::keyblock::parseKeyBlock( text, keyTable(), useLeftRightMouseProfile );
+	if ( block.status != 0 )
+		return -1;
+	setKeyTable( block.table );	// the file holds the user's bindings (nothing moved); syncWasdLayout re-applies the layout on top
+	WAYPOINT_KEY = gosEnum_KeyIndex( block.table.keys[MAX_COMMAND] );
+	useLeftRightMouseProfile = block.leftRight;
+	return 0;
 }
 
 int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKey, bool bShift, bool bControl, bool bAlt )
@@ -696,9 +672,6 @@ void testKeyStuff()
 	MissionInterfaceManager::instance()->setHotKey( 5, KEY_L, 0, 0, 0 );
 	MissionInterfaceManager::instance()->getHotKey( 6, key, bShift, bCtrl, bAlt );
 
-	FitIniFile file;
-	file.open( "keyboards.fit" );
-	MissionInterfaceManager::instance()->loadHotKeys( file );
 	MissionInterfaceManager::instance()->getHotKey( 6, key, bShift, bCtrl, bAlt );
 
 }
@@ -785,6 +758,6 @@ int	MissionInterfaceManager::handleTeamChatKey()
 	return 1;
 }
 
-int loadPreferenceHotKeys(FitIniFile& file) { return MissionInterfaceManager::loadHotKeys(file); }
+int loadPreferenceHotKeys(std::string_view text) { return MissionInterfaceManager::loadHotKeys(text); }
 int savePreferenceHotKeys(std::string& text) { return MissionInterfaceManager::saveHotKeys(text); }
 unsigned long long preferenceHotKeysFingerprint() { return MissionInterfaceManager::hotKeysFingerprint(); }

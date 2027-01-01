@@ -460,6 +460,7 @@ add_executable(mc2_tests
     test_input_capture_policy.cpp  # I3: pure input capture/focus/modal policy + press/release edge kernel (offline)
     test_gamepad_map.cpp  # OPT-14: pad response curve, default bindings, virtual-pad hotplug/poll (offline)
     test_joystick_input.cpp  # joystick / HOTAS: dead zone, lever -> throttle, binding text (pure part, offline)
+    test_key_block.cpp  # old options.cfg [Keyboard] block: load and save unchanged (pure text part, offline)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_gamepad.cpp
     test_infowindow_model.cpp  # HUD-IMGUI slice D: info-window component aggregation kernel (offline)
     test_terrain_material.cpp  # TERRAIN-MATERIAL-SINGLE-SOURCE: terrain type -> material table (type 20 = Concrete)

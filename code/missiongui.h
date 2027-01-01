@@ -340,7 +340,7 @@ public:
 
 		static int saveHotKeys(std::string& text);
 		static unsigned long long hotKeysFingerprint();
-		static int loadHotKeys( FitIniFile& file );
+		static int loadHotKeys( std::string_view text );
 
 		static int setHotKey( int whichCommand, gosEnum_KeyIndex key, bool bShift, bool bControl, bool bAlt );
 		int getHotKey( int whichCommand, gosEnum_KeyIndex& newKey, bool& bShift, bool& bControl, bool& bAlt );

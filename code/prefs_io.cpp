@@ -39,7 +39,7 @@ std::string mc2::rules::legacyCampaignMods() {
         if (mc2::mods::legacyAutoMounted(addon.id) && !mc2::mods::selected(ids, addon.id)) mc2::mods::toggle(ids, addon.id);
     return ids;
 }
-extern int loadPreferenceHotKeys(FitIniFile&);
+extern int loadPreferenceHotKeys(std::string_view);
 extern int savePreferenceHotKeys(std::string&);
 extern unsigned long long preferenceHotKeysFingerprint();
 // Mod rule defaults (data/config/game_rules.cfg in each mounted mod, applied in load order, the highest-priority mod last). Files are re-read only
@@ -138,7 +138,7 @@ int CPrefs::load(mc2::czstring name) {
         });
         mc2::rules::loadCfgText(gameRules, sourceText_);
 #ifndef VIEWER
-        loadPreferenceHotKeys(file);
+        loadPreferenceHotKeys(sourceText_);
 #endif
         file.close();
     }
