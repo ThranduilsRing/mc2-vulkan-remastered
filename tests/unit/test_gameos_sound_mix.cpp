@@ -103,3 +103,10 @@ TEST_CASE("sound bank: a reload happens only when a layer serves one of the four
     CHECK(mc2::soundBankChanged(loaded, now));
     CHECK(mc2::soundBankChanged(now, loaded));
 }
+
+TEST_CASE("sound bank: the title tune after a switch is the new layers' id, the held one only when theirs cannot be read")
+{
+    CHECK(mc2::menuTuneAfterSwitch(true, 7, 2) == 7);
+    CHECK(mc2::menuTuneAfterSwitch(true, -1, 2) == -1);   // a pack that silences the title
+    CHECK(mc2::menuTuneAfterSwitch(false, 7, 2) == 2);
+}

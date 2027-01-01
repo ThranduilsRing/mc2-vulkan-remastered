@@ -21,4 +21,11 @@ inline bool soundBankChanged (const SoundBankSources& loaded, const SoundBankSou
 	return loaded != now;
 }
 
+// The title tune after a layer switch: the id the new layers' menu file names, else the one already held. A layer with no readable
+// menu file must not turn the tune into a number that means something else in the new bank.
+inline long menuTuneAfterSwitch (bool readOk, long fromNewLayers, long held)
+{
+	return readOk ? fromNewLayers : held;
+}
+
 }

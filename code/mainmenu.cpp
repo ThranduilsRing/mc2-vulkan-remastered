@@ -184,6 +184,15 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
     modSwitchStage("mod_switch.sound_bank");
     if (soundSystem) {
+        // The menu file is served by the layers just mounted, and the open menu only read it at its own start: a pack can move the tune.
+        {
+            FullPathFileName menuFit;
+            menuFit.init(artPath, "mcl_mm", ".fit");
+            FitIniFile menuFile;
+            long fresh = -1;
+            bool readOk = NO_ERR == menuFile.open(menuFit) && NO_ERR == menuFile.seekBlock("Tunes") && NO_ERR == menuFile.readIdLong("TuneId", fresh);
+            menuTune() = mc2::menuTuneAfterSwitch(readOk, fresh, menuTune());
+        }
         soundSystem->reloadForModLayers();   // the menu is up: no mission holds the packet files
         // A bank read again stopped the tune and may number its tunes differently: every screen this switch can lead to (hub,
         // briefing, title) gets the menu's tune from the new bank, never the old number.
@@ -1310,7 +1319,7 @@ void MainMenu::update()
 	{
 		musicStarted = true;
 		soundSystem->setMusicVolume( prefs.MusicVolume );
-		soundSystem->playDigitalMusic(tuneId);
+		soundSystem->playDigitalMusic(menuTune());
 	}
 
 	bLoadShown = (bLoad || bLoadCampaign) && endAnim.isDone();
