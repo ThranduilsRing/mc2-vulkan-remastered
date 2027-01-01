@@ -205,3 +205,4 @@ L(DefOnLead0, "MC2_AIRFIELD_WORN", Bool, true, "terrain", "", "Worn concrete and
 L(Lead0Kill, "MC2_TREE_UNDERGROWTH", Bool, true, "terrain", "2027-03-31", "Kill switch: =0 leaves out the saplings and bushes beside the new trees (drawn with GroundGrass on).", passthrough | verified),
 L(Lead0Kill, "MC2_GRASS_CROWN_THIN", Bool, true, "terrain", "2027-03-31", "Kill switch: =0 keeps the ground grass at full density under closed tree crowns, with no room for the forest litter.", passthrough | verified),
 L(Presence, "MC2_PT_REFERENCE", Bool, false, "render", "", "Path-tracer reference: while paused, the scene shows a true-light gathering (sun, sky, 3 bounces). Needs ray queries. Off = no cost.", verified),
+G("MC2_BODY_SWAP", String, "", "code", "2027-03-31", "Test switch: 1=mw5_madcat,2=mw2_timbrwlf draws the mech of part number 1 or 2 with that other body; empty = nothing happens.", passthrough | verified),

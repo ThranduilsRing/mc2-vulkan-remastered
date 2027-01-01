@@ -20,6 +20,7 @@
 #include "mech_death_policy.h"
 #include "foot_grounding.h"
 #include "foot_effect_gate.h"
+#include "mech_guest.h"
 #include "mech_import_scale.h"
 #include "../code/job_system.h"
 
@@ -234,8 +235,11 @@ void Mech3DAppearance::updateGeometry (bool effects)
     const bool footGrounding = baseRootNodeHeight != -99999.9f && !TerrainRuntime::groundHeightView().heights.empty();
     const bool imported = mc2mechanim::ImportedGpuTypeInfo(mechShape->GetMultiType(), nullptr, nullptr) > 0;
     mc2mechanim::VisualGround ground;
-    if (!simulationOwned()) tickImportedAnimation(true, true);
-    else {
+    // A guest (2289) ticks its own picture state and copies its own pose; it never takes the showcase path.
+    const void* const poseSource = isGuest_ ? static_cast<const void*>(this) : static_cast<const void*>(simulationShape_.get());
+    if (isGuest_) tickGuestAnimation();
+    else if (!simulationOwned()) tickImportedAnimation(true, true);
+    if (isGuest_ || simulationOwned()) {
 	// Draw side only (the sim-side tick keeps the flat floor). Placing the pose first maps model points to the world;
 	// the body transform below reuses that walk when the lift does not move it.
 	if (footGrounding && imported && mechShape->GetNumShapes() > 0)
@@ -254,9 +258,9 @@ void Mech3DAppearance::updateGeometry (bool effects)
 		ground.under = &surfaceUnder;
 		ground.ctx = &frame;
 		ground.world = &footWorld;
-		mc2mechanim::CopyImportedActorPose(simulationShape_.get(), mechShape, unitAnim().imported, unitAnim().torsoRotation, &ground);
+		mc2mechanim::CopyImportedActorPose(poseSource, mechShape, unitAnim().imported, unitAnim().torsoRotation, &ground);
 	}
-	else mc2mechanim::CopyImportedActorPose(simulationShape_.get(), mechShape, unitAnim().imported, unitAnim().torsoRotation, nullptr);
+	else mc2mechanim::CopyImportedActorPose(poseSource, mechShape, unitAnim().imported, unitAnim().torsoRotation, nullptr);
     }
 	ZoneScopedN("GameLogic.Mech3D.UpdateGeometry");
 
@@ -356,7 +360,7 @@ void Mech3DAppearance::updateGeometry (bool effects)
 		else
 			mechShape->SetFogRGB(0xffffffff);
 
-		if (!pointLight && eye->isNight)
+		if (!isGuest_ && !pointLight && eye->isNight)
 		{
 			if (lightCircleNodeIndex == -1)
 				lightCircleNodeIndex = mechShape->GetNodeNameId("SLCircle_anubis");
@@ -429,7 +433,7 @@ void Mech3DAppearance::updateGeometry (bool effects)
 		// (E) T3.1: gate retired; behavior is now unconditional. Coexists with
 		// the SLCircle_anubis pointLight block above (R7: distinct node-name
 		// prefix, no double-registration).
-		if (mechShape)
+		if (mechShape && !isGuest_)   // a guest registers no lamps
 		{
 			if (!spotlightsRegistered_ && eye->isNight)
 			{
@@ -1286,10 +1290,10 @@ void Mech3DAppearance::updateSimPose (bool advanceClock)
 	key.position = position;
 	key.leftArmOff = unitAnim().leftArmOff;
 	key.rightArmOff = unitAnim().rightArmOff;
-	const bool reusePose = mc2::sim::reuseSimPose(hadPose, simPoseKeyValid_, key, simPoseKey_, mc2mechanim::AnyImportedAnim());
+	const bool reusePose = mc2::sim::reuseSimPose(hadPose, simPoseKeyValid_, key, simPoseKey_, mc2mechanim::AnySimImportedAnim());
 	if (reusePose) ++s_simPoseReused;
 	// Imported clips tick (and are read back) inside this call, so only stock poses join the cross-mech batch.
-	const bool deferPose = !reusePose && s_simPoseBatching && advanceClock && !mc2mechanim::AnyImportedAnim();
+	const bool deferPose = !reusePose && s_simPoseBatching && advanceClock && !mc2mechanim::AnySimImportedAnim();
 	if (!reusePose)
 	{
 	simPoseKeyValid_ = false;
@@ -1522,4 +1526,75 @@ bool Mech3DAppearance::rightArmRecalc (void)
 	}
 
 	return rightArmInView;
+}
+
+// ---- 2289: a mech drawn with another mech's body. The guest is only drawn; the host keeps every game decision. ----
+
+bool Mech3DAppearance::attachGuest(AppearanceTypePtr type)
+{
+	auto* guestType = static_cast<Mech3DAppearanceType*>(type);
+	if (!guestType || guestType->baseShapeLoadFailed || !guestType->mechShape[0])
+		return false;
+	auto guest = std::make_unique<Mech3DAppearance>(GuestTag{});
+	guest->init(type, nullptr);
+	if (!guest->mechShape)
+		return false;
+	DWORD red, green, blue;
+	getPaintScheme(red, green, blue);
+	guest->resetPaintScheme(red, green, blue);
+	guest->prewarmGpuTextures();
+	guest_ = std::move(guest);
+	return true;
+}
+
+// Own key (this) and own ImportedAnimState: the host's motion drives a clip of the guest's skeleton, no simulation actor is touched.
+void Mech3DAppearance::tickGuestAnimation()
+{
+	if (!mechType) return;
+	mc2mechanim::MechMotion motion;
+	motion.gestureId = static_cast<int>(unitAnim().currentGestureId);
+	motion.gestureFrames = static_cast<float>(mechType->getNumFrames(motion.gestureId));
+	motion.gestureRate = unitAnim().mechFrameRate;
+	motion.gestureSpeed = mechType->getEndVel(motion.gestureId) * worldUnitsPerMeter;
+	motion.px = position.x; motion.py = position.y; motion.pz = position.z;
+	motion.legHeadingDeg = rotation;
+	motion.torsoYawDeg = unitAnim().torsoRotation;
+	motion.destroyed = (status == OBJECT_STATUS_DESTROYED);
+	motion.preview = false;
+	motion.guest = true;
+	const bool advanceClock = frameLength > 0.0f;   // 0 when paused (the importer turns 0 into 1/30 s)
+	mc2mechanim::TickImportedMechs(frameLength, g_mc2FrameCounter.load(std::memory_order_relaxed), motion,
+		this, mechType->mechShape[0].get(), advanceClock, &unitAnim().imported);
+}
+
+void Mech3DAppearance::presentGuest()
+{
+	if (!guest_ || !mechType || !guest_->mechType) return;
+	Mech3DAppearance& g = *guest_;
+	g.position = position;
+	g.rotation = rotation;
+	g.status = status;
+	g.visible = visible;
+	g.inView = inView;
+	g.setVisibilityGatesFromLegacy(inView);
+	g.contactView = contactView;
+	const int gesture = static_cast<int>(unitAnim().currentGestureId);
+	const long guestFrames = g.mechType->getNumFrames(gesture);
+	auto imported = std::move(g.unitAnim(false).imported);   // the guest keeps its own skeleton state
+	g.presentAnimation(presentedAnimation());
+	auto& anim = g.unitAnim(false);
+	anim.imported = std::move(imported);
+	anim.currentGestureId = mc2::guest::guestGesture(gesture, guestFrames, GestureStand);
+	anim.currentFrame = mc2::guest::guestFrame(unitAnim().currentFrame, mechType->getNumFrames(gesture), guestFrames);
+	g.updateGeometry(false);
+	g.mechShape->CacheGpuLightData(eye->lightContext());
+	if (g.baseRootNodeHeight == -99999.9f)
+	{
+		if (g.rootNodeIndex == -1)
+			g.rootNodeIndex = g.mechShape->GetNodeNameId("joint_root");
+		const bool oldInView = g.inView;
+		g.setVisibilityGatesFromLegacy(true);
+		g.baseRootNodeHeight = (g.getNodeIdPosition(g.rootNodeIndex).z - g.position.z);
+		g.setVisibilityGatesFromLegacy(oldInView);
+	}
 }

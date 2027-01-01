@@ -26,6 +26,7 @@
 #include "spawn_tree_clear.h"
 #include "render_resource_owners.h"
 #include "mc2fmt.h"
+#include "mech_bodies.h"
 #include "../mclib/content_ir.h"
 #include "../mclib/vfs.h"
 #include "../mclib/texture_assets.h"
@@ -1144,6 +1145,7 @@ void Mission::initFinalizeGeometry() {
 		appearance->refreshSimPose();
 	}
 	}
+	mc2::bodies::dressAll();   // 2289: test switch MC2_BODY_SWAP; before the geometry closes
 	MC2_LOAD_SCOPE("finalize.total");
 	{ ZoneScopedN("finalize.snapshotMoverPoses"); ObjectManager->snapshotMoverPoses(); }
 	{ ZoneScopedN("finalize.extractRenderSnapshots"); ObjectManager->extractRenderSnapshots(); }

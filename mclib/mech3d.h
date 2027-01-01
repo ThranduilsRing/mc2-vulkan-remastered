@@ -385,6 +385,10 @@ class Mech3DAppearance: public ObjectAppearance
 		std::unique_ptr<TG_MultiShape> rightArmOwner_;
 		TG_MultiShapePtr			mechShape;
         std::unique_ptr<TG_MultiShape> simulationShape_;
+		// Another mech's body drawn in place of this one's (2289). The guest is only drawn: the host keeps every game decision.
+		bool isGuest_ = false;                        // set before the first init(): a guest draws no random number
+		std::unique_ptr<Mech3DAppearance> guest_;
+		const void* simUserType_ = nullptr;           // imported type counted as a simulation user by init(obj)
 		TG_MultiShapePtr			mechShadowShape;
 		TG_MultiShapePtr			sensorSquareShape;
 		TG_MultiShapePtr			sensorTriangleShape;
@@ -643,10 +647,23 @@ class Mech3DAppearance: public ObjectAppearance
 			init();
 		}
 
+		struct GuestTag {};
+		explicit Mech3DAppearance (GuestTag) : isGuest_(true)
+		{
+			init();
+		}
+
 		~Mech3DAppearance (void)
 		{
 			destroy();
 		}
+
+		// 2289: dress this mech with another body (mission load only). False = nothing attached (type or shape unusable).
+		bool attachGuest (AppearanceTypePtr type);
+		bool hasGuest (void) const { return guest_ != nullptr; }
+		// Presentation pass, after this mech's updateGeometry: the guest takes this mech's pose and is posed itself.
+		void presentGuest (void);
+		void tickGuestAnimation (void);
 
 		virtual void destroy (void);
 

@@ -96,6 +96,9 @@ void Mech3DAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	// accidental double-registration visible in debug builds.
 	mechRenderHandle = RenderCore::RenderObjectHandle::invalid();
 	mechType = static_cast<Mech3DAppearanceType *>(tree);
+	if (simUserType_) mc2mechanim::AddSimImportedUser(simUserType_, -1);
+	simUserType_ = (obj && mechType && mechType->mechShape[0]) ? static_cast<const void*>(mechType->mechShape[0].get()) : nullptr;
+	if (simUserType_) mc2mechanim::AddSimImportedUser(simUserType_, 1);
 
 	// C3: cache owner handle for GPU-cull node-position early-outs.
 	actorHandle_ = (obj != nullptr) ? obj->getHandle() : -1;
@@ -128,7 +131,8 @@ void Mech3DAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	rightShoulderPos.x = rightShoulderPos.y = rightShoulderPos.z = -99999.9f;
 	leftShoulderPos.x = leftShoulderPos.y = leftShoulderPos.z = -99999.9f;
 
-	unitAnim().idleTime = obj ? mc2_anim_rng::randomNumber(idleMAX) : mc2_appearance_rng::randomNumber(idleMAX);
+	// 2289: a guest is only drawn; it draws no random number (the host's count must not move).
+	unitAnim().idleTime = isGuest_ ? 0.0f : obj ? mc2_anim_rng::randomNumber(idleMAX) : mc2_appearance_rng::randomNumber(idleMAX);
 	
 	hazeFactor = 0.0f;
 

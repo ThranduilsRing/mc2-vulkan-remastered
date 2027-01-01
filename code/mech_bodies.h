@@ -12,4 +12,12 @@ const std::vector<Body>& catalogue();
 
 } // namespace mc2::bodies
 
+namespace mc2::bodies {
+
+// Mission load, teams, part numbers and paint are known and the geometry is not closed yet. Switch "1=mw5_madcat,2=mw2_timbrwlf":
+// part number = body; empty = nothing happens. One line per guest: [BODIES] part= body= load_ms=.
+void dressAll();
+
+} // namespace mc2::bodies
+
 #endif

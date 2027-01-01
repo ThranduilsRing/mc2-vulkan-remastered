@@ -603,21 +603,22 @@ long Mech3DAppearance::render (long depthFixup)
 				if (drawFlash)
 					gpuHighlightARGB = static_cast<uint32_t>(flashColor);
 
+				const Mech3DAppearance& body = guest_ ? *guest_ : *this;   // 2289: the drawn body; state, flags and ids stay the host's
 				GpuMechSubmitDesc desc{};
-				desc.mechShape      = mechShape;
-				desc.mechType       = mechType;
+				desc.mechShape      = body.mechShape;
+				desc.mechType       = body.mechType;
 				// Damaged shapes have different vertices/node counts from the living
 				// LOD. Submit their pre-registered shape record, as vehicles do.
-				if (mechShape->GetMultiType() != mechType->mechShape[currentLOD].get())
+				if (body.mechShape->GetMultiType() != body.mechType->mechShape[body.currentLOD].get())
 					desc.mechType = nullptr;
-				desc.currentLOD     = static_cast<int>(currentLOD);
-				desc.slot0TexHandle = static_cast<uint32_t>(localTextureHandle);
+				desc.currentLOD     = static_cast<int>(body.currentLOD);
+				desc.slot0TexHandle = static_cast<uint32_t>(body.localTextureHandle);
 				// AO-1: carry the AO slot (0 when no/failed AO). HAS_AO bit (4) added
 				// below ONLY if aoValid, so the shader samples unit 6 iff a real AO loaded.
-				desc.slot6TexHandle = stockPbr.orm ? stockPbr.orm.get() : (aoValid ? static_cast<uint32_t>(aoTextureHandle) : 0u);
+				desc.slot6TexHandle = body.stockPbr.orm ? body.stockPbr.orm.get() : (body.aoValid ? static_cast<uint32_t>(body.aoTextureHandle) : 0u);
 				// NORMALS-1: carry the normal-map slot. HAS_NORMAL bit (5) added below ONLY
 				// if normalValid, so the shader samples unit 7 iff a real normal map loaded.
-				desc.slot7TexHandle = stockPbr.normal ? stockPbr.normal.get() : (normalValid ? static_cast<uint32_t>(normalTextureHandle) : 0u);
+				desc.slot7TexHandle = body.stockPbr.normal ? body.stockPbr.normal.get() : (body.normalValid ? static_cast<uint32_t>(body.normalTextureHandle) : 0u);
 				// Slice B1: use the dedup-cache slot populated by
 				// CacheGpuLightData() in update() (mech3d.cpp — the ONLY
 				// writer that ever runs on a mech shape).
@@ -702,9 +703,9 @@ long Mech3DAppearance::render (long depthFixup)
 				// prefix under LIGHTBAKE), and unlike declining it still draws. An
 				// invisible mech is a worse outcome than a mistinted one for the
 				// actors the player aims at and is shot by.
-				const uint32_t cachedLI = mechShape->getCachedGpuLightIndex();
+				const uint32_t cachedLI = body.mechShape->getCachedGpuLightIndex();
 				{
-					const uint32_t cachedFR = mechShape->getCachedFrame();
+					const uint32_t cachedFR = body.mechShape->getCachedFrame();
 					const bool cacheSet   = (cachedLI != 0xFFFFFFFFu);
 					const bool cacheFresh = (cachedFR == g_mc2FrameCounter.load(std::memory_order_relaxed));
 					// Same index the pre-slice read resolved. The freshness
@@ -748,11 +749,11 @@ long Mech3DAppearance::render (long depthFixup)
 					(status == OBJECT_STATUS_DESTROYED) ||
 					(status == OBJECT_STATUS_DISABLED);
 				desc.renderFlags    = lightsOut ? 0x2u : 0x0u;  // bit 1
-				if (mech_texname::useOrm(static_cast<bool>(stockPbr.orm), aoValid,
-					mc2mechanim::ImportedMechOrmTexName(mechType ? mechType->mechShape[currentLOD].get() : nullptr) != nullptr)) desc.renderFlags |= kMechRenderFlagOrm | 0x10u;
-				if (stockPbr.normal) desc.renderFlags |= 0x20u;
-				if (aoValid) desc.renderFlags |= 0x10u;          // AO-1: bit 4 = HAS_AO (handle loaded)
-				if (normalValid) desc.renderFlags |= 0x20u;      // NORMALS-1: bit 5 = HAS_NORMAL (handle loaded)
+				if (mech_texname::useOrm(static_cast<bool>(body.stockPbr.orm), body.aoValid,
+					mc2mechanim::ImportedMechOrmTexName(body.mechType ? body.mechType->mechShape[body.currentLOD].get() : nullptr) != nullptr)) desc.renderFlags |= kMechRenderFlagOrm | 0x10u;
+				if (body.stockPbr.normal) desc.renderFlags |= 0x20u;
+				if (body.aoValid) desc.renderFlags |= 0x10u;          // AO-1: bit 4 = HAS_AO (handle loaded)
+				if (body.normalValid) desc.renderFlags |= 0x20u;      // NORMALS-1: bit 5 = HAS_NORMAL (handle loaded)
 				desc.highlightARGB  = gpuHighlightARGB;
 				// Slice B2: pack actor hazeFactor [0,1] into the alpha
 				// byte of fogARGB. mech.vert combines it with

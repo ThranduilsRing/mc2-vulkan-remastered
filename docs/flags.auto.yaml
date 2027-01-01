@@ -132,6 +132,15 @@ flags:
     doc: ""
     smoke_passthrough: true
     verified: true
+  - name: MC2_BODY_SWAP
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    retire_by: 2027-03-31
+    doc: "Test switch: 1=mw5_madcat,2=mw2_timbrwlf draws the mech of part number 1 or 2 with that other body; empty = nothing happens."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_BOOKMARK_SAVE_DIR
     kind: String
     default: ""

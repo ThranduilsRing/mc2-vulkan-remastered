@@ -880,6 +880,7 @@ target_sources(mc2_tests PRIVATE
     test_alert_pings.cpp  # ACCESS-06: tactical-map alert pings for calls for help: which calls, life, pulse, bound (header-only code/alert_pings.h)
     test_script_reveal.cpp  # MC1 setRevealed: no probe for radius <= 10, one probe per map cell and mission (header-only code/script_reveal.h)
     test_mech_texname_harness.cpp
+    test_mech_bodies.cpp  # 2289: guest body frame, swap switch, clean-up kind and simulation-user count (header-only mclib/mech_guest.h)
     test_icon_atlas_harness.cpp
     test_mechicon_damage.cpp  # MECHICON-DAMAGE: a damaged part colours its whole body on stock, enlarged and shrunk icons (header-only code/unit_icon_map.h)
     test_timing_math_harness.cpp

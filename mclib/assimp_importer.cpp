@@ -126,6 +126,7 @@ static std::string ContentFloatKey(float value) {
 #include "rig_blob_cache.h"
 #include "mech_anim_preview.h"
 #include "mech_anim_runtime.h" // BT2018-SKEL-ENGINE-1B-RUNTIME: per-frame re-bake API
+#include "mech_guest.h"        // 2289: guest pruning kind and the simulation-user count
 #include "file.h"              // ModCapabilityMounted (package capability)
 #include "mech_import_scale.h"
 #include "mech_clip_state.h"   // P9: gesture -> clip state machine + stride matching
@@ -906,7 +907,8 @@ namespace {
 // listOfTypeVertices, so it cannot be per-actor without per-instance vertex buffers.)
 struct ActorAnimState : mc2::sim::ImportedAnimState {
     mc2clip::DrawClock visual;
-    unsigned tick = 0, cut = 0;              // ticks so far, and cuts among them (see beginHold)
+    bool guest = false;                      // ticked for a guest body: counts pictures, not turns (see the clean-up)
+    unsigned tick = 0, cut = 0;             // ticks so far, and cuts among them (see beginHold)
     float cutAge = 0, cutFade = 0;           // seconds since the last cut, and how long its fade takes
     struct Hold {                            // of a drawn actor: what it showed last, and what the running cut fades from
         std::vector<mc2skel::GpuBone> shown, from;
@@ -1964,6 +1966,10 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
 
 bool mc2mechanim::AnyImportedAnim() { return !g_importedAnims.empty(); }
 
+namespace { mc2::guest::SimUsers g_simUsers; }
+void mc2mechanim::AddSimImportedUser(const void* typeKey, int delta) { g_simUsers.add(typeKey, delta); }
+bool mc2mechanim::AnySimImportedAnim() { return g_simUsers.any(); }
+
 // IMPORTED-ACTOR-STABLE-KEY-1: erase this actor's per-frame state from every imported
 // type so a freed-then-reused instance address can't inherit a stale pose. Idempotent.
 // IMPORTED-TYPE-LIFETIME-1: an entry holds raw shape/multi pointers into a type that the
@@ -2856,6 +2862,7 @@ void mc2mechanim::TickImportedMechs(float dt, unsigned frameStamp, const MechMot
         // PER-ACTOR: each actor instance advances its OWN clip + model-delta palette.
         ActorAnimState& s = e.actors[actorKey];
         if (authoritative) static_cast<mc2::sim::ImportedAnimState&>(s) = *authoritative;
+        s.guest = motion.guest;
         if (!entryClipDurationSec(e, s.activeClip) ||
             !std::isfinite(s.durationSec) || s.durationSec <= 1e-4f) {
             // Restored state may refer to a clip absent from this scene.
@@ -2881,7 +2888,7 @@ void mc2mechanim::TickImportedMechs(float dt, unsigned frameStamp, const MechMot
         for (auto it = e.actors.begin(); it != e.actors.end(); ) {
             const auto& [pruneKey, pruneState] = *it;
             const unsigned age = frameStamp - pruneState.lastFrame;
-            if (pruneKey != actorKey && age < 0x80000000u && age > ACTOR_STATE_STALE_FRAMES)
+            if (pruneKey != actorKey && mc2::guest::prunable(pruneState.guest, motion.guest, age, ACTOR_STATE_STALE_FRAMES))
                 it = e.actors.erase(it);
             else ++it;
         }

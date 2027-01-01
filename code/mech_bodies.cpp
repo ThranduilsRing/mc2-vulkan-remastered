@@ -3,6 +3,10 @@
 // stock mechs and the compat-core mechs. Vehicles are not bodies.
 
 #include "mech_bodies.h"
+#include "mission_internal.h"
+#include "Gates/own/MC2_BODY_SWAP.h"
+#include "../mclib/mech3d.h"
+#include "../mclib/mech_guest.h"
 #include "campaign_mods.h"
 #include "file.h"
 #include "inifile.h"
@@ -12,6 +16,8 @@
 #include "vfs.h"
 
 #include <algorithm>
+#include <chrono>
+#include <string_view>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -130,6 +136,44 @@ void build() {
 const std::vector<Body>& catalogue() {
     if (!g_built || g_generation != mc2::vfs::generation()) build();
     return g_table;
+}
+
+void dressAll()
+{
+	const auto swaps = mc2::guest::parseSwap(std::string_view(gate::str<"MC2_BODY_SWAP">()));
+	if (swaps.empty())
+		return;
+	for (long i = 1; i <= ObjectManager->getMaxObjects(); ++i)
+	{
+		auto* object = ObjectManager->get(i);
+		if (!object || !object->getExists())
+			continue;
+		auto* host = dynamic_cast<Mech3DAppearance*>(object->getAppearance());
+		if (!host || host->hasGuest())
+			continue;
+		const int part = static_cast<int>(object->getPartId());
+		for (const auto& [swapPart, body] : swaps)
+		{
+			if (swapPart != part)
+				continue;
+			const auto begin = std::chrono::steady_clock::now();
+			AppearanceTypePtr type = appearanceTypeList->getAppearance(MECH_TYPE << 24, body.c_str());
+			bool attached = false;
+			if (type)
+			{
+				auto* mechType = static_cast<Mech3DAppearanceType*>(type);
+				attached = !mechType->baseShapeLoadFailed && mechType->mechShape[0] && host->attachGuest(type);
+				if (!attached)
+					appearanceTypeList->removeAppearance(type);   // every rejected type reference goes back
+			}
+			const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - begin).count();
+			if (attached)
+				mc2::fmt::print_out("[BODIES] part={} body={} load_ms={:.1f}\n", part, body, ms);
+			else
+				mc2::fmt::print_out("[BODIES] part={} body={} load_ms={:.1f} REJECTED (no guest)\n", part, body, ms);
+			break;
+		}
+	}
 }
 
 } // namespace mc2::bodies

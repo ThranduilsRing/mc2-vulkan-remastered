@@ -183,6 +183,12 @@ bool oneMechPlease = false;
 
 void Mech3DAppearance::destroy (void)
 {
+    guest_.reset();
+    if (simUserType_) {
+        mc2mechanim::AddSimImportedUser(simUserType_, -1);
+        simUserType_ = nullptr;
+    }
+    mc2mechanim::UnregisterImportedActor(this);   // a guest's own pose key (the showcase and simulation keys are shapes)
     if (simPosePending_) {
         simPosePending_ = false;
         std::erase(s_simPosePending, this);

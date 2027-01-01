@@ -476,7 +476,10 @@ long Mech3DAppearance::update (bool animate)
 		// 649c: a body off the view whose swept shadow meets it, or hidden by the cockpit eye, still casts: keep its pose fresh.
 		const MechBodyDraw bodyDraw = mechBodyDraw(gpuVis, true, false, cockpitHidden, shadowInView);
 		if ((turn < 3) || bodyDraw.pose || (unitAnim().currentGestureId == GestureJump))
+		{
 			updateGeometry((turn < 3) || gpuVis || cockpitHidden || (unitAnim().currentGestureId == GestureJump));
+			if (guest_ && simPresentationPass) presentGuest();   // 2289: the drawn body takes this pose; nothing of it flows back
+		}
 
 		// Slice B1: refresh per-actor LightsData UBO slot index for the
 		// GPU mech batcher path. Mirrors bdactor.cpp pattern. No-op
