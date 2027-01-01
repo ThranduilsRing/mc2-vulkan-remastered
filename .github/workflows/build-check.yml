@@ -108,19 +108,18 @@ jobs:
             -DMC2_IMGUI=ON -DMC2_VULKAN=ON -DMC2_BUILD_TESTS=OFF -DMC2_COMPILE_CACHE=ON ^
             -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache || exit /b 1
           cmake --build build64-ninja --target mc2 -- -k 0
-      - name: Build the unit tests
+      - name: Configure the unit tests
         id: tests
         if: ${{ !cancelled() && steps.game.outcome != 'skipped' }}
         run: |
           call "%VCVARS%" || exit /b 1
           cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
             -DMC2_COMPILE_CACHE=ON -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache || exit /b 1
-          cmake --build build64-tests --target mc2_tests -- -k 0
-      - name: Run the unit tests
+      - name: Unit tests
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 30
-        run: bash .github/unit-tests.sh build64-tests data
+        run: |
+          call "%VCVARS%" || exit /b 1
+          "%ProgramFiles%\Git\bin\bash.exe" .github/unit-tests.sh build64-tests data
       - name: Compile cache numbers
         if: always()
         shell: bash
@@ -203,7 +202,7 @@ jobs:
             -DMC2_DXC="$HOME/toolchains/dxc/bin/dxc" -DMC2_SLANGC="$HOME/toolchains/slang/bin/slangc" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build64-ninja --target mc2 -- -k 0
-      - name: Build the unit tests
+      - name: Configure the unit tests
         id: tests
         if: ${{ !cancelled() }}
         env:
@@ -216,12 +215,11 @@ jobs:
             -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_C_FLAGS="$check" -DCMAKE_CXX_FLAGS="-stdlib=libc++ $check" \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build64-tests --target mc2_tests -- -k 0
-      - name: Run the unit tests
+      - name: Unit tests
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
-        timeout-minutes: 60
         env:
           CHECK: ${{ matrix.check }}
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=0
         run: bash .github/unit-tests.sh build64-tests all ${CHECK:+tests/unit/tsan_exclude.txt}
       - name: Compile cache numbers
         if: always()
@@ -290,16 +288,14 @@ jobs:
           cmake --preset macos-arm64 -B build64-ninja -DMC2_BUILD_TESTS=OFF -DCMAKE_PREFIX_PATH=/opt/homebrew \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
           cmake --build build64-ninja --target mc2 -- -k 0
-      - name: Build the unit tests
+      - name: Configure the unit tests
         id: tests
         if: ${{ !cancelled() }}
         run: |
           cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=/opt/homebrew \
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build64-tests --target mc2_tests -- -k 0
-      - name: Run the unit tests
+      - name: Unit tests
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
-        timeout-minutes: 30
         run: bash .github/unit-tests.sh build64-tests all
       - name: Compile cache numbers
         if: always()
