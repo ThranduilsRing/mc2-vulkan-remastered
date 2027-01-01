@@ -19,7 +19,6 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 #include "gate.h"
 #include "controlgui.h"
 #include "objective_script_bridge.h"
@@ -56,20 +55,23 @@ static bool stopAtShutGate (Mover* mover, TacticalOrder& order) {
 	GameObjectPtr gate = gateObject[hit];
 	const glm::vec3 away = mover->getPosition() - gate->getPosition();
 	const float length = glm::length(away), keep = 3.0f * Terrain::worldUnitsPerVertex;
-	if (length <= keep) return false;
-	order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT);
-	order.setWayPoint(0, gate->getPosition() + away * (keep / length));
-	order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+	const GateStop plan = gateStopPlan(hit, move, order.attackParams.pursue, length, keep);
 
 	// One line per gate per 20 s, never one per unit of the group (the notice line is the chat line, 5 s).
-	static std::unordered_map<long, float> lastNotice;
-	float& last = lastNotice.try_emplace(static_cast<long>(gate->getWatchID()), -1.0f).first->second;
-	const bool due = gateNoticeDue(scenarioTime, last, 20.0f);
-	if (due) {
-		last = scenarioTime;
+	static GateNoticeHistory history;
+	if (plan.notice && history.due(static_cast<long>(gate->getWatchID()), scenarioTime, 20.0f)) {
 		if (ControlGui::instance)
 			ControlGui::instance->setChatText("", "A closed gate blocks the way. Destroy it, or capture its control building.", 0xf0000000, 0, 5);
 		mc2::fmt::print_err("[GATE_IN_THE_WAY v1] unit={} gate={} order goes to the gate\n", static_cast<long>(mover->getPartId()), static_cast<long>(gate->getPartId()));
+	}
+	if (!plan.redirect) return false;
+	const glm::vec3 stop = gate->getPosition() + away * (keep / length);
+	if (move)
+		order.setWayPoint(0, stop);	// a move keeps what the player gave it (travel mode, delay); only its first point changes
+	else {
+		order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT);
+		order.setWayPoint(0, stop);
+		order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
 	}
 	return true;
 }
