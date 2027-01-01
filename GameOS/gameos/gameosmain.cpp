@@ -1554,7 +1554,7 @@ int gameos_main(int argc, char** argv)
         if (headless && mc2::net::missionOver()) { g_exit = true; break; }
     }
 
-    graphics::g_processEnding.store(true, std::memory_order_relaxed);   // the first thing after the loop: the frame counter stays still from here
+    graphics::g_exitStartMs.store((std::max)(SDL_GetTicks(), Uint64{1}), std::memory_order_relaxed);   // the first thing after the loop: the frame counter stays still from here
     mc2::platform::TimerResolution(false);
 
     {   // stdout/stderr are NUL in normal play: the trace file is the durable record of why the loop ended

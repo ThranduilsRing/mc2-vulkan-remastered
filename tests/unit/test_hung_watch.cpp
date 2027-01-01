@@ -113,21 +113,16 @@ TEST_CASE("hang dump: the time of a load does not count against the step after i
 }
 
 // After a mission the program needed 12 to 16 s to end (the wait was in the exit, after main had returned) and the 12 s rule wrote a hang
-// report for a normal quit. The exit holds the dump off once, 60 s from its start, across load scopes opening and closing inside it.
-TEST_CASE("hang dump: the exit keeps one 60 s deadline across load-scope changes, a real hang in the exit still dumps") {
-    CHECK(mc2::hung::holdScope(0, false, 0) == 0);
-    CHECK(mc2::hung::holdScope(2, false, 5) == 5);
-    CHECK(mc2::hung::holdScope(2, true, 5) == mc2::hung::holdScope(0, true, 9));
-    mc2::hung::LoadHold hold;
-    mc2::hung::HangClock clock{0, 0};
-    clock.step(31000, 660, 0);
-    std::uint64_t now = 31500, at = 0;
-    for (; now < 40000; now += 500) CHECK_FALSE(clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(1, false, 4), 0)));   // a load open at the end
-    const std::uint64_t exitAt = now;
-    for (; now <= exitAt + 120000 && !at; now += 500) {
-        const bool closing = now >= exitAt + 45000;   // the closing scope opens late in the exit: its new serial must not restart the cap
-        if (clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(closing ? 1 : 0, true, closing ? 5 : 4), 0))) at = now;
+// report for a normal quit. The exit holds the dump off, one 60 s deadline from the loop's end.
+TEST_CASE("hang dump: the exit keeps one 60 s deadline from the loop's end, a real hang in the exit still dumps") {
+    for (const std::uint64_t firstSample : {500u, 10000u}) {   // the watchdog may see the exit late: the deadline does not move
+        mc2::hung::HangClock clock{0, 0};
+        const std::uint64_t exitAt = 40000;
+        clock.step(exitAt - 100, 660, 0);
+        std::uint64_t at = 0;
+        for (std::uint64_t now = exitAt + firstSample; now <= exitAt + 120000 && !at; now += 500)
+            if (clock.step(now, 660, mc2::hung::exitHoldMs(now, exitAt))) at = now;
+        CHECK(at > exitAt + mc2::hung::LoadHold::kCapMs);
+        CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 1000);
     }
-    CHECK(at >= exitAt + mc2::hung::LoadHold::kCapMs);
-    CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 1000);
 }

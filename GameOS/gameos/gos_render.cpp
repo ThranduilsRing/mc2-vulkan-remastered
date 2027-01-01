@@ -362,15 +362,15 @@ static void start_main_stall_watchdog()
         mc2::hung::LoadHold loadHold;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
-            sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            const int openLoads = g_openLoads.load(std::memory_order_relaxed);
-            const bool loading = openLoads > 0;
-            const bool ending = g_processEnding.load(std::memory_order_relaxed);
-            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), mc2::hung::holdScope(openLoads, ending, g_loadScopeSerial.load(std::memory_order_relaxed)), s_lastLoadPumpMs.load(std::memory_order_relaxed));
+            const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
+            const Uint64 exitStartMs = g_exitStartMs.load(std::memory_order_relaxed);
+            const Uint64 loadMs = exitStartMs ? mc2::hung::exitHoldMs(SDL_GetTicks(), exitStartMs)
+                : loadHold.stamp(SDL_GetTicks(), loading ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (hang.step(SDL_GetTicks(), frame, loadMs))
-                crashbundle_hang_dump(ending ? "program exit made no progress for 60 s" : loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
+                crashbundle_hang_dump(exitStartMs ? "program exit made no progress for 60 s" : loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
+            sample_hung(hungWatch, frame);   // after the verdict: its trace rows take a lock a stalled exit may hold
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks() - last : 0, loading ? 2001 : 4000);
             if (edge == mc2::loadpump::StallEdge::None) continue;

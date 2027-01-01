@@ -124,7 +124,7 @@ struct LoadPresentStats {
 // dump is held off. Header-only so the editor shell, which replaces gos_render.cpp, links.
 inline std::atomic<int> g_openLoads{0};
 inline std::atomic<std::uint32_t> g_loadScopeSerial{0};   // the newest scope opened (LoadHold caps each one on its own)
-inline std::atomic<bool> g_processEnding{false};   // set once, never cleared: the hang dump waits out the exit (hung_watch.h holdScope)
+inline std::atomic<std::uint64_t> g_exitStartMs{0};   // SDL_GetTicks at the frame loop's end (never 0), set once: the hang dump waits out the exit (hung_watch.h exitHoldMs)
 struct HangLoadScope {
     HangLoadScope() { if (g_openLoads.fetch_add(1, std::memory_order_relaxed) == 0) g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed); }
     ~HangLoadScope() { g_openLoads.fetch_sub(1, std::memory_order_relaxed); }

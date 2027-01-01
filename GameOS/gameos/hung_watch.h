@@ -64,15 +64,12 @@ struct LoadHold {
     }
 };
 
-// The scope id LoadHold.stamp takes (0 = no hold). Once the program is ending, the frame counter stands still for good: the teardown
-// and the static destructors and driver unload after main returns run where no load scope can stay open, and a graphics driver may
-// need more than kFrameMs there. The exit has ONE scope id that no load scope can equal and that wins over every open load, so the
-// 60 s cap (LoadHold::kCapMs) runs once from the loop's end: a load scope opening or closing inside the exit cannot restart it, and a
-// real hang in the exit still gets its dump.
-constexpr std::uint32_t kExitScope = 0xFFFFFFFFu;
-inline std::uint32_t holdScope(int openLoads, bool ending, std::uint32_t newestScope) {
-    if (ending) return kExitScope;
-    return openLoads > 0 ? (std::max)(newestScope, 1u) : 0u;
+// The program exit: the frame counter stands still for good once the loop is over, and the teardown, the static destructors and the
+// driver unload after main returns may take more than kFrameMs. The hold is stamped ONCE, at the loop's end, and gives the dump
+// kCapMs from then on: no load scope opening or closing inside the exit, no late watchdog sample and no checkpoint moves it, and a real
+// hang in the exit still gets its dump. It is the `lastLoadMs` HangClock.step reads (never after `now`: the step subtracts unsigned).
+constexpr std::uint64_t exitHoldMs(std::uint64_t now, std::uint64_t exitStartMs) {
+    return (std::min)(now, exitStartMs + LoadHold::kCapMs - HangClock::kFrameMs);
 }
 
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.
