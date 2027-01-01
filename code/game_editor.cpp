@@ -51,6 +51,8 @@ using namespace editor::document;
 ExitConfirmation exitConfirmation;
 mc2::missions::Mission saveMission;
 constexpr std::array<std::string_view, 4> missionExtensions{".fit", ".pak", "_ai.fit", "_specials.fit"};
+// The climate and weather files a map carries next to its FIT and PAK (the document's Companion kinds after plants).
+constexpr std::array<Companion, 2> gameCompanions{Companion::biome, Companion::weather};
 }
 namespace detail {
 bool hasEdits() { return document && (document->modified() || saveUnverified || todEdited || !sunEdits.empty()); }
@@ -131,7 +133,9 @@ bool save(const mc2::missions::Mission& target, bool createOnly = false) {
         status = "Save failed: name conflicts with another mission.";
         return false;
     }
-    for (const auto ext : missionExtensions) {
+    std::vector<std::string_view> owned(missionExtensions.begin(), missionExtensions.end());
+    for (const auto kind : gameCompanions) owned.push_back(companionSuffix[static_cast<std::size_t>(kind)]);
+    for (const auto ext : owned) {
         const auto source = mc2::vfs::lookup(missionKey(target.name, ext));
         if (source && source->provider == mc2::vfs::Provider::Mod && source->mountName != target.modId) {
             status = "Save failed: a different mod owns " + source->key + ". Use Save As.";
@@ -511,6 +515,17 @@ void load() {
         return;
     }
     loaded->importBrainSidecars(std::move(sidecars));
+    for (const auto kind : gameCompanions) {
+        const auto source = mc2::vfs::resolve(missionKey(saveMission.name, companionSuffix[static_cast<std::size_t>(kind)]));
+        if (!source || (source->provider == mc2::vfs::Provider::Mod && source->mountName != saveMission.modId)) continue;
+        auto data = readCompanion(*source);
+        if (!data || data->size() > companionByteLimit[static_cast<std::size_t>(kind)]) {
+            status = "Cannot read " + source->key;
+            std::fprintf(stderr, "Editor document failed: %s\n", status.c_str());
+            return;
+        }
+        loaded->importCompanion(kind, std::move(*data));
+    }
     loaded->setMissionPath(savePath(saveMission, ".fit").string());
     document = std::make_unique<MissionDocument>(std::move(*loaded));
     // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.

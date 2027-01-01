@@ -451,35 +451,40 @@ TEST_CASE("document/in-game terrain brush save and undo")
     CHECK(document->modified());
 }
 
-TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
+TEST_CASE("document/painted plants, climate and weather go through undo, Save, Save As and Revert")
 {
-    namespace fs = std::filesystem;
+  namespace fs = std::filesystem;
+  for (std::size_t kindIndex = 0; kindIndex < companionCount; ++kindIndex) {
+    const auto kind = static_cast<Companion>(kindIndex);
+    const std::string suffix = companionSuffix[kindIndex];
+    CAPTURE(suffix);
     auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "plants", {});
     REQUIRE(document);
     CommandHistory history(*document);
     const std::string painted = "MC2PLANTS 1\ncells 2 64\nlayer grass 1x0 3x128\nend\n";
     const auto dir = fs::temp_directory_path() / ("mc2-plants-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto text = [](const fs::path& path) { std::ifstream in(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>{in}, {}); };
+    const auto file = [&](const char* stem) { return dir / (std::string(stem) + suffix); };
     REQUIRE(document->save(dir / "a", {}));
-    std::ofstream(dir / "a.plants", std::ios::binary) << "not ours";
+    std::ofstream(file("a"), std::ios::binary) << "not ours";
     REQUIRE(document->save(dir / "a", {}));
-    CHECK(text(dir / "a.plants") == "not ours");   // unchanged plants under the map's own name: the file is not touched
-    REQUIRE(history.setPlants(painted));
+    CHECK(text(file("a")) == "not ours");   // unchanged text under the map's own name: the file is not touched
+    REQUIRE(history.setCompanion(kind, painted));
     CHECK(document->modified());
     REQUIRE(history.undo());
     CHECK_FALSE(document->modified());
     REQUIRE(history.redo());
     REQUIRE(document->save(dir / "a", {}));
-    CHECK(text(dir / "a.plants") == painted);
-    CHECK_FALSE(fs::exists(dir / "a.plants.stage"));
+    CHECK(text(file("a")) == painted);
+    CHECK_FALSE(fs::exists(file("a").string() + ".stage"));
     REQUIRE(document->save(dir / "b", {}, true));
-    CHECK(text(dir / "b.plants") == painted);
-    std::ofstream(dir / "c.plants", std::ios::binary) << "keep";
-    CHECK_FALSE(document->save(dir / "c", {}, true));   // create-only never takes over an occupied plants name
-    CHECK(text(dir / "c.plants") == "keep");
-    fs::create_directories(dir / "d.plants");
+    CHECK(text(file("b")) == painted);
+    std::ofstream(file("c"), std::ios::binary) << "keep";
+    CHECK_FALSE(document->save(dir / "c", {}, true));   // create-only never takes over an occupied companion name
+    CHECK(text(file("c")) == "keep");
+    fs::create_directories(file("d"));
     CHECK_FALSE(document->save(dir / "d", {}, true));
-    CHECK(fs::is_directory(dir / "d.plants"));
+    CHECK(fs::is_directory(file("d")));
     CHECK_FALSE(fs::exists(dir / "d.fit"));
     {   // a bare name (current directory) with no plants file beside it still saves
         const auto before = fs::current_path();
@@ -490,13 +495,15 @@ TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
     }
     auto reloaded = MissionDocument::read(dir / "b.fit", dir / "b.pak", {});
     REQUIRE(reloaded);
-    CHECK(reloaded->plants() == painted);
-    REQUIRE(history.setPlants({}));
+    CHECK(reloaded->companion(kind) == painted);
+    REQUIRE(history.setCompanion(kind, {}));
     REQUIRE(document->save(dir / "b", {}));
-    CHECK_FALSE(fs::exists(dir / "b.plants"));   // back to automatic everywhere: no file
+    CHECK_FALSE(fs::exists(file("b")));   // back to automatic everywhere: no file
     REQUIRE(MissionDocument::revertOverride(dir / "a.fit"));
-    CHECK_FALSE(fs::exists(dir / "a.plants"));
+    CHECK_FALSE(fs::exists(file("a")));
+    CHECK_FALSE(history.setCompanion(kind, std::string(companionByteLimit[kindIndex] + 1, 'x')));
     fs::remove_all(dir);
+  }
 }
 
 TEST_CASE("document/a failed plants step keeps the map name")
@@ -563,6 +570,43 @@ TEST_CASE("package/saved mission round trip and export refusal")
     REQUIRE(exportMissionPackage(directory / "authored.pak", directory / "mods", "dependent", {"sample_equipment"}, status));
     CHECK(nlohmann::json::parse(read(directory / "mods/dependent/mod.json"))["dependencies"][0] == "sample_equipment");
     CHECK_FALSE(exportMissionPackage(directory / "authored.pak", directory / "mods", "self", {"self"}, status));
+    {   // name, author, description, the climate file and the script of the mission's own stem
+        const auto setScript = [&](const char* stem, const std::string& script) {
+            auto fit = read(directory / (std::string(stem) + ".fit"));
+            const auto key = fit.find("ScenarioScript");
+            const auto open = fit.find('"', key), close = fit.find('"', open + 1);
+            REQUIRE(key != std::string::npos);
+            fit.replace(open + 1, close - open - 1, script);
+            std::ofstream(directory / (std::string(stem) + ".fit"), std::ios::binary) << fit;
+        };
+        REQUIRE(document->save(directory / "owned", {}));
+        setScript("owned", "owned");
+        std::ofstream(directory / "owned.biome.fit") << "FITini\n[TerrainMaterials]\nst Biome = \"desert\"\nFITend\n";
+        for (const auto* suffix : {".abl", ".abi", ".abx"}) std::ofstream(directory / (std::string("owned") + suffix), std::ios::binary) << "script";
+        const mc2::editor_package::PackageInfo info{"ownedmod", "Owned Mission", "A. Author", "Two maps.", {}};
+        REQUIRE(exportMissionPackage(directory / "owned.pak", directory / "mods", info, status));
+        const auto modJson = nlohmann::json::parse(read(directory / "mods/ownedmod/mod.json"));
+        CHECK(modJson["name"] == "Owned Mission");
+        CHECK(modJson["author"] == "A. Author");
+        CHECK(modJson["description"] == "Two maps.");
+        const auto owned = nlohmann::json::parse(read(directory / "mods/ownedmod/package.json"));
+        for (const auto* suffix : {".biome.fit", ".abl", ".abi", ".abx"}) {
+            const auto path = std::string("data/missions/owned") + suffix;
+            CHECK(read(directory / "mods/ownedmod" / path) == read(directory / (std::string("owned") + suffix)));
+            CHECK(std::ranges::any_of(owned["files"], [&](const auto& file) { return file["path"] == path; }));
+        }
+        REQUIRE(exportMissionPackage(directory / "owned.pak", directory / "mods", mc2::editor_package::PackageInfo{"plainmod", {}, {}, {}, {}}, status));
+        const auto plain = nlohmann::json::parse(read(directory / "mods/plainmod/mod.json"));
+        CHECK(plain["name"] == "plainmod");
+        CHECK_FALSE(plain.contains("author"));
+        CHECK_FALSE(plain.contains("description"));
+        // a script of another stem belongs to that mission: not copied, and the status says so
+        setScript("owned", "mc2_01");
+        REQUIRE(exportMissionPackage(directory / "owned.pak", directory / "mods", "sharedmod", {}, status));
+        CHECK(status.find("Uses the script of mc2_01") != std::string::npos);
+        for (const auto* suffix : {".abl", ".abi", ".abx"})
+            CHECK_FALSE(fs::exists(directory / "mods/sharedmod/data/missions" / (std::string("owned") + suffix)));
+    }
     std::cout << "PACKAGE_PROOF=" << root.string() << '\n';
 }
 

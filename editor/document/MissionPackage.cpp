@@ -7,10 +7,31 @@
 #include <nlohmann/json.hpp>
 
 namespace mc2::editor_package {
+namespace {
+// The ScenarioScript value of a mission FIT, by plain text scan; empty when the key or its quoted value is missing.
+std::string scenarioScript(const std::string& fit)
+{
+    const auto key = fit.find("ScenarioScript");
+    if (key == std::string::npos) return {};
+    const auto open = fit.find('"', key);
+    const auto close = open == std::string::npos ? open : fit.find('"', open + 1);
+    if (close == std::string::npos) return {};
+    return std::filesystem::path(fit.substr(open + 1, close - open - 1)).stem().string();
+}
+}
+
 bool exportMissionPackage(const std::filesystem::path& mission,
     const std::filesystem::path& modsRoot, const std::string& id,
     const std::vector<std::string>& dependencies, std::string& status)
 {
+    return exportMissionPackage(mission, modsRoot, PackageInfo{id, {}, {}, {}, dependencies}, status);
+}
+
+bool exportMissionPackage(const std::filesystem::path& mission,
+    const std::filesystem::path& modsRoot, const PackageInfo& info, std::string& status)
+{
+    const auto& id = info.id;
+    const auto& dependencies = info.dependencies;
     namespace fs = std::filesystem;
     using nlohmann::json;
     try {
@@ -28,7 +49,7 @@ bool exportMissionPackage(const std::filesystem::path& mission,
         if (!std::regex_match(stem, std::regex("[A-Za-z0-9][A-Za-z0-9._-]*")) || stem.back() == '.')
             throw std::runtime_error("Invalid mission filename.");
         std::map<std::string, std::string> payload;
-        for (const auto* suffix : {".pak", ".fit", "_purchase.fit", ".burnin.jpg", ".foliage.json", ".weather.json", ".plants", "_ai.fit", "_specials.fit"}) {
+        for (const auto* suffix : {".pak", ".fit", "_purchase.fit", ".burnin.jpg", ".foliage.json", ".weather.json", ".biome.fit", ".plants", "_ai.fit", "_specials.fit"}) {
             const auto path = fs::path(source.string() + suffix);
             if (!fs::exists(path) && std::string_view(suffix) != ".pak" && std::string_view(suffix) != ".fit") continue;
             std::ifstream input(path, std::ios::binary);
@@ -37,8 +58,25 @@ bool exportMissionPackage(const std::filesystem::path& mission,
             if (input.bad()) throw std::runtime_error("Mission read failed: " + path.string());
             payload["data/missions/" + stem + suffix] = std::move(bytes);
         }
-        payload["mod.json"] = json{{"id", id}, {"name", id}, {"version", "1.0.0"},
-            {"type", "campaign"}, {"dependencies", dependencies}}.dump(2) + '\n';
+        // A script of the mission's own stem travels with it; another stem is a stock or other mission's, which the players need.
+        std::string note;
+        const auto script = scenarioScript(payload["data/missions/" + stem + ".fit"]);
+        if (script == stem) {
+            for (const auto* suffix : {".abl", ".abi", ".abx"}) {
+                const auto path = fs::path(source.string() + suffix);
+                if (!fs::exists(path)) continue;
+                std::ifstream input(path, std::ios::binary);
+                if (!input) throw std::runtime_error("Cannot read mission file: " + path.string());
+                payload["data/missions/" + stem + suffix] = std::string(std::istreambuf_iterator<char>{input}, {});
+            }
+        } else if (!script.empty()) {
+            note = " Uses the script of " + script + ": players need that mission too.";
+        }
+        json modInfo{{"id", id}, {"name", info.name.empty() ? id : info.name}, {"version", "1.0.0"},
+            {"type", "campaign"}, {"dependencies", dependencies}};
+        if (!info.author.empty()) modInfo["author"] = info.author;
+        if (!info.description.empty()) modInfo["description"] = info.description;
+        payload["mod.json"] = modInfo.dump(2) + '\n';
         payload["data/campaign/" + id + ".fit"] =
             "FITini\n[Campaign]\nst CampaignName = \"" + id + "\"\nl GroupCount = 1\nl CBills = 1000000\n"
             "[Group0]\nl NumberToComplete = 1\nl Tune = 0\nst Video = \"\"\nl MissionCount = 1\n"
@@ -68,7 +106,7 @@ bool exportMissionPackage(const std::filesystem::path& mission,
             output.close();
             if (!output) throw std::runtime_error("Package write failed; incomplete folder: " + root.string());
         }
-        status = "Package ready: " + root.string() + " (Campaigns & mods)";
+        status = "Package ready: " + root.string() + " (Campaigns & mods)." + note;
         return true;
     } catch (const std::exception& error) {
         status = error.what();

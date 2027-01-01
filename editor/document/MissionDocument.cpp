@@ -148,11 +148,12 @@ bool writeBytes(const std::filesystem::path& path, std::span<const std::byte> by
     output.close();
     return wrote && static_cast<bool>(output);
 }
-std::filesystem::path plantsPath(std::filesystem::path fit) { return fit.replace_extension(".plants"); }
-// The painted plants beside a published pair. Decoration, so outside the journal: staged, then renamed. No text = no file.
-bool publishPlants(const std::filesystem::path& fit, const std::string& text)
+std::filesystem::path companionPath(std::filesystem::path fit, Companion kind) { return fit.replace_extension(companionSuffix[static_cast<std::size_t>(kind)]); }
+// A companion file (plants, climate, weather) beside a published pair. Decoration, so outside the journal: staged, then renamed.
+// No text = no file.
+bool publishCompanion(const std::filesystem::path& fit, Companion kind, const std::string& text)
 {
-    const auto path = plantsPath(fit);
+    const auto path = companionPath(fit, kind);
     std::error_code ec;
     if (text.empty()) { std::filesystem::remove(path, ec); return !ec; }
     auto stage = path;
@@ -160,7 +161,7 @@ bool publishPlants(const std::filesystem::path& fit, const std::string& text)
     if (!writeBytes(stage, std::as_bytes(std::span(text)))) { std::filesystem::remove(stage, ec); return false; }
     std::filesystem::rename(stage, path, ec);
     if (ec) return false;
-    const auto written = readBytes(path, plantsByteLimit, true);   // read back, as the FIT and PAK stages are
+    const auto written = readBytes(path, companionByteLimit[static_cast<std::size_t>(kind)], true);   // read back, as the FIT and PAK stages are
     return written && std::ranges::equal(*written, std::as_bytes(std::span(text)));
 }
 std::array<std::filesystem::path, 2> sidecarPaths(std::filesystem::path fit)
@@ -342,11 +343,13 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
         document->brainSidecars_[i] = std::move(*bytes);
     }
     document->savedBrainSidecars_ = document->brainSidecars_;
-    std::error_code plantsEc;
-    if (std::filesystem::exists(plantsPath(fit), plantsEc)) {
-        const auto plants = readBytes(plantsPath(fit), plantsByteLimit, true);
-        if (!plants) return std::unexpected(plants.error());
-        document->importPlants(std::string(reinterpret_cast<const char*>(plants->data()), plants->size()));
+    for (std::size_t i = 0; i < companionCount; ++i) {
+        const auto kind = static_cast<Companion>(i);
+        std::error_code companionEc;
+        if (!std::filesystem::exists(companionPath(fit, kind), companionEc)) continue;
+        const auto bytes = readBytes(companionPath(fit, kind), companionByteLimit[i], true);
+        if (!bytes) return std::unexpected(bytes.error());
+        document->importCompanion(kind, std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
     }
     return document;
 }
@@ -368,7 +371,8 @@ std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesy
     auto pak = fit;
     pak.replace_extension(".pak");
     const auto sidecars = sidecarPaths(fit);
-    const std::array files{fit, pak, sidecars[0], sidecars[1], plantsPath(fit)};
+    const std::array files{fit, pak, sidecars[0], sidecars[1], companionPath(fit, Companion::plants),
+        companionPath(fit, Companion::biome), companionPath(fit, Companion::weather)};
     auto backups = files;
     std::error_code error;
     for (auto& backup : backups) {
@@ -957,7 +961,7 @@ std::string MissionDocument::fitBytes() const
 bool MissionDocument::modified() const
 {
     return placements_ != savedPlacements_ || fitBytes() != savedFit_ ||
-        terrainPacket_ != savedTerrainPacket_ || brainSidecars_ != savedBrainSidecars_ || plants_ != savedPlants_;
+        terrainPacket_ != savedTerrainPacket_ || brainSidecars_ != savedBrainSidecars_ || companions_ != savedCompanions_;
 }
 
 std::expected<void, LoadError> MissionDocument::restoreTerrain(std::vector<std::byte> packet)
@@ -1041,10 +1045,14 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (std::filesystem::exists(sidecarStages[i], ec) || std::filesystem::exists(sidecarBackups[i], ec)) return reject("recovery_files_present");
         if (ec) return reject("destination_query_failed");
     }
-    std::error_code plantsEc;
-    const bool hadPlants = std::filesystem::exists(plantsPath(fit), plantsEc) || std::filesystem::is_symlink(plantsPath(fit), plantsEc);
-    if (plantsEc && plantsEc != std::errc::no_such_file_or_directory) return reject("destination_query_failed");
-    if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1] || hadPlants)) return reject("Mission name already in use");
+    bool hadCompanion = false;
+    for (std::size_t i = 0; i < companionCount; ++i) {
+        const auto path = companionPath(fit, static_cast<Companion>(i));
+        std::error_code companionEc;
+        hadCompanion |= std::filesystem::exists(path, companionEc) || std::filesystem::is_symlink(path, companionEc);
+        if (companionEc && companionEc != std::errc::no_such_file_or_directory) return reject("destination_query_failed");
+    }
+    if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1] || hadCompanion)) return reject("Mission name already in use");
     std::error_code same;
     const bool ownPair = mission == mission_ || std::filesystem::equivalent(fit, std::filesystem::path(std::u8string(mission_.begin(), mission_.end())), same) ||
         std::filesystem::absolute(fit).lexically_normal() == std::filesystem::absolute(std::filesystem::path(std::u8string(mission_.begin(), mission_.end()))).lexically_normal();
@@ -1140,16 +1148,18 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     if (!preview && mission != mission_) { ownLeftovers_.clear(); made.resize(1); }   // the map this Save As replaced keeps its previous files
     for (const auto& older : preview ? made : ownLeftovers_) std::filesystem::remove(older, ec);
     if (!preview) ownLeftovers_ = std::move(made);
-    // Painted plants are published last, before the name moves: a failure leaves mission_ on the old map, so the next save still
-    // decides "own map, unchanged plants" against the files as they are. Own name with unchanged plants leaves the file untouched,
-    // also one this document never read; another name replaces that map's plants with these (none = no file).
-    if ((!ownPair || plants_ != savedPlants_) && !publishPlants(fit, plants_)) return reject("plants_write_failed");
+    // Companion files are published last, before the name moves: a failure leaves mission_ on the old map, so the next save still
+    // decides "own map, unchanged text" against the files as they are. Own name with unchanged text leaves the file untouched,
+    // also one this document never read; another name replaces that map's file with this text (none = no file).
+    for (std::size_t i = 0; i < companionCount; ++i)
+        if ((!ownPair || companions_[i] != savedCompanions_[i]) && !publishCompanion(fit, static_cast<Companion>(i), companions_[i]))
+            return reject("companion_write_failed");
     // The saved baseline moves with the name, only once every file is out: a failed Save As leaves the still-active map dirty.
     savedFit_ = output;
     savedPlacements_ = placements_;
     savedTerrainPacket_ = terrainPacket_;
     savedBrainSidecars_ = brainSidecars_;
-    savedPlants_ = plants_;
+    savedCompanions_ = companions_;
     mission_ = mission;
     return {};
 }

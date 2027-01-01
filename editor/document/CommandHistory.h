@@ -20,11 +20,12 @@ struct TerrainChange {
     std::array<std::byte, terrainTileBytes> before, after;
 };
 using TerrainCommand = std::vector<TerrainChange>;
-// One plant brush stroke: the whole <stem>.plants text before and after (run-length text, a few kilobytes).
-struct PlantsCommand {
+// One change of a companion file: the whole text before and after (plants are run-length text, a few kilobytes).
+struct CompanionCommand {
+    Companion kind;
     std::string before, after;
 };
-using DocumentCommand = std::variant<SetTextCommand, StructuralCommand, TerrainCommand, PlantsCommand>;
+using DocumentCommand = std::variant<SetTextCommand, StructuralCommand, TerrainCommand, CompanionCommand>;
 
 class CommandHistory {
 public:
@@ -34,7 +35,8 @@ public:
     CommandHistory& operator=(const CommandHistory&) = delete;
     std::expected<void, LoadError> setText(NodeId field, std::string text, std::string label);
     std::expected<void, LoadError> setTerrain(std::span<const std::byte> packet);
-    std::expected<void, LoadError> setPlants(std::string text);
+    std::expected<void, LoadError> setCompanion(Companion kind, std::string text);
+    std::expected<void, LoadError> setPlants(std::string text) { return setCompanion(Companion::plants, std::move(text)); }
     std::expected<void, LoadError> setMissionCameraZoom(float scale, float maximum);
     std::expected<void, LoadError> setObjectiveScalar(NodeId objective, std::string_view key, Scalar value);
     std::expected<void, LoadError> setObjectiveText(NodeId objective, std::string_view key, const ObjectiveTextDraft& draft);

@@ -19,6 +19,11 @@ namespace editor::document {
 
 inline constexpr std::size_t fitByteLimit = 16 * 1024 * 1024;
 inline constexpr std::size_t plantsByteLimit = 2 * 1024 * 1024;   // <stem>.plants, the painted plant amounts
+// The small files beside a map that the document carries as text it does not interpret.
+enum class Companion { plants, biome, weather };
+inline constexpr std::size_t companionCount = 3;
+inline constexpr std::array<const char*, companionCount> companionSuffix{".plants", ".biome.fit", ".weather.json"};
+inline constexpr std::array<std::size_t, companionCount> companionByteLimit{plantsByteLimit, 64 * 1024, 64 * 1024};
 inline constexpr std::size_t pakByteLimit = 128 * 1024 * 1024;
 inline constexpr std::size_t packetByteLimit = 64 * 1024 * 1024;
 inline constexpr std::size_t decodedPakByteLimit = 256 * 1024 * 1024;
@@ -352,9 +357,15 @@ public:
     void setMissionPath(std::string fit) { mission_ = std::move(fit); }
     void importBrainSidecars(BrainSidecars files) { savedBrainSidecars_ = brainSidecars_ = std::move(files); }
     // Painted plants (<stem>.plants): text the document does not interpret. It carries it through undo, Save, Save As and Revert.
-    const std::string& plants() const { return plants_; }
-    std::uint64_t plantsRevision() const { return plantsRevision_; }
-    void importPlants(std::string text) { savedPlants_ = plants_ = std::move(text); }
+    const std::string& companion(Companion kind) const { return companions_[static_cast<std::size_t>(kind)]; }
+    std::uint64_t companionRevision(Companion kind) const { return companionRevisions_[static_cast<std::size_t>(kind)]; }
+    void importCompanion(Companion kind, std::string text) {
+        const auto i = static_cast<std::size_t>(kind);
+        savedCompanions_[i] = companions_[i] = std::move(text);
+    }
+    const std::string& plants() const { return companion(Companion::plants); }
+    std::uint64_t plantsRevision() const { return companionRevision(Companion::plants); }
+    void importPlants(std::string text) { importCompanion(Companion::plants, std::move(text)); }
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;
     std::expected<BuildingPlacement, LoadError> buildingCopy(EntityId id) const;
@@ -397,8 +408,8 @@ private:
     std::vector<std::byte> savedPlacements_, placements_, encodedPak_;
     std::vector<std::byte> terrainPacket_, savedTerrainPacket_;
     std::uint64_t terrainRevision_{};
-    std::string plants_, savedPlants_;
-    std::uint64_t plantsRevision_{};
+    std::array<std::string, companionCount> companions_, savedCompanions_;
+    std::array<std::uint64_t, companionCount> companionRevisions_{};
     std::unordered_map<std::string, std::unordered_map<std::string, NodeId>> index_;
     std::unordered_map<std::uint64_t, std::size_t> fieldIndex_;
     std::string mission_;

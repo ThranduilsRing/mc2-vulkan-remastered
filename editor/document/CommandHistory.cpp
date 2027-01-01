@@ -50,7 +50,7 @@ std::size_t cost(const DocumentCommand& command)
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, SetTextCommand>) return cost(c) + sizeof(DocumentCommand) - sizeof(c);
         else if constexpr (std::is_same_v<T, TerrainCommand>) return sizeof(DocumentCommand) + c.capacity() * sizeof(TerrainChange);
-        else if constexpr (std::is_same_v<T, PlantsCommand>) return sizeof(DocumentCommand) + c.before.capacity() + c.after.capacity();
+        else if constexpr (std::is_same_v<T, CompanionCommand>) return sizeof(DocumentCommand) + c.before.capacity() + c.after.capacity();
         else return sizeof(c) + c.label.capacity() + cost(c.before) + cost(c.after);
     }, command);
 }
@@ -100,9 +100,10 @@ std::expected<void, LoadError> CommandHistory::apply(const DocumentCommand& comm
                 std::ranges::copy(forward ? change.after : change.before, packet.begin() + change.offset);
             return document_.restoreTerrain(std::move(packet));
         }
-        else if constexpr (std::is_same_v<T, PlantsCommand>) {
-            document_.plants_ = forward ? c.after : c.before;
-            ++document_.plantsRevision_;
+        else if constexpr (std::is_same_v<T, CompanionCommand>) {
+            const auto i = static_cast<std::size_t>(c.kind);
+            document_.companions_[i] = forward ? c.after : c.before;
+            ++document_.companionRevisions_[i];
             ++document_.revision_;
             return {};
         }
@@ -127,11 +128,12 @@ std::expected<void, LoadError> CommandHistory::setTerrain(std::span<const std::b
     if (changes.empty()) return {};
     return commit(std::move(changes));
 }
-std::expected<void, LoadError> CommandHistory::setPlants(std::string text)
+std::expected<void, LoadError> CommandHistory::setCompanion(Companion kind, std::string text)
 {
-    if (text.size() > plantsByteLimit) return std::unexpected(LoadError{"plants", "plants_too_large", 0});
-    if (text == document_.plants_) return {};
-    return commit(PlantsCommand{document_.plants_, std::move(text)});
+    const auto i = static_cast<std::size_t>(kind);
+    if (text.size() > companionByteLimit[i]) return std::unexpected(LoadError{companionSuffix[i], "companion_too_large", 0});
+    if (text == document_.companions_[i]) return {};
+    return commit(CompanionCommand{kind, document_.companions_[i], std::move(text)});
 }
 std::expected<void, LoadError> CommandHistory::commit(DocumentCommand command)
 {
