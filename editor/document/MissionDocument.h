@@ -18,6 +18,7 @@
 namespace editor::document {
 
 inline constexpr std::size_t fitByteLimit = 16 * 1024 * 1024;
+inline constexpr std::size_t plantsByteLimit = 2 * 1024 * 1024;   // <stem>.plants, the painted plant amounts
 inline constexpr std::size_t pakByteLimit = 128 * 1024 * 1024;
 inline constexpr std::size_t packetByteLimit = 64 * 1024 * 1024;
 inline constexpr std::size_t decodedPakByteLimit = 256 * 1024 * 1024;
@@ -350,6 +351,10 @@ public:
     const BrainSidecars& brainSidecars() const { return brainSidecars_; }
     void setMissionPath(std::string fit) { mission_ = std::move(fit); }
     void importBrainSidecars(BrainSidecars files) { savedBrainSidecars_ = brainSidecars_ = std::move(files); }
+    // Painted plants (<stem>.plants): text the document does not interpret. It carries it through undo, Save, Save As and Revert.
+    const std::string& plants() const { return plants_; }
+    std::uint64_t plantsRevision() const { return plantsRevision_; }
+    void importPlants(std::string text) { savedPlants_ = plants_ = std::move(text); }
     bool hasMarkerReference(EntityId id) const;
     std::expected<std::optional<NodeId>, LoadError> markerReference(EntityId id) const;
     std::expected<BuildingPlacement, LoadError> buildingCopy(EntityId id) const;
@@ -392,6 +397,8 @@ private:
     std::vector<std::byte> savedPlacements_, placements_, encodedPak_;
     std::vector<std::byte> terrainPacket_, savedTerrainPacket_;
     std::uint64_t terrainRevision_{};
+    std::string plants_, savedPlants_;
+    std::uint64_t plantsRevision_{};
     std::unordered_map<std::string, std::unordered_map<std::string, NodeId>> index_;
     std::unordered_map<std::uint64_t, std::size_t> fieldIndex_;
     std::string mission_;

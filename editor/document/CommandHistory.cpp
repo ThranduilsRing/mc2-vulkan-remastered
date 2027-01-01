@@ -50,6 +50,7 @@ std::size_t cost(const DocumentCommand& command)
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, SetTextCommand>) return cost(c) + sizeof(DocumentCommand) - sizeof(c);
         else if constexpr (std::is_same_v<T, TerrainCommand>) return sizeof(DocumentCommand) + c.capacity() * sizeof(TerrainChange);
+        else if constexpr (std::is_same_v<T, PlantsCommand>) return sizeof(DocumentCommand) + c.before.capacity() + c.after.capacity();
         else return sizeof(c) + c.label.capacity() + cost(c.before) + cost(c.after);
     }, command);
 }
@@ -99,6 +100,12 @@ std::expected<void, LoadError> CommandHistory::apply(const DocumentCommand& comm
                 std::ranges::copy(forward ? change.after : change.before, packet.begin() + change.offset);
             return document_.restoreTerrain(std::move(packet));
         }
+        else if constexpr (std::is_same_v<T, PlantsCommand>) {
+            document_.plants_ = forward ? c.after : c.before;
+            ++document_.plantsRevision_;
+            ++document_.revision_;
+            return {};
+        }
         else return document_.restore(forward ? c.after : c.before);
     }, command);
 }
@@ -119,6 +126,12 @@ std::expected<void, LoadError> CommandHistory::setTerrain(std::span<const std::b
     }
     if (changes.empty()) return {};
     return commit(std::move(changes));
+}
+std::expected<void, LoadError> CommandHistory::setPlants(std::string text)
+{
+    if (text.size() > plantsByteLimit) return std::unexpected(LoadError{"plants", "plants_too_large", 0});
+    if (text == document_.plants_) return {};
+    return commit(PlantsCommand{document_.plants_, std::move(text)});
 }
 std::expected<void, LoadError> CommandHistory::commit(DocumentCommand command)
 {

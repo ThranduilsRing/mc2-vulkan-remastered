@@ -148,6 +148,21 @@ bool writeBytes(const std::filesystem::path& path, std::span<const std::byte> by
     output.close();
     return wrote && static_cast<bool>(output);
 }
+std::filesystem::path plantsPath(std::filesystem::path fit) { return fit.replace_extension(".plants"); }
+// The painted plants beside a published pair. Decoration, so outside the journal: staged, then renamed. No text = no file.
+bool publishPlants(const std::filesystem::path& fit, const std::string& text)
+{
+    const auto path = plantsPath(fit);
+    std::error_code ec;
+    if (text.empty()) { std::filesystem::remove(path, ec); return !ec; }
+    auto stage = path;
+    stage += ".stage";
+    if (!writeBytes(stage, std::as_bytes(std::span(text)))) { std::filesystem::remove(stage, ec); return false; }
+    std::filesystem::rename(stage, path, ec);
+    if (ec) return false;
+    const auto written = readBytes(path, plantsByteLimit, true);   // read back, as the FIT and PAK stages are
+    return written && std::ranges::equal(*written, std::as_bytes(std::span(text)));
+}
 std::array<std::filesystem::path, 2> sidecarPaths(std::filesystem::path fit)
 {
     fit.replace_extension();
@@ -327,6 +342,8 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
         document->brainSidecars_[i] = std::move(*bytes);
     }
     document->savedBrainSidecars_ = document->brainSidecars_;
+    if (const auto plants = readBytes(plantsPath(fit), plantsByteLimit, true))
+        document->importPlants(std::string(reinterpret_cast<const char*>(plants->data()), plants->size()));
     return document;
 }
 
@@ -347,7 +364,7 @@ std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesy
     auto pak = fit;
     pak.replace_extension(".pak");
     const auto sidecars = sidecarPaths(fit);
-    const std::array files{fit, pak, sidecars[0], sidecars[1]};
+    const std::array files{fit, pak, sidecars[0], sidecars[1], plantsPath(fit)};
     auto backups = files;
     std::error_code error;
     for (auto& backup : backups) {
@@ -936,7 +953,7 @@ std::string MissionDocument::fitBytes() const
 bool MissionDocument::modified() const
 {
     return placements_ != savedPlacements_ || fitBytes() != savedFit_ ||
-        terrainPacket_ != savedTerrainPacket_ || brainSidecars_ != savedBrainSidecars_;
+        terrainPacket_ != savedTerrainPacket_ || brainSidecars_ != savedBrainSidecars_ || plants_ != savedPlants_;
 }
 
 std::expected<void, LoadError> MissionDocument::restoreTerrain(std::vector<std::byte> packet)
@@ -1121,6 +1138,10 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     savedTerrainPacket_ = terrainPacket_;
     savedBrainSidecars_ = brainSidecars_;
     mission_ = mission;
+    // Painted plants are published last. A map saved under its own name with unchanged plants keeps its file untouched, also a
+    // file this document never read; a save under another name replaces that map's plants with these (none = no file).
+    if ((!ownPair || plants_ != savedPlants_) && !publishPlants(fit, plants_)) return reject("plants_write_failed");
+    savedPlants_ = plants_;
     return {};
 }
 }

@@ -441,6 +441,40 @@ TEST_CASE("document/in-game terrain brush save and undo")
     CHECK(document->modified());
 }
 
+TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
+{
+    namespace fs = std::filesystem;
+    auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "plants", {});
+    REQUIRE(document);
+    CommandHistory history(*document);
+    const std::string painted = "MC2PLANTS 1\ncells 2 64\nlayer grass 1x0 3x128\nend\n";
+    const auto dir = fs::temp_directory_path() / ("mc2-plants-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto text = [](const fs::path& path) { std::ifstream in(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>{in}, {}); };
+    REQUIRE(document->save(dir / "a", {}));
+    std::ofstream(dir / "a.plants", std::ios::binary) << "not ours";
+    REQUIRE(document->save(dir / "a", {}));
+    CHECK(text(dir / "a.plants") == "not ours");   // unchanged plants under the map's own name: the file is not touched
+    REQUIRE(history.setPlants(painted));
+    CHECK(document->modified());
+    REQUIRE(history.undo());
+    CHECK_FALSE(document->modified());
+    REQUIRE(history.redo());
+    REQUIRE(document->save(dir / "a", {}));
+    CHECK(text(dir / "a.plants") == painted);
+    CHECK_FALSE(fs::exists(dir / "a.plants.stage"));
+    REQUIRE(document->save(dir / "b", {}, true));
+    CHECK(text(dir / "b.plants") == painted);
+    auto reloaded = MissionDocument::read(dir / "b.fit", dir / "b.pak", {});
+    REQUIRE(reloaded);
+    CHECK(reloaded->plants() == painted);
+    REQUIRE(history.setPlants({}));
+    REQUIRE(document->save(dir / "b", {}));
+    CHECK_FALSE(fs::exists(dir / "b.plants"));   // back to automatic everywhere: no file
+    REQUIRE(MissionDocument::revertOverride(dir / "a.fit"));
+    CHECK_FALSE(fs::exists(dir / "a.plants"));
+    fs::remove_all(dir);
+}
+
 // Trigger: MissionPackage.* and EditorInterface_imgui.cpp's package action.
 TEST_CASE("package/saved mission round trip and export refusal")
 {
@@ -454,6 +488,7 @@ TEST_CASE("package/saved mission round trip and export refusal")
     REQUIRE(document->save(directory / "authored", {}));
     { std::ofstream sidecar(directory / "authored.foliage.json"); sidecar << "{\"instances\":[]}"; }
     { std::ofstream sidecar(directory / "authored.weather.json"); sidecar << "{\"rain\":0.5}"; }
+    { std::ofstream sidecar(directory / "authored.plants"); sidecar << "MC2PLANTS 1\nend\n"; }
     const auto read = [](const fs::path& path) {
         std::ifstream input(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>{input}, {});
@@ -467,9 +502,10 @@ TEST_CASE("package/saved mission round trip and export refusal")
     CHECK(reloaded->archive().originalBytes == document->archive().originalBytes);
     CHECK(read(root / "data/missions/authored.foliage.json") == "{\"instances\":[]}");
     CHECK(read(root / "data/missions/authored.weather.json") == "{\"rain\":0.5}");
+    CHECK(read(root / "data/missions/authored.plants") == "MC2PLANTS 1\nend\n");
     const auto manifest = nlohmann::json::parse(read(root / "package.json"));
     CHECK(manifest["schema"] == "mc2-package/1");
-    CHECK(manifest["files"].size() == 6);
+    CHECK(manifest["files"].size() == 7);
     CHECK(read(root / "data/campaign/roundtrip.fit").find("st FileName = \"authored\"") != std::string::npos);
     CHECK_FALSE(exportMissionPackage(directory / "authored.pak", directory / "mods", "roundtrip", {}, status));
     CHECK(read(root / "package.json") == manifest.dump(2) + '\n');
