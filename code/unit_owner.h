@@ -64,8 +64,8 @@ template<class Archive> void ownerFields(Archive& state, std::int32_t commander,
 }
 // Who is in a group and who leads it: part ids (a watch id is handed out on first use, and the hash must not cause that).
 template<class Archive> void groupFields(Archive& state, std::int32_t commander, std::int32_t group, std::int32_t point, const std::vector<std::int32_t>& members) {
-    const auto count = static_cast<std::int32_t>(members.size());
+    std::int32_t count = static_cast<std::int32_t>(members.size());
     state(commander, group, point, count);
-    for (auto member : members) state(member);
+    for (std::int32_t member : members) state(member);
 }
 }
