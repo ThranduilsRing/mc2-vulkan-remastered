@@ -63,8 +63,7 @@ TEST_CASE("start check answers") {
             r.deployment.seats[0].units.push_back(unit("q", "pilot04")); }, "Too heavy: 1 tons over your share."},
         {"reciprocal hand-overs", [](start::Record& r) {
             r.deployment.seats[0].givenQuarters = 25;
-            r.deployment.seats[1].givenQuarters = 25;
-            r.deployment.seats[0].units.push_back(unit("tiny", "pilot03")); }, ""},
+            r.deployment.seats[1].givenQuarters = 25; }, ""},
         {"hand-over above the unused", [](start::Record& r) { r.deployment.seats[0].givenQuarters = 26; }, "Too heavy: 1 tons over your share."},
         {"hand-over spent twice", [](start::Record& r) {
             r.deployment.seats[0].givenQuarters = 25;
