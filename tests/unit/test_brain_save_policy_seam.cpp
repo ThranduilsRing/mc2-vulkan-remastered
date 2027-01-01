@@ -401,7 +401,9 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         CHECK(techscript::triggerStarts(start) == 0);
         techscript::RunnerImage fresh;
         REQUIRE(techscript::missionRunnerExport(fresh));
-        CHECK(fresh.instances.size() != saved.instances.size());   // the finished MissionSpecial is back until the save says otherwise
+        REQUIRE(saved.instances.size() == 1);   // rv.mission_wait, stopped at its WAIT; the MissionSpecial reached its STOP and is gone
+        REQUIRE(fresh.instances.size() == 1);   // the load starts over: the MissionSpecial is back, the event instance is not
+        CHECK(fresh.instances[0].entry != saved.instances[0].entry);
 
         REQUIRE(mc2::save::restoreBrainSection(bytes));
         CHECK(techscript::triggerStarts(start) == 1);
@@ -433,7 +435,7 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         cacheMissionSpecialBodyFromPath(path.c_str());   // the load rebuilds the mission: the runner starts over
         techscript::RunnerImage fresh;
         REQUIRE(techscript::missionRunnerExport(fresh));
-        CHECK(fresh.instances.empty());
+        CHECK(fresh.instances.size() == 1);   // only the MissionSpecial, not the event instance
         CHECK(fresh.killed.empty());
 
         REQUIRE(mc2::save::restoreBrainSection(bytes));
