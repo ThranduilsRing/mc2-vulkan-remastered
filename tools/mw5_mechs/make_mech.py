@@ -58,10 +58,11 @@ def env(name):
     return value
 
 
-def run(*cmd, ok=(0,)):
+def run(*cmd, ok=(0,)):   # ok=None: any exit code
     print("+", " ".join(str(c) for c in cmd))
     argv = [sys.executable, IDLE, *map(str, cmd)] if Path(IDLE).is_file() else list(map(str, cmd))
-    if subprocess.run(argv, **console_child.child_kwargs()).returncode not in ok:
+    code = subprocess.run(argv, **console_child.child_kwargs()).returncode
+    if ok is not None and code not in ok:
         raise SystemExit(f"failed: {cmd[0]}")
 
 
@@ -126,11 +127,13 @@ def extract(recipe, work):
     work.joinpath("hull.gltf").write_text(json.dumps(from_native.convert(native), allow_nan=False))
     objects = [ex["cockpit"]["hull"]] + ([ex["cockpit"]["glass"]] if ex["cockpit"].get("glass") else []) + list(ex["weapons"].values())
     objects += [row["source"] for row in recipe["mc2"]["model"]["attachments"]]
+    blanks = {Path(spec.rsplit("=", 1)[0]) for spec in blank_attachments(recipe, work)}
     for path in objects:
-        if not (work / "ex" / (path.lstrip("/") + ".gltf")).is_file():
+        out = work / "ex" / (path.lstrip("/") + ".gltf")
+        if not out.is_file():
             # umodel takes one exact object per call; a wildcard silently exports nothing
             run(env("UMODEL"), "-export", f"-path={game / 'MW5Mercs/Content/Paks'}", "-game=ue4.26", f"-out={work / 'ex'}",
-                "-gltf", "-png", "-nooverwrite", path)
+                "-gltf", "-png", "-nooverwrite", path, ok=None if out in blanks else (0,))
 
 
 def weapon_attachments(recipe, work):
@@ -144,6 +147,12 @@ def weapon_attachments(recipe, work):
     for row in recipe["mc2"]["model"]["attachments"]:
         out.append(f"{work / 'ex' / (row['source'].lstrip('/') + '.gltf')}={row['bone']}")
     return out
+
+
+def blank_attachments(recipe, work):
+    """The attachments of the rows without a node: they fill an empty slot and never cost the player the mech."""
+    weapons = dict(recipe, loadout=[row for row in recipe["loadout"] if row["node"]])
+    return set(weapon_attachments(recipe, work)) - set(weapon_attachments(weapons, work))
 
 
 def select_base_clips(recipe, available):
@@ -164,7 +173,10 @@ def hull_glb(recipe, work):
     ex, stem = recipe["extraction"], recipe["mc2"]["stem"]
     select_base_clips(recipe, {a["name"] for a in json.loads((work / "hull.gltf").read_text())["animations"]})
     base = work / "base.glb"
-    build_glb.build(work / "hull.gltf", None, base, f"{stem}_alb.png", attachments=weapon_attachments(recipe, work), recipe=recipe)
+    report = []
+    build_glb.build(work / "hull.gltf", None, base, f"{stem}_alb.png", attachments=weapon_attachments(recipe, work), recipe=recipe,
+                    optional=blank_attachments(recipe, work), report=report)
+    (work / "parts.json").write_text(json.dumps(report))   # import_mechs.py names the parts left out in its table
     cockpit = ex["cockpit"]
     keep_glass = cockpit.get("glass") and not recipe["cockpit"].get("drop_glass")   # a glass cage can read as black wire
     glass = work / "ex" / (cockpit["glass"].lstrip("/") + ".gltf") if keep_glass else None

@@ -457,6 +457,13 @@ def left_out(recipe, missing):
     return "left out: needs the DLC " + " and ".join(MW5_DLC_NAMES.get(n, f"DLC{n}") for n in gone) if gone else None
 
 
+def parts_left_out(work):
+    """The parts make_mech.py left off a mech that was built all the same, for its line in the table."""
+    path = work / "parts.json"
+    gone = [f"{source} ({why})" for source, _, _, why in json.loads(path.read_text()) if why] if path.is_file() else []
+    return "; without " + ", ".join(gone) if gone else ""
+
+
 def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
     """Write the chassis' cockpit next to its mech and return the note for the table. Never raises: a cockpit that fails leaves the
     mech as it is and costs only its own file."""
@@ -509,6 +516,7 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
             note = cockpit(recipe_path, recipe, dest, stage, pack, env, install, label)
             publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             failed = cockpits_only and note.startswith("cockpit not made")   # nothing else was done in this run: say so in the exit code
+            note += parts_left_out(dest)   # empty in a cockpits-only run: no body is built there
             report.append(("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note))
         except (OSError, ValueError, RuntimeError) as exc:
             report.append(("mw5", name, "FAIL", str(exc)))
