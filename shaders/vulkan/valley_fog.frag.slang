@@ -52,8 +52,10 @@ float bankCoverage(float2 xy) {
 // Extinction per wu at p: peaks at the valley floor, falls off exponentially with height above it (scale height 35% of the
 // layer), ramps to zero over softTop under the layer top. Coverage thins the banks, it never gates them off.
 float valleyDensity(float3 p) {
-    float h = p.z - fogFloorAt(p.xy);
     float top = fog.layer.x;
+    // Above the highest floor plus the layer the density is exactly 0 (the bilinear floor never exceeds eye.w): skip the floor reads.
+    if (p.z > fog.eye.w + top) return 0.0;
+    float h = p.z - fogFloorAt(p.xy);
     float under = smoothstep(0.0, fog.shape.y, top - h);
     if (under <= 0.0) return 0.0;
     return fog.layer.y * under * exp(-max(h, 0.0) / (0.35 * top)) * (0.25 + 0.75 * bankCoverage(p.xy));
