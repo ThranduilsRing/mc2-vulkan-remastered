@@ -50,6 +50,7 @@
 #include<cstdint>
 #include<string_view>
 #include"script_music.h"
+#include"sound_bank_source.h"
 #include<gameos.hpp>
 #include<stuff/stuff.hpp>
 //---------------------------------------------------------------------------
@@ -179,6 +180,10 @@ class SoundSystem
 		unsigned long		numSoundBites;
 		std::vector<SoundBite>	sounds;
 
+		mc2::SoundBankSources	bankSources;
+		unsigned			bankReloads = 0;
+		bool readBank (mc2::czstring soundFileName);
+		bool bankUnreadable ();
 		unsigned long		numBettySamples;
 		unsigned long		numSupportSamples;
 		// The three sound packet files are owned here and closed by destroy(); a sound bite reads through them while the system lives.
@@ -307,6 +312,10 @@ class SoundSystem
 		
 		long init (mc2::czstring soundFileName);
 		virtual void destroy (void);
+		// After a switch of the mod layers: reads the bank again when another layer now serves one of its files. Between missions only.
+		void reloadForModLayers ();
+		// Counts real reloads: a screen that started its tune before one must ask for it again.
+		unsigned bankReloadCount () const { return bankReloads; }
 		
 		void preloadSoundBite (long sampleId);
 		static bool createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave, std::string_view label = {});	//false (nothing created) when the wave header is unreadable

@@ -39,6 +39,10 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "access_audio.h"            // ACCESS-09 UI sounds volume
+#include "sound_bank_source.h"
+#include "fst_hash.h"
+#include "vfs.h"
+#include "Platform/NativeFile.hpp"
 #include "Gates/render_options.h"
 
 bool objectiveObservationEnabled();
@@ -126,20 +130,98 @@ void SoundSystem::destroy (void)
 }
 
 //---------------------------------------------------------------------------
+// The sound bank cannot be used as found: keep nothing of it, so every playback path sees an empty bank and stays silent.
+bool SoundSystem::bankUnreadable ()
+{
+	MC2_LOG(Audio, Error, "sound bank unreadable: the game goes on without the sounds it could not read");
+	sounds.clear();
+	numSoundBites = 0;
+	digitalMusic.clear();
+	numDMS = 0;
+	supportPreloadFile = nullptr;
+	soundDataFile.reset();
+	bettyDataFile.reset();
+	supportDataFile.reset();
+	numBettySamples = numSupportSamples = 0;
+	return false;
+}
+
+//---------------------------------------------------------------------------
+// The four files behind the bank as File::open would read them now.
+static mc2::SoundBankSources currentBankSources ()
+{
+	mc2::SoundBankSources sources;
+	const char* const dirs[4] = {soundPath, CDsoundPath, CDsoundPath, CDsoundPath};
+	const char* const names[4] = {"sound.snd", "sound.pak", "betty.pak", "support.pak"};
+	for (int i = 0; i < 4; i++)
+	{
+		std::string path = std::string(dirs[i]) + names[i];
+		fst_normalize_loose_key_inplace(path.data());
+		mc2::vfs::OpenedFile opened = mc2::vfs::openRead(path.c_str(), nullptr, true);
+		if (opened.fd != -1)
+			mc2::platform::CloseLooseFile(opened.fd);
+		if (!opened.found())
+			continue;
+		sources[i].present = true;
+		sources[i].archive = opened.layer + "|" + opened.owner + "|" + opened.physicalPath;
+		sources[i].member = opened.pakMember.empty() && opened.fstMember >= 0 ? std::to_string(opened.fstMember) : opened.pakMember;
+	}
+	return sources;
+}
+
+//---------------------------------------------------------------------------
+// Reads the bank again when another layer now serves one of its files. Only between missions: the pilots' radios borrow the packet files.
+void SoundSystem::reloadForModLayers ()
+{
+	if (!useSound || !mc2::soundBankChanged(bankSources, currentBankSources()))
+		return;
+	for (int i = 0; i <= STREAM3CHANNEL; i++)
+		gosAudio_SetChannelPlayMode(i, gosAudio_Stop);	// nothing may play from a resource that goes
+	SoundSystem::destroy();
+	init();
+	init("sound");
+	bankReloads++;
+	MC2_LOG(Audio, Info, "sound bank read again for the mod layers: {} sound bites", numSoundBites);
+}
+
+//---------------------------------------------------------------------------
 long SoundSystem::init (mc2::czstring soundFileName)
 {
 	gosAudio_ClearMusicCache();
 	if (useSound)
+	{
+		bankSources = currentBankSources();
+		readBank(soundFileName);
+		for (int i=0;i<MAX_DIGITAL_SAMPLES+4;i++)
+		{
+			gosAudio_AllocateChannelSliders(i,gosAudio_Volume | gosAudio_Panning);
+		}
+	}
+
+	digitalMasterVolume = static_cast<float>(DigitalMasterVolume) / 256.0f;
+	SFXVolume = static_cast<float>(sfxVolume) / 256.0f;
+	musicVolume = static_cast<float>(MusicVolume) / 256.0f;
+	radioVolume = static_cast<float>(RadioVolume) / 256.0f;
+	bettyVolume = static_cast<float>(BettyVolume) / 256.0f;
+
+	musicSlots[0].id = musicSlots[1].id = 0;
+
+	return(NO_ERR);
+}
+
+//---------------------------------------------------------------------------
+bool SoundSystem::readBank (mc2::czstring soundFileName)
+{
 	{
 		FullPathFileName soundName;
 		soundName.init(soundPath,soundFileName,".snd");
 		
 		FitIniFile soundFile;
 		long result = soundFile.open(soundName);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		result = soundFile.seekBlock("SoundSetup");
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		result = soundFile.readIdFloat("MaxSoundDistance",maxSoundDistance);
 		if (result != NO_ERR || !std::isfinite(maxSoundDistance) || maxSoundDistance <= 0.0f)
@@ -157,7 +239,11 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		soundDataPath.init(CDsoundPath,soundFileName,".pak");
 		
 		result = soundDataFile->open(soundDataPath);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR)
+		{
+			MC2_LOG(Audio, Error, "sound bank: {} cannot be opened; its sounds are silent", static_cast<const char*>(soundDataPath));
+			soundDataFile.reset();	// a refused table can leave its packet count behind
+		}
 		
 		bettyDataFile = std::make_unique<PacketFile>();
 		
@@ -165,9 +251,12 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		bettyDataPath.init(CDsoundPath,"Betty",".pak");
 		
 		result = bettyDataFile->open(bettyDataPath);
-		gosASSERT(result == NO_ERR);
-
-		numBettySamples = bettyDataFile->getNumPackets();
+		if (result != NO_ERR)
+		{
+			MC2_LOG(Audio, Error, "sound bank: {} cannot be opened; Betty is silent", static_cast<const char*>(bettyDataPath));
+			bettyDataFile.reset();
+		}
+		numBettySamples = bettyDataFile ? bettyDataFile->getNumPackets() : 0;
 		
 		supportDataFile = std::make_unique<PacketFile>();
 		
@@ -175,18 +264,21 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		supportDataPath.init(CDsoundPath,"support",".pak");
 		
 		result = supportDataFile->open(supportDataPath);
-		gosASSERT(result == NO_ERR);
-
-		numSupportSamples = supportDataFile->getNumPackets();
+		if (result != NO_ERR)
+		{
+			MC2_LOG(Audio, Error, "sound bank: {} cannot be opened; the support voice is silent", static_cast<const char*>(supportDataPath));
+			supportDataFile.reset();
+		}
+		numSupportSamples = supportDataFile ? supportDataFile->getNumPackets() : 0;
 		supportPreloadFile = supportDataFile.get();
  		//-----------------------------------------------------------------------
 		// Load all of the sound Bite data.  Do not load actual packet unless
 		// preload field is TRUE.
 		result = soundFile.seekBlock("SoundBites");
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		result = soundFile.readIdULong("numBites",numSoundBites);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		//-----------------------------------------------------------------------
 		// Preallocate SoundBites
@@ -204,40 +296,40 @@ long SoundSystem::init (mc2::czstring soundFileName)
 			*biteBlockEnd = '\0';
 			
 			result = soundFile.seekBlock(biteBlock);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 			
 			result = soundFile.readIdULong("priority",sounds[i].priority);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 			
 			result = soundFile.readIdULong("cache",sounds[i].cacheStatus);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 			
 			result = soundFile.readIdULong("soundId",sounds[i].soundId);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 			
 			// Keep the catalog resident; decode a bite only when it is played.
 			// Mission-only effects must not hold up the startup movie.
 
 			result = soundFile.readIdFloat("volume",sounds[i].volume);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 		}		
 
 		//---------------------------------------------------------------
 		// Load the digital Music Data Strings
 		result = soundFile.seekBlock("DigitalMusic");
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 			
 		result = soundFile.readIdLong("NumDMS",numDMS);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		result = soundFile.readIdFloat("StreamFadeDownTime",streamFadeDownTime);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		result = soundFile.readIdULong("StreamBitDepth",digitalStreamBitDepth);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 			
 		result = soundFile.readIdULong("StreamChannels",digitalStreamChannels);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) return bankUnreadable();
 
 		if (numDMS < 0 || numDMS > MAX_DIGITAL_MUSIC)
 		{
@@ -262,11 +354,11 @@ long SoundSystem::init (mc2::czstring soundFileName)
 
 			char musicName[30];
 			result = soundFile.readIdString(digitalMSId,musicName,29);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 			digitalMusic[i].id = musicName;
 
 			result = soundFile.readIdBoolean(digitalMSBId,digitalMusic[i].loop);
-			gosASSERT(result == NO_ERR);
+			if (result != NO_ERR) return bankUnreadable();
 
 			result = soundFile.readIdFloat(digitalMSVId,digitalMusic[i].volume);
 			if (result != NO_ERR)
@@ -281,22 +373,8 @@ long SoundSystem::init (mc2::czstring soundFileName)
 		}
 
 		soundFile.close();
-		
-		for (int i=0;i<MAX_DIGITAL_SAMPLES+4;i++)
-		{
-			gosAudio_AllocateChannelSliders(i,gosAudio_Volume | gosAudio_Panning);
-		}
+		return true;
 	}
-	
-	digitalMasterVolume = static_cast<float>(DigitalMasterVolume) / 256.0f;
-	SFXVolume = static_cast<float>(sfxVolume) / 256.0f;
-	musicVolume = static_cast<float>(MusicVolume) / 256.0f;
-	radioVolume = static_cast<float>(RadioVolume) / 256.0f;
-	bettyVolume = static_cast<float>(BettyVolume) / 256.0f;
-
-	musicSlots[0].id = musicSlots[1].id = 0;
-
-	return(NO_ERR);
 }
 
 //---------------------------------------------------------------------------
@@ -333,7 +411,7 @@ void SoundSystem::preloadSoundBite (long soundId)
 {
 	// Mod sound setups can name optional bites absent from their older pack.
 	if (soundId < 0 || static_cast<unsigned long>(soundId) >= numSoundBites ||
-		soundId >= soundDataFile->getNumPackets())
+		!soundDataFile || soundId >= soundDataFile->getNumPackets())
 		return;
 	long result = soundDataFile->seekPacket(soundId);
 	if (result != NO_ERR)
@@ -724,7 +802,7 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 		!isChannelPlaying(RADIO_CHANNEL) && !isChannelPlaying(SUPPORT_CHANNEL))
 	{
 
-		if (bettySampleId >= numBettySamples)
+		if (!bettyDataFile || bettySampleId >= numBettySamples)
 			return(-1);
 			
 		long ourChannel = BETTY_CHANNEL;
@@ -808,6 +886,8 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
 				gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
 				return SUPPORT_CHANNEL;
 			}
+			if (!supportDataFile)
+				return(-1);
 			long result = supportDataFile->seekPacket(supportSampleId);
 			if (result != NO_ERR)
 				return(-1);

@@ -136,7 +136,7 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 // Every installed campaign, pack and save plays in this session (owner 11-28: no relaunch). Mounting other layers rebuilds what was
 // read from the old ones and kept: the VFS index, the string catalog, the model/anim/effect override registries, the appearance types,
 // the weapon effect table, cached textures, the logistics catalog and every front-end screen pointing into it. Object types, compbas, gamesys, ABL brains and
-// terrain load per mission. Not rebuilt: sound banks and fonts, and the gates the game reads once into statics.
+// terrain load per mission. The sound bank is read again when another layer serves one of its files. Not rebuilt: fonts, and the gates the game reads once into statics.
 // A mod-layer switch, and the campaign start or save load riding on it, is a declared load: the window is pumped at every stage
 // checkpoint, the hang dump is held off by those checkpoints, and the SLOW_LOAD limit applies between them. Nests (an outer one owns it).
 // The load is timed from a real pump taken as it opens, so the frame's earlier menu work is judged as a frame, not as load time.
@@ -181,6 +181,8 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     Mission::reloadAppearanceTypes();
     modSwitchStage("mod_switch.weapon_effects");
     if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
+    modSwitchStage("mod_switch.sound_bank");
+    if (soundSystem) soundSystem->reloadForModLayers();   // the menu is up: no mission holds the packet files
     modSwitchStage("mod_switch.textures");
     mc2::textures::flushSources(false);
     // A campaign can change the cursor sheet without a resolution change.
@@ -1292,6 +1294,13 @@ void MainMenu::update()
 		return;
 	}
 
+	// A bank read again may number its tunes differently: ask for this screen's tune anew, never carry the old number.
+	static unsigned s_bankReloadsSeen = 0;
+	if (soundSystem && soundSystem->bankReloadCount() != s_bankReloadsSeen)
+	{
+		s_bankReloadsSeen = soundSystem->bankReloadCount();
+		musicStarted = false;
+	}
 	if (!musicStarted)
 	{
 		musicStarted = true;

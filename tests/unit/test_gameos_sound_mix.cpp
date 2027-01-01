@@ -79,3 +79,27 @@ TEST_CASE("sound mix: video ring wraps and reports partial frames")
     CHECK(ring.pop(std::span<float>(out, 8)) == 4);   // 3 left over + 3 new frames: 8 samples
     CHECK(out[0] == doctest::Approx(6.0f / 32768.0f));
 }
+
+#include "sound_bank_source.h"
+
+TEST_CASE("sound bank: a reload happens only when a layer serves one of the four files from elsewhere")
+{
+    mc2::SoundBankSources loaded;
+    for (auto& file : loaded)
+        file = {true, "mod|a|data/sound", "member"};
+    auto now = loaded;
+    CHECK_FALSE(mc2::soundBankChanged(loaded, now));
+
+    now = loaded;
+    now[2].archive = "mod|b|data/sound";   // one file from another layer
+    CHECK(mc2::soundBankChanged(loaded, now));
+
+    now = loaded;
+    now[1].member = "other";               // the same archive, another member
+    CHECK(mc2::soundBankChanged(loaded, now));
+
+    now = loaded;
+    now[3] = {};                           // a file gone
+    CHECK(mc2::soundBankChanged(loaded, now));
+    CHECK(mc2::soundBankChanged(now, loaded));
+}
