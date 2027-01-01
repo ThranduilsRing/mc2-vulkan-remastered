@@ -1,5 +1,6 @@
 #include "MissionPackage.h"
 #include "../../code/save_archive.h"
+#include "FitReader.h"
 #include <cctype>
 #include <fstream>
 #include <map>
@@ -15,31 +16,18 @@ std::string lower(std::string text)
     for (auto& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return text;
 }
-std::string trimmed(const std::string& text)
-{
-    const auto first = text.find_first_not_of(" \t\r\n");
-    return first == std::string::npos ? std::string{} : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
-}
-// The script the game runs for a mission FIT, read as mission init reads it: section [Script], the key without regard to case,
-// ScenarioScript and, when that is empty, LegacyScenarioScript. The name is used whole (the game appends ".abl" to it).
+// The script the game runs for a mission FIT, read with the reader mission init's rules are mirrored in: block [Script] by exact
+// name, the first ScenarioScript and, when that is empty, LegacyScenarioScript. The name is used whole (the game appends ".abl").
 std::string scenarioScript(const std::string& fit)
 {
-    std::string primary, legacy, section;
-    std::istringstream lines(fit);
-    for (std::string raw; std::getline(lines, raw);) {
-        const auto line = trimmed(raw);
-        if (line.empty() || line[0] == ';' || line.starts_with("//")) continue;
-        if (line[0] == '[') { section = lower(trimmed(line.substr(1, line.find(']') - 1))); continue; }
-        const auto equals = line.find('=');
-        if (section != "script" || equals == std::string::npos) continue;
-        const auto left = trimmed(line.substr(0, equals));
-        const auto key = lower(left.substr(left.find_last_of(" \t") == std::string::npos ? 0 : left.find_last_of(" \t") + 1));
-        auto value = trimmed(line.substr(equals + 1));
-        if (value.size() >= 2 && value.front() == '"') value = value.substr(1, value.find('"', 1) - 1);
-        if (key == "scenarioscript") primary = value;
-        else if (key == "legacyscenarioscript") legacy = value;
-    }
-    return primary.empty() ? legacy : primary;
+    const editor::document::FitReader reader(fit);
+    const auto text = [&](std::string_view key) {
+        const auto value = reader.read("Script", "st", key);
+        const auto* string = value ? std::get_if<std::string>(&*value) : nullptr;
+        return string ? *string : std::string{};
+    };
+    auto primary = text("ScenarioScript");
+    return primary.empty() ? text("LegacyScenarioScript") : primary;
 }
 }
 

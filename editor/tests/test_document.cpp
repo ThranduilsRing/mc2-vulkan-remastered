@@ -647,7 +647,14 @@ TEST_CASE("package follows the game's effective ScenarioScript")
       CHECK(carried(r, "legacy", ".abl")); }
     { const auto r = exported("commented", "; ScenarioScript = \"other\"\r\nst ScenarioScript = \"commented\"", {".abl"}, "");
       CHECK(carried(r, "commented", ".abl")); }
-    { const auto r = exported("onlyabi", "st ScenarioScript = \"onlyabi\"", {".abi"}, "");
+    { const auto r = exported("multiline", "st ScenarioScript = \"\r\nmultiline\"", {".abl"}, "");
+      CHECK(carried(r, "multiline", ".abl")); }   // the game drops the break after an opening quote that ends its line
+    { const auto r = exported("repeat", "st ScenarioScript = \"repeat\"\r\nst ScenarioScript = \"other\"", {".abl"}, "");
+      CHECK(carried(r, "repeat", ".abl")); }   // the first declaration wins
+    { const auto r = exported("casedsec", "st ScenarioScript = \"\"\r\n[script]\r\nst ScenarioScript = \"casedsec\"", {".abl"}, "");
+      CHECK_FALSE(carried(r, "casedsec", ".abl"));   // block names match exactly: [script] is not [Script]
+      CHECK(r.second.find("Uses the script") == std::string::npos); }
+    { const auto r = exported("onlyabi","st ScenarioScript = \"onlyabi\"", {".abi"}, "");
       CHECK_FALSE(carried(r, "onlyabi", ".abi")); }   // no .abl, no script of its own
     { const auto r = exported("sharing", "st ScenarioScript = \"shared1\"", {".abl"}, "shared1");
       CHECK_FALSE(carried(r, "sharing", ".abl"));
