@@ -114,3 +114,13 @@ TEST_CASE("group goals: spawn cells pass a ring of movers") {
     for (const auto& cell : cells) CHECK_FALSE(ring(static_cast<long>(cell.y), static_cast<long>(cell.x)));
     CHECK(mc2::goal_search::spawnCells(4, 4, 3, grid, land, [](long, long) { return false; }).size() == 3);
 }
+
+TEST_CASE("group goals: spawn cells use adjacent remaining free cells") {
+    RandomMap grid;
+    grid.open.fill(true);
+    TestLand land;
+    const auto busy = [](long r, long c) { return !(r == 4 && (c == 5 || c == 6)); };
+    const auto cells = mc2::goal_search::spawnCells(4, 4, 2, grid, land, busy);
+    REQUIRE(cells.size() == 2);
+    CHECK(cells[0].x != cells[1].x);
+}

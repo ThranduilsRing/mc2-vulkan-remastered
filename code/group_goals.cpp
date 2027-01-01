@@ -34,7 +34,7 @@ long MoverGroup::calcMoveGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 
 //---------------------------------------------------------------------------
 
-long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget, MoverPtr* jumpers) {
+long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalList, GameObjectPtr DFATarget, MoverPtr* jumpers, const glm::vec3* takeoff) {
 
 	long numJumping = 0;
 
@@ -131,7 +131,7 @@ long MoverGroup::calcJumpGoals (glm::vec3 goal, long numMovers, glm::vec3* goalL
 	std::vector<float> range(numMovers);
 	for (long i = 0; i < numMovers; ++i) {
 		const bool known = !jumpers || jumpers[i];   // a member that no longer exists has no range and stays
-		from[i] = jumpers && known ? jumpers[i]->getPosition() : goal;
+		from[i] = takeoff ? takeoff[i] : jumpers && known ? jumpers[i]->getPosition() : goal;   // takeoff: where a queued jump starts from
 		range[i] = !known ? -1.0f : jumpers ? jumpers[i]->getJumpRange() : 1.0e9f;
 	}
 	numJumping = mc2::goal_search::calcJumpGoals(&jumpMap[0][0], JUMPMAP_CELL_DIM, mapCellUL[0], mapCellUL[1], goalCell[0], goalCell[1],

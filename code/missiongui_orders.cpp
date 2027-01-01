@@ -873,12 +873,20 @@ int MissionInterfaceManager::handleOrders( TacticalOrder& order)
 	long numMovers = 0;
 	if (order.code == TACTICAL_ORDER_JUMPTO_POINT) {
 		MoverPtr jumpers[MAX_MOVERS];
+		glm::vec3 takeoff[MAX_MOVERS];
 		for (long i = 0; i < pTeam->getRosterSize(); i++) {
 			Mover* pMover = pTeam->getMover(i);
 			if (pMover->isSelected() && commanderIsHome(pMover->getCommander()))
+			{
+				// A queued jump starts from the end of the queue, as the cursor judged it; an unqueued one from where the unit stands.
+				TacticalOrder lastQueued;
+				takeoff[numMovers] = pMover->getPosition();
+				if (waypointDown() && !pMover->getPilot()->peekQueuedTacOrder(-1, &lastQueued))
+					takeoff[numMovers] = lastQueued.getWayPoint(0);
 				jumpers[numMovers++] = pMover;
+			}
 		}
-		MoverGroup::calcJumpGoals(order.getWayPoint(0), numMovers, moveGoals, nullptr, jumpers);
+		MoverGroup::calcJumpGoals(order.getWayPoint(0), numMovers, moveGoals, nullptr, jumpers, takeoff);
 		isMoveOrder = true;
 		}
 	else if (order.code == TACTICAL_ORDER_MOVETO_POINT) {

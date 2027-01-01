@@ -42,10 +42,11 @@ struct AllCellsAvailable {
 	bool operator()(long, long) const { return true; }
 };
 
-// available(row, col): false keeps a cell from being handed out while the search still walks over it.
+// available(row, col): false keeps a cell from being handed out while the search still walks over it. spaced: a chosen cell keeps
+// its eight neighbours from being chosen (a group's formation); spawning places units on any free cells.
 template <class Map, class Land, class Available = AllCellsAvailable>
 inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long numMovers, glm::vec3* goalList,
-	Map& map, Land& land, short blockedCost, Available available = {}) {
+	Map& map, Land& land, short blockedCost, Available available = {}, bool spaced = true) {
 
 	if (!numMovers)
 		return 0;
@@ -102,11 +103,11 @@ inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long 
 
 		bool markNeighbors = false;
 		if (bestMapNode->cost < blockedCost)
-			if (bestMapNode->flags & GOALFLAG_NO_NEIGHBORS)
+			if (!spaced || (bestMapNode->flags & GOALFLAG_NO_NEIGHBORS))
 				if ((bestMapNode->flags & GOALFLAG_AVAILABLE) && available(topLeftRow + curRow, topLeftCol + curCol)) {
 					bestMapNode->clearFlag(GOALFLAG_AVAILABLE);
 					land.cellToWorld(topLeftRow + curRow, topLeftCol + curCol, goalList[numGoalsFound++]);
-					markNeighbors = true;
+					markNeighbors = spaced;
 				}
 		if (numGoalsFound == numMovers)
 			break;
@@ -155,7 +156,7 @@ inline std::vector<glm::vec3> spawnCells(int originRow, int originCol, long n, M
 	std::vector<GoalMapNode> goalMap(static_cast<std::size_t>(GOALMAP_DIM) * GOALMAP_DIM);
 	std::vector<glm::vec3> cells(n > 0 ? static_cast<std::size_t>(n) : 0);
 	const auto isFree = [&occupied](long r, long c) { return !occupied(r, c); };
-	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), map, land, short{10000}, isFree)));
+	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), map, land, short{10000}, isFree, false)));
 	return cells;
 }
 

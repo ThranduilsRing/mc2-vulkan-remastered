@@ -814,7 +814,8 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 	long numRPoints;
 	result = missionFile->readIdLong("ResourcePoints",numRPoints);
 	if (MaxResourcePoints > -1 && mc2::net::active())
-		mc2::content::error(mc2::content::Kind::MissionData, missionFile->getFilename(), "the -rps start option is ignored in a match; the mission's own resource points count");
+		mc2::fmt::print_err("[MP_START v1] -rps is ignored in a match; the mission's own resource points count
+");
 	numRPoints = mc2::match::resourcePointsFor(numRPoints, MaxResourcePoints, mc2::net::active());
 	if (MPlayer) {
 		numRPoints = MPlayer->missionSettings.resourcePoints;

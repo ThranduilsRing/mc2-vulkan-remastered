@@ -98,7 +98,7 @@ if (queuePlayerOrder)
 			GameObjectPtr target = tacOrder.getTarget();
 			if (target && target->isMover() && (target->getTeam() == getTeam()))
 				canJump = false;
-			if (!jumpInRange(getPosition(), tacOrder.getWayPoint(0), getJumpRange()))
+			if (!queuePlayerOrder && !jumpInRange(getPosition(), tacOrder.getWayPoint(0), getJumpRange()))   // a queued jump starts where the queue ends: it is judged when it runs
 				canJump = false;
 			if (getObjectClass() == BATTLEMECH) {
 				int cellR = 0, cellC = 0;
