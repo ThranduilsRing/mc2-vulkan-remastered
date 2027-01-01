@@ -187,3 +187,35 @@ TEST_CASE("surface cook: sharp colour changes the keys and the pixels, and the v
     for (size_t i = 0; i < scalar->macroColor.size(); ++i)
         for (size_t c = 0; c < 3; ++c) CHECK(scalar->macroColor[i][c] == crisp->macroColor[i][c]);
 }
+
+TEST_CASE("ground arrays: dropped once the card has them, asked again gives the same bytes, a mismatch gives nothing") {
+    std::vector<RenderCore::KtxImage> layers(4);
+    for (size_t i = 0; i < layers.size(); ++i) {
+        auto& l = layers[i];
+        l.width = l.height = 4; l.vkFormat = mc2terrain::ColormapAtlas::kBc7Unorm; l.isCompressed = true; l.blockSizeBytes = 16;
+        l.mipCount = 3; l.mipByteOffsets = {0, 16, 32};
+        for (int b = 0; b < 48; ++b) l.pixels.push_back(static_cast<uint8_t>(b * 7 + static_cast<int>(i) * 31));
+    }
+    mc2terrain::TerrainFieldStore store;
+    REQUIRE(store.setLitter(layers));
+    const uint64_t version = store.litter().version;
+    const std::vector<uint8_t> uploaded = store.litter().image->pixels;
+
+    store.dropLitterImage();   // no reload yet: the copy is kept
+    CHECK(static_cast<bool>(store.litter().image));
+
+    store.setLitterReload([layers] { return mc2terrain::stackBc7Layers(layers); });
+    store.dropLitterImage();
+    CHECK_FALSE(static_cast<bool>(store.litter().image));
+    CHECK(store.litter().present());
+    CHECK(store.litter().version == version);
+    const auto again = store.litter().get();
+    REQUIRE(static_cast<bool>(again));
+    CHECK(again->pixels == uploaded);
+    CHECK_FALSE(static_cast<bool>(store.litter().image));   // the reader holds it, the store does not
+
+    store.setLitterReload([layers] { auto fewer = layers; fewer.resize(2); return mc2terrain::stackBc7Layers(fewer); });
+    CHECK_FALSE(static_cast<bool>(store.litter().get()));   // not what was uploaded: nothing, never a part
+    store.setLitterReload([] { return std::shared_ptr<const RenderCore::KtxImage>(); });
+    CHECK_FALSE(static_cast<bool>(store.litter().get()));
+}

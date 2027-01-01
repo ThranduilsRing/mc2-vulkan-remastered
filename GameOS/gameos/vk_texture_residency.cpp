@@ -316,7 +316,9 @@ ResidentTextureRef TextureResidency::acquireLazy(const RenderCore::TextureKey& k
     residents_.emplace(handle.raw(),Resident{{},slot,mc2tex::wantsMipmaps(key.hints),layers,arrayView});
     residents_.at(handle.raw()).contentVersion=service_.contentVersion(handle);
     residents_.at(handle.raw()).vegetation=key.source.starts_with("vegetation:P2|");
-    pending_.push_back({handle,makeImage(),service_.contentVersion(handle)});
+    auto image=makeImage();
+    if (!image) { release(handle); return {}; }   // a source that could not be read again: no texture, never an empty upload
+    pending_.push_back({handle,std::move(image),service_.contentVersion(handle)});
     return ResidentTextureRef(*this,handle,arrayView);
 }
 ResidentTextureRef TextureResidency::requestKtx(const RenderCore::TextureKey& key, std::vector<uint8_t> bytes,

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -41,12 +42,23 @@ bool flatCliffSlots(std::span<const uint8_t> pixels, size_t layerBytes);
 // Cooked detail-normal layers: one BC7 or RGBA8 linear image holding every layer, level-major (level 0 of all layers, then level 1, ...),
 // with its full mip chain. Absent (null image) when any used layer has no cooked sidecar; the renderer then imports the TGA slots.
 struct MaterialNormalArray {
-    std::shared_ptr<const RenderCore::KtxImage> image;
-    uint32_t layers = 0;
+    std::shared_ptr<const RenderCore::KtxImage> image;   // null once the card has the array (dropImage); readers go through get()
+    uint32_t layers = 0;                                  // 0 = no array
     uint64_t version = 0;
     bool grassSourceAo = false;   // grass layer is the cooked turf, whose normal-texel B channel holds source AO
     bool cliffDisplacementFlat = false;   // layer 5 (cliff) alpha is 255 in every texel of every mip: the cliff march and height normal do nothing
+    uint32_t side = 0, vkFormat = 0;      // what the image was, kept after it is dropped
+    int mipCount = 0;
+    size_t bytes = 0;
+    std::function<std::shared_ptr<const RenderCore::KtxImage>()> reload;   // reads the same files again; empty = the image is never dropped
+    bool present() const { return layers != 0; }
+    // The whole image: the held one, else read again (and then only held by the caller). Null when a reread does not match what was uploaded.
+    std::shared_ptr<const RenderCore::KtxImage> get() const;
 };
+
+// Layers stacked into one array image, level-major (normals: BC7 or RGBA8; the others: BC7 only). Null when a layer does not fit.
+std::shared_ptr<RenderCore::KtxImage> stackNormalLayers(std::span<const RenderCore::KtxImage> layers);
+std::shared_ptr<RenderCore::KtxImage> stackBc7Layers(std::span<const RenderCore::KtxImage> layers);
 
 enum class WaterShoreHeightKind : int32_t {
     RawHeight = 0,
@@ -152,6 +164,15 @@ public:
     // BC7 rules as the baked array. Cleared (and false returned) on any mismatch or an empty span.
     bool setLitter(std::span<const RenderCore::KtxImage> layers);
     const MaterialNormalArray& litter() const { return litter_; }
+
+    // The card has the array: let go of the CPU copy. Ignored for an array without a reload (it could not be read again).
+    using ArrayReload = std::function<std::shared_ptr<const RenderCore::KtxImage>()>;
+    void setMaterialNormalsReload(ArrayReload reload);   // after the matching set call; the files that made the array, read again
+    void setBakedDetailReload(ArrayReload reload);
+    void setLitterReload(ArrayReload reload);
+    void dropMaterialNormalsImage();
+    void dropBakedDetailImage();
+    void dropLitterImage();
 
     bool setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource);
     bool loadSurfaceAsset(std::span<const uint8_t> bytes, uint64_t expectedSource);

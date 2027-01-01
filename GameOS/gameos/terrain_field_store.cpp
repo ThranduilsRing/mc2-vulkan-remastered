@@ -274,9 +274,24 @@ bool flatCliffSlots(std::span<const uint8_t> pixels, size_t layerBytes) {
     return allHeightsOne(pixels.subspan(5 * layerBytes, layerBytes));
 }
 
-bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage> layers) {
-    materialNormals_ = {};
-    if (layers.empty() || layers.size() > 16) return false;
+std::shared_ptr<const RenderCore::KtxImage> MaterialNormalArray::get() const {
+    if (image) return image;
+    if (!reload) return nullptr;
+    auto again = reload();   // the same files again: a whole image or nothing, never a part
+    if (!again || again->width != static_cast<int>(side) || again->vkFormat != vkFormat || again->mipCount != mipCount ||
+        again->pixels.size() != bytes) return nullptr;
+    return again;
+}
+
+static void describeArray(MaterialNormalArray& array) {
+    array.side = static_cast<uint32_t>(array.image->width);
+    array.vkFormat = array.image->vkFormat;
+    array.mipCount = array.image->mipCount;
+    array.bytes = array.image->pixels.size();
+}
+
+std::shared_ptr<RenderCore::KtxImage> stackNormalLayers(std::span<const RenderCore::KtxImage> layers) {
+    if (layers.empty() || layers.size() > 16) return nullptr;
     const auto& first = layers.front();
     int fullChain = 1;
     for (int edge = first.width; edge > 1; edge >>= 1) ++fullChain;
@@ -300,7 +315,7 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
         if (!ok || l.pixels.size() != offset) {
             MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a cooked detail-normal layer of {:d}x{:d}, format {:d}, {:d} mips",
                     mc2::fmt::as_i32(l.width), mc2::fmt::as_i32(l.height), mc2::fmt::as_u32(l.vkFormat), mc2::fmt::as_i32(l.mipCount));
-            return false;
+            return nullptr;
         }
     }
     auto array = std::make_shared<RenderCore::KtxImage>();
@@ -318,15 +333,24 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
             array->pixels.insert(array->pixels.end(), begin, begin + static_cast<ptrdiff_t>(bytes));
         }
     }
+    return array;
+}
+
+bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage> layers) {
+    materialNormals_ = {};
+    auto array = stackNormalLayers(layers);
+    if (!array) return false;
     // TERRAIN-READS-3: a constant cliff displacement lets the shader drop every read of it. BC7 is not decoded here, so it stays false.
-    const bool flat = rgba8 && layers.size() > 5 && allHeightsOne(layers[5].pixels);
+    const bool flat = array->vkFormat == ColormapAtlas::kRgba8 && layers.size() > 5 && allHeightsOne(layers[5].pixels);
     materialNormals_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
     materialNormals_.cliffDisplacementFlat = flat;
+    describeArray(materialNormals_);
     return true;
 }
 
 // The layers as one BC7 array image, level-major; null unless every layer is BC7 UNORM, square, the same size and mip-complete.
-static std::shared_ptr<RenderCore::KtxImage> stackBc7(std::span<const RenderCore::KtxImage> layers) {
+std::shared_ptr<RenderCore::KtxImage> stackBc7Layers(std::span<const RenderCore::KtxImage> layers) {
+    if (layers.empty()) return nullptr;
     const auto& first = layers.front();
     int fullChain = 1;
     for (int edge = first.width; edge > 1; edge >>= 1) ++fullChain;
@@ -371,20 +395,31 @@ static std::shared_ptr<RenderCore::KtxImage> stackBc7(std::span<const RenderCore
 bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> layers) {
     bakedDetail_ = {};
     if (layers.size() != 10 && layers.size() != 13) return false;   // 13: with the three stony-earth layers
-    auto array = stackBc7(layers);
+    auto array = stackBc7Layers(layers);
     if (!array) return false;
     bakedDetail_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
+    describeArray(bakedDetail_);
     return true;
 }
 
 bool TerrainFieldStore::setLitter(std::span<const RenderCore::KtxImage> layers) {
     litter_ = {};
     if (layers.size() != 4) return false;
-    auto array = stackBc7(layers);
+    auto array = stackBc7Layers(layers);
     if (!array) return false;
     litter_ = {std::move(array), 4u, nextVersion()};
+    describeArray(litter_);
     return true;
 }
+
+// Once the card has an array the CPU copy goes; a late reader reads the same files again through `reload`. Without one the copy stays.
+void TerrainFieldStore::setMaterialNormalsReload(ArrayReload reload) { materialNormals_.reload = std::move(reload); }
+void TerrainFieldStore::setBakedDetailReload(ArrayReload reload) { bakedDetail_.reload = std::move(reload); }
+void TerrainFieldStore::setLitterReload(ArrayReload reload) { litter_.reload = std::move(reload); }
+static void dropImage(MaterialNormalArray& array) { if (array.reload) array.image.reset(); }
+void TerrainFieldStore::dropMaterialNormalsImage() { dropImage(materialNormals_); }
+void TerrainFieldStore::dropBakedDetailImage() { dropImage(bakedDetail_); }
+void TerrainFieldStore::dropLitterImage() { dropImage(litter_); }
 
 bool TerrainFieldStore::setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource) {
     if (!validSurfaceAsset(asset, expectedSource)) return false;

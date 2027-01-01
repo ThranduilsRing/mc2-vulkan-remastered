@@ -678,9 +678,9 @@ void import_forest_mask(TerrainIsland* s) {
 
 // FOREST-FLOOR: the litter array (GroundRockLook bit 32768). Absent or still uploading -> the bit is cleared in the frame data.
 void import_litter(TerrainIsland* s) {
-    const auto* fields = gos_TerrainFieldStore();
+    auto* fields = gos_TerrainFieldStore();
     const auto* litter = (fields && mc2::options::terrainImages()) ? &fields->litter() : nullptr;
-    if (!litter || !litter->image) {
+    if (!litter || !litter->present()) {
         s->litterVersion = 0; s->litterPending = {};
         if (s->litterTexture) { s->litterTexture = {}; write_descriptors(s); }
         return;
@@ -696,11 +696,12 @@ void import_litter(TerrainIsland* s) {
     s->litterVersion = litter->version;
     s->litterTexture = {}; s->litterPending = {};
     write_descriptors(s);   // a refused array must not leave the last map's litter bound
-    const uint32_t side = static_cast<uint32_t>(litter->image->width);
+    const uint32_t side = litter->side;
     RenderCore::TextureKey key;
     key.source = RenderCore::makeTextureSourceId("terrain-litter", "bc7-array", litter->version);
-    key.format = litter->image->vkFormat; key.hints = gosHint_MipmapFilter0;
-    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, litter->image, {side, side, side, side}, litter->layers, true)) {
+    key.format = litter->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquireLazy(key, [&] { return litter->get(); }, {side, side, side, side}, litter->layers, true)) {
+        fields->dropLitterImage();   // the upload owns the pixels from here; a late reader reads the files again
         s->litterPending = std::move(tex);
         vlog("FOREST_FLOOR: requested the litter array %ux%u x%u layers.", side, side, litter->layers);
     } else {
@@ -843,7 +844,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     int mask = mc2::options::groundLook() & (255 | 512 | 1024 | 2048 | 4096 | 32768 | 65536 | 524288);
     if (mc2::options::terrainLadder(2)) mask |= 16384;   // no bit of this shader: the grass detail is compiled in or out, so a change must rebuild
     if (!earth) mask &= ~(512 | 2048);
-    if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
+    if (!sand && !(earth && mc2::options::terrainImages() && baked.present() && baked.layers == 13)) mask &= ~1024;
     if (mc2::options::wornLook() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= mc2airfield::active() ? 8192 | 16777216 : 8192;
     if (mc2::options::roadLook() && !mc2terrain::roadTiles.empty()) mask |= mc2::options::kRoadAsphalt;
     // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
@@ -924,21 +925,22 @@ bool ensure_dummy_matnormal(TerrainIsland* s) {
 // Fail-soft: a slot that is not RGBA8 at slot 0's size is rejected with a log line and the dummy stays bound.
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if(!mc2::options::terrainImages()) return; // Low/Potato keep the flat-normal placeholder.
-    const auto* fields = gos_TerrainFieldStore();
-    if (fields && fields->materialNormals().image) {
+    auto* fields = gos_TerrainFieldStore();
+    if (fields && fields->materialNormals().present()) {
         const auto& cooked = fields->materialNormals();
         // Latch the version once tried, but keep falling through to the slot-texture import when the cooked array is not the live one
         // (refused, or the fallback is still Pending): returning here would leave the placeholder bound for good.
         if (s->matNormalReady && cooked.version == s->matNormalCookedImported) return;
         const bool cookedTried = cooked.version == s->matNormalCookedVersion;
         s->matNormalCookedVersion = cooked.version;
-        const uint32_t side = static_cast<uint32_t>(cooked.image->width);
+        const uint32_t side = cooked.side;
         RenderCore::TextureKey key;
         key.source = RenderCore::makeTextureSourceId("terrain-detail-normals", "bc7-array", cooked.version);
-        key.format = cooked.image->vkFormat; key.hints = gosHint_MipmapFilter0;
+        key.format = cooked.vkFormat; key.hints = gosHint_MipmapFilter0;
         if (cookedTried) {
             // already refused at this version: straight to the slot-texture import below
-        } else if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, cooked.image, {side, side, side, side}, cooked.layers, true)) {
+        } else if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquireLazy(key, [&] { return cooked.get(); }, {side, side, side, side}, cooked.layers, true)) {
+            fields->dropMaterialNormalsImage();   // the upload owns the pixels from here; a late reader reads the files again
             s->matNormalTexture = std::move(tex);
             s->matNormalCookedImported = cooked.version;
             s->matNormalLayers = cooked.layers;
@@ -947,7 +949,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             s->matNormalVersionImported = 0;   // a later map without the cooked layers imports its slot textures again
             write_descriptors(s);
             vlog("VK-TERRAIN-DETAIL: imported the cooked detail-normal array %ux%u x%u layers, %d mips (vkFormat %u).",
-                 side, side, cooked.layers, cooked.image->mipCount, cooked.image->vkFormat);
+                 side, side, cooked.layers, cooked.mipCount, cooked.vkFormat);
             return;
         }
         if (!cookedTried)
@@ -1009,24 +1011,25 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 // TERRAIN-BAKE: the baked ground-detail array (grass L, dirt L, rock L, forest L, grass H, dirt H), BC7 with its authored mips. Absent -> the
 // shader keeps the old taps (UBO bakedDetail 0).
 void import_baked_detail(TerrainIsland* s) {
-    const auto* fields = gos_TerrainFieldStore();
+    auto* fields = gos_TerrainFieldStore();
     const auto* baked = (fields && mc2::options::terrainImages()) ? &fields->bakedDetail() : nullptr;
-    if (!baked || !baked->image) {
+    if (!baked || !baked->present()) {
         if (s->bakedDetailReady) { s->bakedDetailReady = false; s->bakedDetailVersion = 0; s->bakedDetailTexture = {}; write_descriptors(s); }
         return;
     }
     if (baked->version == s->bakedDetailVersion) return;
     s->bakedDetailVersion = baked->version;   // latched: a refused array is not retried every frame
-    const uint32_t side = static_cast<uint32_t>(baked->image->width);
+    const uint32_t side = baked->side;
     RenderCore::TextureKey key;
     key.source = RenderCore::makeTextureSourceId("terrain-baked-detail", "bc7-array", baked->version);
-    key.format = baked->image->vkFormat; key.hints = gosHint_MipmapFilter0;
-    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, baked->image, {side, side, side, side}, baked->layers, true)) {
+    key.format = baked->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquireLazy(key, [&] { return baked->get(); }, {side, side, side, side}, baked->layers, true)) {
+        fields->dropBakedDetailImage();   // the upload owns the pixels from here; a late reader reads the files again
         s->bakedDetailTexture = std::move(tex);
         s->bakedDetailReady = true;
         s->bakedEarthBase = baked->layers == 13 ? 10 : -1;
         write_descriptors(s);
-        vlog("VK-TERRAIN-BAKE: imported the baked ground-detail array %ux%u x%u layers, %d mips.", side, side, baked->layers, baked->image->mipCount);
+        vlog("VK-TERRAIN-BAKE: imported the baked ground-detail array %ux%u x%u layers, %d mips.", side, side, baked->layers, baked->mipCount);
     } else {
         s->bakedDetailReady = false;
         vlog("VK-TERRAIN-BAKE: the baked ground-detail array was refused; the shader keeps the old taps.");
