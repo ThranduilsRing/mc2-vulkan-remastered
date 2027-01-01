@@ -31,10 +31,35 @@ if(MSVC)
     add_link_options(
         "$<$<CONFIG:RelWithDebInfo>:/DEBUG:FULL>"
         "$<$<CONFIG:RelWithDebInfo>:/INCREMENTAL:NO>"
-        "$<$<CONFIG:RelWithDebInfo>:/OPT:REF,ICF>")
+        "$<$<AND:$<CONFIG:RelWithDebInfo>,$<NOT:$<BOOL:$<TARGET_PROPERTY:MC2_LIVE_PATCH_IMAGE>>>>:/OPT:REF,ICF>")
     # The exe names its pdb without a folder. With the full path a game that runs from an install opened the pdb of the build folder and held it, and
     # the next link there ended with LNK1201 (merge-1223-164852). The programs look for the pdb beside their exe (Platform/win32/Crash.cpp).
     add_link_options("/PDBALTPATH:%_PDB%")
+endif()
+# Developer build whose image a runtime patcher can rewrite: padding before each function, no folding of equal functions, no removal of
+# unreferenced ones. Only the link of the game and the toy scene differs, so every compile command and compile-cache entry stays shared.
+option(MC2_LIVE_PATCH "Developer build: link the game and the toy scene so functions can be patched while they run" OFF)
+function(mc2_live_patch_image target)
+    set_property(TARGET ${target} PROPERTY MC2_LIVE_PATCH_IMAGE ON)
+    target_link_options(${target} PRIVATE
+        /FUNCTIONPADMIN /OPT:NOREF /OPT:NOICF /DEBUG:FULL /MAP)
+    # Build-side marker beside the image: a lane and the patch tool tell the two images apart without a compile definition.
+    file(GENERATE OUTPUT "$<TARGET_FILE_DIR:${target}>/$<TARGET_FILE_BASE_NAME:${target}>.livepatch"
+         CONTENT "[LIVE_PATCH v1] image=patchable\n")
+endfunction()
+if(MC2_LIVE_PATCH)
+    if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "MC2_LIVE_PATCH=ON supports only the MSVC x64 developer tree")
+    elseif(GENERATOR_IS_MULTI_CONFIG OR NOT CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+        message(FATAL_ERROR "MC2_LIVE_PATCH=ON needs a single-config RelWithDebInfo tree (CMAKE_BUILD_TYPE='${CMAKE_BUILD_TYPE}'); a release configuration is refused")
+    elseif(NOT MC2_COMPILE_CACHE OR CMAKE_CXX_FLAGS_RELWITHDEBINFO MATCHES "[-/]Z[iI]( |$)")
+        message(FATAL_ERROR "MC2_LIVE_PATCH=ON needs the /Z7 compile-cache tree (scripts/configure_ninja.py, not --no-compile-cache)")
+    elseif(CMAKE_INTERPROCEDURAL_OPTIMIZATION OR CMAKE_CXX_FLAGS_RELWITHDEBINFO MATCHES "[-/]GL( |$)"
+           OR CMAKE_C_FLAGS_RELWITHDEBINFO MATCHES "[-/]GL( |$)" OR CMAKE_CXX_FLAGS MATCHES "[-/]GL( |$)"
+           OR CMAKE_EXE_LINKER_FLAGS MATCHES "LTCG")
+        message(FATAL_ERROR "MC2_LIVE_PATCH=ON is incompatible with whole-program optimisation (IPO, /GL, /LTCG)")
+    endif()
+    message(STATUS "MC2_LIVE_PATCH=ON: game and toy scene link patchable (/FUNCTIONPADMIN /OPT:NOREF /OPT:NOICF /MAP)")
 endif()
 # Package globals as COMDATs so REF/ICF can discard and fold unused data too.
 # Keep /O2 and full debug information; /Gy makes the function packaging explicit.
@@ -764,6 +789,9 @@ add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC}
 mc2_add_win32_resources(mc2 "MechCommander 2 Vulkan Remaster" "mc2.exe")
 mc2_slim_pdb(mc2 mc2)
 mc2_link_priority(mc2)
+if(MC2_LIVE_PATCH)
+    mc2_live_patch_image(mc2)
+endif()
 
 # mc2_sim: the sim translation units (the scripts/sim_include_scope.json set minus mclib/cmponent.cpp, which stays in mclib) as their own
 # static library, so the sim kernel has a link-level boundary. Same definitions and include directories as mc2 (they are directory-wide);
