@@ -24,12 +24,15 @@
 #include <span>
 #include "team_save_data.h"
 #include "commander_save_data.h"
+#include "dobjclass.h"
+#include "warrior_pilot_codec.h"
+#include "warrior_value_codec.h"
 
 namespace mc2_saved_objects {
 
-// Validate home membership before teardown; sparse legacy IDs remain valid.
+// Validate home membership before teardown; sparse legacy IDs remain valid. `teamPacketOut` gets the team static packet.
 template<class File>
-bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamValues, bool commanderValues) {
+bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamValues, bool commanderValues, long* teamPacketOut = nullptr) {
     auto read = [&]<class T>(long packet, T& value, bool tagged, uint32_t tag, bool prefix = false, mc2::save::Bytes* keep = nullptr) {
         if (packet < 0 || packet >= file.getNumPackets() || file.seekPacket(packet) != 0) return false;
         const auto size = file.getPacketSize();
@@ -52,6 +55,7 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
         }
     }
     if (teamPacket < 0 || teams.homeTeamId < 0 || teams.homeTeamId >= MAX_TEAMS) return false;
+    if (teamPacketOut) *teamPacketOut = teamPacket;
     bool homeTeam = false;
     std::array<bool, MAX_TEAMS> teamIds{};
     for (long i = 0; i < teams.numTeams; ++i) {
@@ -85,6 +89,56 @@ bool checkHomes(File& file, long objectPacket, long commanderPacket, bool teamVa
         homeCommander |= commander.id == commanders.homeCommanderId;
     }
     return homeCommander;
+}
+
+// The warrior packets before teardown, with the size, tag and count rules of MechWarrior::Load and ::load: the static packet at
+// `firstPacket`, then numWarriors pilot packets, and the team static packet must follow at `teamPacket` (the packets the team
+// and commander loaders read are found by the running index, so a wrong count would shift them).
+template<class File>
+bool checkWarriors(File& file, long firstPacket, long teamPacket, bool staticValues, bool values) {
+    if (firstPacket < 0 || firstPacket >= file.getNumPackets() || file.seekPacket(firstPacket) != 0) return false;
+    const auto size = file.getPacketSize();
+    if (size <= 0 || size > sizeof(StaticMechWarriorData) + 8) return false;
+    mc2::save::Bytes bytes(size);
+    if (file.readPacket(firstPacket, bytes.data()) != size) return false;
+    StaticMechWarriorData staticData{};
+    if (staticValues) {
+        mc2::save::WarriorStaticRecord record;
+        if (!mc2::save::decodeTaggedRecord(bytes, record, mc2::save::warriorStaticTag)) return false;
+        staticData = record.value;
+    } else {
+        if (size != sizeof(staticData)) return false;
+        std::memcpy(&staticData, bytes.data(), sizeof(staticData));
+    }
+    if (staticData.numWarriors < 0 || staticData.numWarriors > MAX_WARRIORS ||
+        firstPacket + 1 + staticData.numWarriors != teamPacket) return false;
+    for (long i = 0; i < staticData.numWarriors; ++i) {
+        const long packet = firstPacket + 1 + i;
+        if (file.seekPacket(packet) != 0) return false;
+        const auto pilotSize = file.getPacketSize();
+        if (pilotSize <= 0 || pilotSize > sizeof(MechWarriorData) + 16 * 1024) return false;
+        if (!values) {
+            if (pilotSize < sizeof(MechWarriorData)) return false;
+            continue;
+        }
+        mc2::save::Bytes pilot(pilotSize);
+        MechWarriorData data{};
+        SavedQueueTargets targets;
+        if (file.readPacket(packet, pilot.data()) != pilotSize || !mc2::save::decodeWarriorRecord(pilot, data, targets)) return false;
+    }
+    return true;
+}
+
+// The classes a map may place: the ones GameObjectManager::countObject counts and addObject creates (klieg lights are counted
+// as buildings). Any other class of a placed type is skipped before a handle is reserved for it.
+constexpr bool isPlacedClass(ObjectClass c) {
+    switch (c) {
+        case TERRAINOBJECT: case TREE: case TURRET: case GATE: case KLIEG_LIGHT:
+        case BUILDING: case TREEBUILDING: case BRIDGE:
+            return true;
+        default:
+            return false;
+    }
 }
 
 // A building list is a fixed array: refuse an append when it is full (Astra #131; gate controls, special buildings, power generators).

@@ -148,6 +148,11 @@ void GameObjectManager::countObject( ObjDataLoader *data)
 		mc2::content::error(mc2::content::Kind::ObjectType, std::to_string(data->objTypeNum).c_str(), "placed object type missing; skipped");
 		return;
 	}
+	// A stub for a type past the end of object2.pak is a mover class: no handle is reserved, as addObject creates none.
+	if (!mc2_saved_objects::isPlacedClass(objType->getObjectClass())) {
+		mc2::content::error(mc2::content::Kind::ObjectType, std::to_string(data->objTypeNum).c_str(), "placed object is not a terrain class; skipped");
+		return;
+	}
 			//Fatal(objDataBlock[i].objTypeNum, " GameObjectManager.countTerrainObjects: bad objType ");
 		switch (objType->getObjectClass()) 
 		{
