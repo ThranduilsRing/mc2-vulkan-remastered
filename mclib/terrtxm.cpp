@@ -8,6 +8,7 @@
 #include "Platform/FileSystem.hpp"
 #include <system_error>
 #include "content_error.h"
+#include "content_limit.h"
 //
 //---------------------------------------------------------------------------//
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
@@ -485,6 +486,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 		result = textureFile.readIdLong("NumOverlays",overlays[i].numTextures);
 		gosASSERT(result == NO_ERR);
+		overlays[i].numTextures = mc2::content::limit<long>(overlays[i].numTextures, 0, 4096, mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), "NumOverlays");
 
 		result = textureFile.readIdLong("OldOverlayNum",overlays[i].oldOverlayId);
 		gosASSERT(result == NO_ERR);
@@ -565,6 +567,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 		result = textureFile.readIdLong("NumDetails",details[i].numDetails);
 		gosASSERT(result == NO_ERR);
+		details[i].numDetails = mc2::content::limit<long>(details[i].numDetails, 0, 4096, mc2::content::Kind::Texture, static_cast<const char*>(txmFileName), "NumDetails");
 
 		result = textureFile.readIdFloat("FrameRate",details[i].frameRate);
 		gosASSERT(result == NO_ERR);

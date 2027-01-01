@@ -1523,6 +1523,7 @@ target_sources(mc2_tests PRIVATE test_water_depth.cpp)
 set_source_files_properties(test_water_depth.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_tgl_registry.cpp)
 target_sources(mc2_tests PRIVATE test_content_error.cpp ${MC2_WORKTREE_ROOT}/mclib/content_error.cpp)
+target_sources(mc2_tests PRIVATE test_content_limit.cpp)  # limit(): in range, below, above, message; counts read through FitIniFile::open(buffer, length)
 
 # Repair deployment: use the production slot acquisition and sensor removal,
 # with only the engine services replaced by device-free seams.
