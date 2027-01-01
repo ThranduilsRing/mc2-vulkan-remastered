@@ -2,6 +2,8 @@
 // Declared in the class headers; shared names in ablxstd_internal.h.
 #include "ablxstd_internal.h"
 #include "abl_string_append.h"
+#include <algorithm>
+#include <iterator>
 #include <span>
 #include "ablerr.h"
 
@@ -21,6 +23,7 @@ struct DirectFrame {
 	std::span<abl::DirectArg> args;
 	size_t next = 0;
 	bool overRead = false;
+	const AblExecContext* owner = nullptr;	// the context the direct call runs on: a script run from inside the call reads its own bytecode
 	abl::DirectArg* take () {
 		++g_ablArgReads;
 		if (next < args.size()) return &args[next++];
@@ -29,6 +32,7 @@ struct DirectFrame {
 	}
 };
 DirectFrame* s_direct = nullptr;
+inline bool directHere () { return s_direct && s_direct->owner == g_ablExec; }
 int s_spareIntegers[64];
 float s_spareReals[64];
 char s_spareChars[64];
@@ -70,7 +74,7 @@ static void readArgToken (void) {
 
 char ABLi_popChar (void) {
 
-	if (s_direct) return static_cast<char>(directInteger());
+	if (directHere()) return static_cast<char>(directInteger());
 	readArgToken();
 	execExpression();
 	char val = static_cast<char>(g_ablExec->tos->integer);
@@ -83,7 +87,7 @@ char ABLi_popChar (void) {
 
 int32_t ABLi_popInteger (void) {
 
-	if (s_direct) return directInteger();
+	if (directHere()) return directInteger();
 	readArgToken();
 	execExpression();
 	int val = g_ablExec->tos->integer;
@@ -96,7 +100,7 @@ int32_t ABLi_popInteger (void) {
 
 float ABLi_popReal (void) {
 
-	if (s_direct) return directReal();
+	if (directHere()) return directReal();
 	readArgToken();
 	execExpression();
 	float val = g_ablExec->tos->real;
@@ -109,7 +113,7 @@ float ABLi_popReal (void) {
 
 float ABLi_popIntegerReal (void) {
 
-	if (s_direct) return directReal();
+	if (directHere()) return directReal();
 	readArgToken();
 	TypePtr paramTypePtr = execExpression();
 	float val = 0.0;
@@ -126,7 +130,7 @@ float ABLi_popIntegerReal (void) {
 
 bool ABLi_popBoolean (void) {
 
-	if (s_direct) return directInteger() == 1;
+	if (directHere()) return directInteger() == 1;
 	readArgToken();
 	execExpression();
 	int val = g_ablExec->tos->integer;
@@ -139,7 +143,7 @@ bool ABLi_popBoolean (void) {
 
 char* ABLi_popCharPtr (void) {
 
-	if (s_direct) return directChars().data();
+	if (directHere()) return directChars().data();
 	//--------------------------
 	// Get destination string...
 	readArgToken();
@@ -154,7 +158,7 @@ char* ABLi_popCharPtr (void) {
 
 std::span<char> ABLi_popCharBuf (void) {
 
-	if (s_direct) return directChars();
+	if (directHere()) return directChars();
 	readArgToken();
 	const TypePtr typePtr = execExpression();
 	char* const address = g_ablExec->tos->address;
@@ -169,7 +173,7 @@ std::span<char> ABLi_popCharBuf (void) {
 
 int32_t* ABLi_popIntegerPtr (void) {
 
-	if (s_direct) return directIntegers().data();
+	if (directHere()) return directIntegers().data();
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -181,7 +185,7 @@ int32_t* ABLi_popIntegerPtr (void) {
 
 std::span<int> ABLi_popIntBuf(void) {
 
-	if (s_direct) return directIntegers();
+	if (directHere()) return directIntegers();
 	readArgToken();
 	const auto idPtr = getCodeSymTableNodePtr();
 	const auto typePtr = execVariable(idPtr, USE_REFPARAM);
@@ -195,7 +199,7 @@ std::span<int> ABLi_popIntBuf(void) {
 
 std::span<float> ABLi_popRealBuf(void) {
 
-	if (s_direct) return directReals();
+	if (directHere()) return directReals();
 	readArgToken();
 	const auto idPtr = getCodeSymTableNodePtr();
 	const auto typePtr = execVariable(idPtr, USE_REFPARAM);
@@ -211,7 +215,7 @@ std::span<float> ABLi_popRealBuf(void) {
 
 float* ABLi_popRealPtr (void) {
 
-	if (s_direct) return directReals().data();
+	if (directHere()) return directReals().data();
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -225,7 +229,7 @@ float* ABLi_popRealPtr (void) {
 
 char* ABLi_popBooleanPtr (void) {
 
-	if (s_direct) return directChars().data();
+	if (directHere()) return directChars().data();
 	//--------------------------
 	// Get destination string...
 	readArgToken();
@@ -257,7 +261,7 @@ static long directAnything (ABLStackItem* value) {
 
 long ABLi_popAnything (ABLStackItem* value) {
 
-	if (s_direct) return directAnything(value);
+	if (directHere()) return directAnything(value);
 	readArgToken();
 	TypePtr paramTypePtr = execExpression();
 
@@ -355,7 +359,7 @@ void ABLi_pushChar (char value) {
 
 int32_t ABLi_peekInteger (void) {
 
-	if (s_direct) { const int32_t v = directInteger(); ABLi_pushInteger(v); return v; }
+	if (directHere()) { const int32_t v = directInteger(); ABLi_pushInteger(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->integer);
@@ -365,7 +369,7 @@ int32_t ABLi_peekInteger (void) {
 
 float ABLi_peekReal (void) {
 
-	if (s_direct) { const float v = directReal(); ABLi_pushReal(v); return v; }
+	if (directHere()) { const float v = directReal(); ABLi_pushReal(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->real);
@@ -375,7 +379,7 @@ float ABLi_peekReal (void) {
 
 bool ABLi_peekBoolean (void) {
 
-	if (s_direct) { const bool v = directInteger() == 1; ABLi_pushBoolean(v); return v; }
+	if (directHere()) { const bool v = directInteger() == 1; ABLi_pushBoolean(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->integer == 1);
@@ -385,7 +389,7 @@ bool ABLi_peekBoolean (void) {
 
 char* ABLi_peekCharPtr (void) {
 
-	if (s_direct) return directPeekAddress(directChars().data());
+	if (directHere()) return directPeekAddress(directChars().data());
 	readArgToken();
 	execExpression();
 	return(reinterpret_cast<char*>(g_ablExec->tos->address));
@@ -395,7 +399,7 @@ char* ABLi_peekCharPtr (void) {
 
 int32_t* ABLi_peekIntegerPtr (void) {
 
-	if (s_direct) return directPeekAddress(directIntegers().data());
+	if (directHere()) return directPeekAddress(directIntegers().data());
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -406,7 +410,7 @@ int32_t* ABLi_peekIntegerPtr (void) {
 
 float* ABLi_peekRealPtr (void) {
 
-	if (s_direct) return directPeekAddress(directReals().data());
+	if (directHere()) return directPeekAddress(directReals().data());
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -451,7 +455,7 @@ static bool sameName (const char* a, const char* b) {
 
 // The interpreter's own routines (return, print, abs, ...) sit below NUM_ABL_ROUTINES and read the code stream themselves: never direct.
 static bool hostFunction (long key) {
-	return key >= std::to_underlying(RoutineKey::NUM_ABL_ROUTINES) && key < NumStandardFunctions && FunctionInfoTable[key].name[0] &&
+	return key >= FirstHostFunctionKey && key < NumStandardFunctions && FunctionInfoTable[key].name[0] &&
 		FunctionCallbackTable[key];
 }
 
@@ -493,6 +497,11 @@ bool builtinSignature (long key, char params[MAX_FUNCTION_PARAMS + 1], char& ret
 
 // An argument is accepted only as the kind its parameter letter declares; an array must have room (the caller sizes it per function).
 static bool directArgFits (FunctionParamType type, const DirectArg& a) {
+	// The argument's own representation first (a `?` parameter takes any kind, but never an empty array or a Boolean beyond 0 and 1).
+	if (a.kind == DirectArg::Boolean && a.integer != 0 && a.integer != 1) return false;
+	if (a.kind == DirectArg::Integers && a.integers.empty()) return false;
+	if (a.kind == DirectArg::Reals && a.reals.empty()) return false;
+	if (a.kind == DirectArg::Chars && a.chars.empty()) return false;
 	switch (type) {
 		case PARAM_TYPE_ANYTHING:      return true;
 		case PARAM_TYPE_CHAR:
@@ -524,6 +533,10 @@ mc2::czstring callBuiltin (long key, std::span<DirectArg> args, DirectResult& re
 	context.resetStack();
 	const StackItemPtr base = context.tos;
 	DirectFrame frame{args};
+	frame.owner = &context;
+	std::fill(std::begin(s_spareIntegers), std::end(s_spareIntegers), 0);	// the zero blocks are zero again for every call
+	std::fill(std::begin(s_spareReals), std::end(s_spareReals), 0.0f);
+	std::fill(std::begin(s_spareChars), std::end(s_spareChars), '\0');
 	bool failed = false;
 	{
 		AblExecScope scope(context);

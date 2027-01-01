@@ -264,6 +264,7 @@ extern StandardFunctionInfo		FunctionInfoTable[MAX_STANDARD_FUNCTIONS];
 //extern void*					FunctionCallbackTable[MAX_STANDARD_FUNCTIONS];
 extern void						(*FunctionCallbackTable[MAX_STANDARD_FUNCTIONS])(void);
 extern long						NumStandardFunctions;
+extern long						FirstHostFunctionKey;	// the first key after the interpreter's own routines (abl::builtinKey admits only keys from here)
 
 #endif
 

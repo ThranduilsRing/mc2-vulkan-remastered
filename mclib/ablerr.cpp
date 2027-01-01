@@ -196,7 +196,7 @@ void runtimeError (RuntimeErrorType errCode) {
 	char message[512];
 	int code = std::to_underlying(errCode);
 
-	if (debugger) {
+	if (debugger && g_ablExec->CurModule) {	// a direct host call has no module and no statement for the debugger to show
 		mc2::fmt::to_buf(message, "RUNTIME ERROR:  [{:d}] {}", mc2::fmt::as_i32(code), mc2::fmt::safe(runtimeErrorMessages[code]));
 		debugger->print(message);
 		mc2::fmt::to_buf(message, "MODULE {}", mc2::fmt::safe(g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "(direct call)"));

@@ -66,6 +66,7 @@ StandardFunctionInfo		FunctionInfoTable[MAX_STANDARD_FUNCTIONS];
 //void*						FunctionCallbackTable[MAX_STANDARD_FUNCTIONS];
 void						(*FunctionCallbackTable[MAX_STANDARD_FUNCTIONS])(void);
 long						NumStandardFunctions = std::to_underlying(RoutineKey::NUM_ABL_ROUTINES);
+long						FirstHostFunctionKey = std::to_underlying(RoutineKey::NUM_ABL_ROUTINES);
 
 void execStdRandom (void);
 
@@ -726,6 +727,7 @@ void initSymTable (void) {
 	//-----------------------------------
 
 	initStandardRoutines();
+	FirstHostFunctionKey = NumStandardFunctions;
 }
 
 //***************************************************************************

@@ -1126,6 +1126,25 @@ TEST_CASE("ABL direct call runs a host function without a script and refuses a w
 	CHECK(directCalls == 1);
 	CHECK(abl::builtinKey("nosuch") == -1);
 	CHECK(abl::builtinKey("abs") == -1);
+	for (const char* routine : {"getcurrentstatehandle", "getmodule", "getfunctionhandle", "resetorders", "getflag", "setstate"}) {
+		CHECK(abl::builtinKey(routine) == -1);
+		long key = -1;
+		for (long k = 0; k < NumStandardFunctions; ++k)
+			if (std::strcmp(FunctionInfoTable[k].name, routine) == 0) key = k;
+		REQUIRE(key >= 0);
+		CHECK(abl::callBuiltin(key, args, result) != nullptr);
+		char letters[MAX_FUNCTION_PARAMS + 1];
+		char returns;
+		CHECK(!abl::builtinSignature(key, letters, returns));
+	}
+	// A `?` parameter still refuses an empty array and a Boolean beyond 0 and 1, before the body runs.
+	ABLi_addFunction("tsany", false, "?", nullptr, [] { ++directCalls; ABLStackItem item; ABLi_popAnything(&item); });
+	abl::DirectArg any[1];
+	any[0].kind = abl::DirectArg::Integers;
+	CHECK(abl::callBuiltin(abl::builtinKey("tsany"), any, result) != nullptr);
+	any[0].kind = abl::DirectArg::Boolean; any[0].integer = 2;
+	CHECK(abl::callBuiltin(abl::builtinKey("tsany"), any, result) != nullptr);
+	CHECK(directCalls == 1);
 
 	// Called from inside a host function that a module runs: the module's own result and stack are unchanged.
 	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer result;\ncode\nresult = tsouter;\nreturn (result);\nendmodule.\n";
