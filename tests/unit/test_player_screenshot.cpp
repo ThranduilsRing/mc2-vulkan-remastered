@@ -26,6 +26,12 @@ TEST_CASE("player screenshot: a name already on disk is never used") {
     CHECK(n.next(t, taken) == "mc2-2027-10-31-013000-3.png");
 }
 
+TEST_CASE("player screenshot: the next name when one is taken at the last moment") {
+    CHECK(nthName("dir/mc2-2027-01-01-113501.png", 1) == "dir/mc2-2027-01-01-113501.png");
+    CHECK(nthName("dir/mc2-2027-01-01-113501.png", 2) == "dir/mc2-2027-01-01-113501-2.png");
+    CHECK(nthName("dir/mc2-2027-01-01-113501-2.png", 3) == "dir/mc2-2027-01-01-113501-2-3.png");
+}
+
 TEST_CASE("player screenshot: the connection line and its word") {
     CHECK(connectionLine(0).empty());
     CHECK(connectionLine(42) == "Connection: 42 ms (good)");

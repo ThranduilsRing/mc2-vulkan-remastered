@@ -74,7 +74,8 @@ void vkCaptureDeliver(unsigned int w, unsigned int h, const unsigned char* rgbaB
 
 // The one PNG writer: RGBA8 rows bottom-up (as the present readback has them) to an 8-bit RGB PNG. False (and a log line) when the
 // file cannot be opened or written. Thread-safe; it touches no capture state.
-bool writePngBottomUpRgba(const char* path, unsigned int w, unsigned int h, const unsigned char* rgbaBottomUp);
+// exclusive: the file is created only if the name is free (it fails, and the file stays, when it exists).
+bool writePngBottomUpRgba(const char* path, unsigned int w, unsigned int h, const unsigned char* rgbaBottomUp, bool exclusive = false);
 
 }}  // namespace gos::visual_capture
 

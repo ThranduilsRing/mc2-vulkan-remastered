@@ -170,7 +170,7 @@ void write_chunk(std::vector<unsigned char>& out, const char tag[4],
 
 // Write an 8-bit RGB PNG. `rgb` is row-major, top-to-bottom, w*h*3 bytes.
 bool write_png_rgb(mc2::czstring path, int w, int h,
-                   const std::vector<unsigned char>& rgb) {
+                   const std::vector<unsigned char>& rgb, bool exclusive = false) {
     // Filtered scanline stream: one filter for all rows, Sub (1) or Up (2), whichever
     // leaves the smaller sum of absolute residuals (deterministic; ties go to Up).
     // The rows are cut into kBands fixed bands; each band is filtered and deflated on its own
@@ -288,7 +288,7 @@ bool write_png_rgb(mc2::czstring path, int w, int h,
     write_chunk(out, "IDAT", idat.data(), idat.size());
     write_chunk(out, "IEND", nullptr, 0);
 
-    FILE* f = fopen(path, "wb");
+    FILE* f = fopen(path, exclusive ? "wbx" : "wb");   // "x": fails when the name exists, so a player's picture never replaces a file
     if (!f) {
         mc2::fmt::print_err("[VISUAL_CAPTURE v1] ERROR fopen {}\n", mc2::fmt::safe(path));
         return false;
@@ -1245,7 +1245,7 @@ bool cleanFrame() {
 bool vkCapturePending() { return g_vkReq.pending; }
 unsigned long long vkCapturePendingSince() { return g_vkReq.frame; }
 
-bool writePngBottomUpRgba(mc2::czstring path, unsigned int w, unsigned int h, const unsigned char* rgba) {
+bool writePngBottomUpRgba(mc2::czstring path, unsigned int w, unsigned int h, const unsigned char* rgba, bool exclusive) {
     // sharedImg rows are bottom-up (GL orientation); PNG wants top-down.
     std::vector<unsigned char> rgb(static_cast<size_t>(w) * h * 3);
     for (unsigned y = 0; y < h; ++y) {
@@ -1257,7 +1257,7 @@ bool writePngBottomUpRgba(mc2::czstring path, unsigned int w, unsigned int h, co
             dst[x * 3 + 2] = src[x * 4 + 2];
         }
     }
-    return write_png_rgb(path, static_cast<int>(w), static_cast<int>(h), rgb);
+    return write_png_rgb(path, static_cast<int>(w), static_cast<int>(h), rgb, exclusive);
 }
 
 void vkCaptureDeliver(unsigned int w, unsigned int h, const unsigned char* rgba) {

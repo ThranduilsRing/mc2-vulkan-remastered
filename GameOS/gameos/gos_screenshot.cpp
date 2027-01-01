@@ -3,7 +3,7 @@
 #include "gos_screenshot.h"
 
 #include <cstdio>
-#include <chrono>
+#include <atomic>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "gos_visual_capture.h"
+#include "player_screenshot.h"
 #include "mc2fmt.h"
 #include "render_backend_select.h"
 
@@ -22,7 +23,7 @@ namespace {
 
 // The single pending request (a path string and a function pointer; no handle to release).
 Slot g_slot;
-bool g_asyncPng = false;   // the pending request is a player's picture: deliver() writes it off the frame (main thread only)
+std::atomic<bool> g_asyncPng{false};   // the pending request is a player's picture: deliver() writes it off the frame
 
 }  // namespace
 
@@ -35,9 +36,11 @@ bool request(mc2::czstring path, DoneFn done) {
 }
 
 bool requestPlayerPng(mc2::czstring path, DoneFn done) {
-    if (!request(path, done)) return false;
-    g_asyncPng = true;
-    return true;
+    if (g_slot.pending()) return request(path, done);   // refused and logged; the request that waits keeps its own kind
+    g_asyncPng = true;   // before the request is visible to the present thread
+    if (request(path, done)) return true;
+    g_asyncPng = false;
+    return false;
 }
 
 unsigned long long pendingSince() { return g_slot.requestFrame(); }
@@ -57,8 +60,7 @@ void tick() {
 void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
     if (!g_slot.pending()) return;
     const Slot::Request req = g_slot.take();
-    const bool asyncPng = g_asyncPng;
-    g_asyncPng = false;
+    const bool asyncPng = g_asyncPng.exchange(false);
     bool ok = false;
     if (!rgba || w == 0 || h == 0 || w > 0xFFFFu || h > 0xFFFFu) {
         mc2::fmt::print_err("[SCREENSHOT v1] readback rejected: {:d}x{:d} pixels={}\n", mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), mc2::fmt::safe(rgba ? "set" : "null"));
@@ -68,22 +70,20 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
         std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
         try {
             std::thread([req, w, h, copy = std::move(copy)] {
-                const std::string part = req.path + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".part";
-                bool written = visual_capture::writePngBottomUpRgba(part.c_str(), w, h, copy.data());
-                if (written) {
+                // Exclusive create: a name that exists (a clock set back, a second copy of the game) is skipped for the next counter,
+                // and a file is never replaced. A failed write leaves what it made: it could also be another copy's file.
+                bool written = false;
+                std::string finalPath = req.path;
+                for (unsigned n = 1; n <= 20 && !written; ++n) {
+                    finalPath = mc2::player_screenshot::nthName(req.path, n);
                     std::error_code ec;
-                    std::filesystem::create_hard_link(part, req.path, ec);   // fails when the name exists: nothing is replaced
-                    if (ec && ec != std::errc::file_exists && !std::filesystem::exists(req.path)) {
-                        ec.clear();   // a volume without hard links: a plain rename, only while the name is free
-                        std::filesystem::rename(part, req.path, ec);
-                    }
-                    written = !ec;
+                    if (std::filesystem::exists(finalPath, ec)) continue;
+                    written = visual_capture::writePngBottomUpRgba(finalPath.c_str(), w, h, copy.data(), true);
+                    if (!written) break;
                 }
-                std::error_code removeEc;
-                std::filesystem::remove(part, removeEc);   // the hard link keeps the picture under its name
                 if (written)
-                    mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
-                if (req.done) req.done(req.path.c_str(), written, static_cast<int>(w), static_cast<int>(h));
+                    mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(finalPath.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
+                if (req.done) req.done(finalPath.c_str(), written, static_cast<int>(w), static_cast<int>(h));
             }).detach();
         } catch (const std::system_error&) {
             if (req.done) req.done(req.path.c_str(), false, 0, 0);

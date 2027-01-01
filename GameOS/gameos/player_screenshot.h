@@ -24,6 +24,12 @@ inline std::string fileName(const Stamp& t, unsigned sameSecond = 1) {
     return name + ".png";
 }
 
+// The path with the counter n put before ".png": n 1 is the path itself, n 2 "<stem>-2.png". Used when a name is taken at the last moment.
+inline std::string nthName(const std::string& path, unsigned n) {
+    if (n <= 1 || path.size() < 4) return path;
+    return path.substr(0, path.size() - 4) + "-" + std::to_string(n) + path.substr(path.size() - 4);
+}
+
 // Hands out the names in order and counts the pictures of one second.
 class Namer {
 public:
