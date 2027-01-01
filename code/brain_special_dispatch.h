@@ -121,7 +121,7 @@ struct BrainSpecialLine {
     int         line = 0;
 };
 
-// Order 1988: a script line as the run sees it. compileBrainBody (brain_special_dispatch.cpp) is the only code that reads
+// A script line as the run sees it. compileBrainBody (brain_special_dispatch.cpp) is the only code that reads
 // the text of a line; the load check is its error, and the run works on this form alone.
 enum class BrainLineKind : uint8_t { Order, If, ElseIf, Else, EndIf, Let, Wait, WaitUntil, Stop, State };
 struct BrainOperand {

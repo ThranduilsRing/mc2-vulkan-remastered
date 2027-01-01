@@ -190,7 +190,7 @@ static const char* const kRecognizedVerbs[] = {
     "WAIT_UNTIL",
     "WAIT",
     "STOP",
-    "IF",      // order 1988: IF / ELSE IF / ELSE / ENDIF / LET, run by the flow gate like WAIT
+    "IF",      // IF / ELSE IF / ELSE / ENDIF / LET are run by the flow gate like WAIT
     "ELSE",
     "ENDIF",
     "LET",
@@ -758,7 +758,7 @@ bool bodyHasEffect(const BrainSpecialBody& body) {
 }
 
 // ---------------------------------------------------------------------------
-// Order 1988: THE READER. compileBrainBody turns the text of a body into BrainLines, once, at load.
+// THE READER. compileBrainBody turns the text of a body into BrainLines, once, at load.
 
 // The name of a state in the text after Unit.SetState / InState / NotInState: what stands in the quotes, or all of it; 31
 // characters are kept.
@@ -1364,7 +1364,7 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
 // (chained bodies traced without effects). Brain.CorePower false in a CALLED body is
 // traced but does NOT call setGeneralTacOrder. Chained-effect execution = CALL-CHAIN-1B.
 // ---------------------------------------------------------------------------
-// Order 1988: values, conditions and LET. One evaluator for IF, ELSE IF and WAIT_UNTIL.
+// Values, conditions and LET. One evaluator for IF, ELSE IF and WAIT_UNTIL.
 namespace {
 
 constexpr int kBridgeCallsPerStep = 64;
@@ -1582,7 +1582,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     const bool flowActive = flowRt != nullptr && brainFlowActiveForBody(body);
     bool flowGateOpen = true;
     int  verbIdx = -1;
-    // Order 1988: the line before was an InState / NotInState line; the last IF that was false jumped to this line;
+    // Kept between lines: the line before was an InState / NotInState line; the last IF that was false jumped to this line;
     // bridge calls of this unit in this step (DO lines and reads in conditions and LET values).
     bool lastWasState = false, landed = false, sawState = false;
     int  bridgeCalls = 0;
@@ -1614,7 +1614,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         const char* vp = l.name.c_str();
         ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: root-body verb position (wait-state key)
 
-        // Order 1988: an InState / NotInState line is evaluated even when the gate is closed, and it opens a new
+        // An InState / NotInState line is evaluated even when the gate is closed, and it opens a new
         // section unless the line before it was one too (those lines together are the section's condition).
         const bool stateLine = fsmGate && l.kind == BrainLineKind::State;
         if (stateLine && !lastWasState) {
@@ -1714,7 +1714,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // open. WAIT_UNTIL gates on a Var condition. STOP ends this tick's execution.
         // ROOT BODY ONLY (chained bodies via TechSpecial.Call are trace-only anyway).
         if (flowActive) {
-            // Order 1988: IF / ELSE IF / ELSE / ENDIF jump by the links made at load; LET stores a value. A step that
+            // IF / ELSE IF / ELSE / ENDIF jump by the links made at load; LET stores a value. A step that
             // makes more bridge calls than kBridgeCallsPerStep stops here.
             if (l.kind == BrainLineKind::EndIf) continue;
             if ((l.kind == BrainLineKind::Else || l.kind == BrainLineKind::ElseIf) && !arrivedByJump) {
@@ -1763,7 +1763,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                     flowGateOpen = false;
                     continue;
                 }
-                // Order 1988: the evaluator of IF decides every condition; the key= val= traces stay for the old form
+                // The evaluator of IF decides every condition; the key= val= traces stay for the old form
                 FlowEval ev = evaluator(vi);
                 const bool truth = flowCondition(ev, l.cond);
                 if (bridgeCalls > kBridgeCallsPerStep || ev.failed) break;
@@ -1902,7 +1902,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
                 break;
             }
-            // order 1988: `self` is the unit's id and a var name the text it holds, wherever an argument stands
+            // `self` is the unit's id and a var name the text it holds, wherever an argument stands
             const std::string bridgeLine = l.bridge ? flowCommand(bridgeEval, l.name, l.args) : l.name;
             if (bridgeEval.failed || bridgeCalls >= kBridgeCallsPerStep) {   // the arguments may have used the last slot
                 if (!bridgeEval.failed) flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
@@ -2902,7 +2902,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             }
         }
         else if (word == "IF" || word == "ELSEIF" || word == "LET" || ((word == "ELSE" || word == "ENDIF") && text.find('{') == std::string::npos))
-            verb = text;   // order 1988: compileBrainBody reads it
+            verb = text;   // compileBrainBody reads it
         verb.resize(verb.find_last_not_of(" \t;") + 1);
         if (verb.empty()) {
             // a line that reads as IF / ELSE / ENDIF / LET in any case or form is never dropped: its branch would join the one before it

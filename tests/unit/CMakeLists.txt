@@ -1755,7 +1755,7 @@ mc2_height_slice(techscript_messages code/brain_special_dispatch.cpp "static std
 mc2_height_slice(techscript_aliases code/brain_special_dispatch.cpp "struct AliasEntry {" "// Re-seed the registry")
 mc2_height_slice(techscript_resolve code/brain_special_dispatch.cpp "// resolveVerbAliasToken — first-token" "// bodyHasPowerdown\n")
 mc2_height_slice(techscript_words code/brain_special_dispatch.cpp "static const char* const kRecognizedVerbs[]" "static bool isRecognizedVerb(")
-mc2_height_slice(techscript_reader code/brain_special_dispatch.cpp "// Order 1988: THE READER." "// BRAINSPECIAL-FLOW-WAIT-1 helpers.")
+mc2_height_slice(techscript_reader code/brain_special_dispatch.cpp "// THE READER." "// BRAINSPECIAL-FLOW-WAIT-1 helpers.")
 mc2_height_slice(techscript_scan code/brain_special_dispatch.cpp "static const int kMaxLineLen" "// Legacy FitIniFile-based loader.")
 mc2_height_slice(techscript_variants code/brain_special_dispatch.cpp "static bool s_brainVariantOfGate()" "// Append non-colliding global")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/techscript_scan.inc"
