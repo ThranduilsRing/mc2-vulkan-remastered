@@ -819,6 +819,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
     if (const auto* scene = toy_scene::findScene(o.scene)) {   // a scene supplies the preset and camera the command line left out
         if (!o.presetGiven) o.preset = scene->preset;
         if (!o.cameraGiven) o.camera = scene->camera;
+        if (o.scene.rfind("vegetation", 0) == 0) {   // the forest the scene is named for, unless the command line chose its own
+            if (!o.forest) o.forest = 2000;
+            if (!(o.forestRadius > 0.f)) o.forestRadius = 350.f;
+        }
     }
     if (o.anim.active()) {
         if (!o.screenshot.empty() || o.sequence || o.weaponView ||
@@ -1356,6 +1360,7 @@ int main(int argc, char** argv) {
         for (const auto& m : marks) std::printf("toy_scene weapon_view node %s type=%d found_idx=%ld\n", m.name.c_str(), m.type, m.idx);
     }
     if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
+    bool forestShort = false;           // a vegetation scene that planted fewer trees than it names is no proof
     bool captureFrameReached = false;   // set when the loop renders --capture-at: the screenshot is only this run's proof if it got there
     while (running) {
         if (options.toggleShadowQuality > 0 && g_mc2RenderFrame > 0 && g_mc2RenderFrame % unsigned(options.toggleShadowQuality) == 0) {
@@ -1539,6 +1544,10 @@ int main(int argc, char** argv) {
                     ++made;
                 }
                 std::printf("toy_scene forest=%zu pines (requested %d)\n", forestShapes.size(), options.forest);
+                if (options.scene.rfind("vegetation", 0) == 0 && int(forestShapes.size()) != options.forest) {
+                    std::fprintf(stderr, "toy_scene FAIL: %s made %zu of %d trees\n", options.scene.c_str(), forestShapes.size(), options.forest);
+                    forestShort = true;
+                }
             }
             // No visible preview sphere: the prop island still wants one caster to run, so it is parked far below the map.
             if (options.bare) casters.front().modelMatrix[11] = -50000.f;
@@ -1849,6 +1858,10 @@ int main(int argc, char** argv) {
         if (g_mc2RenderFrame == 1) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
             std::fflush(stdout);
+            if (options.scene.rfind("vegetation", 0) == 0) {
+                std::fprintf(stderr, "[TOY_START v1] scene=%s ms=%.3f trees=%zu\n", options.scene.c_str(), msSince(start), forestShapes.size());
+                std::fflush(stderr);
+            }
         }
         if (g_mc2RenderFrame == static_cast<uint32_t>(options.captureAt)) {
             captureFrameReached = true;
@@ -1883,5 +1896,5 @@ int main(int argc, char** argv) {
         std::printf("toy_scene capture=%s %s preset=%s camera=%s\n", options.capture.c_str(), wrote ? "written" : "FAILED",
                     options.preset.c_str(), options.camera.c_str());
     }
-    return ok && wrote ? 0 : 1;
+    return ok && wrote && !forestShort ? 0 : 1;
 }

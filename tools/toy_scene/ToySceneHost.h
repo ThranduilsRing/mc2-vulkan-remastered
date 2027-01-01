@@ -41,6 +41,9 @@ inline constexpr SceneInfo kScenes[] = {
     {"nightlamp", SceneKind::NightLamp, "night", "lamp-low"},
     {"shoreline", SceneKind::Shoreline, "day", "shore-low"},
     {"detail", SceneKind::Detail, "day", "detail-near"},
+    // The mission patch with a fixed forest (main.cpp fills in the tree count and radius), seen at the two proof pitches.
+    {"vegetation", SceneKind::Patch, "day", "vegetation"},
+    {"vegetation-12", SceneKind::Patch, "day", "vegetation-12"},
 };
 inline const SceneInfo* findScene(std::string_view name) {
     for (const auto& scene : kScenes) if (name == scene.name) return &scene;
@@ -64,6 +67,9 @@ inline constexpr SceneBookmark kSceneBookmarks[] = {
     {SceneKind::Detail, {"detail-mid", 30.0f, 28.0f, 260.0f}},
     {SceneKind::Detail, {"detail-grazing", 60.0f, 4.0f, 180.0f}},
     {SceneKind::Detail, {"detail-far", 0.0f, 20.0f, 700.0f}},
+    // Vegetation: the forest seen from its edge to its middle at the proof angle and at a low one.
+    {SceneKind::Patch, {"vegetation", 25.0f, 25.0f, 500.0f}},
+    {SceneKind::Patch, {"vegetation-12", 25.0f, 12.0f, 500.0f}},
 };
 
 inline const Bookmark* findBookmark(std::string_view name) {
