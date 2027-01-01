@@ -104,8 +104,11 @@ TEST_CASE("key block: an odd old file reads as FitIniFile reads it (duplicate ro
 	std::string in = crlf("[Keyboard]\nl KeyboardVersion = " + std::to_string(d.n) + "\nl Key3 = 7\nl Key3 = 8\nl Key4 = 0x41\nFITend\n");
 	FitIniFile f;
 	REQUIRE((f.open(in.data(), static_cast<int>(in.size())) == NO_ERR && f.seekBlock("Keyboard") == NO_ERR));
-	long k3 = d.keys[3], k4 = d.keys[4];
-	f.readIdLong("Key3", k3); f.readIdLong("Key4", k4);
+	auto legacy = d.keys;   // the old loader read the version, then every row in order
+	long version = -1;
+	f.readIdLong("KeyboardVersion", version);
+	for (std::size_t c = 0; c < d.n; ++c) f.readIdLong("Key" + std::to_string(c), legacy[c]);
+	f.readIdLong("WayPointKey", legacy[d.n]);
 	const auto b = parseKeyBlock(in, d);
-	CHECK((b.table.keys[3] == k3 && b.table.keys[4] == k4 && b.table.keys[5] == d.keys[5] && b.table.keys[d.n] == d.keys[d.n]));
+	CHECK(b.table.keys == legacy);
 }
