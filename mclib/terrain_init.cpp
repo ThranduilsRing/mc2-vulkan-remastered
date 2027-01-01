@@ -29,6 +29,7 @@
 
 //---------------------------------------------------------------------------
 bool g_terrainAuthoredMaterialsOnly = false;
+bool g_terrainSharpColor = false;   // mission biome file SharpColor = true: the colour image is drawn without the nine-tap blur
 
 // Per-vertex heightfield and material copies the terrain LOD-chunk load phases of Terrain::init share.
 struct TerrainLodInitFrame {
@@ -1361,6 +1362,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 void Terrain::initMaterialProfile() {
     ZoneScopedN("Terrain::initMaterialProfile");
 	g_terrainAuthoredMaterialsOnly = false;
+	g_terrainSharpColor = false;
 	//-----------------------------------------------------------------
 	// C1 tactical material profile selection. Whitelist-only; default
 	// LEGACY preserves byte-for-byte pre-C1 rendering on every other
@@ -1390,6 +1392,7 @@ void Terrain::initMaterialProfile() {
 		if (biome.open(biomePath.c_str()) == NO_ERR && biome.seekBlock("TerrainMaterials") == NO_ERR &&
 			biome.readIdBoolean("AuthoredOnly", authoredOnly) == NO_ERR && authoredOnly) {
 			g_terrainAuthoredMaterialsOnly = true;
+			biome.readIdBoolean("SharpColor", g_terrainSharpColor);
 			mc2::fmt::print_out("[TerrainMaterials] authored-only path={}\n", mc2::fmt::safe(biomePath.c_str()));
 		}
 		FitIniFile missionBiome;

@@ -48,6 +48,8 @@
 #include "gos_postprocess.h"
 #include "mc2fmt.h"
 
+extern bool g_terrainSharpColor;   // mclib/terrain_init.cpp: [TerrainMaterials] SharpColor
+
 extern bool g_terrainBiomeActive;   // mclib/terrain_init.cpp: a mission with a biome set (desert, moon) has no snow
 extern bool g_terrainBiomeDetail2k;   // mclib/terrain_init.cpp: the biome's rock pair is 2048, so pad/road load their 2K cooks
 extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
@@ -289,6 +291,7 @@ void fill_macro_cook_input(mc2terrain::SurfaceCookInput& input, const Mc2Terrain
     }
     input.waterElevation = feed.shorelineWaterElev;
     input.staticBreakup = true;
+    input.sharp = g_terrainSharpColor;
 }
 
 // The cooked colours as the RGBA8 the sampler reads. The cook output comes from an 8-bit atlas and is only ever sampled at LOD 0, so

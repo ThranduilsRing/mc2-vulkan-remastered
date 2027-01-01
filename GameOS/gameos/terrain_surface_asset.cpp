@@ -44,6 +44,7 @@ uint64_t packedSurfaceSourceHash(const SurfaceCookInput& in, std::span<const uin
         in.outputWidth, in.outputHeight, static_cast<uint32_t>(in.srgb), static_cast<uint32_t>(in.followCoast),
         static_cast<uint32_t>(in.staticBreakup)}) word(value);
     for (float value : {in.topLeftX, in.topLeftY, in.worldSpan}) word(std::bit_cast<uint32_t>(value));
+    if (in.sharp) word(0x50524853u); // only then: every blurred cook keeps its key
     if (in.followCoast) {
         word(in.shoreWidth); word(in.shoreHeight); word(std::bit_cast<uint32_t>(in.waterElevation));
         for (float value : in.shoreBounds) word(std::bit_cast<uint32_t>(value));

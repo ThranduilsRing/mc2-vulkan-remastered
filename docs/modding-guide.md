@@ -72,6 +72,10 @@ The source repository has two more:
 - `mods/my-explosions/`: the effect worked example. One file, `data/effects/defs/Fireball.fxdef.json`, retunes the stock `Fireball` explosion. See [modding-effects.md](modding-effects.md).
 - `mods/modern-tree-pack-v1/`: source only, not usable. It is the recipe for modern tree models cooked through the asset pipeline; its cooked meshes and third-party source models are not in the repository.
 
+## Ground picture
+
+A mission's ground file (`<mission>.biome.fit`, block `[TerrainMaterials]`) may set `b SharpColor = true` together with `AuthoredOnly`: the ground picture is then drawn without the roughly 10 m blur, so streets of an imported city map stay sharp. The switch applies to that mission only.
+
 ## Debug keys
 
 The player panels (Graphics Options, Renderer Features, Object Inspector, Frame Inspector, Tune Mode) open with Ctrl+Shift chords; see [howto/editors/debug-tools.md](howto/editors/debug-tools.md).
