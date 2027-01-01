@@ -18,7 +18,7 @@ std::string repoFile(const char* path) {
 std::string shipped() { return repoFile("data/career/years.fit"); }
 std::string head() { const auto text = shipped(); return text.substr(0, text.find("[Item")); }
 // One made-up item after the shipped constants; `stages` are lines such as Limited = "3058-01".
-Years one(const char* cls, const std::string& stages) {
+Years made(const char* cls, const std::string& stages) {
     const auto years = readYears(head() + "[Item1]\nst Id = \"x\"\nst Class = \"" + cls + "\"\n" + stages);
     REQUIRE(years.has_value());
     return *years;
@@ -54,7 +54,7 @@ TEST_CASE("Career years: supply moves a little each month and stays inside 0 to 
         }
     }
     for (const char* cls : {"ammo", "weapon", "equipment", "mech"}) for (long gap : {1, 6, 24, 71}) for (long tail : {12, 60, 600}) {
-        const auto sweep = one(cls, stage("Experimental", 3062) + stage("Limited", 3062 + gap / 12, 1 + gap % 12) + stage("Full", 3062 + (2 * gap) / 12, 1 + (2 * gap) % 12) + stage("Out", 3062 + (2 * gap + tail) / 12, 1 + (2 * gap + tail) % 12));
+        const auto sweep = made(cls, stage("Experimental", 3062) + stage("Limited", 3062 + gap / 12, 1 + gap % 12) + stage("Full", 3062 + (2 * gap) / 12, 1 + (2 * gap) % 12) + stage("Out", 3062 + (2 * gap + tail) / 12, 1 + (2 * gap + tail) % 12));
         const i64 limit = std::string(cls) == "weapon" ? 57 : 82;
         i64 before = sweep.supply("x", -1);
         for (long month = 0; month < 72; ++month) {
@@ -78,13 +78,13 @@ TEST_CASE("Career years: the values of the design table, within one point") {
         {"mech out 3060", "mech", stage("Out", 3060), {{3060, 100}, {3062, 53}, {3063, 39}, {3064, 29}, {3065, 22}, {3066, 17}, {3067, 13}}},
     };
     for (const Row& row : rows) {
-        const Years years = one(row.cls, row.stages);
+        const Years years = made(row.cls, row.stages);
         for (const auto& [year, percent] : row.percent) {
             INFO(row.name << " " << year);
             CHECK(std::abs(years.supply("x", dayOf(year, 1)) - percent * 10) <= 10);
         }
     }
-    const Years old = one("mech", stage("Out", 3060));
+    const Years old = made("mech", stage("Out", 3060));
     CHECK(std::abs(price(one, old.outDecay("x", dayOf(3062, 1))) - 800) <= 10);
     CHECK(std::abs(price(one, old.outDecay("x", dayOf(3067, 1))) - 640) <= 10);
     CHECK(price(240, 0) == 1866);
