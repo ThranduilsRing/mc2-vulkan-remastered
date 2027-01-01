@@ -33,7 +33,8 @@ SIM_MCLIB = re.compile(
 RENDER_MCLIB = re.compile(r"(_render|_draw|_lightbake|_spotlight|_diag)[.]cpp$")
 SIM_EXTRA = ("code/net/runtime.cpp", "code/net/session.cpp", "code/tick_commit.cpp", "mclib/assimp_importer.cpp", "mclib/mech_skel_import.cpp",
              "RenderCore/axis_convert.h", "Gates/gate.cpp", "Gates/gate_parse.cpp", "3rdparty/assimp/CMakeLists.txt",
-             "3rdparty/assimp/include/assimp/version.h.in")
+             "3rdparty/assimp/include/assimp/version.h.in",
+             "code/combat_sim_hash.cpp", "code/missiongui_style.cpp")
 INCLUDE = re.compile(rb'#[ \t]*include[ \t]*["<]([A-Za-z0-9_./-]+)[">]')
 INCLUDE_BASES = (".", "code", "mclib", "GameOS/include", "GameOS/gameos", "gui", "netlib", "3rdparty/include")
 # These list every setting of the engine; the simulation's own settings enter the hash through SIM_GATES.

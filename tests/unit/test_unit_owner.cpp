@@ -1,0 +1,76 @@
+// Co-op owners (code/unit_owner.h): the guest's commander, the two owner questions, and the owner rows of the state hash.
+#include "doctest.h"
+#include "../../code/unit_owner.h"
+#include "../../code/unit_owner_local.h"
+#include "save_archive.h"
+
+#include <vector>
+
+namespace {
+using namespace mc2::owner;
+// Bit n = a part names commander n. Scanned from the 24 stock mission files: 10, 15, 17, 23 and 24 have allied parts (commander 2).
+constexpr std::uint32_t stockMasks[24] = {3, 3, 3, 3, 3, 3, 3, 3, 3, 7, 3, 3, 3, 3, 7, 3, 7, 3, 3, 3, 3, 3, 7, 7};
+struct Unit { std::int32_t commander, team, group; bool onGui, awake; };
+mc2::save::Bytes hashBytes(const Seats& seats, std::vector<Unit> units) {
+    mc2::save::Archive a;
+    seatFields(a, seats);
+    for (auto& u : units) ownerFields(a, u.commander, u.team, u.group, u.onGui, u.awake);
+    REQUIRE(a.good());
+    return a.bytes();
+}
+}  // namespace
+
+TEST_CASE("unit owner: the guest's commander is free of parts and of script identities") {
+    for (auto mask : stockMasks) CHECK(guestCommander(mask) == 3);   // never 2: scripts mean the allied lances by it
+    CHECK(guestCommander(0x01) == 3);   // only the player has parts: 1 and 2 stay the Clan's and the allies'
+    CHECK(guestCommander(0x0f) == 4);   // a mod uses 3
+    CHECK(guestCommander(0x2b) == 4);   // gaps: 0, 1, 3 and 5 used
+    CHECK(guestCommander(0xff) == none);
+    CHECK(guestCommander(0xf9) == none);   // 1 and 2 without parts are still not free
+    Seats seats;
+    CHECK_FALSE(pairSeats(0xff, seats)); CHECK(seats == Seats{});
+    CHECK(pairSeats(0x07, seats)); CHECK(seats.commander[0] == 0); CHECK(seats.commander[1] == 3); CHECK(seats.valid());
+}
+
+TEST_CASE("unit owner: both PCs agree who is a player, and each player unit is mine on exactly one of them") {
+    Seats seats; REQUIRE(pairSeats(0x03, seats));
+    for (int commander = -2; commander <= commanderCount; ++commander) {
+        const int mineCount = (mine(seats, 0, commander) ? 1 : 0) + (mine(seats, 1, commander) ? 1 : 0);
+        CHECK(mineCount == (seats.isPlayer(commander) ? 1 : 0));
+        CHECK((seats.seatOf(commander) != none) == seats.isPlayer(commander));
+    }
+    CHECK(seats.isPlayer(0)); CHECK(seats.isPlayer(3)); CHECK_FALSE(seats.isPlayer(1)); CHECK_FALSE(seats.isPlayer(2));
+    const Seats solo;   // also today's match, where both players share commander 0
+    CHECK(solo.valid()); CHECK(solo.isPlayer(0)); CHECK_FALSE(solo.isPlayer(3)); CHECK_FALSE(solo.isPlayer(none));
+    CHECK(mine(solo, 0, 0)); CHECK_FALSE(mine(solo, 1, 0)); CHECK_FALSE(mine(solo, 1, none));
+    for (std::int32_t guest : {0, 1, 2, 8, -2}) { Seats bad; bad.commander[1] = guest; CHECK_FALSE(bad.valid()); }
+    Seats hostMoved; hostMoved.commander = {3, 4}; CHECK_FALSE(hostMoved.valid());
+}
+
+TEST_CASE("unit owner: the state hash sees every owner change at once") {
+    Seats seats; REQUIRE(pairSeats(0x03, seats));
+    const std::vector<Unit> units{{0, 0, 0, true, true}, {3, 0, 0, true, true}, {1, 1, 4, true, true}};
+    const auto baseline = hashBytes(seats, units);
+    CHECK(hashBytes(seats, units) == baseline);
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        auto changed = units; changed[i].commander = 4; CHECK(hashBytes(seats, changed) != baseline);   // handed to somebody else
+        changed = units; changed[i].team = 2; CHECK(hashBytes(seats, changed) != baseline);
+        changed = units; changed[i].group = 7; CHECK(hashBytes(seats, changed) != baseline);
+        changed = units; changed[i].onGui = false; CHECK(hashBytes(seats, changed) != baseline);
+        changed = units; changed[i].awake = false; CHECK(hashBytes(seats, changed) != baseline);
+    }
+    auto swapped = units; std::swap(swapped[0].commander, swapped[1].commander);   // same totals, other owner
+    CHECK(hashBytes(seats, swapped) != baseline);
+    Seats other = seats; other.commander[1] = 4;
+    CHECK(hashBytes(other, units) != baseline);
+    CHECK(hashBytes(Seats{}, units) != baseline);   // one PC still thinks it is a shared-commander match
+    auto groupBytes = [](std::int32_t point, std::vector<std::int32_t> members) {
+        mc2::save::Archive a; groupFields(a, 3, 1, point, members); REQUIRE(a.good()); return a.bytes();
+    };
+    const auto group = groupBytes(11, {11, 12});
+    CHECK(groupBytes(11, {11, 12}) == group);
+    CHECK(groupBytes(11, {12, 11}) != group);   // same group number, two members exchanged
+    CHECK(groupBytes(12, {11, 12}) != group);   // another point
+    CHECK(groupBytes(11, {11}) != group);
+    CHECK(groupBytes(0, {11, 12}) != group);    // no point
+}

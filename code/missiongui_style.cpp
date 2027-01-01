@@ -309,7 +309,7 @@ void MissionInterfaceManager::updateVTol()
             }
         }
     }
-    if (!mc2::replay::active()) return;
+    if (!mc2::replay::active() && !mc2::net::active()) return;   // a match hashes the support craft too: co-op support uses them
     mc2::save::Archive state;
     for (std::int32_t i = 0; i < MAX_TEAMS; ++i) {
         bool active = paintingVtol[i] && vTol[i] != nullptr;

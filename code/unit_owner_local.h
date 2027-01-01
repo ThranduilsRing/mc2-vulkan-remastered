@@ -1,0 +1,10 @@
+// "Is this unit mine": input, HUD and sound only. The answer differs per PC, so a simulation step file must never include this
+// header; it asks mc2::owner::isPlayer (unit_owner.h) instead.
+#pragma once
+#include "unit_owner.h"
+
+namespace mc2::owner {
+constexpr bool mine(const Seats& seats, int localSeat, int commanderId) {
+    return localSeat >= 0 && localSeat < seatCount && commanderId >= 0 && seats.commander[localSeat] == commanderId;
+}
+}
