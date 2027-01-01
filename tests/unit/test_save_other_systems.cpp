@@ -78,7 +78,7 @@ TEST_CASE("a Windows save loads here: object slot fixtures give the values read 
         else if (n == "VEHI") got = slotFacts<VehicleRecord, GroundVehicleData>(row.mission, row.name, mc2_saved_objects::kVehicle, found);
         else if (n == "BOLT") got = slotFacts<WeaponBoltRecord, WeaponBoltData>(row.mission, row.name, mc2_saved_objects::kBolt, found);
         else FAIL("unknown record kind " << n);
-        INFO(std::string(row.mission) + " " + row.name + " got {" << got.count << ", " << got.version << ", " << got.handle << ", " << got.objectClass << ", " << got.objectType << "}");
+        INFO(std::string(row.mission) << " " << std::string(row.name) << " got {" << got.count << ", " << got.version << ", " << got.handle << ", " << got.objectClass << ", " << got.objectType << "}");
         REQUIRE(found);
         CHECK(got.count == row.expect.count);
         CHECK(got.version == row.expect.version);
@@ -101,7 +101,7 @@ TEST_CASE("a Windows save loads here: packet files give the packet counts and si
         const long first = file.getPacketSize();
         file.seekPacket(file.getNumPackets() - 1);
         const long last = file.getPacketSize();
-        INFO(std::string(row.file) + " got {" << file.getNumPackets() << ", " << first << ", " << last << "}");
+        INFO(std::string(row.file) << " got {" << file.getNumPackets() << ", " << first << ", " << last << "}");
         CHECK(file.getNumPackets() == row.packets);
         CHECK(first == row.first);
         CHECK(last == row.last);
