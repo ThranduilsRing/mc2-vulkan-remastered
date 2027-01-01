@@ -230,9 +230,9 @@ TEST_CASE("draw clock: a fall, a death or a jump stops the loop's legs and fades
     ActorAnimState s;
     e.cycles["atlas_moveCoreRunFwd"] = {"atlas_moveCoreRunFwd", 1, 20};
     s.activeClip = "atlas_moveCoreRunFwd"; s.locomotion = true; s.groundSpeed = 20;
-    for (int i = 0; i < 10; ++i) advanceVisual(e, s, mc2clip::kGestureRun, true, 1 / 30.f);
+    for (int i = 0; i < 10; ++i) advanceVisual(e, s, mc2clip::kGestureRun, 1 / 30.f);
     REQUIRE(s.visual.gait.a.name == "atlas_moveCoreRunFwd");
-    advanceVisual(e, s, mc2clip::kGestureRun, true, 1 / 30.f, "atlas_moveJumpUpStart");   // the cut wins over the gesture
+    advanceVisual(e, s, mc2clip::kGestureRun, 1 / 30.f, "atlas_moveJumpUpStart");   // the cut wins over the gesture
     CHECK(s.visual.gait.a.name.empty());
     CHECK(s.visual.oldStep == 0);
     CHECK(s.visual.fade == mc2clip::fadeDuration("atlas_moveCoreRunFwd", "atlas_moveJumpUpStart"));
@@ -296,14 +296,14 @@ TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its m
         REQUIRE(evaluateEntryActorClip(e, s, s.lastGlobals, nullptr));
         mc2::save::Archive before, after;
         before(s);
-        advanceVisual(e, s, mc2clip::kGestureRun, true, 1);
+        advanceVisual(e, s, mc2clip::kGestureRun, 1);
         auto draw = s; draw.presentAlpha = 1;   // the loop took over at the sim clip's phase .5
         REQUIRE(drawCycle(e, draw, {}));
         CHECK(draw.lastGlobals[0].m[3] == doctest::Approx(1));
         CHECK(draw.lastGlobals[0].m[7] == doctest::Approx(3));
         CHECK(draw.lastGlobals[0].m[11] == doctest::Approx(1));   // z 4 minus the mean 3, plus the bind 0
         CHECK(s.lastGlobals[0].m[7] == 0);
-        advanceVisual(e, s, mc2clip::kGestureRun, false, 1);      // a slope or a turn: the solved path draws
+        advanceVisual(e, s, 0, 1);      // parked: the solved path draws
         draw = s;
         CHECK_FALSE(drawCycle(e, draw, {}));
         after(s);
@@ -1982,4 +1982,52 @@ TEST_CASE("clip state: rate is speed over stride and the planted foot does not d
     CHECK(cadenceLegScale(5.0f) == doctest::Approx(1.0f));
     CHECK(cadenceLegScale(2.5f) > 1.0f);
     CHECK(cadenceLegScale(20.0f) == doctest::Approx(0.7f));
+}
+
+TEST_CASE("a pack whose walk backward is far too slow reverses on its forward loop") {
+    using namespace imported_runtime_test;
+    ImportedAnimEntry e;
+    ActorAnimState s;
+    e.cycles["atlas_moveCoreWalkBwd"] = {"atlas_moveCoreWalkBwd", 2, 10};
+    s.locomotion = true; s.groundSpeed = 50;
+    advanceVisual(e, s, kGestureReverse, 1 / 30.f);
+    CHECK(s.visual.gait.slip > .5f);   // nothing else in the pack
+    s.visual = {};
+    e.cycles["atlas_moveCoreRunFwd"] = {"atlas_moveCoreRunFwd", 1, 50, .25f};
+    advanceVisual(e, s, kGestureReverse, 1 / 30.f);
+    CHECK(s.visual.gait.a.back);
+    CHECK(s.visual.gait.slip == 0);
+    CHECK(s.visual.gait.a.frame(.1f) == doctest::Approx(.15 * 30));
+    s.visual = {};
+    s.groundSpeed = 12;
+    advanceVisual(e, s, kGestureReverse, 1 / 30.f);
+    CHECK(s.visual.gait.a.name == "atlas_moveCoreWalkBwd");
+}
+
+TEST_CASE("a loop's feet follow slopes, its legs never stretch, and flat ground leaves the clip alone") {
+    mc2ground::Rig rig;
+    std::vector<glm::mat4> clip(6, glm::mat4(1.0f));
+    const glm::vec3 at[6] = {{1, 10, 0}, {1, 5.4f, 1}, {1, 1, 2}, {-1, 10, 0}, {-1, 5.4f, 1}, {-1, 1, -2}};
+    for (int b = 0; b < 6; ++b) clip[b][3] = glm::vec4(at[b], 1);
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = rig.legs[side];
+        leg.thigh = side * 3; leg.calf = leg.thigh + 1; leg.foot = leg.thigh + 2;
+        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
+    }
+    auto pose = clip;
+    CHECK_FALSE(mc2ground::followGround(rig, pose, [](const glm::vec3&) { return 0.0f; }));
+    CHECK(std::memcmp(pose.data(), clip.data(), sizeof(glm::mat4) * 6) == 0);
+    for (float pitch : {.25f, -.25f, .6f}) {
+        pose = clip;
+        REQUIRE(mc2ground::followGround(rig, pose, [&](const glm::vec3& p) { return pitch * p.z; }));
+        for (const auto& leg : rig.legs) {
+            CHECK(glm::length(glm::vec3(pose[leg.calf][3] - pose[leg.thigh][3])) == doctest::Approx(glm::length(glm::vec3(clip[leg.calf][3] - clip[leg.thigh][3]))));
+            CHECK(glm::length(glm::vec3(pose[leg.foot][3] - pose[leg.calf][3])) == doctest::Approx(glm::length(glm::vec3(clip[leg.foot][3] - clip[leg.calf][3]))));
+            if (pitch < .5f) for (const auto& p : leg.sole) {
+                const glm::vec4 w = pose[p.bone] * glm::vec4(p.local, 1);
+                CHECK(std::abs(w.y - pitch * w.z) < .15f);
+            }
+        }
+        CHECK(pose[0][3].y >= clip[0][3].y - mc2ground::kHipDrop * 10);
+    }
 }
