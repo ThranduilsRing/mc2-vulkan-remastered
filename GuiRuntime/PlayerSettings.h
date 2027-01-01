@@ -141,9 +141,10 @@ inline bool parseGameVersion(std::string_view text, int (&out)[3]) {
 // mounted by its plain folder name: any name works ("My Missions", "mcosetup628(1)"), and renaming it would lose its saves.
 inline std::string packNameProblem(std::string_view kind, std::string_view id) {
     if (kind == "campaign") {
-        // "-" is the saved "no mod" sentinel, and a quote or control character breaks the line-based save and options.cfg fields.
-        const bool unsafe = id == "-" || std::any_of(id.begin(), id.end(), [](char c) { return c == '"' || static_cast<unsigned char>(c) < 0x20; });
-        return unsafe ? "Rename the folder: it cannot be just - or hold quotes." : "";
+        // "-" is the saved "no mod" sentinel, and a quote or control character breaks the line-based save and options.cfg fields;
+        // ":" (Linux, macOS only) would corrupt the "<mod>::<fit>" campaign key, which is split at its first "::".
+        const bool unsafe = id == "-" || std::any_of(id.begin(), id.end(), [](char c) { return c == '"' || c == ':' || static_cast<unsigned char>(c) < 0x20; });
+        return unsafe ? "Rename the folder: it cannot be just - or hold quotes or colons." : "";
     }
     return mc2::mods::split(id).size() != 1 ? "Rename the folder: letters, numbers, - and _ only." : "";
 }

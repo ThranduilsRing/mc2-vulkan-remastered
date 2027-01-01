@@ -83,6 +83,7 @@ TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     CHECK_FALSE(packNameProblem("campaign", "-").empty());
     CHECK_FALSE(packNameProblem("campaign", "a\"b").empty());
     CHECK_FALSE(packNameProblem("campaign", "a\nb").empty());
+    CHECK_FALSE(packNameProblem("campaign", "Pack:").empty());
     CHECK(packNameProblem("campaign", "My Missions").empty());
     CHECK(mc2::mods::manifestId("", "my_mod") == "my_mod");
     CHECK(mc2::mods::manifestId("real", "my_mod") == "real");
