@@ -3,7 +3,6 @@
 #include "alloc_probe.h"
 #include "mclib/pose_carry.h"
 
-#include <algorithm>
 #include <chrono>
 
 using namespace mc2carry;
@@ -25,46 +24,33 @@ Pose one(float yawDeg, float scale = 1.0f, std::uint32_t skel = 1)
 float turn(const Pose& a, const Pose& b) { return glm::degrees(detail::rotVec(a.joints[0].r * glm::inverse(b.joints[0].r)).y); }
 bool same(const Pose& a, const Pose& b) { return a.joints[0].r == b.joints[0].r && a.joints[0].s == b.joints[0].s; }
 
-struct Cut { int frame; float yaw; float lift; };
 struct Out { Pose p; float lift; };
 
-// A displayed joint that turns at `rate` until the first cut, then follows a target that jumped by the cuts.
+// A displayed joint turning at `rate` until a cut at frame 60 (and a second one at `second`), then following a target
+// that jumped by `jump` degrees and `lift` metres at each cut.
 struct Sim {
-	float hz = 60, rate = 0, targetRate = 0, scale = 1;
+	float hz = 60, rate = 0, jump = 40, lift = 0, targetRate = 0, scale = 1;
+	int second = 0;
 	bool flip = false;
 	std::uint32_t skel = 1;
-	std::vector<Cut> cuts;
 	Carry c;
 
-	float cutTime() const { return cuts[0].frame / hz; }
-	int cutsBy(int f) const { return (int)std::count_if(cuts.begin(), cuts.end(), [f](const Cut& k) { return k.frame <= f; }); }
-	float liftOf(int k) const
-	{
-		float l = 0;
-		for (int i = 0; i < k; ++i)
-			l += cuts[i].lift;
-		return l;
-	}
+	int cutFrame() const { return (int)hz; }
+	int cutsBy(int f) const { return (f >= cutFrame()) + (second && f >= second); }
 	Pose target(float t, int k) const
 	{
-		float yaw = rate * t;
-		if (k) {
-			yaw = rate * cutTime() + targetRate * (t - cutTime());
-			for (int i = 0; i < k; ++i)
-				yaw += cuts[i].yaw;
-		}
-		Pose p = one(yaw, k ? scale : 1.0f, k ? skel : 1);
-		if (k && flip)
-			p.joints[0].r = -p.joints[0].r;
+		const float t0 = cutFrame() / hz;
+		Pose p = one(k ? rate * t0 + targetRate * (t - t0) + jump * float(k) : rate * t, k ? scale : 1.0f, k ? skel : 1);
+		p.joints[0].r = k && flip ? -p.joints[0].r : p.joints[0].r;
 		return p;
 	}
 	Out step(int f)
 	{
 		const float t = f / hz, dt = 1.0f / hz;
 		const int k = cutsBy(f);
-		Out o{target(t, k), liftOf(k)};
-		if (k && cuts[k - 1].frame == f)
-			c.cut(o.p, o.lift, target(t - dt, k), liftOf(k), t, dt, kSpan);
+		Out o{target(t, k), lift * float(k)};
+		if (k && (f == cutFrame() || f == second))
+			c.cut(o.p, o.lift, target(t - dt, k), o.lift, t, dt, kSpan);
 		c.apply(o.p, o.lift, t);
 		c.record(o.p, o.lift, t);
 		return o;
@@ -79,22 +65,14 @@ struct Sim {
 	// Target dt after the cut with the carry on it; the carry state is fixed once the cut is made.
 	Pose at(float dt) const
 	{
-		Pose p = target(cutTime() + dt, 1);
-		float lift = 0;
-		c.apply(p, lift, cutTime() + dt);
+		Pose p = target(1.0f + dt, 1);
+		float l = 0;
+		c.apply(p, l, 1.0f + dt);
 		return p;
 	}
 };
 
-Sim simWith(float rate, float jump, float lift = 0.0f)
-{
-	Sim s;
-	s.rate = rate;
-	s.cuts = {{60, jump, lift}};
-	return s;
-}
-
-// Largest picture-to-picture change of `of` over frames [60, 90).
+// Largest picture-to-picture change of `of` over the 30 pictures after the cut.
 template <class F> float maxStep(const std::vector<Out>& o, F of)
 {
 	float m = 0;
@@ -110,27 +88,27 @@ float liftStep(const Out& a, const Out& b) { return a.lift - b.lift; }
 
 TEST_CASE("pose carry: the cut is smooth and keeps the speed on screen")
 {
-	auto o = simWith(0, 40).run(90);
-	const float peak = maxStep(o, yawStep);
-	ROW("row1 largest step deg " << peak);
-	CHECK(peak <= 6.5f);
-
-	Sim f = simWith(0, 40);
+	Sim s, f, t, l, d;
 	f.flip = true;
-	const float flipped = maxStep(f.run(90), yawStep);
-	ROW("row5 largest step deg, flipped sign " << flipped);
+	t.rate = 120;
+	l.jump = 0;
+	l.lift = 0.3f;
+	d.jump = 0;
+	d.lift = 0.3f;
+	d.second = 66;
+	const float peak = maxStep(s.run(90), yawStep), flipped = maxStep(f.run(90), yawStep);
+	ROW("row1 largest step deg " << peak << ", row5 with flipped sign " << flipped);
+	CHECK(peak <= 6.5f);
 	CHECK(flipped == doctest::Approx(peak).epsilon(1e-4));
 
-	auto ot = simWith(120, 40).run(90);
+	auto ot = t.run(90);
 	const float before = turn(ot[59].p, ot[58].p), at = turn(ot[60].p, ot[59].p);
 	ROW("row2 step before / at deg " << before << " / " << at);
 	CHECK(std::abs(at - before) <= 0.5f);
 
-	auto ol = simWith(0, 0, 0.3f).run(90);
-	ROW("row6 largest step m " << maxStep(ol, liftStep));
-	CHECK(maxStep(ol, liftStep) <= 0.05f);
-	Sim d = simWith(0, 0, 0.3f);
-	d.cuts.push_back({66, 0, 0.3f});
+	const float rise = maxStep(l.run(90), liftStep);
+	ROW("row6 largest step m " << rise);
+	CHECK(rise <= 0.05f);
 	auto od = d.run(90);
 	ROW("row7 height step before / at m " << od[65].lift - od[64].lift << " / " << od[66].lift - od[65].lift);
 	CHECK(od[66].lift - od[65].lift <= od[65].lift - od[64].lift + 0.005f);
@@ -139,7 +117,8 @@ TEST_CASE("pose carry: the cut is smooth and keeps the speed on screen")
 TEST_CASE("pose carry: the gap only shrinks")
 {
 	for (float rate : {-120.0f, 2000.0f}) {	// away from the target; closing at ten times gap/span
-		Sim s = simWith(rate, 40);
+		Sim s;
+		s.rate = rate;
 		auto o = s.run(90);
 		float first = 0, hi = -1e9f, lo = 1e9f;
 		for (int i = 60; i < 90; ++i) {
@@ -154,36 +133,30 @@ TEST_CASE("pose carry: the gap only shrinks")
 	}
 }
 
-TEST_CASE("pose carry: another skeleton id and a moving target")
+TEST_CASE("pose carry: other skeleton, moving target, time standing, picture rate")
 {
-	Sim s = simWith(30, 40);
+	Sim s, m, w, ref;
 	s.skel = 2;
-	auto o = s.run(90);
-	for (int i = 60; i < 90; ++i)
-		CHECK(same(o[i].p, s.target(i / s.hz, 1)));
-
-	Sim m = simWith(0, 40);
 	m.targetRate = 90;
+	auto os = s.run(90);
+	for (int i = 60; i < 90; ++i)
+		CHECK(same(os[i].p, s.target(i / s.hz, 1)));
 	auto om = m.run(90);
 	const float err = std::abs(turn(om[72].p, m.target(72 / m.hz, 1)));	// span is 12 pictures
 	ROW("row4 error deg " << err);
 	CHECK(err < 0.01f);
-}
 
-TEST_CASE("pose carry: time standing changes nothing; pictures and time scale do not matter")
-{
-	Sim s = simWith(0, 40);
-	s.run(66);
-	const Out a = s.step(65);
+	w.run(66);
+	const Out a = w.step(65);
 	for (int i = 0; i < 120; ++i)	// two seconds of pictures at one simulation time
-		CHECK(same(s.step(65).p, a.p));
+		CHECK(same(w.step(65).p, a.p));
 
-	Sim ref = simWith(120, 40);
+	ref.rate = 120;
 	ref.run(61);
 	for (float hz : {15.0f, 30.0f, 144.0f, 240.0f}) {	// 15 and 240 are time scale 4 and 0.25 at 60 pictures
-		Sim v = simWith(120, 40);
+		Sim v;
+		v.rate = 120;
 		v.hz = hz;
-		v.cuts[0].frame = (int)hz;
 		v.run((int)hz + 1);
 		const float d = std::abs(turn(v.at(0.1f), ref.at(0.1f)));
 		ROW("row9/10 pose at 0.1 s, difference deg at Hz " << hz << ": " << d);
@@ -207,7 +180,8 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	CHECK(same(ta, tb));
 	CHECK(turn(ta, one(0)) != 0.0f);
 
-	Sim s = simWith(0, 0);
+	Sim s;
+	s.jump = 0;
 	s.scale = 1.2f;
 	auto o = s.run(90);
 	CHECK(o[60].p.joints[0].s.x == doctest::Approx(1.0f).epsilon(1e-4));
