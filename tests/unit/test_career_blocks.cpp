@@ -179,7 +179,7 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
 }
 
 TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
-    for (const std::size_t target : {maxRawBytes, maxRawBytes - 11}) {
+    for (const std::size_t target : {maxRawBytes - 2, maxRawBytes - 13}) {   // + the blank line the next section's header starts with
         CAPTURE(target);
         std::string pad;
         const State s = sized(target, &pad);
@@ -188,15 +188,15 @@ TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
             REQUIRE(save(f, s, "") == Save::wrote);
             f.writeBlock("After"); f.writeIdLong("X", 1);   // the limit holds with another section behind the block
         });
-        REQUIRE(bodySize(bytes, "[After]") == target);
+        REQUIRE(bodySize(bytes, "[After]") == target + 2);
         State back;
         withFile("limr", bytes, [&](FitIniFile& f) {
             REQUIRE(read(f, back) == Read::ok);
             const auto raw = captureRaw(f);
             REQUIRE(raw);
-            CHECK(raw->size() == target);
+            CHECK(raw->size() == target + 2);
         });
-        if (target == maxRawBytes) {
+        if (target == maxRawBytes - 2) {
             // One byte more, every field still valid: the reader refuses it and the writer does too.
             State over = s;
             over.blocks.back().rows.back().second += 'p';

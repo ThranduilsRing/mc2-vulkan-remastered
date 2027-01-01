@@ -85,7 +85,7 @@ template<class File> bool write(File& file, const State& state) {
     if (!valid(state)) return false;
     if (!state.blocks.empty()) {
         Measure size;
-        if (!emit(size, state) || size.bytes > maxRawBytes) return false;
+        if (!emit(size, state) || size.bytes + 2 > maxRawBytes) return false;   // + the blank line the next header (or FITend) begins with
     }
     return emit(file, state);
 }
