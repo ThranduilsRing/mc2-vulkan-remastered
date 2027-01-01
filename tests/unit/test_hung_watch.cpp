@@ -123,6 +123,6 @@ TEST_CASE("hang dump: the exit holds it off until the 60 s cap, a real hang in t
     std::uint64_t now = 31500, at = 0;
     for (; now <= 120000 && !at; now += 500)
         if (clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(0, true, 3), 0))) at = now;
-    CHECK(at > 31500 + mc2::hung::LoadHold::kCapMs);   // not after 12 s: after the cap
-    CHECK(at <= 31500 + mc2::hung::LoadHold::kCapMs + mc2::hung::HangClock::kFrameMs + 1000);
+    CHECK(at >= 31500 + mc2::hung::LoadHold::kCapMs);   // not after 12 s: at the cap
+    CHECK(at <= 31500 + mc2::hung::LoadHold::kCapMs + 1000);
 }
