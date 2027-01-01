@@ -216,6 +216,7 @@ add_executable(mc2_tests
     test_save_dir.cpp
     test_campaign_preview.cpp
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
+    test_pose_carry.cpp     # mclib/pose_carry.h: the pose on screen carried across an animation cut
     test_frame_arena.cpp    # FRAME-ARENA-1: FrameArena typed L2 allocator invariants
     test_depth_hzb.cpp      # HZB-DEPTH-CONVENTION-TESTS-1: reverse-Z / HZB reduction contract
     test_hzb_cull_reference.cpp  # CPU reference of hzb_cull.comp.slang (RenderCore/hzb_prop_bounds.h): keep-bit cases
