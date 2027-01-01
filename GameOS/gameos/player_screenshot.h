@@ -27,12 +27,16 @@ inline std::string fileName(const Stamp& t, unsigned sameSecond = 1) {
 // Hands out the names in order and counts the pictures of one second.
 class Namer {
 public:
-    std::string next(const Stamp& now) {
+    // taken: true for a name that already exists in the folder; such a name is never handed out (a clock set back, a second game).
+    template <class Taken>
+    std::string next(const Stamp& now, Taken&& taken) {
         count_ = (started_ && now == last_) ? count_ + 1 : 1;
         started_ = true;
         last_ = now;
+        while (taken(fileName(now, count_))) ++count_;
         return fileName(now, count_);
     }
+    std::string next(const Stamp& now) { return next(now, [](const std::string&) { return false; }); }
 private:
     Stamp last_;
     unsigned count_ = 0;

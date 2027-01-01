@@ -3,6 +3,7 @@
 #include "gos_screenshot.h"
 
 #include <cstdio>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -21,6 +22,7 @@ namespace {
 
 // The single pending request (a path string and a function pointer; no handle to release).
 Slot g_slot;
+bool g_asyncPng = false;   // the pending request is a player's picture: deliver() writes it off the frame (main thread only)
 
 }  // namespace
 
@@ -32,6 +34,12 @@ bool request(mc2::czstring path, DoneFn done) {
     return g_slot.begin(path, done, g_mc2RenderFrame);
 }
 
+bool requestPlayerPng(mc2::czstring path, DoneFn done) {
+    if (!request(path, done)) return false;
+    g_asyncPng = true;
+    return true;
+}
+
 unsigned long long pendingSince() { return g_slot.requestFrame(); }
 
 bool pending() { return g_slot.pending(); }
@@ -41,6 +49,7 @@ void tick() {
     // the next request is not rejected for the rest of the run.
     Slot::Request req;
     if (!g_slot.tick(&req)) return;
+    g_asyncPng = false;
     mc2::fmt::print_err("[SCREENSHOT v1] request for {} expired after {:d} frames without a readback\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(Slot::kMaxFramesPending));
     if (req.done) req.done(req.path.c_str(), false, 0, 0);
 }
@@ -48,26 +57,31 @@ void tick() {
 void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
     if (!g_slot.pending()) return;
     const Slot::Request req = g_slot.take();
+    const bool asyncPng = g_asyncPng;
+    g_asyncPng = false;
     bool ok = false;
     if (!rgba || w == 0 || h == 0 || w > 0xFFFFu || h > 0xFFFFu) {
         mc2::fmt::print_err("[SCREENSHOT v1] readback rejected: {:d}x{:d} pixels={}\n", mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), mc2::fmt::safe(rgba ? "set" : "null"));
-    } else if (req.path.size() > 4 && req.path.compare(req.path.size() - 4, 4, ".png") == 0) {
+    } else if (asyncPng) {
         // A player's picture: the frame is copied here, and the compression and the write run off the frame on one thread of their own
-        // (the caller lets one picture at a time in). The file appears under its name only once complete.
+        // (the caller lets one picture at a time in). The file appears under its name only once complete, and never over a file that exists.
         std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
         try {
             std::thread([req, w, h, copy = std::move(copy)] {
-                const std::string part = req.path + ".part";
+                const std::string part = req.path + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".part";
                 bool written = visual_capture::writePngBottomUpRgba(part.c_str(), w, h, copy.data());
                 if (written) {
                     std::error_code ec;
-                    std::filesystem::rename(part, req.path, ec);
+                    std::filesystem::create_hard_link(part, req.path, ec);   // fails when the name exists: nothing is replaced
+                    if (ec && ec != std::errc::file_exists && !std::filesystem::exists(req.path)) {
+                        ec.clear();   // a volume without hard links: a plain rename, only while the name is free
+                        std::filesystem::rename(part, req.path, ec);
+                    }
                     written = !ec;
                 }
-                if (!written) {
-                    std::error_code ec;
-                    std::filesystem::remove(part, ec);
-                } else
+                std::error_code removeEc;
+                std::filesystem::remove(part, removeEc);   // the hard link keeps the picture under its name
+                if (written)
                     mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
                 if (req.done) req.done(req.path.c_str(), written, static_cast<int>(w), static_cast<int>(h));
             }).detach();

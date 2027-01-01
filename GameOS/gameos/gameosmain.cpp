@@ -171,8 +171,9 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 
 // F12: the picture on the screen as a PNG in <user data>/screenshots. One at a time; a press while one is being written is ignored.
 static std::atomic<bool> g_playerShotBusy{};
-static void player_shot_done(mc2::czstring path, bool ok, int, int) {
-    if (!ok) mc2::fmt::print_err("Picture not saved: {} (disk full or no write rights?)\n", mc2::fmt::safe(path));
+static void player_shot_done(mc2::czstring path, bool ok, int w, int)
+{
+    if (!ok) mc2::fmt::print_err("Picture not saved: {} ({})\n", mc2::fmt::safe(path), w == 0 ? "the screen could not be read" : "disk full or no write rights?");
     g_playerShotBusy = false;
 }
 static void save_player_picture()
@@ -196,8 +197,9 @@ static void save_player_picture()
 #else
     localtime_r(&now, &local);
 #endif
-    const std::string file = namer.next({local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec});
-    if (!gos::screenshot::request((dir / file).string().c_str(), player_shot_done)) return fail("a picture is already being taken");
+    const std::string file = namer.next({local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec},
+        [&](const std::string& name) { std::error_code exists; return std::filesystem::exists(dir / name, exists); });
+    if (!gos::screenshot::requestPlayerPng((dir / file).string().c_str(), player_shot_done)) return fail("a picture is already being taken");
 }
 
 // RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.

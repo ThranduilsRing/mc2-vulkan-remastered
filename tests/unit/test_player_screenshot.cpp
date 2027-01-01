@@ -19,6 +19,13 @@ TEST_CASE("player screenshot: two pictures in one second get different names, no
         CHECK((std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '.'));
 }
 
+TEST_CASE("player screenshot: a name already on disk is never used") {
+    Namer n;
+    const Stamp t{2027, 10, 31, 1, 30, 0};
+    const auto taken = [](const std::string& name) { return name == "mc2-2027-10-31-013000.png" || name == "mc2-2027-10-31-013000-2.png"; };
+    CHECK(n.next(t, taken) == "mc2-2027-10-31-013000-3.png");
+}
+
 TEST_CASE("player screenshot: the connection line and its word") {
     CHECK(connectionLine(0).empty());
     CHECK(connectionLine(42) == "Connection: 42 ms (good)");

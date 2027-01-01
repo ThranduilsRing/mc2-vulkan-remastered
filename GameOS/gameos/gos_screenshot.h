@@ -15,6 +15,10 @@ namespace gos { namespace screenshot {
 // Vulkan backend is not the one drawing. `done` may be null.
 bool request(mc2::czstring path, DoneFn done = nullptr);
 
+// As request, for a player's picture (F12): the readback is copied and written as a PNG on a thread of its own, so `pending()` turns false
+// before the file exists and `done` runs on that thread (ok=false, w=h=0 when the request expired without a readback).
+bool requestPlayerPng(mc2::czstring path, DoneFn done = nullptr);
+
 // True while a request waits for the present readback; the present path reads the frame back when this is true.
 bool pending();
 
