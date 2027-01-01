@@ -1096,7 +1096,10 @@ void deferPipeline(uint64_t token) {
     if(it!=recipes().end()) { auto& [key,recipe]=*it; recipe->retired=true; }
 }
 void frame() {
-    auto& s=state(); if(!s.dev) return; reload(); applyModuleRequest();
+    auto& s=state(); if(!s.dev) return;
+    static const bool hotReload=mc2::gate::get<"MC2_SHADER_HOT_RELOAD">();
+    if(pollsReloadRequestFile(hotReload)) reload();
+    applyModuleRequest();
     if(s.measureFrames) {
         const auto now=std::chrono::steady_clock::now();
         if(s.firstFrameStarted) s.firstFrames.push_back(std::chrono::duration<double,std::milli>(now-s.previousFrame).count());

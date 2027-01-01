@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "vk_pipeline_warm_checks.h"
+#include "vk_render_infra.h"
 #include "test_repo_root.h"
 
 #include <fstream>
@@ -211,4 +212,13 @@ TEST_CASE("list use: own list trusted, foreign list skipped, seed validated exce
     CHECK(listUse(true, true, 7, 8, kIntel) == ListUse::Skip);         // the seed, stale or not
     CHECK(listUse(true, false, 7, 8, kNvidia) == ListUse::Validate);
     CHECK(listUse(true, false, 7, 7, kIntel) == ListUse::Skip);
+}
+
+TEST_CASE("shader request file: polled only when the hot-reload switch is on") {
+    CHECK_FALSE(mc2vk::infra::pollsReloadRequestFile(false));
+    CHECK(mc2vk::infra::pollsReloadRequestFile(true));
+    // frame() must route reload() through the decision, so a player's build never opens the file.
+    const std::string infra = readSource("/GameOS/gameos/vk_render_infra.cpp");
+    CHECK(infra.find("if(pollsReloadRequestFile(hotReload)) reload();") != std::string::npos);
+    CHECK(infra.find("reload(); applyModuleRequest();") == std::string::npos);
 }

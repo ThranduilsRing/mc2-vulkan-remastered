@@ -22,6 +22,8 @@ private:
 // frame(), all or nothing (define variants of one source publish together); a failure keeps the old pipelines.
 void requestModuleReload(std::vector<std::pair<std::string, std::vector<uint32_t>>> modules);
 std::string moduleReloadStatus();   // "idle", "pending", "reloaded ..." or "failure_keeps_old <reason>"
+// The file-request reload is a developer tool: without MC2_SHADER_HOT_RELOAD the game never looks for shader_reload.request.
+constexpr bool pollsReloadRequestFile(bool hotReloadGate) { return hotReloadGate; }
 }
 // Game-side load hook; no Vulkan types cross into the simulation target.
 void mc2PrewarmMissionPipelines();

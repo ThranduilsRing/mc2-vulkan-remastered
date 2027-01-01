@@ -40,6 +40,7 @@ Each is a row of the table; `docs/howto/README.md` and the pages it lists show t
 | `MC2_FX_FORCE_SPAWN` | Fires an effect at start so you can look at it (needs `MC2_DEV`) |
 | `MC2_UNIT_PROFILE_DATA` | Reads unit and equipment definitions from mod data |
 | `MC2_DEBUG_KEYS` | Turns on the Ctrl+Shift debug panels (`MC2_DEV=1` does too) |
+| `MC2_SHADER_HOT_RELOAD` | Lets the game read `shader_reload.request` (from `scripts/vk_shader_reload.py`) once a second and swap that shader; off, it never looks for the file (needs `MC2_DEV`) |
 
 `MC2_LOG`, `MC2_ACTIVE_MOD`, `MC2_MOD_DEPS` and `MC2_UNIT_PROFILE_DATA` work without `MC2_DEV`.
 
