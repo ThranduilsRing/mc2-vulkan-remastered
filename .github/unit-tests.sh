@@ -6,7 +6,7 @@
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 build=$1; which=${2:-all}; more=${3:-/dev/null}
-logs="$RUNNER_TEMP/logs"; mkdir -p "$logs"; log="$logs/unit-tests.txt"; : > "$log"
+logs="$RUNNER_TEMP/logs"; mkdir -p "$logs"; result="$logs/unit-tests.txt"; log="$logs/printed.txt"; : > "$result"; : > "$log"
 say(){ echo "$*"; echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
 
 left=
@@ -20,16 +20,18 @@ if ! cmake --build "$build" --target mc2_tests -- -k 0 > "$logs/build.txt" 2>&1;
 fi
 
 keep='.'; [ "$which" = data ] && keep='# reads '
-exclude=$({ tr -d '\r' < "$root/tests/unit/box_exclude.txt" | grep -E "$keep"; tr -d '\r' < "$more"; } | grep -v '^#' | sed 's/ *#.*//' | grep . | paste -sd, -)
+exclude=$({ tr -d '\r' < "$root/tests/unit/box_exclude.txt" | grep -E "$keep"; cat "$root/.github/unit-tests-exclude.txt" "$more" | tr -d '\r'; } | grep -v '^#' | sed 's/ *#.*//' | grep . | paste -sd, -)
 echo "cases left out: $exclude"
 cd "$build" || exit 2     # some tests find the source files from the build folder
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ./mc2_tests --no-breaks --no-colors --test-case-exclude="$exclude" > "$log" 2>&1
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ./mc2_tests --no-breaks --no-colors --out="$result" --test-case-exclude="$exclude" > "$log" 2>&1
 rc=$?
 [ "$rc" = 0 ] && grep -aqE 'ERROR: AddressSanitizer|WARNING: ThreadSanitizer' "$log" && rc=66   # the address checker goes on after a finding
-totals=$(grep -aE '^\[doctest\] (test cases|assertions|Status)' "$log") || { totals="stopped before the end"; tail -n 60 "$log"; }
+totals=$(grep -aE '^\[doctest\] (test cases|assertions|Status)' "$result") || { totals="stopped before the end"; tail -n 60 "$log" | cut -c1-400; }
 if [ "$rc" != 0 ]; then
-  echo "::group::failed checks"; grep -aE -A 12 'ERROR: |WARNING: ThreadSanitizer' "$log" | head -n 600; echo "::endgroup::"
+  echo "::group::failed checks"; grep -aE -A 8 'ERROR: ' "$result" | cut -c1-400 | head -n 500; grep -aE -A 30 'ERROR: AddressSanitizer|WARNING: ThreadSanitizer' "$log" | cut -c1-400 | head -n 600; echo "::endgroup::"
 fi
 say "### Unit tests: exit code $rc"; say '```'; say "$totals"
-say "$(grep -aE '^TEST CASE: |^SUMMARY: ' "$log" | sort | uniq -c | head -n 60)"; say '```'
+# the cases that failed, without the ones that are meant to fail
+say "$(tr -d '\r' < "$result" | awk '/^TEST CASE: /{name=$0; bad=0} /ERROR: /{bad=1; seen[name]=1} /Failed as expected|Should have failed and it did/{delete seen[name]} END{for (n in seen) print n}' | sort | head -n 80)"
+say "$(grep -ahE '^SUMMARY: ' "$log" | sort | uniq -c | head -n 40)"; say '```'
 [ -z "$left" ] && exit "$rc"; exit 1

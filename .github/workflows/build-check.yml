@@ -208,12 +208,12 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
         run: |
-          check=
+          check=; link=-latomic
           if [ "$CHECK" = address ]; then check='-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer'; fi
-          if [ "$CHECK" = thread ]; then check='-fsanitize=thread -fno-omit-frame-pointer -DMC2_TSAN'; fi
+          if [ "$CHECK" = thread ]; then check='-fsanitize=thread -fno-omit-frame-pointer -DMC2_TSAN'; link="$link -Wl,-z,muldefs"; fi   # the tests and the checker both define operator new
           cmake -S tests/unit -B build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_C_FLAGS="$check" -DCMAKE_CXX_FLAGS="-stdlib=libc++ $check" \
-            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_CXX_STANDARD_LIBRARIES="$link" -DVulkan_INCLUDE_DIR="$HOME/toolchains/vulkan/include" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Unit tests
         if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
