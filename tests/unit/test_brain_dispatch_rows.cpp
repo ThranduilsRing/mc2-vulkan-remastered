@@ -366,21 +366,6 @@ TEST_CASE("mission runner: the cases of its review") {
     using techscript::Event;
     std::string trace;
 
-    SUBCASE("event handlers are not normal entry bodies") {
-        BrainSpecialBody body;
-        SpecialIndex index;
-        captureStderr([&] { parseBrainSpecialBodyFromPath(run.path.c_str(), body, &index); });
-        REQUIRE(body.loaded);
-        REQUIRE_FALSE(body.verbs.empty());
-        CHECK(body.verbs[0].find("rv_entry") != std::string::npos);   // not rv.show, the handler that comes first in the file
-
-        BrainSpecialBody onlyHandlers;
-        const std::string other = runnerFixture("mc2_01_techscript_runner_strict_specials.fit");
-        techScriptMarkStrict(other);
-        captureStderr([&] { parseBrainSpecialBodyFromPath(other.c_str(), onlyHandlers, &index); });
-        CHECK(onlyHandlers.verbs.empty());   // a MissionSpecial and handlers only: the units get no body
-    }
-
     SUBCASE("mission special preserves multiple bodies") {
         trace = captureStderr([] { techscript::missionRunnerStep(); });
         CHECK(std::string(g_missionVarStore.get("rv_first")) == "1");
@@ -567,35 +552,28 @@ TEST_CASE("mission runner: the second round of its review") {
     resetMissionVarStore();
     brainrows::timeMs = 0;
 
-    SUBCASE("a handler whose Trigger is refused is not a unit body") {
-        BrainSpecialBody body;
-        SpecialIndex index;
-        captureStderr([&] { parseBrainSpecialBodyFromPath(path.c_str(), body, &index); });
-        REQUIRE(body.loaded);
-        REQUIRE_FALSE(body.verbs.empty());
-        CHECK(body.verbs[0].find("r2_entry") != std::string::npos);   // not r2.bad_handler, whose Trigger has a typo
-    }
-
-    SUBCASE("a helper only a handler calls is not a unit body") {
-        const std::string helper = runnerFixture("mc2_01_techscript_runner_helper_specials.fit");
-        techScriptMarkStrict(helper);
-        BrainSpecialBody body;
-        SpecialIndex index;
-        captureStderr([&] { parseBrainSpecialBodyFromPath(helper.c_str(), body, &index); });
-        REQUIRE(body.loaded);
-        REQUIRE_FALSE(body.verbs.empty());
-        CHECK(body.verbs[0].find("hp_entry_body") != std::string::npos);   // not hp.helper, first in the file
-    }
-
-    SUBCASE("a Trigger without run makes no handler") {
-        const std::string norun = runnerFixture("mc2_01_techscript_runner_norun_specials.fit");
-        techScriptMarkStrict(norun);
-        BrainSpecialBody body;
-        SpecialIndex index;
-        captureStderr([&] { parseBrainSpecialBodyFromPath(norun.c_str(), body, &index); });
-        REQUIRE(body.loaded);
-        REQUIRE_FALSE(body.verbs.empty());
-        CHECK(body.verbs[0].find("nr_alias_body") != std::string::npos);   // the alias-only Special is still the units' body
+    SUBCASE("the units' body is never a handler, a helper of one, or a Trigger's typo") {
+        const struct { const char* file; const char* body; } rows[] = {
+            {"mc2_01_techscript_runner_review_specials.fit", "rv_entry"},     // not rv.show, the handler that comes first in the file
+            {"mc2_01_techscript_runner_strict_specials.fit", ""},             // a MissionSpecial and handlers only: the units get no body
+            {"mc2_01_techscript_runner_round2_specials.fit", "r2_entry"},     // the first Special's Trigger has a typo: still a handler
+            {"mc2_01_techscript_runner_helper_specials.fit", "hp_entry_body"},   // the helper first in the file is only called by a handler
+            {"mc2_01_techscript_runner_norun_specials.fit", "nr_alias_body"}};   // a Trigger without run makes no handler of an alias-only Special
+        for (const auto& row : rows) {
+            INFO(row.file);
+            const std::string file = runnerFixture(row.file);
+            techScriptMarkStrict(file);
+            BrainSpecialBody body;
+            SpecialIndex index;
+            captureStderr([&] { parseBrainSpecialBodyFromPath(file.c_str(), body, &index); });
+            if (!*row.body) {
+                CHECK(body.verbs.empty());
+                continue;
+            }
+            REQUIRE(body.loaded);
+            REQUIRE_FALSE(body.verbs.empty());
+            CHECK(body.verbs[0].find(row.body) != std::string::npos);
+        }
     }
 
     SUBCASE("two area triggers on one area both fire") {

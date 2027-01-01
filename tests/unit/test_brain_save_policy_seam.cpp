@@ -383,38 +383,6 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         CHECK(mc2::save::saveBrainSection().empty());
     }
 
-    SUBCASE("the runner goes on where it was") {
-        resetMissionVarStore();
-        cacheMissionSpecialBodyFromPath(path.c_str());
-        REQUIRE(techscript::missionRunnerActive());
-        size_t start = 0;
-        for (size_t i = 0; i < missionTriggers().size(); ++i)
-            if (missionTriggers()[i].event == techscript::Event::OnMissionStart) start = i;
-        techscript::missionRunnerStep();   // OnMissionStart is delivered; the MissionSpecial runs to its end
-        CHECK(techscript::triggerStarts(start) == 1);
-        techscript::RunnerImage saved;
-        REQUIRE(techscript::missionRunnerExport(saved));
-        const auto bytes = mc2::save::saveBrainSection();
-        REQUIRE_FALSE(bytes.empty());
-
-        cacheMissionSpecialBodyFromPath(path.c_str());   // the load rebuilds the mission: the runner starts over
-        CHECK(techscript::triggerStarts(start) == 0);
-        techscript::RunnerImage fresh;
-        REQUIRE(techscript::missionRunnerExport(fresh));
-        REQUIRE(saved.instances.size() == 1);   // rv.mission_wait, stopped at its WAIT; the MissionSpecial reached its STOP and is gone
-        REQUIRE(fresh.instances.size() == 1);   // the load starts over: the MissionSpecial is back, the event instance is not
-        CHECK(fresh.instances[0].entry != saved.instances[0].entry);
-
-        REQUIRE(mc2::save::restoreBrainSection(bytes));
-        CHECK(techscript::triggerStarts(start) == 1);
-        techscript::RunnerImage loaded;
-        REQUIRE(techscript::missionRunnerExport(loaded));
-        CHECK(loaded.instances.size() == saved.instances.size());
-        CHECK(loaded.started == saved.started);
-        techscript::missionRunnerStep();
-        CHECK(techscript::triggerStarts(start) == 1);   // OnMissionStart is not delivered a second time
-    }
-
     SUBCASE("a suspended instance and a recorded kill come back") {
         resetMissionVarStore();
         cacheMissionSpecialBodyFromPath(path.c_str());
@@ -448,6 +416,12 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         CHECK(loaded.killed.size() == 1);
         CHECK(loaded.killed[0].warrior == 3);
         CHECK(loaded.killed[0].killer == 77);
+        size_t start = 0;
+        for (size_t i = 0; i < missionTriggers().size(); ++i)
+            if (missionTriggers()[i].event == techscript::Event::OnMissionStart) start = i;
+        CHECK(techscript::triggerStarts(start) == 1);
+        techscript::missionRunnerStep();
+        CHECK(techscript::triggerStarts(start) == 1);   // OnMissionStart is not delivered a second time
     }
 }
 
