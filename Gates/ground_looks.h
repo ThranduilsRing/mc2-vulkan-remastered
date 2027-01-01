@@ -34,9 +34,9 @@ inline bool roadLook() { return loadRoadLayers() && !lowCost(); }
 namespace tunelook {
 inline constexpr const char* kTable[] = {"worn"};
 enum class Result { Ok, Pending, Latched, Blocked };
-// Frames the terrain island must still report ready after a change before the new look is on screen; the island counts it down.
+// Distinct frames the rebuilt ground must still be drawn on its settled pipeline before the new look is on screen; the terrain draw counts it down.
 inline std::atomic<int> g_awaitFrames{0};
-inline constexpr int kSettleFrames = 2;
+inline constexpr int kSettleFrames = 4;
 inline bool known(std::string_view name) {
     for (const char* n : kTable) if (detail::equalsNoCase(name, n)) return true;
     return false;

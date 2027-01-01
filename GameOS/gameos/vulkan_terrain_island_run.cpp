@@ -276,9 +276,7 @@ bool ensure_island_ready(int w, int h) {
         islandSlot() = std::move(fresh);
     }
     const TerrainIsland* island = parkedIsland();
-    const bool ready = island && island->inited && !island->disabled;
-    if (ready && mc2::options::tunelook::g_awaitFrames > 0) --mc2::options::tunelook::g_awaitFrames;   // the test channel answers once the ground is drawn again
-    return ready;
+    return island && island->inited && !island->disabled;
 }
 
 // Prepare: the LOD loop calls this at loop-top so the island is born BEFORE the skip decision. Returns 1 iff the island is ready
@@ -1696,6 +1694,11 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
              "(color(MRT0)+normal(MRT1 a=1.0)+depth co-written; no composite).",
              patchCount, drawn, skirtDrawn);
         s_firstOk = true;
+    }
+    // The test channel answers a look change once the rebuilt ground has been drawn on its settled specialized pipeline for several distinct frames.
+    if (static uint32_t s_awaitFrame = ~0u; !supplied && variant && !variants.compiling() && mc2::options::tunelook::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
+        s_awaitFrame = g_mc2RenderFrame;
+        --mc2::options::tunelook::g_awaitFrames;
     }
     if (perf) {
         // [VK_TERRAIN_PERF] — water-style per-frame us breakdown (MC2_VK_TERRAIN_PERF).
