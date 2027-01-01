@@ -20,8 +20,7 @@ struct Row { Action action; const char* name; int key; Shift shift; unsigned kin
 
 constexpr int kKeyTab = 0x09, kKeyReturn = 0x0D, kKeyEscape = 0x1B;
 constexpr int kKeyLeft = 0x25, kKeyUp = 0x26, kKeyRight = 0x27, kKeyDown = 0x28;
-// Values of input::KeyState, which gos_GetKeyStatus returns.
-constexpr int kStatusPressed = 1, kStatusReleased = 3;
+constexpr int kStatusPressed = 1, kStatusReleased = 3;   // input::KeyState, as gos_GetKeyStatus returns it
 
 // Menu is the battle screen's Escape: a layer that is not Battle never sees it.
 constexpr Row kRows[] = {
@@ -29,10 +28,8 @@ constexpr Row kRows[] = {
     {Action::Back, "back", kKeyEscape, Shift::Any, kUi},
     {Action::Next, "next", kKeyTab, Shift::No, kUi},
     {Action::Prev, "prev", kKeyTab, Shift::Yes, kUi},
-    {Action::Up, "up", kKeyUp, Shift::Any, kUi},
-    {Action::Down, "down", kKeyDown, Shift::Any, kUi},
-    {Action::Left, "left", kKeyLeft, Shift::Any, kUi},
-    {Action::Right, "right", kKeyRight, Shift::Any, kUi},
+    {Action::Up, "up", kKeyUp, Shift::Any, kUi}, {Action::Down, "down", kKeyDown, Shift::Any, kUi},
+    {Action::Left, "left", kKeyLeft, Shift::Any, kUi}, {Action::Right, "right", kKeyRight, Shift::Any, kUi},
     {Action::Menu, "menu", kKeyEscape, Shift::Any, bit(Kind::Battle)},
 };
 constexpr std::size_t kRowCount = sizeof(kRows) / sizeof(kRows[0]);
@@ -48,9 +45,8 @@ struct Press {
 
 class Resolver {
 public:
-    // A screen's layer for the next snapshot; Layer::reopened starts a new appearance of an id that never left.
+    // A layer for the next snapshot; Layer::reopened starts a new appearance of an id that never left.
     void push(const layers::Layer& l) { building_.push(l); }
-
     // Start of the frame, before the keys: what was pushed last frame becomes the snapshot.
     void beginFrame() {
         std::array<unsigned, layers::kMaxLayers> gen{};
@@ -72,14 +68,10 @@ public:
             if (s == kStatusPressed) {
                 if (!quarantine_[r] && (row.shift == Shift::Any || (row.shift == Shift::Yes) == shift))
                     press_[r] = begin(row, shift);
-            } else if (s == kStatusReleased) {
-                if (!quarantine_[r]) finish(r);
-                quarantine_[r] = false;
-                press_[r] = {};
-            } else if (s == 0) {
-                quarantine_[r] = false;
-                press_[r] = {};
+                continue;
             }
+            if (s == kStatusReleased && !quarantine_[r]) finish(r);
+            if (s == kStatusReleased || s == 0) quarantine_[r] = false, press_[r] = {};
         }
     }
 
@@ -110,19 +102,19 @@ private:
         return ++counter_;
     }
 
+    unsigned genOf(const layers::Layer* o) const { return gen_[static_cast<std::size_t>(o - snapshot_.items.data())]; }
+
     Press begin(const Row& row, bool shift) const {
         const layers::Layer* o = snapshot_.keyOwner();
-        if (!o) return {};
-        const bool field = o->kind == Kind::TextField;
-        if (!field && !(row.kinds & bit(o->kind))) return {};
-        return {o->id, gen_[static_cast<std::size_t>(o - snapshot_.items.data())], shift, field};
+        const bool field = o && o->kind == Kind::TextField;
+        if (!o || (!field && !(row.kinds & bit(o->kind)))) return {};
+        return {o->id, genOf(o), shift, field};
     }
 
     void finish(std::size_t r) {
         const Press& p = press_[r];
         const layers::Layer* o = snapshot_.keyOwner();
-        if (p.owner && !p.field && o && o->id == p.owner &&
-            gen_[static_cast<std::size_t>(o - snapshot_.items.data())] == p.generation)
+        if (p.owner && !p.field && o && o->id == p.owner && genOf(o) == p.generation)
             result_[static_cast<std::size_t>(kRows[r].action)] = p.owner;
     }
 
