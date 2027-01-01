@@ -271,7 +271,7 @@ long MechWarrior::runBrain (void) {
 		// transitions at exit. Byte-identical when the ABL diag tag is OFF.
 		mc2_abl_trace::FireScope ablFire("warrior", static_cast<int>(vehicleWID));
 		long ablStmts;
-		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); ablStmts = brain->execute(); }
+		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); BrainRun running(*this); ablStmts = brain->execute(); }
 		ablFire.record(ablStmts, NumStateTransitions);
 		// Well, we'll just set it every frame so it doesn't screw up :)
 		setUseGoalPlan(!MPlayer && (getCommander() != Commander::home));
@@ -304,8 +304,6 @@ long MechWarrior::runBrain (void) {
 		}
 
 		brainErr = brain->getInteger();
-		if (pendingBrainHandle > -1)
-			setBrain(std::exchange(pendingBrainHandle, -1));
 		switch (brainErr) {
 			case 0:
 				// No error...

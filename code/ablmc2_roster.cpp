@@ -418,7 +418,8 @@ static void giveUnitBrain (GameObjectPtr obj, mc2::czstring brainName) {
 		return;
 	}
 	pilot->setBrainName(brainName);
-	if (pilot->getBrain() && pilot->getBrain() == g_ablExec->CurModule)
+	// CurModule is the library while a library function runs (ablxstmt.cpp:353), so the run depth says whether this brain is running.
+	if (pilot->brainRunDepth > 0)
 		pilot->pendingBrainHandle = handle;
 	else
 		pilot->setBrain(handle);

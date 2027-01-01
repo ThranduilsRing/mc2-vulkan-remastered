@@ -1011,14 +1011,30 @@ TEST_CASE("ABL setbrain: the unit runs the named brain, an unknown name keeps th
 	// own brain a asks for b: the running module stays, the swap is queued
 	REQUIRE(pilot.setBrain(a) == ABL_NO_ERR);
 	ABLModulePtr first = pilot.getBrain();
-	first->execute();
-	CHECK(pilot.getBrain() == first);
-	CHECK(pilot.pendingBrainHandle == b);
-	pilot.pendingBrainHandle = -1;
+	{
+		MechWarrior::BrainRun running(pilot);   // the brain (or an alarm of it) runs
+		first->execute();
+		CHECK(pilot.getBrain() == first);
+		CHECK(pilot.pendingBrainHandle == b);
+	}
+	CHECK(pilot.pendingBrainHandle == -1);   // swapped when the outermost run returned
+	CHECK(std::strcmp(pilot.getBrainString(), "b") == 0);
 
-	// another module (the mission script) names an unknown brain, then b: the unit runs b
+	// a library (CurModule is not the brain) asks while the brain runs: queued, swapped after the outermost of two nested runs
 	ABLModule script;
 	REQUIRE(script.init(boss) == ABL_NO_ERR);
+	{
+		MechWarrior::BrainRun outer(pilot);
+		{
+			MechWarrior::BrainRun alarm(pilot);
+			script.execute();
+			CHECK(pilot.pendingBrainHandle == b);
+		}
+		CHECK(pilot.pendingBrainHandle == b);
+	}
+	CHECK(pilot.pendingBrainHandle == -1);
+
+	// no brain runs: the mission script names an unknown brain, then b: the unit runs b at once
 	script.execute();
 	CHECK(std::strcmp(pilot.getBrainString(), "b") == 0);
 	REQUIRE(pilot.getBrain() != nullptr);
