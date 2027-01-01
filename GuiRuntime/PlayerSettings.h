@@ -137,10 +137,14 @@ inline bool parseGameVersion(std::string_view text, int (&out)[3]) {
     }
     return text.empty();
 }
+// Add-ons are mounted through a list that mods::split reads, which drops a name with a space or bracket. A campaign or mission pack is
+// mounted by its plain folder name: any name works ("My Missions", "mcosetup628(1)"), and renaming it would lose its saves.
+inline std::string packNameProblem(std::string_view kind, std::string_view id) {
+    return kind != "campaign" && mc2::mods::split(id).size() != 1 ? "Rename the folder: letters, numbers, - and _ only." : "";
+}
 inline std::string packProblem(const nlohmann::json& manifest, bool manifestExists, bool hasData,
                                bool hasArchives, std::string_view id) {
     if (id.find_first_of(",;") != std::string_view::npos) return "Folder name contains a dependency separator; rename it.";
-    if (mc2::mods::split(id).size() != 1) return "Rename the folder: letters, numbers, - and _ only.";
     if (!hasData) return "No data/ folder; import the extracted campaign folder first.";
     if (manifestExists && !manifest.is_object()) return "Invalid mod.json: expected a JSON object.";
     for (const auto* key : {"id", "name", "type"})
@@ -380,6 +384,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             if (end != std::string::npos) mod.name.resize(end);
         }
         mod.kind = packKind(text("type"), id, !mod.campaigns.empty(), !mod.missions.empty());
+        if (mod.problem.empty()) mod.problem = packNameProblem(mod.kind, id);
         result.push_back(std::move(mod));
     }
     return result;

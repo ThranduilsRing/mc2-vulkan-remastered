@@ -3,6 +3,7 @@
 #include "../../GuiRuntime/PlayerSettings.h"
 #include "../../GuiRuntime/ModsModel.h"
 #include "../../mclib/campaign_mod_catalogue.h"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -308,6 +309,17 @@ TEST_CASE("campaign menu/Solo Missions offers each playable mission of every ins
     CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
     put(root / "keid" / ".release-packs", "paks/shared-7.mc2pak\n");
     CHECK(modMissionEntries(scanModCampaigns(root)).empty());
+    // A hand-made pack keeps its place whatever its folder is called; only add-ons need a plain name.
+    put(root / "My Missions (1)" / "data" / "missions" / "m2.fit", "[MissionSettings]\n");
+    campaignMod(root, "My Campaign", "Mine");
+    put(root / "my tweaks" / "mod.json", "{\"id\":\"my tweaks\",\"type\":\"assets\"}");
+    put(root / "my tweaks" / "data" / "x.csv", "x\n");
+    const auto packs = scanModCampaigns(root);
+    REQUIRE(modMissionEntries(packs).size() == 1);
+    CHECK(modMissionEntries(packs)[0].key == "My Missions (1)::mission:m2");
+    const auto campaigns = modCampaignEntries(packs, "");
+    CHECK(std::any_of(campaigns.begin(), campaigns.end(), [](const auto& row) { return row.key.starts_with("My Campaign::"); }));
+    for (const auto& pack : packs) if (pack.id == "my tweaks") CHECK_FALSE(pack.problem.empty());
     fs::remove_all(root.parent_path());
 }
 
