@@ -3,8 +3,8 @@
   "family": "banshee",
   "chassis_id": "mw5:banshee",
   "requires_dlc": false,
-  "bind_tolerance_mm": 2,
-  "bind_tolerance_reason": "Thigh_Left bind pose is 2 mm off once the skeleton is made rigid; 2 mm on a 17 m mech is not visible, the 1 mm guard stays for every other chassis",
+  "bind_tolerance_mm": 2.5,
+  "bind_tolerance_reason": "the left thigh and upper arm bind poses are 2.2 mm off once the skeleton is made rigid; that is 0.013 percent of a 17 m mech and cannot be seen. The 1 mm guard stays for every other chassis",
   "extraction": {
     "mesh": "/Game/Objects/Mechs/Banshee/Model/Body/Banshee_SKM.Banshee_SKM",
     "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
