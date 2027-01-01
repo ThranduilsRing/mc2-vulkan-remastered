@@ -2,6 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "menu_save.h"
 #include "Gates/gate_cold.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
@@ -262,15 +263,9 @@ std::vector<PendingMap> recoverMaps() {
     if (touched) mc2::vfs::invalidate();
     return pending;
 }
-MapSource sourceOf(std::string_view name, const char* extension) {
-    const auto entry = mc2::vfs::lookup(missionKey(name, extension));
-    if (!entry) return MapSource::Missing;
-    if (entry->provider == mc2::vfs::Provider::Mod) return entry->mountName == mc2::gate::str<"MC2_ACTIVE_MOD">() ? MapSource::Mod : MapSource::Stock;
-    return entry->provider == mc2::vfs::Provider::Loose ? MapSource::Install : MapSource::Stock;
-}
-// The one question "may this map open": asked by the files the game would open for it, not by its name.
+// The one question "may this map open": a map name with an unfinished save is never opened, whoever serves it.
 bool mapPending(const std::vector<PendingMap>& pending, std::string_view name) {
-    return mapBlocked(pending, mc2::vfs::key(name), sourceOf(name, ".fit"), sourceOf(name, ".pak"));
+    return mapBlocked(pending, mc2::vfs::key(name));
 }
 std::vector<std::string> listMaps() {
     recoverMaps();
@@ -1198,7 +1193,10 @@ bool startBlocked(const char* mission) {
     if (!GuiRuntime::IsEditorMode()) return false;
     if (!mapPending(recoverMaps(), mission)) return false;
     std::fprintf(stderr, "[EDITOR_ENTER v1] refused: the last save of %s is not finished\n", mission);
+    mc2::pendingSaveNotice = std::string("The last save of ") + mission + " is not finished. Another program may hold its files. Try again.";
     GuiRuntime::SetEditorMode(false);
+    justStartMission = false;
+    if (defaultedMission) missionName[0] = 0;
     return true;
 }
 

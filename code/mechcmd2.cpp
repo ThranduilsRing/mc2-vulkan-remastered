@@ -1117,9 +1117,7 @@ void __stdcall InitializeGameEngine()
 		// comes up with one line. The preload at line 547 was skipped for the start, so it runs now.
 		if (justStartMission && game_editor::startBlocked(missionName))
 		{
-			mc2::pendingSaveNotice = std::string("The last save of ") + missionName + " is not finished. Another program may hold its files. Try again.";
-			justStartMission = false;
-			missionName[0] = 0;
+			missionName[0] = 0;   // -mission / smoke name: startBlocked cleared the editor start and set the notice
 			startStartupPreload();
 		}
 
