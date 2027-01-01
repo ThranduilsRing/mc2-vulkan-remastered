@@ -1848,14 +1848,6 @@
     {
      "at": "code/warrior.cpp:1472",
      "idiom": "AtoiNZ"
-    },
-    {
-     "at": "tools/brain_dispatch_harness/harness_main.cpp:620",
-     "idiom": "Presence(inv)"
-    },
-    {
-     "at": "tools/brain_dispatch_harness/harness_main.cpp:647",
-     "idiom": "AtoiNZ"
     }
    ],
    "conflict": false,

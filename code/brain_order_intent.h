@@ -15,8 +15,7 @@
 //                 when gate ON.
 //
 // Stub-linkable: POD + stdint only; no TacticalOrder/MechWarrior includes needed.
-// The harness (tools/brain_dispatch_harness) does not exercise Apply, so it does not
-// need to link brain_order_intent.h beyond the struct definition.
+// tests/unit/test_brain_dispatch_rows.cpp runs Apply against recorders of the order functions.
 
 #include <cstdint>
 #include "tacordr.h"   // TacticalOrderCode — we store the code by value
@@ -92,5 +91,5 @@ uint32_t getBrainTickIndex();
 
 // BRAINSPECIAL-FLOW-WAIT-1: deterministic sim-time in milliseconds (scenarioTime*1000).
 // Used for WAIT deadline arming/expiry. Defined in warrior.cpp (engine) and in
-// tools/brain_dispatch_harness/stubs/brain_tick_stub.cpp (harness, settable).
+// tests/unit/brain_dispatch_stubs.cpp (settable).
 uint32_t getBrainTimeMs();

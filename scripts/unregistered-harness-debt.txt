@@ -23,5 +23,4 @@
 # Before adding a row, ask whether the harness could simply be registered.
 # Registration is the default; this file is the exception.
 
-brain_dispatch_harness  # NOT a zero-arg pass/fail contract harness. harness_main.cpp:580 requires --manifest and reads fixtures from tests/fixtures/brain_runtime, so run_contract_tests.py's "invoke with no arguments, trust the exit code" contract does not apply. Registering it as-is would make the suite depend on fixture state. Shape assessed by TREE-CONSOLIDATE-1; its ARITHMETIC was not reviewed.
 mech_import_harness     # NOT a zero-arg pass/fail contract harness. A game-free Assimp inspector/validator (MECH-IMPORT-HARNESS-1A) invoked as `inspect <model.glb>` / `validate <model.glb>`; it needs a model path and has no self-contained test corpus. Shape assessed by TREE-CONSOLIDATE-1; its arithmetic was not reviewed.

@@ -1754,6 +1754,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/techscript_scan.inc"
 target_sources(mc2_tests PRIVATE test_techscript_scan.cpp)
 set_source_files_properties(test_techscript_scan.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
+# 2237: the manifest rows against the real dispatcher (linked only in a selected build: see the block at mc2_tests_selected).
+target_sources(mc2_tests PRIVATE test_brain_dispatch_rows.cpp brain_dispatch_stubs.cpp)
+
 # Every test file is named above the next block: one below it cannot be built alone (--only).
 target_sources(mc2_tests PRIVATE test_veg_population_cache.cpp)
 
@@ -1850,6 +1853,14 @@ if(MC2_UNIT_ONLY_SOURCES)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
     endif()
     add_executable(mc2_tests_selected ${MC2_UNIT_ONLY_SOURCES})
+    if("test_brain_dispatch_rows.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+        # The real dispatcher beside recorders of the game's order functions; the full program holds other definitions of the same symbols.
+        target_sources(mc2_tests_selected PRIVATE brain_dispatch_stubs.cpp
+            ${MC2_WORKTREE_ROOT}/code/brain_special_dispatch.cpp ${MC2_WORKTREE_ROOT}/code/brain_special_apply.cpp
+            ${MC2_WORKTREE_ROOT}/code/brain_special_fsm_scan.cpp ${MC2_WORKTREE_ROOT}/code/brain_special_vars.cpp
+            ${MC2_WORKTREE_ROOT}/code/brain_symbol_resolve.cpp ${MC2_WORKTREE_ROOT}/code/fitblockwriter.cpp)
+        set_source_files_properties(test_brain_dispatch_rows.cpp brain_dispatch_stubs.cpp PROPERTIES COMPILE_DEFINITIONS MC2_BRAIN_ROWS)
+    endif()
     target_link_libraries(mc2_tests_selected PRIVATE mc2_unit_stubs mc2_unit_archive)
     if("test_vfx_frozen_driver.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         add_dependencies(mc2_tests_selected vfx_lifecycle_tests vfx_combat_trace_tests)

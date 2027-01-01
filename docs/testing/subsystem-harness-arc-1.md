@@ -58,8 +58,7 @@ Unconfigured checkout-only runs retain their informational behavior.
 ## Scope
 
 New native forced-edge checks belong in doctest and link the smallest production
-source set needed for the proof. The protected `brain_dispatch_harness` and
-`mech_import_harness` keep their standalone CMake projects and existing runners.
+source set needed for the proof. The protected `mech_import_harness` keeps its standalone CMake project and existing runner.
 The existing `test_render_contract_3` target keeps its counter-stub source path.
 
 These tests prove deterministic forced edge cases. Tier1 smoke remains the

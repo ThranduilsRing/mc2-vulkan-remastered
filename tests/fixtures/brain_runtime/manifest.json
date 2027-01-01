@@ -512,8 +512,8 @@
         "[BRAIN_SCOPE_GLOBAL_SHADOWED] key=global.shadow.probe",
         "[BRAIN_SCOPE_GLOBAL] merged=1 shadowed=1",
         "[BRAIN_DISPATCH_CALL] from=root to=global.lib.guardprobe",
-        "depth=1 verb=Var.Set [global_probe] 7",
-        "depth=1 verb=Var.Set [from_mission] 1"
+        "[BRAIN_DISPATCH_VAR_SET] key=global_probe value=7",
+        "[BRAIN_DISPATCH_VAR_SET] key=from_mission value=1"
       ],
       "notes": "BRAINSPECIAL-SCOPE-GLOBAL-1: Call resolves a global-only key via the merged index; the colliding key resolves to the MISSION-LOCAL body (from_mission trace), proving mission-wins precedence.",
       "harness_proven": [

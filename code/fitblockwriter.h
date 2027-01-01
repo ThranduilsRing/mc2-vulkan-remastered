@@ -24,7 +24,7 @@
 // byte-identical by construction. First consumers: EDITOR-BRAIN-PANEL-1 (editable
 // panel) and EDITOR-BRAINSPECIAL-LINEEDIT-1.
 //
-// Proof: tools/brain_dispatch_harness --fitwriter-selftest
+// Proof: no test since 2237 removed brain_dispatch_harness (its --fitwriter-selftest)
 //   (writer-emitted TechSpecial text re-parsed by the REAL raw scanner: keys, alias
 //    fields, variantOf inheritance, quoted DO args, WAIT/STOP flow verbs round-trip;
 //    Brain{} golden-string compare; unbalanced-save negative test.)
