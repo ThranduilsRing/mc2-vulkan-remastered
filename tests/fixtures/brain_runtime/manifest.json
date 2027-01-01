@@ -771,6 +771,37 @@
       "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: d18 6.4 with a bridge read; one withdraw when the armor falls below 30."}
     },
     {
+      "name": "if-variantof-links",
+      "file": "mc2_01_if_variantof_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "0"}}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: the child inherits the IF links with the lines; without them every branch ran."}
+    },
+    {
+      "name": "let-unset-is-zero",
+      "file": "mc2_01_let_unset_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"seen": "0"}}],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: a LET name not yet set is 0, not its own text."}
+    },
+    {
+      "name": "math-random-range",
+      "file": "mc2_01_random_range_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"seen": "0"}}],
+      "expected_trace_substrings": ["Math.Random needs whole numbers"],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: a span over 32768 and a fraction are refused with a message."}
+    },
+    {
       "name": "strict-rejection-survives-resolution",
       "file": "mc2_01_techscript_refused_inherit_specials.fit",
       "mission": "mc2_01",

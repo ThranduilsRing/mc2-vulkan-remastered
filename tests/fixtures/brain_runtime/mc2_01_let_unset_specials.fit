@@ -1,0 +1,16 @@
+FITini
+
+; order 1988: a LET name is a variable even before its LET ran: hits is 0 here, so 0 > 2 is false and no order is given.
+
+TechSpecial {
+    key = "let_unset"
+    type = "MissionSpecial"
+    Body {
+        IF Var [seen] == 1
+        LET hits = 5
+        ENDIF
+        IF hits > 2
+        DO Unit.Retreat
+        ENDIF
+    }
+}

@@ -12,6 +12,8 @@ struct BrainTaskEntry;
 namespace mc2::save {
 // Shared leaf codecs; the omission corpus exercises the same functions as BRN1.
 void serializeBrainRuntime(Archive& archive, MechBrainRuntime& runtime);
+// The same codec as an earlier BRN1 version wrote it (8 waits and 16 marks before version 3).
+void serializeBrainRuntimeAt(Archive& archive, MechBrainRuntime& runtime, std::uint32_t version);
 void serializeBrainTask(Archive& archive, BrainTaskEntry& task);
 struct BrainQueueValue {
     std::vector<BrainTaskEntry> entries;

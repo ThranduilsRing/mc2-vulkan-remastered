@@ -111,6 +111,10 @@ void serializeBrainRuntime(Archive& a, MechBrainRuntime& r) {
     brainRuntime(a, r, brainSectionVersion);
 }
 
+void serializeBrainRuntimeAt(Archive& a, MechBrainRuntime& r, std::uint32_t version) {
+    brainRuntime(a, r, version);
+}
+
 void serializeBrainQueue(Archive& a, BrainQueueValue& q) {
     a(q.seq);
     int n = static_cast<int>(q.entries.size());

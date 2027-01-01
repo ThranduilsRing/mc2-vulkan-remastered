@@ -1,0 +1,23 @@
+FITini
+
+; order 1988: a variantOf child inherits the IF / ELSE links with the lines: a=0 gives WITHDRAW only (from the parent,
+; whose marks the child shares in this harness), never GUARD from a branch that ran without its link.
+
+TechSpecial {
+    key = "p"
+    type = "MissionSpecial"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+        ELSE
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "c"
+    variantOf = "p"
+    Body {
+    }
+}

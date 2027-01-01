@@ -1,0 +1,15 @@
+FITini
+
+; order 1988: Math.Random gives whole numbers it can reach: a span over 32768 and a fraction are refused with a message.
+
+TechSpecial {
+    key = "random_range"
+    type = "MissionSpecial"
+    Body {
+        LET a = Math.Random 0 99999
+        LET b = Math.Random 0.5 2
+        IF Var [seen] == 1
+        DO Unit.Retreat
+        ENDIF
+    }
+}

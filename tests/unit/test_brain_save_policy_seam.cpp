@@ -11,6 +11,7 @@
 #include "Gates/gate_cold.h"
 
 #include <limits>
+#include <memory>
 #include <filesystem>
 #include <process.h>
 
@@ -372,4 +373,33 @@ TEST_CASE("WAIT deadline saturates instead of wrapping to a past time") {
     CHECK(brainWaitDeadlineMs(5000u, -3.0f) == 5000u);
     CHECK(brainWaitDeadlineMs(5000u, std::numeric_limits<float>::quiet_NaN()) == 5000u);
     CHECK(brainWaitDeadlineMs(5000u, 3.4e38f) == UINT32_MAX);
+}
+
+TEST_CASE("BRN1 version 2 runtime loads with 8 waits and 16 marks") {
+    auto full = std::make_unique<MechBrainRuntime>();
+    full->waitStateCount = 8;
+    full->flowFiredCount = 16;
+    for (int i = 0; i < 8; ++i) { full->waitStates[i].verbIndex = static_cast<uint16_t>(i + 1); full->waitStates[i].deadlineMs = 100u + i; }
+    for (int i = 0; i < 16; ++i) full->flowFiredIdx[i] = static_cast<decltype(full->flowFiredIdx[0])>(40 + i);
+    mc2::save::Archive v2;
+    mc2::save::serializeBrainRuntimeAt(v2, *full, 2);
+    REQUIRE(v2.good());
+    mc2::save::Archive v3;
+    mc2::save::serializeBrainRuntimeAt(v3, *full, 3);
+    CHECK(v2.bytes().size() < v3.bytes().size());   // the earlier layout has 8 + 48 fewer slots
+    auto back = std::make_unique<MechBrainRuntime>();
+    mc2::save::Archive in(v2.bytes());
+    mc2::save::serializeBrainRuntimeAt(in, *back, 2);
+    REQUIRE(in.finish());
+    CHECK(back->waitStateCount == 8);
+    CHECK(back->waitStates[7].deadlineMs == 107u);
+    CHECK(back->flowFiredCount == 16);
+    CHECK(back->flowFiredIdx[15] == 55);
+    full->waitStateCount = 9;   // more than the earlier layout holds: a version 2 reader refuses it
+    mc2::save::Archive wide;
+    mc2::save::serializeBrainRuntimeAt(wide, *full, 3);
+    auto refused = std::make_unique<MechBrainRuntime>();
+    mc2::save::Archive bad(wide.bytes());
+    mc2::save::serializeBrainRuntimeAt(bad, *refused, 2);
+    CHECK_FALSE(bad.finish());
 }

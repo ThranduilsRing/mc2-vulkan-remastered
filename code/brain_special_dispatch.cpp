@@ -68,6 +68,7 @@
 #include "objective.h"
 #include "terrain.h"
 
+#include <cmath>
 #include <array>
 #include "mc2fmt.h"
 // ---------------------------------------------------------------------------
@@ -774,7 +775,11 @@ static bool isFlowControlVerbToken(mc2::czstring v) {
     // Order 1988: the control lines make a body re-run every step, like WAIT.
     if (std::strcmp(v, "ELSE") == 0 || std::strcmp(v, "ENDIF") == 0)
         return true;
-    if ((std::strncmp(v, "IF", 2) == 0 && v[2] == ' ') || (std::strncmp(v, "LET", 3) == 0 && v[3] == ' '))
+    if ((std::strncmp(v, "IF", 2) == 0 && (v[2] == ' ' || v[2] == '\0')) || (std::strncmp(v, "LET", 3) == 0 && v[3] == ' '))
+        return true;
+    // a state line is evaluated again at every step, so a section runs when the unit enters its state later
+    if ((std::strncmp(v, "Unit.InState", 12) == 0 && (v[12] == ' ' || v[12] == '\0')) ||
+        (std::strncmp(v, "Unit.NotInState", 15) == 0 && (v[15] == ' ' || v[15] == '\0')))
         return true;
     return false;
 }
@@ -1186,7 +1191,7 @@ bool flowTruth(const std::string& s) {
 
 std::string flowNumberText(double v) {
     char buf[40];
-    std::snprintf(buf, sizeof(buf), "%g", v);
+    std::snprintf(buf, sizeof(buf), "%.9g", v);
     return buf;
 }
 
@@ -1206,6 +1211,15 @@ std::string flowSelf(FlowEval& e) {
     return std::to_string(techscript::bridgeRun(call, e.warrior).integer);
 }
 
+// True when a LET line of the body names this variable.
+bool flowIsLetName(const FlowEval& e, const std::string& name) {
+    if (!e.body || name.empty()) return false;
+    const std::string head = "LET " + name + " = ";
+    for (const std::string& verb : e.body->verbs)
+        if (verb.compare(0, head.size(), head) == 0) return true;
+    return false;
+}
+
 // The arguments of a bridge line: `self` is the unit's id, a var name is the text it holds (an id, or "x y z").
 std::string flowExpandArgs(FlowEval& e, const std::string& line) {
     const std::vector<FlowWord> words = flowWords(line);
@@ -1217,6 +1231,7 @@ std::string flowExpandArgs(FlowEval& e, const std::string& line) {
             if (words[i].text == "self") piece = flowSelf(e);
             else if (e.vars && !flowNumber(words[i].text, n))
                 if (const VarEntry* v = static_cast<const VarStore*>(e.vars)->find(words[i].text.c_str(), VarScope::Unit)) piece = v->value;
+                else if (flowIsLetName(e, words[i].text)) piece = "0";
         }
         out += (out.empty() ? "" : " ") + piece;
     }
@@ -1273,6 +1288,11 @@ std::string flowValue(FlowEval& e, const std::string& raw) {
             flowReport(e, "Math.Random needs two whole numbers, low then high");
             return {};
         }
+        // RandomNumber is 15 bits wide: a span it cannot reach, a fraction, or a number beyond 32 bits is refused
+        if (lo != std::floor(lo) || hi != std::floor(hi) || lo < -2147483647.0 || hi > 2147483647.0 || hi - lo >= 32768.0) {
+            flowReport(e, "Math.Random needs whole numbers within 32 bits, at most 32768 values apart");
+            return {};
+        }
         const long span = static_cast<long>(hi) - static_cast<long>(lo) + 1;
         return std::to_string(static_cast<long>(lo) + RandomNumber(span));   // the game's own random source, the one ABL's random uses
     }
@@ -1280,6 +1300,7 @@ std::string flowValue(FlowEval& e, const std::string& raw) {
         if (first.text == "self") return flowSelf(e);
         if (e.vars)
             if (const VarEntry* v = static_cast<const VarStore*>(e.vars)->find(first.text.c_str(), VarScope::Unit)) return v->value;
+        if (flowIsLetName(e, first.text)) return "0";   // a name this body sets with LET is always a variable
     }
     double n = 0;
     if (!flowNumber(first.text, n) && techscript::bridgeFind(first.text.c_str())) return flowBridgeValue(e, text);
@@ -1336,6 +1357,7 @@ bool flowCondition(FlowEval& e, const std::string& raw) {
 // LET name = value: the text of the value, stored under the name in the unit's variables.
 void flowLet(FlowEval& e, const std::string& verb) {
     const size_t eq = verb.find(" = ");
+    if (eq == std::string::npos || eq <= 4) { flowReport(e, "LET needs a name, = and a value"); return; }
     const std::string name = verb.substr(4, eq - 4);
     const std::string value = flowValue(e, verb.substr(eq + 3));
     if (e.failed) return;
@@ -1346,6 +1368,11 @@ void flowLet(FlowEval& e, const std::string& verb) {
 
 // A mark that says "this order was given" is taken back, so the same order can be given again.
 void flowClearMark(MechBrainRuntime* rt, unsigned idx) {
+    for (int i = 0; i < rt->waitStateCount; ++i) {   // a WAIT of the branch waits again the next time the branch runs
+        if (rt->waitStates[i].verbIndex != idx) continue;
+        rt->waitStates[i] = rt->waitStates[--rt->waitStateCount];
+        break;
+    }
     for (int i = 0; i < rt->flowFiredCount; ++i) {
         if (rt->flowFiredIdx[i] != idx) continue;
         for (int k = i + 1; k < rt->flowFiredCount; ++k) rt->flowFiredIdx[k - 1] = rt->flowFiredIdx[k];
@@ -1518,8 +1545,16 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             // makes more bridge calls than kBridgeCallsPerStep stops here.
             const bool isIf = std::strncmp(vpCanon, "IF ", 3) == 0, isElseIf = std::strncmp(vpCanon, "ELSE IF ", 8) == 0;
             const bool isElse = std::strcmp(vpCanon, "ELSE") == 0, isEnd = std::strcmp(vpCanon, "ENDIF") == 0;
-            if (isIf || isElseIf || isElse || isEnd) {
-                if (static_cast<size_t>(verbIdx) >= body.flow.size()) continue;
+            const bool bareIf = std::strcmp(vpCanon, "IF") == 0 || std::strcmp(vpCanon, "ELSE IF") == 0;
+            if (isIf || isElseIf || isElse || isEnd || bareIf) {
+                // a control line comes with the links of the scanner's block check; one that does not (a loader that
+                // skipped the check, an IF without a condition) stops the body rather than run every branch
+                if (bareIf || static_cast<size_t>(verbIdx) >= body.flow.size() ||
+                    ((isIf || isElseIf) && (body.flow[static_cast<size_t>(verbIdx)].next < 0 || body.flow[static_cast<size_t>(verbIdx)].end < 0))) {
+                    FlowEval ev = evaluator(vi);
+                    flowReport(ev, bareIf ? "IF needs a condition; the body stops" : "this IF / ELSE has no matching ENDIF from the loader; the body stops");
+                    break;
+                }
                 const BrainSpecialBody::FlowLink link = body.flow[static_cast<size_t>(verbIdx)];
                 if (isEnd) continue;
                 if ((isElse || isElseIf) && !arrivedByJump) {
@@ -1720,6 +1755,10 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 }
             }
             FlowEval bridgeEval = evaluator(vi);
+            if (bridgeCalls >= kBridgeCallsPerStep) {   // the 65th call is not made
+                flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
+                break;
+            }
             // order 1988: `self` is the unit's id and a var name the text it holds, wherever an argument stands
             const std::string bridgeLine = (flowActive && techscript::bridgeFind(vp)) ? flowExpandArgs(bridgeEval, vp) : std::string(vp);
             if (dispatchBridgeVerb(bridgeLine.c_str(), warrior, wid, runtime, varStore, callerKey, body, vi)) {
@@ -3075,6 +3114,7 @@ static void resolveVariantInheritance(SpecialIndex* index) {
         } else if (src && !src->body.verbs.empty()) {
             e.body.verbs  = src->body.verbs;   // same-vector element copy: no push, no realloc
             e.body.where  = src->body.where;
+            e.body.flow   = src->body.flow;    // the IF / ELSE / ENDIF links go with the lines
             e.body.loaded = true;
             std::fprintf(stderr, "[BRAIN_VARIANTOF] child=%s parent=%s inherited=%d verb(s)\n",
                          e.key.c_str(), src->key.c_str(), static_cast<int>(src->body.verbs.size()));
