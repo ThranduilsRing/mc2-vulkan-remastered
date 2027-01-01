@@ -1,6 +1,8 @@
-// Trigger paths: code/mission_facts.h, code/mission_facts.cpp (the one reader of a mission, order 2036).
+// Trigger paths: code/mission_facts.h, code/mission_facts.cpp (the one reader of a mission).
 #include "doctest.h"
 #include "mission_facts.h"
+#include <algorithm>
+#include <cstring>
 #include <string>
 
 using namespace mc2::facts;
@@ -10,7 +12,7 @@ std::string part(int objectNumber, int team, int commander, int pilot, float x, 
     return "ul ObjectNumber = " + std::to_string(objectNumber) + "\nc TeamID = " + std::to_string(team) + "\nc CommanderID = " + std::to_string(commander) +
            "\nul Pilot = " + std::to_string(pilot) + "\nf PositionX = " + std::to_string(x) + "\nf PositionY = " + std::to_string(y) +
            "\nl Active = " + std::to_string(active) + "\nl Exists = 1\nf Damage = " + std::to_string(damage) + "\nul SquadNum = " + std::to_string(squad) +
-           "\nl[15] IndicesOfAlternatives = " + alt + "\n\n";
+           "\nl[" + std::to_string(1 + std::count(alt, alt + std::strlen(alt), ',')) + "] IndicesOfAlternatives = " + alt + "\n\n";
 }
 // 1 player mech, 2 player vehicle, 3 and 4 enemies at one place, 5 enemy in a squad with 6, 7 dormant enemy.
 std::string mission() {
@@ -20,8 +22,8 @@ std::string mission() {
            "[Part7]\n" + part(10, 1, 1, 7, 400, 400, 0, "-1", 0) +
            "[Commander1Group:0]\nl[3] Mates = 3,4,5\n"
            "[Team0Objectives]\nul NumObjectives = 2\n"
-           "[Team0Objective0]\n[Team0Objective0Condition0]\nst ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 100.0\nf PositionY = 100.0\n"
-           "[Team0Objective1]\n[Team0Objective1Condition0]\nst ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 999.0\nf PositionY = 1.0\n";
+           "[Team0Objective0]\nul NumConditions = 1\n[Team0Objective0Condition0]\nst ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 100.0\nf PositionY = 100.0\n"
+           "[Team0Objective1]\nul NumConditions = 1\n[Team0Objective1Condition0]\nst ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 999.0\nf PositionY = 1.0\n";
 }
 const Inputs types{{}, [](std::uint32_t n, std::string_view) {
     return n == 20 ? TypeInfo{MoverClass::Vehicle, 10, true} : TypeInfo{MoverClass::Mech, 50, true};
@@ -79,14 +81,14 @@ TEST_CASE("Mission facts: squad alternatives and dormant units are fixed; nothin
 TEST_CASE("Mission facts: a group a script asks for binds its mates; the digest is the same twice and moves with the files") {
     Inputs in = types;
     in.readFile = [](std::string_view name) -> std::optional<std::string> {
-        if (name == "Guard.abl") return std::string("function main() { x = getObjectStatus(ClanStar0); }");
+        if (name == "warriors/Guard.abl") return std::string("function main() { x = getObjectStatus(ClanStar0); }");
         return std::nullopt;
     };
     const auto a = read("t", mission(), in), b = read("t", mission(), in);
     CHECK(a.digest == b.digest);
     CHECK(a.scripts.unknown == 2);
     CHECK((a.units[3].bindings & static_cast<std::uint16_t>(Binding::GroupSlot)) != 0);
-    CHECK(a.files == std::vector<std::string>{"Guard.abl", "t.fit"});
+    CHECK(a.files == std::vector<std::string>{"t.fit", "warriors/Guard.abl"});
     CHECK(a.digest != read("t", mission(), types).digest);
 }
 
@@ -95,22 +97,26 @@ TEST_CASE("ownership preserves sentinels and bounds") {
     CHECK(f.units[0].team == kNone);
     CHECK(f.units[0].commander == kNone);
     CHECK_FALSE(f.units[0].starter);
-    CHECK(f.units[1].commander == 7);
-    CHECK_FALSE(f.units[1].starter);
-    CHECK(f.dropWeight == 0);
-    CHECK(f.commanders == 1u << 7);
+    CHECK(f.units[1].commander == 0);   // 200 is -56 in the byte the loader reads, and below -1 is 0
+    CHECK(f.units[1].starter);
+    CHECK(f.commanders == 1);
+    const auto past = read("t", twoParts(part(10, 0, 9, 1, 0, 0), part(10, 0, -5, 2, 5, 5)), types);
+    CHECK(past.units[0].commander == 7);
+    CHECK(past.units[1].commander == 0);
 }
 
 TEST_CASE("FIT array continuations preserve values") {
     const auto f = read("t", twoParts(part(10, 0, 0, 1, 0, 0, 1, "3,\n-1"), part(10, 0, 0, 2, 5, 5, 1),
-                                      "[Commander0Group:0]\nl[3] Mates =\n1,\n2\n[Part3]\nul ObjectNumber = 77\n"), types);
+                                      "[Commander0Group:0]\nl[2] Mates =\n1,\n2\n[Commander0Group:1]\nl[1] Mates = 1,2\n[Part3]\nul ObjectNumber = 77\n"), types);
     CHECK(f.units[1].mate == 1);
+    CHECK(f.units[1].group == 0);   // the second group reads only its declared one value
     CHECK(f.units[0].alternatives == std::vector<std::uint32_t>{77});
 }
 
 TEST_CASE("authored movement protects participants") {
-    const auto f = read("t", "[Parts]\nul NumParts = 4\n[Warrior2]\nst Type = Escort\nst Target = Warrior3\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) +
-                                 "ul OrderType = 3\n\n[Part2]\n" + part(10, 1, 1, 2, 5, 5) + "[Part3]\n" + part(10, 1, 1, 3, 9, 9) + "[Part4]\n" + part(10, 1, 1, 4, 19, 19), typesRead);
+    const auto f = read("t", "[Parts]\nul NumParts = 4\n[Warrior2]\nPrimaryOPORD { type = Escort; target = 3; }\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) +
+                                 "ul OrderType = 3\n\n[Part2]\n" + part(10, 1, 1, 2, 5, 5) + "[Part3]\n" + part(10, 1, 1, 3, 9, 9) +
+                                 "[Part4]\n" + part(10, 1, 1, 4, 19, 19) + "ul OrderType = 0\nul WaypointCount = 0\n", typesRead);
     CHECK((f.units[0].bindings & bit(Binding::Route)) != 0);
     CHECK((f.units[1].bindings & bit(Binding::Escort)) != 0);
     CHECK((f.units[2].bindings & bit(Binding::Escort)) != 0);
@@ -118,12 +124,15 @@ TEST_CASE("authored movement protects participants") {
 }
 
 TEST_CASE("objective bindings agree with engine rules") {
-    const std::string goals = "[Team0Objectives]\nul NumObjectives = 1\n[Team0Objective0]\n[Team0Objective0FailureCondition0]\n"
-                              "st ConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 7.0\nf PositionY = 7.0\n";
+    const std::string goals = "[Team0Objectives]\nul NumObjectives = 1\n[Team0Objective0]\nul NumFailureConditions = 1\n[Team0Objective0FailureCondition0]\n"
+                              "st FailureConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 7.0\nf PositionY = 7.0\n";
     const auto f = read("t", twoParts(part(20, 1, 1, 1, 7, 7), part(10, 1, 1, 2, 7, 7), goals), types);
     REQUIRE(f.goals.size() == 1);
     CHECK(f.goals[0].matches == 2);
     CHECK(f.goals[0].unit == 2);
+    // A section past the declared count is stale.
+    const auto stale = read("t", twoParts(part(20, 1, 1, 1, 7, 7), part(10, 1, 1, 2, 9, 9), goals + "[Team0Objective0FailureCondition1]\nst FailureConditionSpeciesString = \"DestroySpecificEnemyUnit\"\nf PositionX = 9.0\nf PositionY = 9.0\n"), types);
+    CHECK(stale.goals.size() == 1);
 }
 
 TEST_CASE("ABL tokens distinguish calls comments and group targets") {
@@ -136,10 +145,31 @@ TEST_CASE("ABL tokens distinguish calls comments and group targets") {
     CHECK(f.scripts.unknown == 3);
     CHECK((f.units[0].bindings & bit(Binding::GroupSlot)) == 0);
     CHECK((f.units[1].bindings & bit(Binding::GroupSlot)) != 0);
+    Inputs other = types;
+    other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("x = savedPlayerLance0;"); };
+    CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) == 0);
+    other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("status(PlayerLance0 + 1 * 2);"); };
+    CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) != 0);   // not a known group: every group of the commander
 }
 
 TEST_CASE("unresolved references prevent free verdicts") {
     const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"PBrain\"\n");
     CHECK(read("t", text, types).units[0].verdict == Verdict::Unknown);
     CHECK(read("t", text, typesRead).units[0].verdict == Verdict::Free);
+    // An unread brain of someone else may name this unit's group.
+    const auto grouped = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"PBrain\"\n[Warrior2]\nst Brain = \"Guard\"\n[Commander0Group:0]\nl[1] Mates = 1\n");
+    Inputs in = types;
+    in.readFile = [](std::string_view name) -> std::optional<std::string> { if (name == "warriors/PBrain.abl") return std::string(); return std::nullopt; };
+    CHECK(read("t", grouped, in).units[0].verdict == Verdict::Unknown);
+    CHECK(read("t", grouped, typesRead).units[0].verdict == Verdict::Free);
+}
+
+TEST_CASE("script source closure follows loader paths") {
+    const auto text = twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Warrior1]\nst Brain = \"shared\"\n[Script]\nst ScenarioScript = \"shared\"\n");
+    std::vector<std::string> asked;
+    Inputs in = types;
+    in.readFile = [&asked](std::string_view name) -> std::optional<std::string> { asked.emplace_back(name); return std::string(); };
+    const auto f = read("t", text, in);
+    CHECK(f.files == std::vector<std::string>{"shared.abl", "t.fit", "warriors/shared.abl"});
+    CHECK(asked.size() == 2);
 }

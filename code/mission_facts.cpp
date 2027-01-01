@@ -15,7 +15,7 @@
 namespace mc2::facts {
 namespace {
 
-constexpr int maxCommanders = 8, maxGroups = 16, maxTeams = 8, maxAlternatives = 15;
+constexpr int maxCommanders = 8, maxGroups = 16, maxTeams = 8, maxAlternatives = 15, maxGroupMates = 12;
 
 std::string lower(std::string_view text) {
     std::string out(text);
@@ -29,16 +29,32 @@ std::string_view trim(std::string_view text) {
 }
 
 // A flat [section] / "type key = value" reader; keys and sections are not case sensitive, as in FitIniFile.
-struct Section { std::vector<std::pair<std::string, std::string>> lines; };
+struct Section { std::vector<std::pair<std::string, std::string>> lines; std::vector<long> declared; };   // declared: the N of "l[N] key", else -1
 using Sections = std::map<std::string, Section>;
 
 Sections parse(std::string_view text) {
     Sections out;
     Section* current = nullptr;
+    std::vector<std::string> pieces;
     while (!text.empty()) {
         const auto end = text.find('\n');
-        std::string_view line = trim(text.substr(0, end));
+        std::string_view raw = text.substr(0, end);
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        // A brace block written on one line ("PrimaryOPORD { type = Escort; target = Warrior3; }") is several statements.
+        if (raw.find('{') == std::string_view::npos) { pieces.emplace_back(raw); continue; }
+        std::string one(raw);
+        for (auto& c : one) if (c == '{' || c == '}' || c == ';') c = '\n';
+        pieces.push_back(std::move(one));
+    }
+    std::vector<std::string_view> lines;
+    for (const auto& piece : pieces)
+        for (std::string_view rest = piece; !rest.empty();) {
+            const auto cut = rest.find('\n');
+            lines.push_back(rest.substr(0, cut));
+            rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
+        }
+    for (std::string_view raw : lines) {
+        std::string_view line = trim(raw);
         if (const auto comment = line.find("//"); comment != std::string_view::npos) line = trim(line.substr(0, comment));
         if (line.empty()) continue;
         if (line.front() == '[') {
@@ -60,7 +76,13 @@ Sections parse(std::string_view text) {
         const auto space = left.find_last_of(" \t");
         std::string value(trim(line.substr(eq + 1)));
         if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+        long declared = -1;
+        if (space != std::string_view::npos && left.size() > 3 && (left[0] == 'l' || left[0] == 'L') && left[1] == '[') {
+            const auto close = left.find(']');
+            if (close != std::string_view::npos && close < space) declared = std::strtol(std::string(left.substr(2, close - 2)).c_str(), nullptr, 10);
+        }
         current->lines.emplace_back(lower(space == std::string_view::npos ? left : left.substr(space + 1)), std::move(value));
+        current->declared.push_back(declared);
     }
     return out;
 }
@@ -91,6 +113,29 @@ std::vector<long> list(const std::string& value) {
         p = end;
     }
     return out;
+}
+
+// FitIniFile::readIdLongArray: "l[N] key" reads exactly N values; an N past the caller's capacity, or more N than values, gives nothing.
+std::vector<long> array(const Sections& s, const std::string& section, std::string_view key, long capacity) {
+    const auto it = s.find(section);
+    if (it == s.end()) return {};
+    const auto k = lower(key);
+    for (std::size_t i = 0; i < it->second.lines.size(); ++i) {
+        if (it->second.lines[i].first != k) continue;
+        auto values = list(it->second.lines[i].second);
+        const long declared = it->second.declared[i];
+        if (declared < 0) return values;
+        if (declared > capacity || static_cast<long>(values.size()) < declared) return {};
+        values.resize(static_cast<std::size_t>(declared));
+        return values;
+    }
+    return {};
+}
+
+// A byte field as the loader reads it (readIdChar): below -1 is 0, -1 is "none", past the last is the last.
+std::uint32_t identity(double field, int count) {
+    const auto byte = static_cast<signed char>(static_cast<long>(field));
+    return byte < -1 ? 0u : byte == -1 ? kNone : static_cast<std::uint32_t>(std::min<int>(byte, count - 1));
 }
 
 // code/objective.cpp areCloseEnough: the same relative tolerance.
@@ -186,21 +231,30 @@ std::set<std::pair<int, int>> groupAsks(std::string_view source) {
     static const std::pair<const char*, int> names[] = {{"playerlance", 0}, {"clanstar", 1}, {"alliedlance", 2}};
     const auto text = lower(executable(source));
     std::set<std::pair<int, int>> asks;
-    for (const auto& [name, commander] : names) {
-        const std::size_t length = std::strlen(name);
-        for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + length)) {
-            auto p = at + length;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        if (!std::isalpha(static_cast<unsigned char>(text[i])) && text[i] != '_') { ++i; continue; }
+        const auto start = i;
+        while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) ++i;
+        const auto word = std::string_view(text).substr(start, i - start);   // the whole identifier: savedPlayerLance0 is not PlayerLance0
+        for (const auto& [name, commander] : names) {
+            const std::size_t length = std::strlen(name);
+            if (!word.starts_with(name) || word.find_first_not_of("0123456789", length) != std::string_view::npos) continue;
             int group = 0;
-            while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) group = group * 10 + (text[p++] - '0');
+            for (std::size_t d = length; d < word.size(); ++d) group = group * 10 + (word[d] - '0');
+            // Only "name + number" is a group that is known; any other expression after it may reach any group of the commander.
+            auto p = i;
             while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
-            if (p < text.size() && text[p] == '+') {
-                ++p;
-                while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
-                if (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) {
-                    int add = 0;
-                    while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p]))) add = add * 10 + (text[p++] - '0');
-                    group += add;
-                } else group = -1;
+            if (p < text.size() && text[p] != ';' && text[p] != ')' && text[p] != ',') {
+                if (text[p] != '+') group = -1;
+                else {
+                    auto end = text.find_first_of(";),", p);
+                    const auto rest = std::string(text.substr(p + 1, (end == std::string::npos ? text.size() : end) - p - 1));
+                    const auto from = rest.find_first_not_of(" \t"), to = rest.find_last_not_of(" \t");
+                    const auto literal = from == std::string::npos ? std::string() : rest.substr(from, to - from + 1);
+                    if (!literal.empty() && literal.find_first_not_of("0123456789") == std::string::npos) group += std::atoi(literal.c_str());
+                    else group = -1;
+                }
             }
             asks.emplace(commander, group);
         }
@@ -222,6 +276,7 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
     Facts facts;
     facts.mission = std::string(mission);
     facts.kind = inputs.kind;
+    if (!inputs.kindKnown) facts.unknown.push_back("campaign kind was not given by the caller: the rules of a campaign pack are not known");
     facts.files.push_back(std::string(mission) + ".fit");
     const auto sections = parse(fitText);
     auto& units = facts.units;
@@ -235,10 +290,9 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         Unit u;
         u.part = static_cast<std::uint32_t>(i);
         u.objectNumber = static_cast<std::uint32_t>(number(sections, part, "ObjectNumber"));
-        const long team = static_cast<long>(number(sections, part, "TeamID")), commander = static_cast<long>(number(sections, part, "CommanderID"));
-        u.team = team < 0 ? kNone : static_cast<std::uint32_t>(std::min<long>(team, maxTeams - 1));
+        u.team = identity(number(sections, part, "TeamID"), maxTeams);
         if (u.team == 2) u.team = 0;   // code/mission_init_parts.cpp:307, single player
-        u.commander = commander < 0 ? kNone : static_cast<std::uint32_t>(std::min<long>(commander, maxCommanders - 1));
+        u.commander = identity(number(sections, part, "CommanderID"), maxCommanders);
         u.pilot = static_cast<std::uint32_t>(number(sections, part, "Pilot"));
         u.squad = static_cast<std::uint32_t>(number(sections, part, "SquadNum"));
         if (const auto* v = find(sections, part, "VariantNumber")) u.variant = *v; else u.variant = "0";
@@ -253,10 +307,12 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         if (!u.brain.empty() && lower(u.brain) != "pbrain") u.bindings |= static_cast<std::uint16_t>(Binding::SpecialBrain);
 
         // The editor writes an order into the [Part] itself, a hand-made mission into the warrior's section; an escort is a key or the value of a type.
+        // A cleared editor route writes OrderType = 0 and WaypointCount = 0: that is no route.
+        if (number(sections, part, "OrderType") != 0 || number(sections, part, "WaypointCount") > 0) u.bindings |= static_cast<std::uint16_t>(Binding::Route);
         for (const auto& owner : {part, "warrior" + std::to_string(u.pilot)})
             if (const auto held = sections.find(owner); held != sections.end())
                 for (const auto& [key, value] : held->second.lines) {
-                    if (key.find("waypoint") != std::string::npos || key.find("opord") != std::string::npos || key == "ordertype") u.bindings |= static_cast<std::uint16_t>(Binding::Route);
+                    if (owner != part && (key.find("waypoint") != std::string::npos || key.find("opord") != std::string::npos)) u.bindings |= static_cast<std::uint16_t>(Binding::Route);
                     if (key.find("escort") != std::string::npos || lower(value) == "escort") u.bindings |= static_cast<std::uint16_t>(Binding::Escort);
                 }
 
@@ -271,9 +327,9 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         } else typesUnknown = true;
         if (u.commander < 32) facts.commanders |= 1u << u.commander;
 
-        if (const auto* alt = find(sections, part, "IndicesOfAlternatives")) {
+        if (find(sections, part, "IndicesOfAlternatives")) {
             std::vector<std::uint32_t> ids;
-            for (const long id : list(*alt)) {
+            for (const long id : array(sections, part, "IndicesOfAlternatives", maxAlternatives)) {
                 if (id == -1 || static_cast<long>(ids.size()) >= maxAlternatives) break;
                 ids.push_back(static_cast<std::uint32_t>(id));
             }
@@ -300,8 +356,9 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         for (const auto owner : {"part" + std::to_string(u.part), "warrior" + std::to_string(u.pilot)})
             if (const auto held = sections.find(owner); held != sections.end())
                 for (const auto& [key, value] : held->second.lines)
-                    if (key == "target" && lower(value).starts_with("warrior") && (u.bindings & static_cast<std::uint16_t>(Binding::Escort)) != 0) {
-                        const auto pilot = static_cast<std::uint32_t>(std::strtoul(value.c_str() + 7, nullptr, 10));
+                    if ((key == "target" || key == "escorttarget") && (u.bindings & static_cast<std::uint16_t>(Binding::Escort)) != 0) {
+                        const auto digits = lower(value).starts_with("warrior") ? value.c_str() + 7 : value.c_str();
+                        const auto pilot = static_cast<std::uint32_t>(std::strtoul(digits, nullptr, 10));
                         for (auto& other : units) if (other.pilot == pilot) other.bindings |= static_cast<std::uint16_t>(Binding::Escort);
                     }
 
@@ -310,10 +367,8 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         for (int g = 0; g < maxGroups; ++g) {
             const auto name = "commander" + std::to_string(c) + "group:" + std::to_string(g);
             if (!sections.count(name)) break;
-            const auto* mates = find(sections, name, "Mates");
-            if (!mates) continue;
             int slot = 0;
-            for (const long mate : list(*mates)) {
+            for (const long mate : array(sections, name, "Mates", maxGroupMates)) {
                 if (mate > 0 && mate <= numParts) { units[mate - 1].group = g; units[mate - 1].mate = slot; }
                 ++slot;
             }
@@ -324,11 +379,12 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         const int count = static_cast<int>(number(sections, section("team", t, "objectives"), "NumObjectives"));
         // Success conditions and failure conditions (a convoy that must live) name units the same way.
         for (int n = 0; n < count; ++n)
-            for (const char* tail : {"condition", "failurecondition"})
-                for (int c = 0;; ++c) {
-                    const auto name = section("team", t, "objective", n, tail, c);
-                    const auto* species = find(sections, name, "ConditionSpeciesString");
-                    if (!species) { if (sections.count(name)) continue; break; }
+            for (const bool failure : {false, true}) {
+                const int conditions = static_cast<int>(number(sections, section("team", t, "objective", n), failure ? "NumFailureConditions" : "NumConditions"));
+                for (int c = 0; c < conditions; ++c) {
+                    const auto name = section("team", t, "objective", n, failure ? "failurecondition" : "condition", c);
+                    const auto* species = find(sections, name, failure ? "FailureConditionSpeciesString" : "ConditionSpeciesString");
+                    if (!species) continue;
                     const auto word = lower(*species);
                     if (!word.empty() && std::isdigit(static_cast<unsigned char>(word.front()))) {
                         facts.unknown.push_back("goal " + name + " names its kind by number (" + *species + "): not resolved");
@@ -350,27 +406,29 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
                     else if (goal.matches > 1) facts.unknown.push_back("goal " + label + " is ambiguous: " + std::to_string(goal.matches) + " units stand at its place, all are protected");
                     facts.goals.push_back(std::move(goal));
                 }
+            }
     }
 
     // Scripts: the brains the parts name.
     // The brains the parts name and the mission's own script ([Script] ScenarioScript, else LegacyScenarioScript).
-    std::set<std::string> brains, unread;
-    for (const auto& u : units) if (!u.brain.empty()) brains.insert(u.brain);
-    std::set<std::string> scripts = brains;
+    // The file names carry the folder the loader looks in, so a brain and the mission script of one name stay two scripts.
+    std::set<std::string> scripts, unread;
+    const auto brainFile = [](const std::string& brain) { return "warriors/" + brain + ".abl"; };
+    for (const auto& u : units) if (!u.brain.empty()) scripts.insert(brainFile(u.brain));
     std::string scenario;
     if (const auto* v = find(sections, "script", "ScenarioScript")) scenario = *v;
     if (scenario.empty()) if (const auto* v = find(sections, "script", "LegacyScenarioScript")) scenario = *v;
-    if (!scenario.empty()) scripts.insert(scenario);
+    const auto scenarioFile = scenario.empty() ? std::string() : scenario + ".abl";
+    if (!scenario.empty()) scripts.insert(scenarioFile);
     if (!inputs.readFile) {
         unread = scripts;
         facts.unknown.push_back("scripts were not read: group asks and script commands are not counted");
     } else {
         std::string missing;
         std::set<std::pair<int, int>> asks;
-        for (const auto& script : scripts) {
-            const auto file = script + ".abl";
+        for (const auto& file : scripts) {
             const auto source = inputs.readFile(file);
-            if (!source) { missing += (missing.empty() ? "" : ", ") + file; unread.insert(script); continue; }
+            if (!source) { missing += (missing.empty() ? "" : ", ") + file; unread.insert(file); continue; }
             facts.files.push_back(file);
             facts.scripts.unknown += countCalls(*source);
             const auto more = groupAsks(*source);
@@ -394,7 +452,8 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
         if (!inputs.type || (u.moverClass == MoverClass::Other && why.empty())) { u.verdict = Verdict::Unknown; u.reason = "mover class not known from the files"; }
         else if (!why.empty()) { u.verdict = Verdict::Fixed; u.reason = why; }
         // A script that was not read may name this unit by its part id, its place or its group: free needs every reference excluded.
-        else if (unread.contains(scenario) || (!u.brain.empty() && unread.contains(u.brain))) {
+        // Any unread script may name a group (a brain reaches its commander's groups), so a group member waits for all of them.
+        else if ((!scenarioFile.empty() && unread.contains(scenarioFile)) || (!u.brain.empty() && unread.contains(brainFile(u.brain))) || (u.group >= 0 && !unread.empty())) {
             u.verdict = Verdict::Unknown; u.reason = "a script that may name it was not read";
         }
         else { u.verdict = Verdict::Free; u.reason.clear(); }

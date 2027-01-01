@@ -87,7 +87,9 @@ struct TypeInfo { MoverClass moverClass = MoverClass::Other; std::uint32_t tons 
 struct Inputs {
     mc2::kind::Kind kind{};
     std::function<TypeInfo(std::uint32_t objectNumber, std::string_view csvFile)> type;   // empty = every type is unknown
-    std::function<std::optional<std::string>(std::string_view name)> readFile;            // brain scripts (<brain>.abl); empty = scripts unread
+    // Scripts by file name: a brain is "warriors/<brain>.abl", the mission's own script "<script>.abl"; empty = scripts unread.
+    std::function<std::optional<std::string>(std::string_view name)> readFile;
+    bool kindKnown = false;   // the caller filled kind from the mounted campaign; else the answer says the kind is unknown
 };
 
 // The one reader: the mission's .fit text to Facts. The same call serves the offline tool and the game's loader path.

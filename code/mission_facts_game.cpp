@@ -50,8 +50,10 @@ TypeInfo typeOf(Mission& mission, std::uint32_t objectNumber, std::string_view c
 
 // The loader looks for a brain in the warriors folder and for the mission's own script in the missions folder.
 std::optional<std::string> readScript(std::string_view name) {
-	const std::string file(name);
-	for (const char* folder : {warriorPath, missionPath}) {
+	constexpr std::string_view brains = "warriors/";
+	const bool brain = name.starts_with(brains);
+	const std::string file(brain ? name.substr(brains.size()) : name);
+	for (const char* folder : {brain ? warriorPath : missionPath}) {
 		File opened;
 		FullPathFileName path;
 		path.init(folder, file.c_str(), "");
