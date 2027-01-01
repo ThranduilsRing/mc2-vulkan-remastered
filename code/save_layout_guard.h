@@ -39,7 +39,7 @@
 #if defined(_MSC_VER) && defined(_WIN64)
 
 #define MC2_SAVE_STRUCT_SIZE(T, N) \
-	static_assert(sizeof(T) == (N), #T " is written into save files verbatim: its size is the save format. Update save_layout_guard.h in the same commit if the format change is intended.")
+	static_assert(sizeof(T) == (N), #T ": save format changed. The size of this struct is part of every save file. If you meant to change the format, add a versioned packet, update the number here in the same commit and say so; if not, your new member moved the layout. See the top of save_layout_guard.h.")
 
 // Object records: one packet per object slot, the class is told from the packet size.
 MC2_SAVE_STRUCT_SIZE(GameObjectData, 372);
