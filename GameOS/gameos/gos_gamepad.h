@@ -83,7 +83,12 @@ int firstSourceDown(const State& s);
 
 // The digital actions follow `b` (default: the shipped bindings; the game passes g_bindings, the player's saved changes); the sticks are fixed.
 // pilot = the game owns the camera (pilot views). uiScale scales cursor speed (the caller uses window height / 1080); dt in seconds.
-void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out, const Bindings& b = kDefaultBindings);
+// An overload, never `b = kDefaultBindings`: clang 20 in C++23 mode (the Linux build) then reads a `const int` taken from `b` inside the
+// function out of the constexpr default, whatever the caller passed, so a rebound take-mech button was judged as the shipped one.
+void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out, const Bindings& b);
+inline void synthesize(const State& s, bool pilot, float uiScale, float dt, Synth* out) {
+    synthesize(s, pilot, uiScale, dt, out, kDefaultBindings);
+}
 
 } // namespace gos::gamepad
 
