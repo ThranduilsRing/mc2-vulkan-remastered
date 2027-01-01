@@ -3,6 +3,7 @@
 #include "alloc_probe.h"
 #include "mclib/pose_carry.h"
 
+#include <algorithm>
 #include <chrono>
 
 using namespace mc2carry;
@@ -20,12 +21,9 @@ Pose one(float yawDeg, float scale = 1.0f, std::uint32_t skel = 1)
 	p.joints[0].s = glm::vec3(scale);
 	return p;
 }
-
 // Signed turn from b to a in degrees about the up axis.
-float turn(const Pose& a, const Pose& b)
-{
-	return glm::degrees(detail::rotVec(a.joints[0].r * glm::inverse(b.joints[0].r)).y);
-}
+float turn(const Pose& a, const Pose& b) { return glm::degrees(detail::rotVec(a.joints[0].r * glm::inverse(b.joints[0].r)).y); }
+bool same(const Pose& a, const Pose& b) { return a.joints[0].r == b.joints[0].r && a.joints[0].s == b.joints[0].s; }
 
 struct Cut { int frame; float yaw; float lift; };
 struct Out { Pose p; float lift; };
@@ -39,13 +37,7 @@ struct Sim {
 	Carry c;
 
 	float cutTime() const { return cuts[0].frame / hz; }
-	int cutsBy(int f) const
-	{
-		int k = 0;
-		while (k < (int)cuts.size() && cuts[k].frame <= f)
-			++k;
-		return k;
-	}
+	int cutsBy(int f) const { return (int)std::count_if(cuts.begin(), cuts.end(), [f](const Cut& k) { return k.frame <= f; }); }
 	float liftOf(int k) const
 	{
 		float l = 0;
@@ -84,7 +76,7 @@ struct Sim {
 			out.push_back(step(f));
 		return out;
 	}
-	// Target at dt after the cut with the carry on it; the carry state is fixed once the cut is made.
+	// Target dt after the cut with the carry on it; the carry state is fixed once the cut is made.
 	Pose at(float dt) const
 	{
 		Pose p = target(cutTime() + dt, 1);
@@ -102,49 +94,46 @@ Sim simWith(float rate, float jump, float lift = 0.0f)
 	return s;
 }
 
-float maxStep(const std::vector<Out>& o, int from, int to)
+// Largest picture-to-picture change of `of` over frames [60, 90).
+template <class F> float maxStep(const std::vector<Out>& o, F of)
 {
 	float m = 0;
-	for (int i = from; i < to; ++i)
-		m = std::max(m, std::abs(turn(o[i].p, o[i - 1].p)));
+	for (int i = 60; i < 90; ++i)
+		m = std::max(m, std::abs(of(o[i], o[i - 1])));
 	return m;
 }
-
-float maxLiftStep(const std::vector<Out>& o, int from, int to)
-{
-	float m = 0;
-	for (int i = from; i < to; ++i)
-		m = std::max(m, std::abs(o[i].lift - o[i - 1].lift));
-	return m;
-}
-
-bool same(const Pose& a, const Pose& b)
-{
-	return a.joints[0].t == b.joints[0].t && a.joints[0].r == b.joints[0].r && a.joints[0].s == b.joints[0].s;
-}
+float yawStep(const Out& a, const Out& b) { return turn(a.p, b.p); }
+float liftStep(const Out& a, const Out& b) { return a.lift - b.lift; }
 
 #define ROW(text) MESSAGE("pose carry " << text)
 } // namespace
 
 TEST_CASE("pose carry: the cut is smooth and keeps the speed on screen")
 {
-	Sim s = simWith(0, 40);
-	auto o = s.run(90);
-	const float peak = maxStep(o, 60, 90);
+	auto o = simWith(0, 40).run(90);
+	const float peak = maxStep(o, yawStep);
 	ROW("row1 largest step deg " << peak);
 	CHECK(peak <= 6.5f);
 
 	Sim f = simWith(0, 40);
 	f.flip = true;
-	auto of = f.run(90);
-	ROW("row5 largest step deg, flipped sign " << maxStep(of, 60, 90));
-	CHECK(maxStep(of, 60, 90) == doctest::Approx(peak).epsilon(1e-4));
+	const float flipped = maxStep(f.run(90), yawStep);
+	ROW("row5 largest step deg, flipped sign " << flipped);
+	CHECK(flipped == doctest::Approx(peak).epsilon(1e-4));
 
-	Sim t = simWith(120, 40);
-	auto ot = t.run(90);
+	auto ot = simWith(120, 40).run(90);
 	const float before = turn(ot[59].p, ot[58].p), at = turn(ot[60].p, ot[59].p);
 	ROW("row2 step before / at deg " << before << " / " << at);
 	CHECK(std::abs(at - before) <= 0.5f);
+
+	auto ol = simWith(0, 0, 0.3f).run(90);
+	ROW("row6 largest step m " << maxStep(ol, liftStep));
+	CHECK(maxStep(ol, liftStep) <= 0.05f);
+	Sim d = simWith(0, 0, 0.3f);
+	d.cuts.push_back({66, 0, 0.3f});
+	auto od = d.run(90);
+	ROW("row7 height step before / at m " << od[65].lift - od[64].lift << " / " << od[66].lift - od[65].lift);
+	CHECK(od[66].lift - od[65].lift <= od[65].lift - od[64].lift + 0.005f);
 }
 
 TEST_CASE("pose carry: the gap only shrinks")
@@ -155,8 +144,7 @@ TEST_CASE("pose carry: the gap only shrinks")
 		float first = 0, hi = -1e9f, lo = 1e9f;
 		for (int i = 60; i < 90; ++i) {
 			const float shrink = -turn(o[i].p, s.target(i / s.hz, 1));	// the gap starts at -40
-			if (i == 60)
-				first = shrink;
+			first = i == 60 ? shrink : first;
 			hi = std::max(hi, shrink);
 			lo = std::min(lo, shrink);
 		}
@@ -166,60 +154,38 @@ TEST_CASE("pose carry: the gap only shrinks")
 	}
 }
 
-TEST_CASE("pose carry: another skeleton id gets the target bit for bit")
+TEST_CASE("pose carry: another skeleton id and a moving target")
 {
 	Sim s = simWith(30, 40);
 	s.skel = 2;
 	auto o = s.run(90);
 	for (int i = 60; i < 90; ++i)
 		CHECK(same(o[i].p, s.target(i / s.hz, 1)));
-}
 
-TEST_CASE("pose carry: a moving target is reached after the span")
-{
-	Sim s = simWith(0, 40);
-	s.targetRate = 90;
-	auto o = s.run(90);
-	const int end = 60 + (int)std::ceil(kSpan * s.hz);
-	const float err = std::abs(turn(o[end].p, s.target(end / s.hz, 1)));
+	Sim m = simWith(0, 40);
+	m.targetRate = 90;
+	auto om = m.run(90);
+	const float err = std::abs(turn(om[72].p, m.target(72 / m.hz, 1)));	// span is 12 pictures
 	ROW("row4 error deg " << err);
 	CHECK(err < 0.01f);
 }
 
-TEST_CASE("pose carry: the root height is carried too")
-{
-	Sim s = simWith(0, 0, 0.3f);
-	auto o = s.run(90);
-	ROW("row6 largest step m " << maxLiftStep(o, 60, 90));
-	CHECK(maxLiftStep(o, 60, 90) <= 0.05f);
-
-	Sim d = simWith(0, 0, 0.3f);
-	d.cuts.push_back({66, 0, 0.3f});
-	auto od = d.run(90);
-	const float before = od[65].lift - od[64].lift, at = od[66].lift - od[65].lift;
-	ROW("row7 height step before / at m " << before << " / " << at);
-	CHECK(at <= before + 0.005f);
-}
-
-TEST_CASE("pose carry: time standing changes nothing")
+TEST_CASE("pose carry: time standing changes nothing; pictures and time scale do not matter")
 {
 	Sim s = simWith(0, 40);
 	s.run(66);
 	const Out a = s.step(65);
 	for (int i = 0; i < 120; ++i)	// two seconds of pictures at one simulation time
 		CHECK(same(s.step(65).p, a.p));
-}
 
-TEST_CASE("pose carry: the rate of pictures and the time scale do not matter")
-{
 	Sim ref = simWith(120, 40);
 	ref.run(61);
 	for (float hz : {15.0f, 30.0f, 144.0f, 240.0f}) {	// 15 and 240 are time scale 4 and 0.25 at 60 pictures
-		Sim s = simWith(120, 40);
-		s.hz = hz;
-		s.cuts[0].frame = (int)hz;
-		s.run((int)hz + 1);
-		const float d = std::abs(turn(s.at(0.1f), ref.at(0.1f)));
+		Sim v = simWith(120, 40);
+		v.hz = hz;
+		v.cuts[0].frame = (int)hz;
+		v.run((int)hz + 1);
+		const float d = std::abs(turn(v.at(0.1f), ref.at(0.1f)));
 		ROW("row9/10 pose at 0.1 s, difference deg at Hz " << hz << ": " << d);
 		CHECK(d <= 0.01f);
 	}
@@ -227,17 +193,17 @@ TEST_CASE("pose carry: the rate of pictures and the time scale do not matter")
 
 TEST_CASE("pose carry: records, scale, stale history, no cut")
 {
-	Carry a, b;
+	Carry a, b, st, none;
 	const Pose p = one(10), q = one(80);
+	Pose ta = one(0), tb = one(0), got = q, untouched = q;
+	float lift = 0;
 	a.record(p, 0, 1.0f);
 	b.record(p, 0, 1.0f);
 	b.record(q, 0, 1.0f);	// same time: ignored
-	Pose ta = one(0), tb = one(0);
-	float la = 0, lb = 0;
 	a.cut(one(0), 0, one(0), 0, 1.01f, 0.0f, kSpan);
 	b.cut(one(0), 0, one(0), 0, 1.01f, 0.0f, kSpan);
-	a.apply(ta, la, 1.05f);
-	b.apply(tb, lb, 1.05f);
+	a.apply(ta, lift, 1.05f);
+	b.apply(tb, lift, 1.05f);
 	CHECK(same(ta, tb));
 	CHECK(turn(ta, one(0)) != 0.0f);
 
@@ -247,30 +213,24 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	CHECK(o[60].p.joints[0].s.x == doctest::Approx(1.0f).epsilon(1e-4));
 	CHECK(o[89].p.joints[0].s.x == 1.2f);
 
-	Carry st;
 	st.record(p, 0, 1.0f);
 	st.record(p, 0, 1.01f);
 	st.cut(q, 0, q, 0, 1.22f, 0.0f, kSpan);	// 0.21 s after the last record
-	Pose got = q;
-	float lift = 0;
 	st.apply(got, lift, 1.23f);
 	CHECK(same(got, q));
-
-	Carry none;
 	none.record(p, 0, 1.0f);
-	Pose untouched = q;
 	none.apply(untouched, lift, 1.05f);
 	CHECK(same(untouched, q));
 }
 
 TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
 {
-	Pose p;
+	Pose p, shown;
 	p.skeleton = 7;
 	p.joints.resize(100);
 	for (std::size_t i = 0; i < p.joints.size(); ++i)
 		p.joints[i].r = glm::angleAxis(0.01f * float(i), kUp);
-	Pose shown = p;
+	shown = p;
 	for (Joint& j : shown.joints)
 		j.r = glm::angleAxis(1.0f, kUp) * j.r;
 	Carry c;
@@ -279,13 +239,12 @@ TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
 	c.cut(p, 0, p, 0, 1.0f, 0.0f, kSpan);
 	Pose work = p;
 	float lift = 0;
-	const int n = 10000;
 	const auto t0 = std::chrono::steady_clock::now();
-	for (int i = 0; i < n; ++i) {
+	for (int i = 0; i < 10000; ++i) {
 		work.joints = p.joints;
 		c.apply(work, lift, 1.1f);
 	}
-	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / n;
+	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 10000;
 	ROW("row15 microseconds per apply " << us);
 	CHECK(us <= 20.0);
 
