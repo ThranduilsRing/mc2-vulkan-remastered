@@ -15,16 +15,22 @@ struct Fault {
     std::optional<std::array<double, 2>> place;
 };
 
-// The map cell of a world position as packed in a packet-1 parent link: (row << 16) | column; 0 = outside the map.
-// One rule, one place: EntityCommands.cpp updateLinks has its own copy and must switch to this one.
-inline std::uint32_t cellOf(std::size_t terrainSide, const std::array<double, 3>& position)
+// Row and column of the map cell at a world position, in the float arithmetic of the game; empty = off the map.
+inline std::optional<std::array<std::uint32_t, 2>> cellRowCol(std::size_t terrainSide, const std::array<double, 3>& position)
 {
     const float half = static_cast<float>(terrainSide) * 64.0f;
     const float row = (half - static_cast<float>(position[1])) * (3.0f / 128.0f);
     const float col = (half + static_cast<float>(position[0])) * (3.0f / 128.0f);
     const float side = static_cast<float>(terrainSide * 3);
-    if (row < 0 || col < 0 || row >= side || col >= side) return 0;
-    return (static_cast<std::uint32_t>(row) << 16) | static_cast<std::uint32_t>(col);
+    if (!(row >= 0 && col >= 0 && row < side && col < side)) return {};
+    return std::array{static_cast<std::uint32_t>(row), static_cast<std::uint32_t>(col)};
+}
+// The map cell as packed in a packet-1 parent link: (row << 16) | column; 0 = outside the map.
+// One rule, one place: EntityCommands.cpp updateLinks has its own copy and must switch to this one.
+inline std::uint32_t cellOf(std::size_t terrainSide, const std::array<double, 3>& position)
+{
+    const auto cell = cellRowCol(terrainSide, position);
+    return cell ? ((*cell)[0] << 16) | (*cell)[1] : 0;
 }
 
 namespace check_detail {
@@ -50,8 +56,8 @@ inline void objectiveTargets(const MissionDocument& doc, std::vector<Fault>& out
             const bool absent = needs && entry.reference.kind == ReferenceKind::none;
             if (!gone && !absent) continue;
             out.push_back({Fault::Kind::error,
-                std::format("{}bjective {} has a condition without a target: pick one or delete the condition.",
-                    objective.team ? std::format("Team {} o", objective.team) : std::string("O"), objective.exportedIndex + 1),
+                std::format("Team {} objective {} has a condition without a target: pick one or delete the condition.",
+                    objective.team, objective.exportedIndex + 1),
                 {}, objective.section, {}});
         }
     }
@@ -75,11 +81,9 @@ inline void missingController(const MissionDocument& doc, std::vector<Fault>& ou
 
 inline void offMap(const MissionDocument& doc, std::vector<Fault>& out)
 {
-    const double limit = static_cast<double>(doc.terrainSide()) * 64.0;
     for (const auto& unit : doc.entities()) {
         if (!isUnit(unit)) continue;
-        // Half-open like cellOf: the east and south edges belong to no tile.
-        if (unit.position[0] >= -limit && unit.position[0] < limit && unit.position[1] > -limit && unit.position[1] <= limit) continue;
+        if (cellRowCol(doc.terrainSide(), unit.position)) continue;
         out.push_back({Fault::Kind::error, "A unit stands off the map: move it onto the ground.",
             unit.id, {}, std::array{unit.position[0], unit.position[1]}});
     }

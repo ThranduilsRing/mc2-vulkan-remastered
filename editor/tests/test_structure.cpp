@@ -856,7 +856,7 @@ TEST_CASE("check/each rule fires once on a built fault") {
         const auto list = checkMission(doc);
         REQUIRE(list.size() == 1);
         CHECK(list[0].kind == Kind::error); CHECK(list[0].objective == doc.objectives()[0].section);
-        CHECK(list[0].sentence.starts_with("Objective 1 has a condition without a target"));
+        CHECK(list[0].sentence.starts_with("Team 0 objective 1 has a condition without a target"));
     }
     SUBCASE("b: link to a missing building") {
         auto doc = checkDocument(checkFit()); CommandHistory history(doc);
@@ -936,7 +936,7 @@ TEST_CASE("check/ambiguous target and map edges") {
         REQUIRE(doc.objectives()[0].entries[0][0].reference.status == ReferenceStatus::Ambiguous);
         const auto list = checkMission(doc);
         REQUIRE(list.size() == 1);
-        CHECK(list[0].sentence.starts_with("Objective 1 has a condition without a target"));
+        CHECK(list[0].sentence.starts_with("Team 0 objective 1 has a condition without a target"));
     }
     const auto faults = [](double x, double y) {
         auto doc = checkDocument(checkFit()); CommandHistory history(doc);
@@ -945,4 +945,5 @@ TEST_CASE("check/ambiguous target and map edges") {
     };
     CHECK(faults(-128, 128) == 0); CHECK(faults(127.5, -127.5) == 0); CHECK(faults(0, 0) == 0);
     CHECK(faults(128, 0) == 1); CHECK(faults(0, -128) == 1); CHECK(faults(128, -128) == 1); CHECK(faults(-129, 0) == 1);
+    CHECK(faults(127.99999, 0) == 1); CHECK(faults(0, -127.99999) == 1); CHECK(faults(127.99999, -127.99999) == 1);
 }
