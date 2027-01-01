@@ -121,4 +121,12 @@ inline std::string rewritePreferences(std::string text, const std::vector<Prefer
     }
     return text;
 }
+// The text between the first and the last double quote of a raw value, exactly as typed ("-" stays "-", an inner quote stays). False: not quoted.
+inline bool unquotedText(std::string_view raw, std::string& out) {
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t')) raw.remove_prefix(1);
+    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' || raw.back() == '\n')) raw.remove_suffix(1);
+    if (raw.size() < 2 || raw.front() != '"' || raw.back() != '"') return false;
+    out = std::string(raw.substr(1, raw.size() - 2));
+    return true;
+}
 } // namespace mc2::options

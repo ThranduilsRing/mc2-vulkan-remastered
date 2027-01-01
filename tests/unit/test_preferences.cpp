@@ -1160,3 +1160,11 @@ TEST_CASE("Options/1674: page layout runs only when size, text size or elements 
     CHECK(has(needs, "getDefsElementBaseRect(c.stampKey"));
 }
 
+TEST_CASE("Options text keys: unquotedText keeps a typed hyphen and an inner quote") {
+    std::string out;
+    CHECK(mc2::options::unquotedText("\"-\"", out)); CHECK(out == "-");
+    CHECK(mc2::options::unquotedText(" \"DELL 27\"\" \r\n", out)); CHECK(out == "DELL 27\"");
+    CHECK(mc2::options::unquotedText("\"\"", out)); CHECK(out.empty());
+    CHECK_FALSE(mc2::options::unquotedText("plain", out));
+}
+

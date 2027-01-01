@@ -3434,13 +3434,19 @@ void OptionsHotKeys::reset( bool useOld )
 
 	MissionInterfaceManager::Command* commands = MissionInterfaceManager::getCommands();
 	long*	oldKeys = MissionInterfaceManager::getOldKeys();
+	// The saved keys, shown as the mission will dispatch them with the WASD layout on or off.
+	std::array<long, MAX_COMMAND + 1> shownOld{};
+	std::array<bool, MAX_COMMAND + 1> shownMoved{};
+	for ( int i = 0; i < MAX_COMMAND; i++ )
+		shownOld[i] = oldKeys[i];
+	mc2::wasdkeys::sync( shownOld, shownMoved, mc2::options::current().wasdLayout );
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 	{
 		if ( commands[i].hotKeyDescriptionText != -1 )
 		{
 			keysString[0] = 0;
 			cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
-			long key = useOld ? oldKeys[i] : commands[i].key;
+			long key = useOld ? shownOld[i] : commands[i].key;
 			makeKeyString( key, keysString );
 
 			auto item = std::make_unique<HotKeyListItem>();
