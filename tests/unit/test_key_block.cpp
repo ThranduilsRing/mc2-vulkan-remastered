@@ -58,8 +58,7 @@ TEST_CASE("key block: a stock block, a moved pause and modifier rows survive loa
 }
 
 TEST_CASE("key block: WASD camera keys on write the player's rows back, off puts back only the moved rows") {
-	const auto d = stock();
-	auto t = d;
+	const auto d = stock(); auto t = d;
 	t.keys[wk::kEnergyWeapons] = 'Q';   // the player's own key on a row the layout would move
 	const std::string in = file(keyboard(t));
 	auto b = parseKeyBlock(in, d);
@@ -67,7 +66,7 @@ TEST_CASE("key block: WASD camera keys on write the player's rows back, off puts
 	CHECK(b.table.keys[wk::kShortAttack] == 'Z');   // moved rows: the keys dispatched are the keys the list shows
 	CHECK(writeKeyBlock(in, b) == in);   // persistedKey puts the stock key back in the file
 	b.table.layout(false);
-	CHECK(b.table.keys[wk::kShortAttack] == 'S');
+	CHECK((b.table.keys[wk::kShortAttack] == 'S' && b.table.keys[wk::kEnergyWeapons] == 'Q'));
 	CHECK(save(in, d, true) == in);
 }
 
