@@ -55,10 +55,10 @@ TEST_CASE("Battle result: many sides with the longest numbers are not cut") {
     constexpr int many = 64;
     for (int i = 0; i < many; ++i)
         rows.push_back({std::numeric_limits<int>::max() - i, std::numeric_limits<int>::max(), std::numeric_limits<int>::max(),
-            std::numeric_limits<int>::max(), std::numeric_limits<int>::max(), 99999999.0f});
+            std::numeric_limits<int>::max(), std::numeric_limits<int>::max(), 16777216.0f});
     const auto text = line("a_long_mission_name", std::numeric_limits<unsigned>::max(), 1e7, std::numeric_limits<int>::max(), rows);
     CHECK(std::ranges::count(text, ',') == many - 1);
-    CHECK(text.ends_with(":99999999.0"));
+    CHECK(text.ends_with(":16777216.0"));
     CHECK(text.find(std::to_string(std::numeric_limits<int>::max() - (many - 1)) + ":") != std::string::npos);
 }
 
