@@ -160,13 +160,13 @@ std::string CaseIndex::Resolve(std::string_view input)
             if (!folds) { result /= part; continue; }
         }
         const auto* names = Names(result, name, Refresh::Never);
-        if (exact && (!names || names->size() != 1)) { result /= part; continue; } // real aliases (or no listing): the spelling asked for
         // A cached hit must still exist, a cached miss must still be a miss.
         if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
             names = Names(result, name, Refresh::Force);
         else if (!names)
             names = Names(result, name, Refresh::IfChanged);
         if (names && names->size() == 1) { result /= names->front(); continue; }
+        if (exact) { result /= part; continue; } // real aliases, or no listing: the spelling that exists as asked
         lost = true; // unmatched, or case aliases: never guess between them
         result /= part;
     }

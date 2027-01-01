@@ -92,6 +92,13 @@ TEST_CASE("data_path/index never guesses between case aliases")
     t.File("Data/Foo.txt", "upper");
     t.File("Data/foo.txt", "lower");
     CaseIndex index;
+    if (fs::exists(t.root / "Data/FOO.TXT")) {
+        // a disk that ignores case (macOS default) holds one file, not two: the listing names it, whatever the spelling asked
+        const fs::path only = index.Resolve((t.root / "Data/FOO.txt").generic_string());
+        CHECK(fs::equivalent(only, t.root / "Data/foo.txt"));
+        CHECK(fs::path(only).filename() == "Foo.txt");
+        return;
+    }
     CHECK(index.Resolve((t.root / "Data/FOO.txt").generic_string()) == (t.root / "Data/FOO.txt").generic_string());
     CHECK(fs::path(index.Resolve((t.root / "data/Foo.txt").generic_string())).filename() == "Foo.txt");
 }
