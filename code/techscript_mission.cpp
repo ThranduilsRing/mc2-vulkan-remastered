@@ -58,6 +58,7 @@ struct Runner {
 	std::map<int, int32_t>	killed;			// warrior index -> killer id, destroyed and not yet delivered
 	std::set<int>			killedDone;		// delivered: a unit's death is delivered once
 	bool					started = false;	// OnMissionStart delivered
+	std::map<int, double>	areaSeen;		// this step's reading of each area: the read clears the latch, so every Trigger of one area must share it
 };
 
 std::unique_ptr<Runner> g_runner;
@@ -76,7 +77,7 @@ bool bridgeRead(const char* word, int arg, MechWarrior* unit, double& out) {
 	return true;
 }
 
-bool readValue(const char* word, int arg, MechWarrior* unit, double& out) {
+bool readValueOnce(const char* word, int arg, MechWarrior* unit, double& out) {
 	if (g_readHook) return g_readHook(word, arg, unit, out);
 	// istriggerareahit is a latch that leaving never clears; entering again needs the area's current occupancy.
 	if (std::string_view(word) == "areaoccupied") {
@@ -85,6 +86,16 @@ bool readValue(const char* word, int arg, MechWarrior* unit, double& out) {
 		return true;
 	}
 	return bridgeRead(word, arg, unit, out);
+}
+
+bool readValue(const char* word, int arg, MechWarrior* unit, double& out) {
+	if (!g_runner || std::string_view(word) != "areaoccupied") return readValueOnce(word, arg, unit, out);
+	// The occupancy read clears its flag: read each area once a step, so every Trigger of one area sees the same value.
+	auto& seen = g_runner->areaSeen;
+	if (const auto it = seen.find(arg); it != seen.end()) { out = it->second; return true; }
+	if (!readValueOnce(word, arg, unit, out)) return false;
+	seen[arg] = out;
+	return true;
 }
 
 MechWarrior* warriorAt(int index) {
@@ -280,6 +291,7 @@ void unitKilledNote(int warriorIndex, int32_t killerId) {
 void missionRunnerStep() {
 	if (!g_runner) return;
 	Runner& r = *g_runner;
+	r.areaSeen.clear();
 	const auto& triggers = missionTriggers();
 	const size_t existing = r.instances.size();
 	continueInstances(r, false, 0, nullptr, 0, existing);

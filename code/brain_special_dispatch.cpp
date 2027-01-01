@@ -3109,9 +3109,9 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 merged.back().where.insert(merged.back().where.end(), b.where.begin(), b.where.end());
             }
         }
-        // A Special a Trigger runs is an event handler: it starts only when its event does, never as a unit's own body.
+        // A Special a Trigger block names is an event handler, also when that Trigger was refused: it never becomes a unit's own body.
         const bool handler = strict && std::any_of(triggers.begin(), triggers.end(),
-            [&sp](const RawTrigger& t) { return !t.bad && t.decl.run == sp.key; });
+            [&sp](const RawTrigger& t) { return t.decl.run == sp.key; });
         for (const BrainSpecialBody& body : merged.empty() ? sp.bodies : merged) {
             SpecialIndexEntry entry;
             entry.special   = static_cast<int>(&sp - specials.data());

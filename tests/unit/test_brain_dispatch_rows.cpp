@@ -497,4 +497,45 @@ TEST_CASE("mission runner: the cases of its review") {
         CHECK(contact < damaged);   // target of weapon fire is alarm 0, a hit alarm 1
     }
 }
+
+namespace {
+int s_destructiveReads = 0;
+// An area read that clears what it reads, as the occupancy flag does.
+bool readAreaOnce(const char* word, int, MechWarrior*, double& out) {
+    if (std::string_view(word) != "areaoccupied") return false;
+    out = s_destructiveReads++ == 0 ? 1.0 : 0.0;
+    return true;
+}
+}  // namespace
+
+TEST_CASE("mission runner: the second round of its review") {
+    const std::string path = runnerFixture("mc2_01_techscript_runner_round2_specials.fit");
+    techScriptMarkStrict(path);
+    resetMissionVarStore();
+    brainrows::timeMs = 0;
+
+    SUBCASE("a handler whose Trigger is refused is not a unit body") {
+        BrainSpecialBody body;
+        SpecialIndex index;
+        captureStderr([&] { parseBrainSpecialBodyFromPath(path.c_str(), body, &index); });
+        REQUIRE(body.loaded);
+        REQUIRE_FALSE(body.verbs.empty());
+        CHECK(body.verbs[0].find("r2_entry") != std::string::npos);   // not r2.bad_handler, whose Trigger has a typo
+    }
+
+    SUBCASE("two area triggers on one area both fire") {
+        captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+        REQUIRE(techscript::missionRunnerActive());
+        s_destructiveReads = 0;
+        techscript::setReadHook(readAreaOnce);
+        captureStderr([] { techscript::missionRunnerStep(); });
+        techscript::setReadHook(nullptr);
+        REQUIRE(missionTriggers().size() == 2);   // the refused Trigger is dropped
+        CHECK(techscript::triggerStarts(0) == 1);
+        CHECK(techscript::triggerStarts(1) == 1);
+        CHECK(s_destructiveReads == 1);   // the area was read once for the step
+    }
+    resetMissionSpecialCache();
+    brainrows::timeMs = 0;
+}
 #endif  // MC2_BRAIN_ROWS
