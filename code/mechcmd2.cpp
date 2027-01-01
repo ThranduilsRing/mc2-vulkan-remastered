@@ -1,4 +1,5 @@
 #include "mech_load_bounds.h"
+#include "mod_limits.h"
 #include "Platform/Memory.hpp"
 #include "steady_ticks.h"
 #include "vk_scene_renderer.h"
@@ -730,10 +731,7 @@ void __stdcall InitializeGameEngine()
 				result = optsFile.readIdLong("Difficulty",GameDifficulty);
 				if (result != NO_ERR)
 					GameDifficulty = 1;
-				if (GameDifficulty < 0)
-					GameDifficulty = 0;
-				else if (GameDifficulty > 3)
-					GameDifficulty = 3;
+				GameDifficulty = mc2::limits::clampDifficulty(GameDifficulty);
 					
 				result = optsFile.readIdBoolean("UnlimitedAmmo",useUnlimitedAmmo);
 				if (result != NO_ERR)
