@@ -16,21 +16,15 @@ namespace PlayerFrontEnd::importmodel {
 // mods: the mod ids it writes, comma separated. A row with shown = false stays in the table and is not drawn.
 // brings: "campaign" or "mechs".
 struct Game { std::string key, title, mods, brings; bool shown; };
-// The table of the kit's modkit/tools/games.json; the built-in four stand in while it is not loaded or cannot be read whole.
-inline std::vector<Game> fallbackGames() {
-    return {
-        {"mc1", "MechCommander 1 (Gold)", "mc1_campaign", "campaign", true},
-        {"mw4", "MechWarrior 4: Mercenaries", "mw4_campaign,mw4_mechs,mw4_objects,mw4_vehicles", "campaign", true},
-        {"bt2018", "BattleTech (2018)", "bt2018_mechs", "mechs", true},
-        {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", "mechs", true}};
-}
-struct GameTable { std::vector<Game> rows = fallbackGames(); bool fallback = false; };
+// The table of the kit's modkit/tools/games.json. The importer scripts read the same file and stop without it, so a table that
+// is missing or bad in any row gives no rows at all (damaged() is true): never a half table, never a guessed one.
+struct GameTable { std::vector<Game> rows; bool damaged = false; };
 inline GameTable& gameTable() {
     static GameTable table;
     return table;
 }
 inline const std::vector<Game>& games() { return gameTable().rows; }
-inline bool fallbackUsed() { return gameTable().fallback; }
+inline bool damaged() { return gameTable().damaged; }
 inline void loadGames(const std::filesystem::path& file) {
     GameTable table;
     std::ifstream in(file, std::ios::binary);   // data-path-seam: the kit's own table next to the importer
@@ -57,7 +51,7 @@ inline void loadGames(const std::filesystem::path& file) {
         rows.push_back({key, row["title"].get<std::string>(), mods, row["brings"].get<std::string>(), !row.contains("shown") || row["shown"] != false});
     }
     if (good) table.rows = std::move(rows);
-    else table.fallback = true;
+    else table.damaged = true;
     gameTable() = std::move(table);
 }
 // The command: python (one or more words), the front, the game key, the two folders. `find` lists installs instead.
