@@ -556,8 +556,8 @@ long MechWarrior::runBrain (void) {
 	}
 
 	// Events stored since the last step start their Specials after this unit's own body, on the legacy brain as on the runtime's.
-	if (techscript::deliverUnitEvents(this, brainRuntime, vehicleWID) && s_intentQueue && !s_brainCommitPhase)
-		commitBrainIntents(this, brainRuntime);
+	// The intents a started Special queues are committed by the commit phase, as for the unit's own body.
+	techscript::deliverUnitEvents(this, brainRuntime, vehicleWID);
 
 	// Sidecar-free Smarter units keep their scripted ABL movement until a detected enemy is available.
 	if (mc2::brainpolicy::techBrain() && !mc2::brainpolicy::modCapabilityOnly() && mc2::rules::current().ai == 1
