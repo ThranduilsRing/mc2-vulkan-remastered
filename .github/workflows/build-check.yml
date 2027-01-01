@@ -1,4 +1,4 @@
-# Builds mc2 and runs the unit tests that need no game data, on Windows, Linux and macOS. Once a week the unit tests also run
+# Builds mc2 and runs the unit tests that need no game data, on Windows, Linux and macOS. Every night the unit tests also run
 # under the address checker and the thread checker (Linux). It only reports: nothing waits for it, and it publishes nothing.
 # No secrets, no game data. Actions are pinned by commit, downloaded tools by checksum.
 name: build-check
@@ -13,11 +13,11 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '23 6 * * 0'   # Sunday; the two checkers only
+    - cron: '23 6 * * *'   # every night; the two checkers only
 permissions:
   contents: read
 concurrency:
-  group: build-check-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
+  group: build-check-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: false
 env:
   CCACHE_COMPILERCHECK: content
