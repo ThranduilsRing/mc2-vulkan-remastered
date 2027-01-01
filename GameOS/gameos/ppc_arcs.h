@@ -133,4 +133,18 @@ inline void buildArcs(Mesh& m, const float head[3], const float tail[3], float r
     m.numIndices = k;
 }
 
+// The whole bolt as the game draws it: core and arcs from the head back 2 and 2.2 bolt lengths, but never past the gun. A head the gun
+// has (almost) caught up with is drawn just ahead of the gun, far enough for every section of the core: a short flash there.
+inline void buildBolt(Mesh& core, Mesh& arcs, const float head[3], const float tail[3], const float gun[3], const float rgb[3]) {
+    core.numVerts = core.numIndices = arcs.numVerts = arcs.numIndices = 0;
+    Frame f;
+    if (!makeFrame(f, head, tail)) return;
+    const float flown = (head[0] - gun[0]) * f.dir[0] + (head[1] - gun[1]) * f.dir[1] + (head[2] - gun[2]) * f.dir[2];
+    const float shown = std::max(flown, 0.15f * f.len);
+    float h[3], t[3];
+    for (int a = 0; a < 3; ++a) { h[a] = head[a] + f.dir[a] * (shown - flown); t[a] = tail[a] + f.dir[a] * (shown - flown); }
+    buildCore(core, h, t, 0.10f * f.len, std::min(2.0f * f.len, shown), rgb);
+    buildArcs(arcs, h, t, 0.065f * f.len, std::min(2.2f * f.len, shown), 0.05f * f.len, 0.3f * f.len, 1u, rgb);
+}
+
 }  // namespace mc2::ppc_arcs

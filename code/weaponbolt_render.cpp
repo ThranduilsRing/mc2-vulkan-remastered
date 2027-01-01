@@ -127,8 +127,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		{
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
-			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
-			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint + launchDrawOffset : view.position;
+			// The packet carries where it left the launcher as drawn (updatePresentation): the live hard point moves on with the firing unit.
+			view.missileLaunch = launchPoint;
 			view.missileFlight = mc2::fx_packet::missileFlightSeconds(view.missileLaunch, view.aux[2], type->velocity);
 			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
 			view.missileKind = static_cast<int8_t>(kind);
@@ -803,22 +803,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			// Procedural PPC (ProceduralBeams option): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
 			if (ppcOwn)
 			{
-				static mc2::ppc_arcs::Mesh mesh;
-				const float head[3] = {laserPosition.x, laserPosition.y, laserPosition.z};
-				const float tail[3] = {laserVertices[2].x, laserVertices[2].y, laserVertices[2].z};
+				static mc2::ppc_arcs::Mesh core, arcs;
 				const float rgb[3] = {((rvType->middleRGB >> 16) & 255) / 255.0f, ((rvType->middleRGB >> 8) & 255) / 255.0f, (rvType->middleRGB & 255) / 255.0f};
-				const float len = glm::length(laserPosition - laserVertices[2]);
-				// Tuning as fractions of the bolt length: coreW, arcRadius, arcW, trail.
-				static constexpr std::array<float, 4> tune = {0.10f, 0.065f, 0.05f, 2.0f};
-				const float trail = std::max(mc2::fx_packet::tailFromGun(tune[3] * len, laserPosition, laserVertices[2], position), 0.1f * len);
-				mc2::ppc_arcs::buildCore(mesh, head, tail, tune[0] * len, trail, rgb);
-				if (mesh.numVerts)
-					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
-						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
-				mc2::ppc_arcs::buildArcs(mesh, head, tail, tune[1] * len, trail * 1.1f, tune[2] * len, 0.3f * len, 1u, rgb);
-				if (mesh.numVerts)
-					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
-						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));
+				mc2::ppc_arcs::buildBolt(core, arcs, &laserPosition.x, &laserVertices[2].x, &position.x, rgb);
+				const auto draw = [](const mc2::ppc_arcs::Mesh& mesh, unsigned profile) {
+					if (mesh.numVerts)
+						gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
+							mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(profile, 0.0f, 0.0f, 0.0f)));
+				};
+				draw(core, mc2::ppc_arcs::kProfileCore);
+				draw(arcs, mc2::ppc_arcs::kProfileArc);
 			}
 		}
 		
