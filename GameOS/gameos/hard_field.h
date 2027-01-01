@@ -264,6 +264,9 @@ inline bool hasEdgeByte(Workspace& ws) {
 
 struct Seen { uint16_t in = 0, out = 0; };
 
+// Group borders of a tile: the two 10-sample strips facing the neighbours and the middle. Static data, not scratch.
+inline constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
+
 // The classification strip of build(): 3 tile rows x (kStrip + 2) tiles x 2 planes, and the 3 x 3 group masks.
 constexpr size_t kClassifyBytes = 3 * (kStrip + 2) * 2 * sizeof(Seen) + 9 * sizeof(uint16_t);
 
@@ -306,7 +309,6 @@ Field build(int side, Level&& level, Info&& info) {
     detail::Seen cache[3][kStrip + 2][2];
     int x0 = 0;
     auto seenAt = [&](int tx, int ty, int plane) -> detail::Seen& { return cache[ty % 3][tx - x0 + 1][plane]; };
-    constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
     uint16_t groupBits[3][3];
     for (int gy = 0; gy < 3; ++gy)
         for (int gx = 0; gx < 3; ++gx) {
@@ -325,8 +327,8 @@ Field build(int side, Level&& level, Info&& info) {
                 for (int gy = 0; gy < 3; ++gy)
                     for (int gx = 0; gx < 3; ++gx) {
                         uint8_t mn = 255, mx = 0;
-                        for (int y = kEdge[gy]; y < kEdge[gy + 1]; ++y)
-                            for (int x = kEdge[gx]; x < kEdge[gx + 1]; ++x) {
+                        for (int y = detail::kEdge[gy]; y < detail::kEdge[gy + 1]; ++y)
+                            for (int x = detail::kEdge[gx]; x < detail::kEdge[gx + 1]; ++x) {
                                 const uint8_t v = level(plane, tx * kTile + x, ty * kTile + y);
                                 mn = std::min(mn, v);
                                 mx = std::max(mx, v);
