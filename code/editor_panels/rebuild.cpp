@@ -108,7 +108,8 @@ bool markObjects(std::vector<MissionMapCellInfo>& cells, long side, RebuildCount
     std::vector<Marked> list;
     long gates = 0, walls = 0, bridges = 0;
     const auto add = [&](GameObject* object, int kind) {
-        if (!object || !object->getAppearance()) return;
+        // An object the editor deleted stays in its pool with exists=false (game_editor.cpp:370 sync()); it marks nothing and counts nothing.
+        if (!object || !object->getExists() || !object->getAppearance()) return;
         gates += kind == SPECIAL_GATE; walls += kind == SPECIAL_WALL; bridges += kind == SPECIAL_LAND_BRIDGE;
         list.push_back({object, kind});
     };
