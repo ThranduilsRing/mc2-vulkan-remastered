@@ -96,8 +96,7 @@ signatures. Mission variables, functions and library members take precedence ove
 
 ## Every command
 
-The game registers these commands. The game writes each row itself: after adding a command, run
-`mc2 --dump-script-commands docs/modding/abl-script-functions.md` and commit the page. Names are lower case as registered; scripts are not case sensitive.
+The game prints each row itself. After adding a command, run `mc2.exe --dump-script-commands > rows.txt` in an installed game (the switch needs an installed game: it starts no window and reads the game data) and paste the rows between the two marker comments. Names are lower case as registered; scripts are not case sensitive.
 
 <!-- script-commands:begin -->
 | Command | Parameters | Returns | Order |

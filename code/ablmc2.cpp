@@ -5,13 +5,9 @@
 #include "mc2_czstring.h"
 #include "ablmc2_internal.h"
 #include "mc2fmt.h"
-#include "script_command_page.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <climits>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
@@ -263,7 +259,7 @@ static void logAblFunctionTableCapacity (void)
 	fflush(stdout);
 }
 
-// `mc2 --dump-script-commands <file>`: while scriptCommandNotes is set, every registration below is also noted (name, order, letters).
+// `mc2 --dump-script-commands`: while scriptCommandNotes is set, every registration below is also noted (name, order, letters).
 namespace {
 struct CommandNote { std::string name, params, result; bool order; };
 std::vector<CommandNote>* scriptCommandNotes = nullptr;
@@ -717,7 +713,7 @@ void closeABL (void) {
 }
 
 // The Markdown rows of the script command page: registers the table as a mission start does, notes each entry, closes again.
-bool dumpScriptCommands (const char* path) {
+void dumpScriptCommands (void) {
 
 	std::vector<CommandNote> notes;
 	scriptCommandNotes = &notes;
@@ -748,35 +744,6 @@ bool dumpScriptCommands (const char* path) {
 		const char* result = note.result.empty() ? "nothing" : (note.result == "r" ? "real" : note.result == "b" ? "boolean" : "integer");
 		text += "| `" + note.name + "` | " + (params.empty() ? "none" : params) + " | " + result + " | " + (note.order ? "yes" : "no") + " |\n";
 	}
-	// A page that exists keeps its own text: only what lies between the two marker comments is replaced. A new file is only the table.
-	std::string page;
-	{
-		std::ifstream in(path, std::ios::binary);
-		if (in)
-			page.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-		else
-			page = "<!-- script-commands:begin -->\n<!-- script-commands:end -->\n";
-	}
-	const auto spliced = mc2::spliceCommandTable(page, text);
-	if (!spliced) {
-		mc2::fmt::print_err("--dump-script-commands: {} has no script-commands:begin / script-commands:end marker pair\n", mc2::fmt::safe(path));
-		return false;
-	}
-	// Written beside the page and moved over it: a failed write leaves the old page whole.
-	// The temp name is new: noreplace never opens a file that exists, so no other file is truncated, and a second export takes the next name.
-	std::string temp;
-	std::ofstream out;
-	for (int n = 0; n < 100 && !out.is_open(); ++n) {
-		temp = std::string(path) + ".dump" + std::to_string(n) + ".tmp";
-		out.open(temp, std::ios::binary | std::ios::out | std::ios::noreplace);
-	}
-	if (!out.is_open()) return false;
-	out << *spliced;
-	out.flush();
-	if (!out) { out.close(); std::remove(temp.c_str()); return false; }
-	out.close();
-	std::error_code moved;
-	std::filesystem::rename(temp, path, moved);
-	if (moved) { std::remove(temp.c_str()); return false; }
-	return true;
+	fwrite(text.data(), 1, text.size(), stdout);
+	fflush(stdout);
 }
