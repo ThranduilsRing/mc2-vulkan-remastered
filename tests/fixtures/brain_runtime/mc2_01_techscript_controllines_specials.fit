@@ -45,6 +45,16 @@ TechSpecial {
 }
 
 TechSpecial {
+    key = "badlet"
+    Body {
+        IF 0
+        LET p = Position.New 1 2
+        ENDIF
+        DO Unit.Retreat
+    }
+}
+
+TechSpecial {
     key = "fine"
     Body {
         DO OPORD.CoreGuard

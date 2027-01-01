@@ -1,0 +1,15 @@
+FITini
+
+; order 1988: leaving a state section gives its orders again even when the section entered waits: b, a (waits), b gives WITHDRAW twice.
+
+TechSpecial {
+    key = "state_rearm"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.InState "a"
+        WAIT 10
+        DO OPORD.CoreGuard
+        DO Unit.InState "b"
+        DO Unit.Retreat
+    }
+}
