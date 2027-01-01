@@ -55,9 +55,7 @@ public:
 #ifdef _WIN32
         CloseHandle(handle_);
 #else
-        ::close(fd_);
-        std::error_code ec;
-        std::filesystem::remove(path_, ec);
+        ::close(fd_);   // the file stays: removing it would let another program lock a different file under the same name
 #endif
     }
     MapLock(const MapLock&) = delete;
@@ -157,6 +155,19 @@ std::array<std::filesystem::path, 2> sidecarPaths(std::filesystem::path fit)
     ai += "_ai.fit"; specials += "_specials.fit";
     return {ai, specials};
 }
+// A journal changes state by writing the whole new text beside it and renaming over it: a cut leaves the old or the new text, never a
+// truncated one (the stamp in it is what every later repair works from).
+bool replaceJournal(const std::filesystem::path& journal, const std::string& text)
+{
+    const auto name = journal.filename().string();
+    const auto at = name.find(".transaction.");
+    auto temporary = journal;
+    temporary.replace_filename((at == name.npos ? name : name.substr(0, at)) + ".journal.new");
+    if (!writeBytes(temporary, std::as_bytes(std::span(text)))) return false;
+    std::error_code ec;
+    std::filesystem::rename(temporary, journal, ec);
+    return !ec;
+}
 bool conflictsWithMission(const std::filesystem::path& fit)
 {
     return missionNameConflict(pathText(fit.stem()), [&](const std::string& file) {
@@ -225,7 +236,7 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
             // Once a rollback starts the journal says so: a rollback that stops half way is finished later, never judged "committed".
             if (!rollingBack) {
                 const std::string marker = "rolling_back\n" + text;
-                if (!writeBytes(journalPath, std::as_bytes(std::span(marker)))) return false;
+                if (!replaceJournal(journalPath, marker)) return false;
             }
             bool ok = true;
             const auto restore = [&](const fs::path& current, bool existedBefore) {
@@ -246,7 +257,7 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
     }
     // The verdict goes in front of the journal's own lines: a cut before the archive rename keeps the stamp, so the next run only renames.
     const std::string verdict = state + "\n" + body;
-    if (!finished && !writeBytes(journalPath, std::as_bytes(std::span(verdict)))) return false;
+    if (!finished && !replaceJournal(journalPath, verdict)) return false;
     if (MissionDocument::healCutBeforeArchive) return false;
     auto healed = journalPath;
     healed.replace_filename(pathText(fit.stem()) + ".transaction.healed." + (stampOk ? stamp : std::string("0")));
@@ -1032,8 +1043,11 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     int step = 0;
     const auto cutHere = [&] { return ++step == saveCutAfter; };
     bool oldFit{}, oldPak{}, newFit{}, newPak{};
+    bool journalCreated = false;
     auto rollback = [&] {
         bool ok = true;
+        // The rollback is written into the journal before any file moves: a cut half way is finished by the next repair, not judged committed.
+        if (journalCreated && !replaceJournal(journal, "rolling_back\n" + pending.substr(8))) return false;
         const auto restore = [&](const auto& from, const auto& to) {
             std::error_code error; std::filesystem::rename(from, to, error); ok &= !error;
         };
@@ -1044,14 +1058,12 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (oldPak) restore(pakBackup, pak);
         for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) restore(sidecarBackups[i], sidecars[i]);
         if (ok) {
-            const std::string rolledBack = "rolled_back\n" + pending.substr(8);
-            ok = writeBytes(journal, std::as_bytes(std::span(rolledBack)));
+            ok = replaceJournal(journal, "rolled_back\n" + pending.substr(8));
             if (ok) { std::error_code error; std::filesystem::rename(journal, completedJournal, error); ok = !error; }
         }
         return ok;
     };
     // A single exclusive journal reserves this destination against another publisher.
-    bool journalCreated = false;
     if (!writeBytes(journal, std::as_bytes(std::span(pending)), true, &journalCreated))
         return reject(!journalCreated || rollback() ? "journal_write_failed" : "rollback_failed");   // not ours: another save's journal stays
     if (cutHere()) return reject("cut");
@@ -1092,10 +1104,10 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     }
     if (cutHere()) return reject("cut");
     const std::string committed = "committed\n" + pending.substr(8);
-    if (!writeBytes(journal, std::as_bytes(std::span(committed)))) return reject(rollback() ? "journal_commit_failed" : "rollback_failed");
+    if (!replaceJournal(journal, committed)) return reject(rollback() ? "journal_commit_failed" : "rollback_failed");
     if (cutHere()) return reject("cut");
+    // Committed is final: a journal that cannot be archived now is archived by the next save or read, never rolled back.
     std::filesystem::rename(journal, completedJournal, ec);
-    if (ec) return reject(rollback() ? "journal_archive_failed" : "rollback_failed");
     // A preview leaves nothing behind; a Save removes only the previous set its own earlier Save left (copies from before stay).
     std::vector<std::filesystem::path> made{completedJournal};
     if (oldFit) made.push_back(fitBackup);

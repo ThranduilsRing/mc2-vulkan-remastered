@@ -615,6 +615,7 @@ TEST_CASE("document/a rollback that fails half way is finished later and never b
     CHECK(bytes(dir / "m.fit") == oldFit);
     CHECK(bytes(dir / "m.pak") == oldPak);
     CHECK(countNamed(dir, ".stage.") == 0);
+    CHECK(countNamed(dir, ".journal.new") == 0);   // the journal changes state by rename over itself, leaving nothing beside it
     fs::remove_all(dir);
 }
 #endif

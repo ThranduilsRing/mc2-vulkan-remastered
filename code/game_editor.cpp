@@ -232,15 +232,17 @@ bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
 }
 // The maps the editor can open: a FIT with its PAK in data/missions, from the install or the active mod (another mod's maps are not ours to save).
 // Finish or roll back every cut-off save of the player's own maps (data/missions of the install and of the active mod) before they are
-// listed or loaded. False = a repair is still pending (another program holds the map, or a file would not move): do not open that map.
-bool recoverMaps() {
+// listed or loaded. Returns the maps whose repair is still pending (another program holds the map, or a file would not move): only
+// those are refused, every other map opens as usual.
+std::set<std::string> recoverMaps() {
     const auto install = std::filesystem::current_path();
     mc2::missions::Mission modMission;
     modMission.name = "x";
     modMission.modId = mc2::gate::str<"MC2_ACTIVE_MOD">();
     std::vector<std::filesystem::path> directories{install / "data" / "missions"};
     if (!modMission.modId.empty()) directories.push_back(mc2::missions::overridePath(install, modMission, ".fit").parent_path());
-    bool clear = true, touched = false;
+    std::set<std::string> pendingStems;
+    bool touched = false;
     for (const auto& directory : directories) {
         std::set<std::string> stems;
         std::error_code ec;
@@ -252,12 +254,15 @@ bool recoverMaps() {
             touched = true;
             if (!MissionDocument::recover(directory / (stem + ".fit"))) {
                 std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
-                clear = false;
+                pendingStems.insert(mc2::vfs::key(stem));
             }
         }
     }
     if (touched) mc2::vfs::invalidate();
-    return clear;
+    return pendingStems;
+}
+bool recoveryPending(const std::set<std::string>& pendingStems, std::string_view name) {
+    return pendingStems.contains(mc2::vfs::key(name));
 }
 std::vector<std::string> listMaps() {
     recoverMaps();
@@ -1067,7 +1072,7 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
-    if (!recoverMaps()) {
+    if (recoveryPending(recoverMaps(), missionName)) {
         status = "An earlier save of this map is still being finished; reopen the editor in a moment.";
         document.reset();
         return;
@@ -1182,13 +1187,17 @@ void reloadScene(std::string_view name) {
 }
 
 void enter(bool menu) {
+    // The map's repair comes first: a scene must not load a half-saved map (its FIT may be missing), so a map still pending does not start.
+    if (recoveryPending(recoverMaps(), missionName[0] ? std::string_view(missionName) : std::string_view("mc2_01"))) {
+        std::fprintf(stderr, "[EDITOR_ENTER v1] refused: an earlier save of %s is still being finished\n", missionName[0] ? missionName : "mc2_01");
+        return;
+    }
     GuiRuntime::SetEditorMode(true);
     justStartMission = true;
     fromMenu = menu;
     snapEyeToGround = true;
     defaultedMission = !missionName[0];
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
-    recoverMaps();   // before the mission is started: the scene must not load a half-saved map
 }
 bool confirmWindowClose(std::string_view reason) {
     if (!GuiRuntime::IsEditorMode()) return false;
@@ -1234,7 +1243,7 @@ void tick() {
         const auto name = std::exchange(openRequested, {});
         reload = false;
         if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
-        if (!recoverMaps()) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
+        if (recoveryPending(recoverMaps(), name)) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
         history.reset(); document.reset(); selected = {};
         areaPick = {}; waypointPick = {};
         std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());
