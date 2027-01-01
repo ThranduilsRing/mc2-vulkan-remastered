@@ -1048,23 +1048,14 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         TerrainPipelineRecipe recipe{dev, vert.get(), frag.get(), layout.get(), env.sceneColor, env.sceneNormal, env.sceneDepth, csmDebug};
         recipe.cache = cache;
         recipe.planar = planar;
-        if (planar) {
-            describe("planar", recipe);
-            return;
-        }
+        // The colour variants carry the map's ground mask (constant 49), which only a mission knows; a registry entry
+        // with the default mask -1 matches no mission pipeline. Only the depth-only variants have no mask.
+        if (planar) return;
 
-        if (cache) out.push_back({"terrain", "cache-bake", describeTerrainCacheBake(bakeVert.get(), frag.get(), layout.get(), shaders)});
         recipe.depthEqual = mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();
-        describe(cache ? "main-baked" : "main-live", recipe);
-        if (sun) {
-            auto sunRecipe = recipe;
-            sunRecipe.frag = sunFrag.get();
-            describe(cache ? "sun-baked" : "sun-live", sunRecipe);
-        }
-        recipe.vert = skirtVert.get(); recipe.skirt = true;
-        describe(cache ? "skirt-baked" : "skirt-live", recipe);
         if (recipe.depthEqual) {
             recipe.depthEqual = false; recipe.depthOnly = true;
+            recipe.vert = skirtVert.get(); recipe.skirt = true;
             describe("skirt-depth", recipe);
             recipe.vert = vert.get(); recipe.skirt = false;
             describe("main-depth", recipe);
