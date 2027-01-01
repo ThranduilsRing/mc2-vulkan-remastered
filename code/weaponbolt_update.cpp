@@ -4,6 +4,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "../mclib/texture_assets.h"
 #include "weaponbolt_internal.h"
+#include "weaponbolt_point.h"
 #include "appearance_rng.h"
 #include "sim_trace.h"
 #include "mc2fmt.h"
@@ -48,8 +49,9 @@ static float directFireSpeedMult (void)
 // A targeted pilot shot keeps its traced point even when the engine would
 // normally replace it with a randomly chosen target node.
 glm::vec3 WeaponBolt::impactPoint(GameObjectPtr target) const {
-	if (!target || targetHotSpot == mc2::pilot::kSightPoint) return *targetPosition;
-	if (!target->isMech()) return target->getPositionFromHS(targetHotSpot);
+	// No target, or a sight shot: the stored point; a bolt that has none ends where it is.
+	if (!target || targetHotSpot == mc2::pilot::kSightPoint) return mc2::bolt_point::storedOr(targetPosition.get(), position);
+	if (!mc2::bolt_point::useHitNode(target->isMech(), target->appearance != nullptr)) return target->getPositionFromHS(targetHotSpot);
 	return targetHotSpot ? target->appearance->getHitNodeLeft() : target->appearance->getHitNodeRight();
 }
 

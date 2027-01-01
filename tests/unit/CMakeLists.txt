@@ -152,6 +152,7 @@ add_executable(mc2_tests
     test_pilot_kill_result.cpp
     test_soft_splash.cpp
     test_salvo_roll.cpp
+    test_weaponbolt.cpp  # 2195: bolt point fallbacks (no target, no point, mech without appearance)
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_vk_device_pick.cpp   # OPT-08: saved-UUID device pick precedence
     test_display_pick.cpp     # OPT-08: saved Monitor name -> display
