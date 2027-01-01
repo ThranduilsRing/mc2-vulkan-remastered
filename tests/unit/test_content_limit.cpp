@@ -15,7 +15,7 @@ TEST_CASE("content_limit/in range, below, above") {
     CHECK(limit<long>(-1, 0, 10, Kind::Texture, "a.fit", "Count") == 0);
     CHECK(limit<long>(2147483647L, 0, 10, Kind::Texture, "a.fit", "Count") == 10);
     CHECK(limit<unsigned long>(4294967295UL, 0, 256, Kind::Texture, "a.fit", "Count") == 256);
-    CHECK(count(Kind::Texture) == 1);
+    CHECK(count(Kind::Texture) == 3);
     resetMission();
 }
 
@@ -30,9 +30,13 @@ TEST_CASE("content_limit/the message names file and key, once") {
 }
 
 // The count goes through the same read and check the loaders use.
-static long readCheckedCount(const char* text, const char* key) {
+static long readCheckedCount(const char* line, const char* key) {
+    const std::string text = std::string("FITini
+[Main]
+") + line + "
+";
     FitIniFile file;
-    REQUIRE(file.open(text, static_cast<int>(std::strlen(text))) == NO_ERR);
+    REQUIRE(file.open(text.c_str(), static_cast<int>(text.size())) == NO_ERR);
     REQUIRE(file.seekBlock("Main") == NO_ERR);
     long n = 0;
     REQUIRE(file.readIdLong(key, n) == NO_ERR);
@@ -41,18 +45,18 @@ static long readCheckedCount(const char* text, const char* key) {
 
 TEST_CASE("content_limit/NumTables read from a buffer: -1 and 2147483647") {
     resetMission();
-    CHECK(readCheckedCount("[Main]\nNumTables = 4\n", "NumTables") == 4);
+    CHECK(readCheckedCount("NumTables = 4", "NumTables") == 4);
     CHECK(count(Kind::Texture) == 0);
-    CHECK(readCheckedCount("[Main]\nNumTables = -1\n", "NumTables") == 0);
-    CHECK(readCheckedCount("[Main]\nNumTables = 2147483647\n", "NumTables") == 1024);
+    CHECK(readCheckedCount("NumTables = -1", "NumTables") == 0);
+    CHECK(readCheckedCount("NumTables = 2147483647", "NumTables") == 1024);
     CHECK(count(Kind::Texture) == 2);
     resetMission();
 }
 
 TEST_CASE("content_limit/NumOverlays read from a buffer: -1 and 2147483647") {
     resetMission();
-    CHECK(readCheckedCount("[Main]\nNumOverlays = -1\n", "NumOverlays") == 0);
-    CHECK(readCheckedCount("[Main]\nNumOverlays = 2147483647\n", "NumOverlays") == 1024);
+    CHECK(readCheckedCount("NumOverlays = -1", "NumOverlays") == 0);
+    CHECK(readCheckedCount("NumOverlays = 2147483647", "NumOverlays") == 1024);
     CHECK(count(Kind::Texture) == 2);
     resetMission();
 }
