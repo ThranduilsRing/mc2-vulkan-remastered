@@ -726,6 +726,8 @@ class GameObject {
 			return NO_ERR;
 		}
 		
+		// Returns METRES (length x metersPerWorldUnit), on the ground plane only (height is ignored). Positions, weapon ranges from data
+		// and map sizes are WORLD UNITS: convert one side before you compare.
 		virtual float distanceFrom (glm::vec3 goal);
 
 		virtual long cellDistanceFrom (glm::vec3 goal);
