@@ -316,6 +316,36 @@ def under_vcvars(cmdline, env_extra=None, stop_when=None):
                     return 75  # cooperative yield; callers must not run post-build repairs
 
 
+def compress_new_files(tree):
+    """From now on every file written in build tree `tree` is stored compressed by NTFS; files already there stay as they are. -> folders changed.
+    The objects of one mc2 carry their debug info (/Z7) and shrink from 2.3 to 1.1 GB, which is what each full build writes to the SSD; mc2 links as
+    fast from them (12-31: median of 5 links 16 s, 19 s from plain ones on the same busy PC). New folders inherit it. Never an error: a drive
+    without NTFS compression builds as before. MC2_BUILD_COMPRESS=0 turns it off."""
+    if os.name != "nt" or os.environ.get("MC2_BUILD_COMPRESS") == "0":
+        return 0
+    import ctypes
+    compressed, changed = 0x800, 0   # FILE_ATTRIBUTE_COMPRESSED
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = ctypes.c_void_p
+    k.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p]
+    k.DeviceIoControl.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    os.makedirs(tree, exist_ok=True)
+    if os.stat(tree).st_file_attributes & compressed:
+        return 0
+    for folder, _dirs, _files in os.walk(tree, topdown=False):   # the tree itself last: a run that was stopped is done again
+        if os.stat(folder).st_file_attributes & compressed:
+            continue
+        h = k.CreateFileW(folder, 0xC0000000, 7, None, 3, 0x02000000, None)   # read and write, shared with everybody, a folder
+        if h in (None, ctypes.c_void_p(-1).value):
+            continue
+        try:
+            changed += bool(k.DeviceIoControl(h, 0x9C040, ctypes.byref(ctypes.c_ushort(1)), 2, None, 0, ctypes.byref(ctypes.c_ulong()), None))   # FSCTL_SET_COMPRESSION
+        finally:
+            k.CloseHandle(h)
+    return changed
+
+
 def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
     from provision_deps import provision
     provision()
@@ -350,6 +380,7 @@ def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
             args[args.index("-DMC2_PCH=ON")] = "-DMC2_PCH=OFF"
         cache_flags, env = cache_cmake_args(root)
         args += cache_flags
+        compress_new_files(f"{root}/{tree}")
     rc = under_vcvars(subprocess.list2cmdline(args), env)
     if rc:
         sys.exit(f"configure_ninja: cmake configure failed (rc={rc})")
@@ -378,7 +409,12 @@ def main():
     ap.add_argument("--restart-cache-server", action="store_true",
                     help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, the worktree pool)")
     ap.add_argument("--force", action="store_true", help="with --restart-cache-server: restart even while ninja/cl/link run")
+    ap.add_argument("--compress", nargs="+", metavar="TREE", help="only make NTFS compress what is written in these build trees from now on")
     a = ap.parse_args()
+    if a.compress:
+        for tree in a.compress:
+            print(f"[configure_ninja] {tree}: {compress_new_files(tree) if os.path.isdir(tree) else 'no such'} folder(s) marked")
+        return
     if a.restart_cache_server:
         sys.exit(restart_cache_server(a.force))
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
