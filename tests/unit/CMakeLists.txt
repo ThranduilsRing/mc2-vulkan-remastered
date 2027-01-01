@@ -63,6 +63,7 @@ add_executable(mc2_tests
     test_career_story.cpp
     test_career_sector.cpp
     test_career_terms.cpp
+    test_career_years.cpp
     test_career_home.cpp
     test_career_launch.cpp
     test_career_debrief.cpp

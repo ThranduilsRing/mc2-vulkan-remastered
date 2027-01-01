@@ -1,0 +1,603 @@
+FITini
+
+// Years and stages of production: when an item is on open sale, how common it is, when it is old stock. Written by us from the book years
+// named in the design and from the setting's common knowledge; no text or table is copied from any site or other game. A stage year is
+// YYYY-MM with a mark: book (a printed year, the market may show it), unsure, or rule (ours: field tests three years before the first open
+// sale, full production four years after; never shown as history). An item without a date has no stage: always there, full supply.
+// Ammunition follows its weapon. Clan machines are never on open sale; their rows only give the supply curve for a lot of unknown origin.
+// Items are named by compbas row number (comp-N) and by chassis file (mech-name).
+// Constants are thousandths; half-lives are months by class.
+
+[Constants]
+l TargetExperimental = 30
+l TargetLimited = 250
+l TargetFull = 1000
+l TargetOut = 50
+l HalfAmmo = 8
+l HalfWeapon = 12
+l HalfEquipment = 18
+l HalfMech = 24
+
+// Starting points; exactly one is On. 3050 and 3025 wait for packs of older machines.
+[Start1]
+l Year = 3062
+l On = 1
+
+[Start2]
+l Year = 3050
+l On = 0
+
+[Start3]
+l Year = 3025
+l On = 0
+
+[Item1]
+st Id = "comp-1"
+st Class = "equipment"
+
+[Item2]
+st Id = "comp-4"
+st Class = "equipment"
+
+[Item3]
+st Id = "comp-5"
+st Class = "equipment"
+
+[Item4]
+st Id = "comp-6"
+st Class = "equipment"
+
+[Item5]
+st Id = "comp-7"
+st Class = "equipment"
+
+[Item6]
+st Id = "comp-10"
+st Class = "equipment"
+
+[Item7]
+st Id = "comp-13"
+st Class = "equipment"
+
+[Item8]
+st Id = "comp-14"
+st Class = "equipment"
+
+[Item9]
+st Id = "comp-15"
+st Class = "equipment"
+
+[Item10]
+st Id = "comp-16"
+st Class = "equipment"
+
+[Item11]
+st Id = "comp-17"
+st Class = "equipment"
+
+[Item12]
+st Id = "comp-18"
+st Class = "equipment"
+
+[Item13]
+st Id = "comp-19"
+st Class = "equipment"
+
+[Item14]
+st Id = "comp-22"
+st Class = "equipment"
+
+[Item15]
+st Id = "comp-25"
+st Class = "equipment"
+
+[Item16]
+st Id = "comp-33"
+st Class = "equipment"
+
+[Item17]
+st Id = "comp-34"
+st Class = "equipment"
+
+[Item18]
+st Id = "comp-35"
+st Class = "equipment"
+
+[Item19]
+st Id = "comp-36"
+st Class = "equipment"
+
+[Item20]
+st Id = "comp-37"
+st Class = "equipment"
+
+[Item21]
+st Id = "comp-38"
+st Class = "equipment"
+
+[Item22]
+st Id = "comp-43"
+st Class = "equipment"
+
+[Item23]
+st Id = "comp-99"
+st Class = "weapon"
+st Experimental = "3053-01"
+st ExperimentalMark = "rule"
+st Limited = "3056-01"
+st LimitedMark = "unsure"
+st Full = "3060-01"
+st FullMark = "rule"
+
+[Item24]
+st Id = "comp-100"
+st Class = "weapon"
+
+[Item25]
+st Id = "comp-101"
+st Class = "weapon"
+
+[Item26]
+st Id = "comp-102"
+st Class = "weapon"
+
+[Item27]
+st Id = "comp-103"
+st Class = "weapon"
+
+[Item28]
+st Id = "comp-104"
+st Class = "weapon"
+
+[Item29]
+st Id = "comp-108"
+st Class = "weapon"
+st Experimental = "3055-01"
+st ExperimentalMark = "rule"
+st Limited = "3058-01"
+st LimitedMark = "book"
+st Full = "3062-01"
+st FullMark = "rule"
+
+[Item30]
+st Id = "comp-109"
+st Class = "weapon"
+
+[Item31]
+st Id = "comp-110"
+st Class = "weapon"
+
+[Item32]
+st Id = "comp-111"
+st Class = "weapon"
+
+[Item33]
+st Id = "comp-112"
+st Class = "weapon"
+st Experimental = "3057-01"
+st ExperimentalMark = "rule"
+st Limited = "3060-01"
+st LimitedMark = "book"
+st Full = "3064-01"
+st FullMark = "rule"
+
+[Item34]
+st Id = "comp-113"
+st Class = "weapon"
+
+[Item35]
+st Id = "comp-114"
+st Class = "weapon"
+
+[Item36]
+st Id = "comp-120"
+st Class = "weapon"
+
+[Item37]
+st Id = "comp-123"
+st Class = "weapon"
+
+[Item38]
+st Id = "comp-124"
+st Class = "weapon"
+
+[Item39]
+st Id = "comp-125"
+st Class = "weapon"
+
+[Item40]
+st Id = "comp-130"
+st Class = "weapon"
+
+[Item41]
+st Id = "comp-135"
+st Class = "weapon"
+
+[Item42]
+st Id = "comp-139"
+st Class = "weapon"
+st Maker = "clan"
+st Experimental = "3056-01"
+st ExperimentalMark = "rule"
+st Limited = "3059-01"
+st LimitedMark = "unsure"
+st Full = "3063-01"
+st FullMark = "rule"
+
+[Item43]
+st Id = "comp-140"
+st Class = "weapon"
+
+[Item44]
+st Id = "comp-141"
+st Class = "weapon"
+
+[Item45]
+st Id = "comp-142"
+st Class = "weapon"
+
+[Item46]
+st Id = "comp-143"
+st Class = "weapon"
+st Experimental = "3055-01"
+st ExperimentalMark = "rule"
+st Limited = "3058-01"
+st LimitedMark = "unsure"
+st Full = "3062-01"
+st FullMark = "rule"
+
+[Item47]
+st Id = "comp-144"
+st Class = "weapon"
+
+[Item48]
+st Id = "comp-145"
+st Class = "weapon"
+
+[Item49]
+st Id = "comp-146"
+st Class = "weapon"
+
+[Item50]
+st Id = "comp-147"
+st Class = "weapon"
+st Maker = "clan"
+st Experimental = "3056-01"
+st ExperimentalMark = "rule"
+st Limited = "3059-01"
+st LimitedMark = "unsure"
+st Full = "3063-01"
+st FullMark = "rule"
+
+[Item51]
+st Id = "comp-150"
+st Class = "weapon"
+
+[Item52]
+st Id = "comp-151"
+st Class = "weapon"
+
+[Item53]
+st Id = "comp-152"
+st Class = "weapon"
+
+[Item54]
+st Id = "comp-153"
+st Class = "weapon"
+
+[Item55]
+st Id = "comp-154"
+st Class = "weapon"
+
+[Item56]
+st Id = "comp-155"
+st Class = "weapon"
+
+[Item57]
+st Id = "comp-156"
+st Class = "weapon"
+
+[Item58]
+st Id = "comp-160"
+st Class = "weapon"
+
+[Item59]
+st Id = "comp-161"
+st Class = "weapon"
+
+[Item60]
+st Id = "comp-199"
+st Class = "ammo"
+st Experimental = "3053-01"
+st ExperimentalMark = "rule"
+st Limited = "3056-01"
+st LimitedMark = "unsure"
+st Full = "3060-01"
+st FullMark = "rule"
+
+[Item61]
+st Id = "comp-200"
+st Class = "ammo"
+
+[Item62]
+st Id = "comp-201"
+st Class = "ammo"
+
+[Item63]
+st Id = "comp-202"
+st Class = "ammo"
+
+[Item64]
+st Id = "comp-203"
+st Class = "ammo"
+
+[Item65]
+st Id = "comp-204"
+st Class = "ammo"
+
+[Item66]
+st Id = "comp-205"
+st Class = "ammo"
+
+[Item67]
+st Id = "comp-208"
+st Class = "ammo"
+st Experimental = "3055-01"
+st ExperimentalMark = "rule"
+st Limited = "3058-01"
+st LimitedMark = "book"
+st Full = "3062-01"
+st FullMark = "rule"
+
+[Item68]
+st Id = "comp-209"
+st Class = "ammo"
+st Experimental = "3057-01"
+st ExperimentalMark = "rule"
+st Limited = "3060-01"
+st LimitedMark = "book"
+st Full = "3064-01"
+st FullMark = "rule"
+
+[Item69]
+st Id = "comp-210"
+st Class = "ammo"
+
+[Item70]
+st Id = "comp-211"
+st Class = "ammo"
+
+[Item71]
+st Id = "comp-212"
+st Class = "ammo"
+
+[Item72]
+st Id = "comp-213"
+st Class = "ammo"
+
+[Item73]
+st Id = "comp-220"
+st Class = "ammo"
+
+[Item74]
+st Id = "comp-223"
+st Class = "ammo"
+
+[Item75]
+st Id = "comp-225"
+st Class = "ammo"
+
+[Item76]
+st Id = "comp-227"
+st Class = "ammo"
+
+[Item77]
+st Id = "comp-228"
+st Class = "ammo"
+
+[Item78]
+st Id = "comp-230"
+st Class = "ammo"
+
+[Item79]
+st Id = "comp-231"
+st Class = "ammo"
+
+[Item80]
+st Id = "comp-235"
+st Class = "ammo"
+
+[Item81]
+st Id = "mech-assassin"
+st Class = "mech"
+
+[Item82]
+st Id = "mech-avatar"
+st Class = "mech"
+
+[Item83]
+st Id = "mech-awesome"
+st Class = "mech"
+
+[Item84]
+st Id = "mech-battlemaster"
+st Class = "mech"
+
+[Item85]
+st Id = "mech-bloodasp2"
+st Class = "mech"
+st Maker = "clan"
+st Experimental = "3060-01"
+st ExperimentalMark = "rule"
+st Limited = "3063-01"
+st LimitedMark = "unsure"
+st Full = "3067-01"
+st FullMark = "rule"
+
+[Item86]
+st Id = "mech-cauldron"
+st Class = "mech"
+
+[Item87]
+st Id = "mech-centurion"
+st Class = "mech"
+
+[Item88]
+st Id = "mech-chimera"
+st Class = "mech"
+
+[Item89]
+st Id = "mech-dragon"
+st Class = "mech"
+
+[Item90]
+st Id = "mech-enforcer"
+st Class = "mech"
+
+[Item91]
+st Id = "mech-executioner"
+st Class = "mech"
+
+[Item92]
+st Id = "mech-firemoth"
+st Class = "mech"
+
+[Item93]
+st Id = "mech-firestarter"
+st Class = "mech"
+
+[Item94]
+st Id = "mech-flashman"
+st Class = "mech"
+
+[Item95]
+st Id = "mech-gargoyle"
+st Class = "mech"
+
+[Item96]
+st Id = "mech-hellcat"
+st Class = "mech"
+
+[Item97]
+st Id = "mech-hellhound"
+st Class = "mech"
+
+[Item98]
+st Id = "mech-hellspawn"
+st Class = "mech"
+
+[Item99]
+st Id = "mech-highlander2c"
+st Class = "mech"
+
+[Item100]
+st Id = "mech-hunchbackiic"
+st Class = "mech"
+
+[Item101]
+st Id = "mech-hunter"
+st Class = "mech"
+
+[Item102]
+st Id = "mech-jaegermech3"
+st Class = "mech"
+
+[Item103]
+st Id = "mech-jenner"
+st Class = "mech"
+
+[Item104]
+st Id = "mech-jenner2c"
+st Class = "mech"
+
+[Item105]
+st Id = "mech-kodiak"
+st Class = "mech"
+
+[Item106]
+st Id = "mech-lightning"
+st Class = "mech"
+
+[Item107]
+st Id = "mech-locust"
+st Class = "mech"
+
+[Item108]
+st Id = "mech-loki"
+st Class = "mech"
+
+[Item109]
+st Id = "mech-longbow"
+st Class = "mech"
+
+[Item110]
+st Id = "mech-marauder"
+st Class = "mech"
+
+[Item111]
+st Id = "mech-marauder2c"
+st Class = "mech"
+
+[Item112]
+st Id = "mech-orion"
+st Class = "mech"
+
+[Item113]
+st Id = "mech-orion2c"
+st Class = "mech"
+
+[Item114]
+st Id = "mech-pegasus"
+st Class = "mech"
+
+[Item115]
+st Id = "mech-puma"
+st Class = "mech"
+
+[Item116]
+st Id = "mech-rifleman"
+st Class = "mech"
+
+[Item117]
+st Id = "mech-shockmaster"
+st Class = "mech"
+
+[Item118]
+st Id = "mech-slayer1"
+st Class = "mech"
+
+[Item119]
+st Id = "mech-slayerhawk"
+st Class = "mech"
+
+[Item120]
+st Id = "mech-storm"
+st Class = "mech"
+
+[Item121]
+st Id = "mech-tantal"
+st Class = "mech"
+
+[Item122]
+st Id = "mech-thunderstorm"
+st Class = "mech"
+
+[Item123]
+st Id = "mech-undertaker"
+st Class = "mech"
+
+[Item124]
+st Id = "mech-victor"
+st Class = "mech"
+
+[Item125]
+st Id = "mech-vulcan"
+st Class = "mech"
+
+[Item126]
+st Id = "mech-warhawk"
+st Class = "mech"
+
+[Item127]
+st Id = "mech-wolfhound2c"
+st Class = "mech"
