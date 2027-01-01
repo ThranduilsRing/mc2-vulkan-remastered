@@ -1641,11 +1641,11 @@ TEST_CASE("1949 the open HIRE PILOTS panel owns the pointer over it: press, drag
     CHECK_FALSE(mc2::onOpenPanel(true, 159.f, 150.f, 160.f, 90.f, 480.f, 230.f));
     CHECK_FALSE(mc2::onOpenPanel(true, 200.f, 320.f, 160.f, 90.f, 480.f, 230.f));
     CHECK_FALSE(mc2::onOpenPanel(false, 200.f, 150.f, 160.f, 90.f, 480.f, 230.f));
-    CHECK(mc2::panelKeepsPointer(false, true, false, true));    // right click on the panel
-    CHECK(mc2::panelKeepsPointer(false, false, true, true));    // a drag on the panel
-    CHECK_FALSE(mc2::panelKeepsPointer(true, false, true, true));   // a pilot drag already running crosses it: the ghost keeps following
-    CHECK_FALSE(mc2::panelKeepsPointer(false, false, false, true)); // plain hover updates the screen
-    CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, false));
+    CHECK(mc2::panelKeepsPointer(true, true, false, false));    // right click on the panel
+    CHECK(mc2::panelKeepsPointer(false, true, true, true));     // a drag that began on the panel
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, false));  // a drag that began elsewhere (pilot ghost, scroll thumb) crosses it
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, false, true));  // plain hover updates the screen
+    CHECK_FALSE(mc2::panelKeepsPointer(true, false, false, false)); // right click off the panel
 }
 #endif
 

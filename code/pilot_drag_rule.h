@@ -12,9 +12,9 @@ bool pilotMayLeaveMech(const Pilot* pilot, const Pilot* automatic) {
 inline bool onOpenPanel(bool open, float x, float y, float px, float py, float pw, float ph) {
     return open && x >= px && x < px + pw && y >= py && y < py + ph;
 }
-// Without a click the panel keeps only a right click or a drag that began on it; a pilot drag already running goes on to the screen (its ghost follows the pointer).
-inline bool panelKeepsPointer(bool dragRunning, bool rightClick, bool leftDrag, bool onPanel) {
-    return !dragRunning && (rightClick || leftDrag) && onPanel;
+// Without a click the panel keeps only a right click on it or a drag that BEGAN on it; a drag that began elsewhere (a pilot drag, the list's scroll thumb) goes on to the screen.
+inline bool panelKeepsPointer(bool rightClick, bool pointerOnPanel, bool leftDrag, bool anchorOnPanel) {
+    return (rightClick && pointerOnPanel) || (leftDrag && anchorOnPanel);
 }
 template<class Pilot>
 Pilot* pilotAfterRemoval(bool vehicle, Pilot* automatic) {
