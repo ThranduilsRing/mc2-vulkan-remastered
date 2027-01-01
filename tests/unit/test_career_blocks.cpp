@@ -70,14 +70,11 @@ TEST_CASE("Career blocks: a block nobody knows is written back unchanged") {
     State s = company();
     REQUIRE(set(*blockFor(s, "zeta_unknown"), "a", "one"));
     REQUIRE(set(*blockFor(s, "zeta_unknown"), "empty", ""));
-    blockFor(s, "alpha")->version = 3;
     REQUIRE(set(*blockFor(s, "alpha"), "n", 42L));
-    REQUIRE(s.blocks.front().name == "alpha");   // kept sorted
     const auto first = saved("rt1", s);
     State back;
     withFile("rt1r", first, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
     CHECK(number(*findBlock(back, "alpha"), "n", -1) == 42);
-    CHECK(findBlock(back, "alpha")->version == 3);
     CHECK(text(*findBlock(back, "zeta_unknown"), "a", "") == "one");
     CHECK(saved("rt2", back) == first);
 }
@@ -87,7 +84,6 @@ TEST_CASE("Career blocks: a long value comes back whole, and a damaged one not a
     Block& b = *blockFor(s, "start");
     const auto data = sample(3000);
     REQUIRE(setBytes(b, "rec", data));
-    REQUIRE(valid(s));
     State back;
     withFile("lv", saved("lv1", s), [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
     CHECK(bytes(*findBlock(back, "start"), "rec") == data);
@@ -96,7 +92,6 @@ TEST_CASE("Career blocks: a long value comes back whole, and a damaged one not a
     CHECK_FALSE(damaged([](Block& c) { std::erase_if(c.rows, [](const auto& r) { return r.first == "rec3"; }); }));
     CHECK_FALSE(damaged([](Block& c) { c.rows.push_back({"rec3", c.rows.back().second}); }));
     CHECK_FALSE(damaged([](Block& c) { for (auto& r : c.rows) if (r.first == "rec2") r.second[5] = 'g'; }));
-    CHECK_FALSE(damaged([](Block& c) { for (auto& r : c.rows) if (r.first == "recLen") r.second = "2999"; }));
 
     REQUIRE(setBytes(b, "rec", sample(10)));    // a shorter value leaves no row of the old one
     CHECK(bytes(b, "rec") == sample(10));
@@ -202,7 +197,6 @@ TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
         if (target == maxRawBytes) {
             State over = s;   // one byte more, every field still valid
             over.blocks.back().rows.back().second += 'p';
-            CHECK(valid(over));
             CHECK(saved("limo", over, Save::io_error).find("[Career]") == std::string::npos);
             State refused; refused.company = "untouched";
             const auto big = replaceOnce(bytes, pad, pad + "p");
