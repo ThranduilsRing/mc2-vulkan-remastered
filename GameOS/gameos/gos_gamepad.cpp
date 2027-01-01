@@ -130,10 +130,10 @@ void applyRumble(SDL_Gamepad* g) {
     const int64_t now = static_cast<int64_t>(SDL_GetTicks());
     if (s_rumbleStop.exchange(false) || !allowed()) stopRunning();
     if (!allowed()) { s_rumblePending.store(0); return; }
+    if (s_rumblePadId != 0 && g && s_rumblePadId != SDL_GetGamepadID(g)) stopRunning();   // the player moved to another pad: the old one is not left vibrating, request or not
     const Rumble r = takePendingRumble();
     if (r.ms <= 0 || !g) return;
     const SDL_JoystickID id = SDL_GetGamepadID(g);
-    if (s_rumblePadId != 0 && s_rumblePadId != id) stopRunning();   // the player moved to another pad: the old one is not left vibrating
     if (!rumbleTakesOver(rumbleStrength(r), s_rumbleRunning, now, s_rumbleEnd)) return;
     const bool ok = SDL_RumbleGamepad(g, static_cast<Uint16>(r.low * 65535.0f + 0.5f), static_cast<Uint16>(r.high * 65535.0f + 0.5f), static_cast<Uint32>(r.ms));
     if (s_rumbleTraced < 4 || (!ok && s_rumbleTraced == 4)) {   // a pad without motors says no; logged a few times, never every hit
@@ -185,6 +185,8 @@ void stopRumble() {
 Rumble takePendingRumble() { return unpackRumble(s_rumblePending.exchange(0)); }
 
 void shutdown() {
+    stopRunning();
+    s_rumbleStop.store(false);
     for (const Pad& p : s_pads) SDL_CloseGamepad(p.g);
     s_pads.clear();
     forgetRumble();

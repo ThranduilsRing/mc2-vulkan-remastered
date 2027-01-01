@@ -1063,7 +1063,7 @@ glm::vec3 moveVector(const BattleMech* m) {
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
 static mc2::pilot::mouse::Tracker s_mouse;   // the pointer baseline: dropped whenever it means nothing (menu, focus, tactical)
-void setMenuOpen(bool open) { s_menuOpen = open; }
+void setMenuOpen(bool open) { s_menuOpen = open; if (open) gos::gamepad::setRumbleAllowedByGame(false); }   // the menu silences the pad at once, not at the next pilot step
 bool menuOpen() { return s_menuOpen; }
 // Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
 void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1) {
@@ -1239,7 +1239,7 @@ void sampleFrameInput() {
 	const bool pilotView = g.mech && g.view != View::Tactical;
 	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen && !(mission && mission->missionInterface && mission->missionInterface->isPaused()), nx, ny);   // focus, menu, pause, tactical: the baseline is dropped
 	g.mouseAccX += md.dx; g.mouseAccY += md.dy;
-	gos::gamepad::setRumbleAllowedByGame(pilotView && !s_menuOpen && !mc2::render_view::hud().ended && !(mission && mission->missionInterface && mission->missionInterface->isPaused()));   // quiet in the menu, on pause, on the results and off the pilot views
+	gos::gamepad::setRumbleAllowedByGame(pilotView && !s_menuOpen && !Mission::terminationCounterStarted && !mc2::render_view::hud().ended && !(mission && mission->missionInterface && mission->missionInterface->isPaused()));   // quiet in the menu, on pause, on the results and off the pilot views
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (pilotView)
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);

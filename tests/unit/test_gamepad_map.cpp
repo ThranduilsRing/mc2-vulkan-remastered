@@ -379,16 +379,20 @@ TEST_CASE("pilot rumble follows the eligible state and the pad that got the puls
     CHECK(got.low > 0);
     SDL_SetJoystickVirtualButton(jOther, SDL_GAMEPAD_BUTTON_SOUTH, true);   // the player moves to the other pad
     poll();
+    CHECK(got.low == 0);   // the handoff alone stops the old pad, with no new request
     requestRumble(0.2f, 0.2f, 100);   // weaker than the pulse still running on the first pad: that one is stopped, not compared against
     poll();
     CHECK(got.low == 0);
     CHECK(other.low > 0);
     setRumbleAllowedByGame(false);
     CHECK(other.low == 0);
+    setRumbleAllowedByGame(true);
+    requestRumble(0.9f, 0.9f, 5000);
+    poll();
+    CHECK(other.low > 0);
     SDL_CloseJoystick(ja); SDL_CloseJoystick(jb);
-    SDL_DetachVirtualJoystick(ida); SDL_DetachVirtualJoystick(idb);
-    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);
-    shutdown();
+    shutdown();   // before the pulse expires: the motors stop and the running state is forgotten
+    CHECK(other.low == 0);
     setRumbleAllowedByInput(false);
 }
 
