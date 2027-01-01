@@ -145,8 +145,7 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	a.record(p, 0, 1.0f);
 	b.record(p, 0, 1.0f);
 	b.record(q, 0, 1.0f);	// same time: ignored
-	for (Carry* c : {&a, &b})
-		c->cut(one(0), 0, one(0), 0, 1.01f, 0.0f, kSpan);
+	for (Carry* c : {&a, &b}) c->cut(one(0), 0, one(0), 0, 1.01f, 0.0f, kSpan);
 	a.apply(ta, lift, 1.05f);
 	b.apply(tb, lift, 1.05f);
 	CHECK(same(ta, tb));
@@ -178,10 +177,7 @@ TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
 	c.cut(p, 0, p, 0, 1.0f, 0.0f, kSpan);
 	Pose work = p; float lift = 0;
 	const auto t0 = std::chrono::steady_clock::now();
-	for (int i = 0; i < 10000; ++i) {
-		work.joints = p.joints;
-		c.apply(work, lift, 1.1f);
-	}
+	for (int i = 0; i < 10000; ++i) { work.joints = p.joints; c.apply(work, lift, 1.1f); }
 	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 10000;
 	ROW("row15 microseconds per apply " << us);
 	CHECK(us <= 20.0);
