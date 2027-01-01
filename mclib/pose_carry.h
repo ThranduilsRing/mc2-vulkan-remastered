@@ -135,8 +135,8 @@ public:
 		const float invTarget = haveTarget ? 1.0f / targetDt : 0.0f;
 
 		for (std::size_t i = 0; i < m_joints; ++i) {
-			const Joint& d1 = m_pose[0][i];
 			const Joint& d2 = m_pose[1][i];
+			const Joint& d1 = haveShown ? m_pose[0][i] : d2;
 			const Joint& tg = target.joints[i];
 			const Joint& tb = haveTarget ? targetBefore.joints[i] : tg;
 			const std::size_t g = 3 * i;

@@ -114,6 +114,7 @@ TEST_CASE("pose carry: other skeleton, moving target, time standing, picture rat
 	auto os = s.run(90);
 	for (int i = 60; i < 90; ++i)
 		CHECK(same(os[i].p, s.target(i / s.hz, 1)));
+	ROW("row3c skeleton 2 gets the target bit for bit: " << same(os[89].p, s.target(89 / s.hz, 1)));
 	auto om = m.run(90);
 	const float err = std::abs(turn(om[72].p, m.target(72 / m.hz, 1)));	// span is 12 pictures
 	ROW("row4 error deg " << err);
@@ -123,6 +124,7 @@ TEST_CASE("pose carry: other skeleton, moving target, time standing, picture rat
 	const Out a = w.step(65);
 	for (int i = 0; i < 120; ++i)	// two seconds of pictures at one simulation time
 		CHECK(same(w.step(65).p, a.p));
+	ROW("row8 pose unchanged after 120 pictures at one time: " << same(w.step(65).p, a.p));
 
 	ref.run(61);
 	for (float hz : {15.0f, 30.0f, 144.0f, 240.0f}) {	// 15 and 240 are time scale 4 and 0.25 at 60 pictures
@@ -149,9 +151,7 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	b.apply(tb, lift, 1.05f);
 	CHECK(same(ta, tb));
 
-	Sim s, n;
-	s.jump = 0;
-	s.scale = 1.2f;
+	Sim s{.jump = 0, .scale = 1.2f}, n;
 	auto o = s.run(90);
 	CHECK(o[60].p.joints[0].s.x == doctest::Approx(1.0f).epsilon(1e-4));
 	CHECK(o[89].p.joints[0].s.x == 1.2f);
@@ -164,6 +164,7 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	st.cut(q, 0, q, 0, 1.22f, 0.0f, kSpan);	// 0.21 s after the last record
 	st.apply(got, lift, 1.23f);
 	CHECK(same(got, q));
+	ROW("row11 same-time record ignored " << same(ta, tb) << ", row12 scale at cut / end " << o[60].p.joints[0].s.x << " / " << o[89].p.joints[0].s.x << ", row13 stale history " << same(got, q) << ", row14 no cut " << same(on[59].p, n.target(59 / n.hz, 0)));
 }
 
 TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
@@ -192,4 +193,5 @@ TEST_CASE("pose carry: 100 joints cost little and a cut allocates nothing")
 		c.cut(p, 0, p, 0, now + 0.005f, 0.01f, kSpan);
 	}
 	CHECK_FALSE(leak.allocated());
+	ROW("row16 allocations in 1000 cuts: " << leak.allocated());
 }
