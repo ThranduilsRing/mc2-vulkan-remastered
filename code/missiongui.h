@@ -28,6 +28,7 @@
 #include <memory>
 #include <span>
 #include "order_menu.h"
+#include "wasd_layout.h"
 namespace mc2::render_view { struct HudSnapshot; }
 //--------------------------------------------------------------------------------------
 // Include Files
@@ -105,7 +106,8 @@ public:
 
 	static Command*		getCommands() { return commands; }
 	static long*		getOldKeys() { return OldKeys; }
-	static bool*		getWasdMoved() { return wasdMoved; }
+	static mc2::wasdkeys::KeyTable keyTable();		// the live keys as one value; change that, then setKeyTable
+	static void setKeyTable( const mc2::wasdkeys::KeyTable& table );
 	static std::array<long, MAX_COMMAND + 1> wasdKeys() {
 		std::array<long, MAX_COMMAND + 1> keys;
 		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;

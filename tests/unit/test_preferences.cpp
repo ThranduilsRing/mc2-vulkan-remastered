@@ -1058,9 +1058,9 @@ TEST_CASE("Options/1591: a failed options.cfg save keeps the page open and says 
     // What end() changed outside prefs (AI rule, live hotkeys) goes back, so a retry and CANCEL start from the opening state.
     CHECK(has(branch, "prefs = prefsBefore;"));
     CHECK(has(branch, "LogisticsData::instance->setRules(rulesBefore);"));
-    CHECK(has(branch, "std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());"));
+    CHECK(has(branch, "MissionInterfaceManager::setKeyTable(keysBefore);"));
     CHECK(has(branch, "tabAreas[3]->begin();"));
-    CHECK(branch.find("std::copy(") < branch.find("tabAreas[3]->begin();"));   // the hotkey list is rebuilt from the player's restored keys
+    CHECK(branch.find("setKeyTable(") <branch.find("tabAreas[3]->begin();"));   // the hotkey list is rebuilt from the player's restored keys
     CHECK(has(branch, "play.restorePreview();"));
     CHECK_FALSE(has(branch, "tabArea->begin();"));
     CHECK(has(bodyOf(options, "void OptionsXScreen::update()"), "if ( bShowWarning || bSaveError || bDone )"));
@@ -1132,16 +1132,10 @@ TEST_CASE("Options hotkeys warn that a bare digit already selects a unit group")
 
 TEST_CASE("Options hotkeys refuse a hidden-alias duplicate before the swap question, and the first launch keeps saved object toggles") {
     const std::string update = bodyOf(sourceOf("code/optionsarea.cpp"), "void OptionsHotKeys::update()");
-    const auto alias = update.find("hiddenAliasDuplicates"), ask = update.find("Swap the two keys?");
+    const auto alias = update.find("draft.doubles( command, tmpKey )"), ask = update.find("Swap the two keys?");
     REQUIRE((alias != std::string::npos && ask != std::string::npos));
     CHECK(alias < ask);   // the swap dialog cannot commit a duplicate action and chord
-    // Pause on B, Select Visible on P, then Select Visible to B: the swap sends Pause to its free default, so only that one destination is checked.
-    CHECK(has(update, "swapPartnerDestinationOf( MissionInterfaceManager::getOldKeys()[pOther->getCommand()], pItem->getHotKey(), rowKeys )"));
-    CHECK_FALSE(has(update, "|| hiddenAliasDuplicates( pOther->getCommand(), MissionInterfaceManager::getOldKeys()"));
-    const std::string options = sourceOf("code/optionsarea.cpp");
-    const auto dest = bodyOf(options, "static long swapPartnerDestinationOf(");
-    CHECK(has(dest, "return partnerDefault;"));
-    CHECK(has(dest, "return editedKey;"));
+    CHECK(has(update, "draft.doubles( other, draft.partnerKey( other, command, stockHotKeys() ) )"));   // the one destination the swap uses
     const std::string pick = bodyOf(sourceOf("code/prefs_io.cpp"), "void CPrefs::autoPickGraphics()");
     CHECK(has(pick, "cfg::get(sourceText_, \"Shadows\")"));   // Options ACCEPT writes a toggle with no render key: the pick must not undo it
     const std::string apply = bodyOf(sourceOf("code/prefs.cpp"), "int CPrefs::applyPrefs(");

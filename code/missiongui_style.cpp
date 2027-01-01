@@ -1549,6 +1549,20 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 bool MissionInterfaceManager::wasdMoved[MAX_COMMAND] = {};
 
+mc2::wasdkeys::KeyTable MissionInterfaceManager::keyTable()
+{
+	static_assert( MAX_COMMAND <= mc2::wasdkeys::KeyTable::kMax );
+	mc2::wasdkeys::KeyTable table;
+	table.start( std::span<const Command>( commands ), std::span<const bool>( wasdMoved ), WAYPOINT_KEY );
+	table.on = mc2::options::current().wasdLayout;
+	return table;
+}
+
+void MissionInterfaceManager::setKeyTable( const mc2::wasdkeys::KeyTable& table )
+{
+	table.store( std::span<Command>( commands ), std::span<bool>( wasdMoved ) );
+}
+
 void MissionInterfaceManager::syncWasdLayout()
 {
 	auto keys = wasdKeys();

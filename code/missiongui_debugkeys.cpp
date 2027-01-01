@@ -586,20 +586,9 @@ int MissionInterfaceManager::setHotKey( int whichCommand, gosEnum_KeyIndex newKe
 	if ( bAlt )
 		key |= ALT;
 
-	if ( commands[whichCommand].key & WAYPT )
-		key |= WAYPT;
-	else
-	{
-		for (auto & command : commands)
-		{
-			if ( command.key != -1 && (command.key & WAYPT) && command.function == commands[whichCommand].function )
-			{
-				command.key = key | WAYPT;
-			}
-		}
-	}
-
-	commands[whichCommand].key = key;
+	auto table = keyTable();
+	table.bind( whichCommand, key );
+	setKeyTable( table );
 
 	return 0;
 }

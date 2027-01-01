@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <random>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -84,7 +85,127 @@ std::vector<long> layout(std::vector<long> keys, std::vector<char>& moved, bool 
 	for (size_t i = 0; i < m.size(); ++i) moved[i] = flags[i];
 	return keys;
 }
+
+// The mission's table as MissionInterfaceManager holds it, with the actions and the listed rows of the real source.
+struct Live {
+	struct Command { long key; std::string function; long hotKeyDescriptionText; };
+	std::vector<Command> commands;
+	bool moved[128] = {};
+	long waypoint;
+
+	Live(const Table& t, long waypointKey) : waypoint(waypointKey) {
+		const std::regex fn(R"(&MissionInterfaceManager::(\w+))"), hidden(R"(,\s*-1\s*,?\s*$)");
+		for (size_t i = 0; i < t.keys.size(); ++i) {
+			std::smatch m;
+			REQUIRE(std::regex_search(t.rows[i], m, fn));
+			commands.push_back({t.keys[i], m[1], std::regex_search(t.rows[i], hidden) ? -1L : 1L});
+		}
+	}
+	mc2::wasdkeys::KeyTable table() const {
+		mc2::wasdkeys::KeyTable d;
+		d.start(std::span<const Command>(commands), std::span<const bool>(moved), waypoint);
+		return d;
+	}
+	void accept(const mc2::wasdkeys::KeyTable& d) { d.store(std::span<Command>(commands), std::span<bool>(moved)); }
+	void frame(bool on) {   // syncWasdLayout
+		std::vector<long> keys = this->keys();
+		keys.push_back(waypoint);
+		mc2::wasdkeys::sync(keys, moved, on);
+		for (size_t i = 0; i < commands.size(); ++i) commands[i].key = keys[i];
+	}
+	std::vector<long> keys() const { std::vector<long> k; for (const auto& c : commands) k.push_back(c.key); return k; }
+};
+constexpr int kJump = 5, kJumpWaypoint = 6, kRun = 28, kRunWaypoint = 29;
 }  // namespace
+
+TEST_CASE("hotkey ACCEPT preserves waypoint companions") {
+	const Table t = stockTable();
+	Live live(t, -1);
+	auto d = live.table();
+	d.rebind(kJump, 'T', t.keys);
+	d.rebind(kRun, 'J' | kCtrl, t.keys);
+	live.accept(d);
+	CHECK(live.commands[kJumpWaypoint].key == ('T' | kWayPt));
+	CHECK(live.commands[kRunWaypoint].key == ('J' | kCtrl | kWayPt));
+	d.rebind(kJump, 'G', t.keys);   // guard is the swap partner; then run takes G and jump, as partner, goes back to J
+	d.rebind(kRun, 'G', t.keys);
+	live.accept(d);
+	CHECK(live.commands[kJump].key == 'J');
+	CHECK(live.commands[kJumpWaypoint].key == ('J' | kWayPt));
+	CHECK(live.commands[kRunWaypoint].key == ('G' | kWayPt));
+	d.defaults(t.keys);
+	live.accept(d);
+	CHECK(live.keys() == t.keys);
+}
+
+TEST_CASE("hotkey conflicts use the current draft") {
+	using namespace mc2::wasdkeys;
+	const Table t = stockTable();
+	auto d = Live(t, 'U').table();
+	CHECK(d.asks('D')); CHECK(d.asks('W')); CHECK_FALSE(d.asks('R')); CHECK_FALSE(d.asks('K'));
+	CHECK(d.asks('U'));   // the waypoint key
+	d.layout(true);
+	CHECK(d.asks('R')); CHECK(d.asks('K'));
+	CHECK(d.partnerKey(kEnergyWeapons, kShortAttack, t.keys) == 'Z');   // not A: that letter pans now
+	d.layout(false);
+	CHECK(d.asks('D')); CHECK(d.asks('W')); CHECK_FALSE(d.asks('R')); CHECK_FALSE(d.asks('K'));
+}
+
+TEST_CASE("draft layout preserves waypoint reservations") {
+	const Table t = stockTable();
+	for (const auto& r : mc2::wasdkeys::kRemaps) {
+		for (const long waypoint : {r.wasd, r.stock}) {   // taken on the way out, taken on the way back
+			Live live(t, waypoint);
+			auto d = live.table();
+			for (const bool on : {true, false}) {
+				d.layout(on);
+				live.frame(on);
+				CHECK(d.keys[r.cmd] == live.commands[r.cmd].key);
+				CHECK(d.keys[r.cmd] == (waypoint == r.stock ? r.wasd : r.stock));
+			}
+			d.defaults(t.keys);
+			CHECK(d.keys[r.cmd] == r.stock);
+		}
+	}
+}
+
+TEST_CASE("hotkey ACCEPT of a draft equals the same edits on the live table") {
+	const Table t = stockTable();
+	std::mt19937 rng(1963);
+	const auto pick = [&](int n) { return static_cast<int>(rng() % n); };
+	for (int round = 0; round < 300; ++round) {
+		const long waypoints[] = {-1, 0xa2, 'Z', 'X', 'S', 'W'};
+		Live live(t, waypoints[pick(6)]), page = live;
+		bool on = pick(2) != 0;
+		live.frame(on); page.frame(on);
+		auto d = page.table();
+		d.on = on;
+		const int stockDoubles = dupCount(live.keys());
+		for (int step = 0; step < 12; ++step) {
+			const int what = pick(10);
+			auto now = live.table();   // the mission's own edit: read the table, change it, put it back, next frame
+			now.on = on;
+			if (what == 0) { on = !on; d.layout(on); }
+			else if (what == 1) { d.defaults(t.keys); now.defaults(t.keys); live.accept(now); }
+			else {
+				const int cmd = pick(static_cast<int>(t.keys.size()));
+				const long mods[] = {0, 0, 0, kShift, kCtrl};
+				const long key = ('A' + pick(26)) | mods[pick(5)];
+				if (!d.hasRow[cmd] || d.asks(key) || d.doubles(cmd, key)) continue;   // the player answers No
+				d.rebind(cmd, key, t.keys);
+				now.rebind(cmd, key, t.keys);
+				live.accept(now);
+			}
+			live.frame(on);
+			page.accept(d);
+			REQUIRE(page.keys() == live.keys());
+			REQUIRE(std::equal(page.moved, page.moved + 128, live.moved));
+			CHECK(dupCount(page.keys()) <= stockDoubles);   // no edit without a question doubles a key
+			CHECK(page.commands[kJumpWaypoint].key == (page.commands[kJump].key | kWayPt));
+			CHECK(page.commands[kRunWaypoint].key == (page.commands[kRun].key | kWayPt));
+		}
+	}
+}
 
 TEST_CASE("wasd layout indices point at the stock commands they move and the scroll commands they alias") {
 	const Table t = stockTable();
@@ -175,12 +296,11 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own history") {
 	const Table t = stockTable();
 	using namespace mc2::wasdkeys;
+	using Draft = KeyTable;
 	const auto start = [&](const std::vector<long>& keys, const std::vector<char>& m) {
-		Draft d;
-		bool flags[256] = {};
-		for (size_t i = 0; i < m.size(); ++i) flags[i] = m[i] != 0;
-		d.start(keys, std::span<const bool>(flags, keys.size()));
-		return d;
+		Live live(t, -1);
+		for (size_t i = 0; i < m.size(); ++i) { live.commands[i].key = keys[i]; live.moved[i] = m[i] != 0; }
+		return live.table();
 	};
 	const auto stockDraft = [&] { return start(t.keys, std::vector<char>(t.keys.size(), 0)); };
 	const auto table = [](const Draft& d) { return std::vector<long>(d.keys.begin(), d.keys.begin() + d.n); };
@@ -192,20 +312,20 @@ TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own his
 	};
 	{   // a. a key chosen while the layout is off stays through on and off
 		Draft d = stockDraft();
-		d.edit(kShortAttack, 'Z');
+		d.bind(kShortAttack, 'Z');
 		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, true);
 		d.layout(false); CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, false);
 	}
 	{   // b. DEFAULT drops an edit and follows the layout both ways
 		Draft d = stockDraft();
-		d.edit(kShortAttack, 'T');
-		d.defaults(t.keys, false);
+		d.bind(kShortAttack, 'T');
+		d.defaults(t.keys);
 		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, true);
 		d.layout(false); CHECK(d.keys[kShortAttack] == 'S');  accepted(d, false);
 	}
 	{   // c. Z taken by an edit: short attack stays on S, nothing is doubled
 		Draft d = stockDraft();
-		d.edit(kEnergyWeapons, 'Z');
+		d.bind(kEnergyWeapons, 'Z');
 		const int dupsBefore = dupCount(table(d));
 		d.layout(true);
 		CHECK(d.keys[kShortAttack] == 'S');
@@ -229,8 +349,7 @@ TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own his
 	}
 	{   // f. an edit and its swap partner, then two toggles: no key twice more than the stock table
 		Draft d = stockDraft();
-		d.edit(kShortAttack, 'A');
-		d.edit(kEnergyWeapons, 'S');
+		d.rebind(kShortAttack, 'A', t.keys);   // energy weapons gets the S that short attack gives up
 		d.layout(true);  d.layout(false);
 		CHECK(dupCount(table(d)) == dupCount(t.keys));
 		CHECK(d.keys[kShortAttack] == 'A');

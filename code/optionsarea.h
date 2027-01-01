@@ -200,8 +200,8 @@ public:
 		void end() override;
 		void reset(bool bUseOld);
 		bool isShowingDialog() const { return bShowDlg; }
-		mc2::wasdkeys::Draft draftKeys() const { return draft; }   // every key and its move history, as edited
-		void restoreDraftKeys( const mc2::wasdkeys::Draft& edited );   // a failed ACCEPT: put the edited draft back on the rebuilt list
+		mc2::wasdkeys::KeyTable draftKeys() const { return draft; }   // the whole table as edited
+		void restoreDraftKeys( const mc2::wasdkeys::KeyTable& edited );   // a failed ACCEPT: put the edited draft back on the rebuilt list
 
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -212,8 +212,8 @@ private:
 
 	void refreshHotKeyList();
 	void followWasdLayout();	// the rows follow a WASD layout change made since the list was built, keeping the keys the player set
-	bool layoutShown = false;
-	mc2::wasdkeys::Draft draft;	// the table being edited, with its own history of what the layout moved
+	void rebindRow( long index, long key );	// the player's choice for a row, a swap included
+	mc2::wasdkeys::KeyTable draft;	// the whole table being edited; ACCEPT makes it the mission's table, the rows only show it
 	void showDraft();
 
 	aListBox		hotKeyList;
