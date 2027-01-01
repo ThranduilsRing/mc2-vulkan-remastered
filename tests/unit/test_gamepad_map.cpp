@@ -339,7 +339,62 @@ TEST_CASE("gamepad camera pan and rotate press the player's rebound camera keys"
     CHECK_FALSE(o.key[SDL_SCANCODE_RETURN]); CHECK(o.key[SDL_SCANCODE_UP]); CHECK(o.key[SDL_SCANCODE_LEFT]); CHECK(o.key[SDL_SCANCODE_LSHIFT]);
 }
 
+namespace {
+struct PadRumble { int calls = 0; Uint16 low = 0, high = 0; };
+bool onRumble(void* u, Uint16 low, Uint16 high) { auto* r = static_cast<PadRumble*>(u); ++r->calls; r->low = low; r->high = high; return true; }
+}
+
+TEST_CASE("pilot rumble follows the eligible state and the pad that got the pulse") {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    REQUIRE(init());
+    PadRumble a, b;
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD; desc.naxes = SDL_GAMEPAD_AXIS_COUNT; desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.Rumble = onRumble; desc.name = "mc2-rumble-a"; desc.userdata = &a;
+    const SDL_JoystickID ida = SDL_AttachVirtualJoystick(&desc);
+    desc.name = "mc2-rumble-b"; desc.userdata = &b;
+    const SDL_JoystickID idb = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(ida != 0); REQUIRE(idb != 0);
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    SDL_Joystick* ja = SDL_OpenJoystick(ida); SDL_Joystick* jb = SDL_OpenJoystick(idb);
+    REQUIRE(ja != nullptr); REQUIRE(jb != nullptr);
+    poll(); poll();
+    setRumbleAllowedByGame(true); setRumbleAllowedByInput(true);
+    requestRumble(0.9f, 0.9f, 5000);
+    poll();
+    CHECK(a.calls + b.calls == 1);
+    const bool aGot = a.calls == 1;
+    PadRumble& got = aGot ? a : b; PadRumble& other = aGot ? b : a; SDL_Joystick* jOther = aGot ? jb : ja;
+    CHECK(got.low > 0);
+    setRumbleAllowedByInput(false);   // focus lost: the running pulse stops at once, without another poll
+    CHECK(got.low == 0); CHECK(got.high == 0);
+    requestRumble(0.9f, 0.9f, 5000);   // refused while not eligible
+    setRumbleAllowedByInput(true);
+    poll();
+    CHECK(got.low == 0);
+    requestRumble(0.9f, 0.9f, 5000);
+    poll();
+    CHECK(got.low > 0);
+    SDL_SetJoystickVirtualButton(jOther, SDL_GAMEPAD_BUTTON_SOUTH, true);   // the player moves to the other pad
+    poll();
+    requestRumble(0.2f, 0.2f, 100);   // weaker than the pulse still running on the first pad: that one is stopped, not compared against
+    poll();
+    CHECK(got.low == 0);
+    CHECK(other.low > 0);
+    setRumbleAllowedByGame(false);
+    CHECK(other.low == 0);
+    SDL_CloseJoystick(ja); SDL_CloseJoystick(jb);
+    SDL_DetachVirtualJoystick(ida); SDL_DetachVirtualJoystick(idb);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);
+    shutdown();
+    setRumbleAllowedByInput(false);
+}
+
 TEST_CASE("pilot rumble: strength rule, off switch, strongest pending, stop") {
+    using namespace gos::gamepad;
+    setRumbleAllowedByGame(true); setRumbleAllowedByInput(true);
     using namespace gos::gamepad;
     const Rumble small = rumbleForDamage(2.0f, false, 2), big = rumbleForDamage(20.0f, false, 2), huge = rumbleForDamage(500.0f, false, 2);
     CHECK(rumbleStrength(big) > rumbleStrength(small));

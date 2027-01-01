@@ -99,7 +99,10 @@ std::atomic<uint64_t> s_rumblePending{0};
 std::atomic<bool> s_rumbleStop{false};
 int64_t s_rumbleEnd = 0;       // Main thread only: end of the pulse started by the last request
 float s_rumbleRunning = 0.0f;
+SDL_JoystickID s_rumblePadId = 0;   // the pad that received the running pulse (0 = none)
 int s_rumbleTraced = 0;
+std::atomic<bool> s_allowPilot{false};   // set by the pilot glue: a pilot view is showing, no menu, not paused, mission not ended
+std::atomic<bool> s_allowInput{false};   // set by the input step: the window has focus and the game owns the camera
 
 uint64_t packRumble(const Rumble& r) {
     auto q = [](float v) { return static_cast<uint64_t>(std::clamp(v, 0.0f, 1.0f) * 65535.0f + 0.5f); };
@@ -109,24 +112,47 @@ Rumble unpackRumble(uint64_t v) {
     return {static_cast<float>(v & 0xFFFF) / 65535.0f, static_cast<float>((v >> 16) & 0xFFFF) / 65535.0f, static_cast<int>((v >> 32) & 0xFFFF)};
 }
 
+bool allowed() { return s_allowPilot.load() && s_allowInput.load(); }
+
+// Main thread: ends the pulse on the pad that actually received it (it may no longer be the pad in use) and forgets it.
+void stopRunning() {
+    if (s_rumblePadId != 0)
+        for (Pad& p : s_pads)
+            if (SDL_GetGamepadID(p.g) == s_rumblePadId) { SDL_RumbleGamepad(p.g, 0, 0, 0); break; }
+    s_rumblePadId = 0;
+    s_rumbleEnd = 0;
+    s_rumbleRunning = 0.0f;
+}
+void forgetRumble() { s_rumblePadId = 0; s_rumbleEnd = 0; s_rumbleRunning = 0.0f; }   // the pad is gone: nothing to stop
+
 // Main thread, once per frame: hands the strongest pending request to the pad in use.
 void applyRumble(SDL_Gamepad* g) {
     const int64_t now = static_cast<int64_t>(SDL_GetTicks());
-    if (s_rumbleStop.exchange(false)) {
-        if (g && s_rumbleEnd > now) SDL_RumbleGamepad(g, 0, 0, 0);
-        s_rumbleEnd = 0;
-        s_rumbleRunning = 0.0f;
-    }
+    if (s_rumbleStop.exchange(false) || !allowed()) stopRunning();
+    if (!allowed()) { s_rumblePending.store(0); return; }
     const Rumble r = takePendingRumble();
     if (r.ms <= 0 || !g) return;
+    const SDL_JoystickID id = SDL_GetGamepadID(g);
+    if (s_rumblePadId != 0 && s_rumblePadId != id) stopRunning();   // the player moved to another pad: the old one is not left vibrating
     if (!rumbleTakesOver(rumbleStrength(r), s_rumbleRunning, now, s_rumbleEnd)) return;
     const bool ok = SDL_RumbleGamepad(g, static_cast<Uint16>(r.low * 65535.0f + 0.5f), static_cast<Uint16>(r.high * 65535.0f + 0.5f), static_cast<Uint32>(r.ms));
     if (s_rumbleTraced < 4 || (!ok && s_rumbleTraced == 4)) {   // a pad without motors says no; logged a few times, never every hit
         std::fprintf(stderr, "[PILOT_RUMBLE] SDL_RumbleGamepad low=%.2f high=%.2f ms=%d -> %s\n", r.low, r.high, r.ms, ok ? "ok" : "no motors");
         ++s_rumbleTraced;
     }
-    if (ok) { s_rumbleEnd = now + r.ms; s_rumbleRunning = rumbleStrength(r); }
+    if (ok) { s_rumbleEnd = now + r.ms; s_rumbleRunning = rumbleStrength(r); s_rumblePadId = id; }
 }
+}
+
+void setRumbleAllowedByGame(bool on) {
+    const bool was = allowed();
+    s_allowPilot.store(on);
+    if (was && !allowed()) { stopRumble(); stopRunning(); }
+}
+void setRumbleAllowedByInput(bool on) {
+    const bool was = allowed();
+    s_allowInput.store(on);
+    if (was && !allowed()) { stopRumble(); stopRunning(); }
 }
 
 Rumble rumbleForDamage(float damage, bool hitTaken, int mode) {
@@ -142,7 +168,7 @@ Rumble rumbleForDamage(float damage, bool hitTaken, int mode) {
 
 void requestRumble(float low, float high, int ms) {
     const Rumble r{low, high, ms};
-    if (ms <= 0) return;
+    if (ms <= 0 || !allowed()) return;
     const uint64_t mine = packRumble(r);
     uint64_t cur = s_rumblePending.load();
     while (cur == 0 || rumbleStrength(unpackRumble(mine)) > rumbleStrength(unpackRumble(cur))
@@ -161,6 +187,8 @@ Rumble takePendingRumble() { return unpackRumble(s_rumblePending.exchange(0)); }
 void shutdown() {
     for (const Pad& p : s_pads) SDL_CloseGamepad(p.g);
     s_pads.clear();
+    forgetRumble();
+    s_rumblePending.store(0);
     s_state = State{};
     if (s_inited) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     s_inited = false;
@@ -169,7 +197,7 @@ void shutdown() {
 void handleEvent(const SDL_Event& e) {
     if (!s_inited) return;
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) openPad(e.gdevice.which);
-    else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) closePad(e.gdevice.which);
+    else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) { if (s_rumblePadId == e.gdevice.which) forgetRumble(); closePad(e.gdevice.which); }
     else if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
         for (Pad& p : s_pads) std::fill(std::begin(p.taps), std::end(p.taps), uint32_t{0});
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button < SDL_GAMEPAD_BUTTON_COUNT) {
@@ -182,12 +210,12 @@ void handleEvent(const SDL_Event& e) {
 void poll() {
     if (!s_inited && !init()) return;
     for (size_t i = 0; i < s_pads.size();) {   // a removal can arrive while input events are filtered (unfocused)
-        if (!SDL_GamepadConnected(s_pads[i].g)) { SDL_CloseGamepad(s_pads[i].g); s_pads.erase(s_pads.begin() + i); }
+        if (!SDL_GamepadConnected(s_pads[i].g)) { if (s_rumblePadId == SDL_GetGamepadID(s_pads[i].g)) forgetRumble(); SDL_CloseGamepad(s_pads[i].g); s_pads.erase(s_pads.begin() + i); }
         else ++i;
     }
     SDL_UpdateGamepads();
     s_state = State{};
-    if (s_pads.empty()) { s_rumblePending.store(0); s_rumbleStop.store(false); s_rumbleEnd = 0; s_rumbleRunning = 0.0f; return; }
+    if (s_pads.empty()) { s_rumblePending.store(0); s_rumbleStop.store(false); forgetRumble(); return; }
     size_t used = s_pads.size();   // a wheel adapter or virtual pad may have been found before the pad in the player's hands
     for (size_t i = 0; i < s_pads.size(); ++i)   // every pad, each keeps its own held state
         if (pressed(s_pads[i])) used = std::min(used, i);

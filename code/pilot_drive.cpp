@@ -1239,8 +1239,7 @@ void sampleFrameInput() {
 	const bool pilotView = g.mech && g.view != View::Tactical;
 	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen && !(mission && mission->missionInterface && mission->missionInterface->isPaused()), nx, ny);   // focus, menu, pause, tactical: the baseline is dropped
 	g.mouseAccX += md.dx; g.mouseAccY += md.dy;
-	if (!pilotView || s_menuOpen || (mission && mission->missionInterface && mission->missionInterface->isPaused()))
-		gos::gamepad::stopRumble();   // the pad stays quiet in the menu, on pause and off the pilot views
+	gos::gamepad::setRumbleAllowedByGame(pilotView && !s_menuOpen && !mc2::render_view::hud().ended && !(mission && mission->missionInterface && mission->missionInterface->isPaused()));   // quiet in the menu, on pause, on the results and off the pilot views
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (pilotView)
 		gos::gamepad::frameInput().addPilotAim(g.mouseAccX, g.mouseAccY);

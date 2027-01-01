@@ -69,6 +69,10 @@ Rumble rumbleForDamage(float damage, bool hitTaken, int mode);
 constexpr bool rumbleTakesOver(float requestStrength, float runningStrength, int64_t nowMs, int64_t runningEndMs) {
     return nowMs >= runningEndMs || requestStrength >= runningStrength;
 }
+// Rumble runs only while both say yes: the pilot glue (a pilot view showing, no menu, not paused, mission not ended) and the input step (window focused, game owns the camera).
+// Going from yes to no drops what is pending and stops the running pulse on the pad that received it, at once. Main thread.
+void setRumbleAllowedByGame(bool on);
+void setRumbleAllowedByInput(bool on);
 void requestRumble(float low, float high, int ms);
 void stopRumble();   // drops the pending request and stops the motors at the next poll
 Rumble takePendingRumble();   // poll() and tests: the pending request, cleared (zero when none)

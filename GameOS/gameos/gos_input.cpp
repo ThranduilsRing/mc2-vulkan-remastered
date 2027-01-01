@@ -354,8 +354,8 @@ static float s_padWheelAcc = 0.0f;
 
 static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
-    if (g_script.active || !g_pointer_capture.focused) { press = {}; gos::joystick::idle(); gos::gamepad::stopRumble(); return; }   // focus lost: nothing pending (a running pulse ends within 350 ms)
-    if (!gos::visual_capture::gameOwnsCamera) gos::gamepad::stopRumble();   // tactical map or no mission: no rumble
+    if (g_script.active || !g_pointer_capture.focused) { press = {}; gos::joystick::idle(); gos::gamepad::setRumbleAllowedByInput(false); return; }   // focus lost: the motors stop now
+    gos::gamepad::setRumbleAllowedByInput(gos::visual_capture::gameOwnsCamera);   // the tactical map and the menus own no rumble
     gos::gamepad::poll();
     gos::joystick::poll();
     gos::gamepad::g_heldSource = gos::gamepad::firstSourceDown(gos::gamepad::state());
