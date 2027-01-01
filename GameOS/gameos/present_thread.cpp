@@ -147,8 +147,9 @@ void pumpWindowMessages() {
                           graphics::note_window_pumped);
 }
 
-namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
-void notePresented() { const uint64_t now = SDL_GetTicks(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); }
+namespace { std::atomic<uint64_t> s_lastPresentedMs{0}, s_presentedCount{0}; }
+void notePresented() { const uint64_t now = SDL_GetTicks(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); s_presentedCount.fetch_add(1, std::memory_order_relaxed); }
+uint64_t presentedCount() { return s_presentedCount.load(std::memory_order_relaxed); }
 uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
 namespace { std::mutex s_parkedM; std::shared_ptr<std::atomic<bool>> s_presentParked; }
 void setPresentParkedFlag(std::shared_ptr<std::atomic<bool>> flag) { std::lock_guard g(s_parkedM); s_presentParked = std::move(flag); }

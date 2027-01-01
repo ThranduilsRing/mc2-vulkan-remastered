@@ -470,7 +470,7 @@ void graphics::redraw_loading_screen()
     const bool resumeUiFrame = GuiRuntime::FrameActive();
     if (!resumeUiFrame) GuiRuntime::NewFrame();
     mc2::load::g_bar.undrawn();
-    const uint32_t presentedBefore = mc2vk::getOrCreateEnginePresentVk().health().present_frames;
+    const uint64_t presentedBefore = mc2vk::present_thread::presentedCount();
     g_loadingDraw();
     gos_SetRenderState(gos_State_IsHUD, 0);
     gos_RendererEndFrame();
@@ -483,8 +483,9 @@ void graphics::redraw_loading_screen()
     gos::host::presentOrSwap(g_loadingWindow, g_mc2RenderFrame);
     graphics::note_loading_present();
     mc2vk::present_thread::waitSealed();
-    // A skipped present (minimized window, parked driver, deferred init) never reached the swapchain: its bar was not seen.
-    if (mc2vk::getOrCreateEnginePresentVk().health().present_frames != presentedBefore) mc2::load::g_bar.presented(SDL_GetTicks());
+    // A frame that did not reach the display (minimized window, out-of-date or timed-out acquire, parked driver, deferred init) showed no
+    // bar: only the present path's own success note counts it.
+    if (mc2vk::present_thread::presentedCount() != presentedBefore) mc2::load::g_bar.presented(SDL_GetTicks());
     gos::host::retirePresentHandles(g_mc2RenderFrame);
     if (resumeUiFrame) GuiRuntime::NewFrame();
     drawing = false;

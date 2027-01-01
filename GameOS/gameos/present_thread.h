@@ -80,6 +80,8 @@ void hungWait(std::string_view reason);
 void notePresented();
 // SDL ticks of the last notePresented() (0 = none yet).
 uint64_t lastPresentedMs();
+// How many frames reached the display; unlike the time stamp, two in one millisecond count twice.
+uint64_t presentedCount();
 // The flag of the present call's BoundedCall: true while vkQueuePresentKHR outlived its bound and is still parked on its own thread.
 void setPresentParkedFlag(std::shared_ptr<std::atomic<bool>> flag);
 // Present worker: one step of a swapchain rebuild finished (idle, swapchain, images). Main's 30 s hang limit counts from the last step.
