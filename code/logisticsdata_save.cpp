@@ -63,6 +63,8 @@ void LogisticsData::removeMechsInForceGroup()
 			snap.variantName = (*si)->getName(); // a copy: variantName == LogisticsVariant::getName()
 			snap.pVariant    = (*si)->getVariant();
 			snap.fitID       = (*si)->getFitID();
+				if ( const LogisticsPilot* p = (*si)->getPilot() )
+					snap.pilotFile = p->getFileName();
 			deployedMechSnapshot.push_back( snap );
 		}
 	}
@@ -1320,11 +1322,14 @@ void	LogisticsData::setMissionCompleted( )
 					{
 						const char* vname = (static_cast<BattleMech*>(pMover))->variantName;
 						// The deployed snapshot holds the exact variant the mech went out with (a runtime or modified variant
-						// can share its name with another); the name lookup is only the fallback.
+						// can share its name with another): the snapshot of the same name AND pilot first, so a destroyed mech's
+						// snapshot or a captured mech of the same name is never taken; the name lookup is the fallback.
 						LogisticsVariant* pVariant = nullptr;
+						const char* pilotKey = pMover->getPilot() ? pMover->getPilot()->getPortraitKey() : nullptr;
 						for ( DeployedMechSnapshot& snap : deployedMechSnapshot )
 						{
-							if ( !snap.recovered && snap.pVariant && mc2::str::iequals( snap.variantName, mc2::str::from_c( vname ) ) )
+							if ( !snap.recovered && snap.pVariant && pilotKey && mc2::str::iequals( snap.pilotFile, mc2::str::from_c( pilotKey ) ) &&
+							     mc2::str::iequals( snap.variantName, mc2::str::from_c( vname ) ) )
 							{
 								snap.recovered = true;   // two mechs of one variant take one snapshot each
 								pVariant = snap.pVariant;
@@ -1333,6 +1338,11 @@ void	LogisticsData::setMissionCompleted( )
 						}
 						if ( !pVariant )
 							pVariant = getVariant( vname ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+						if ( !pVariant )
+						{
+							for ( const DeployedMechSnapshot& snap : deployedMechSnapshot )   // a runtime variant absent from the base CSVs
+								if ( snap.pVariant && mc2::str::iequals( snap.variantName, mc2::str::from_c( vname ) ) ) { pVariant = snap.pVariant; break; }
+						}
 						if ( !pVariant )
 						{
 							// A missing variant cannot be restored to inventory.

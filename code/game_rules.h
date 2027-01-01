@@ -112,7 +112,25 @@ inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaig
 inline bool dropMods(GameRules& r, const std::vector<std::string>& gone) {
     bool any = false;
     for (const auto& id : gone) if (mc2::mods::selected(r.mods, id)) { mc2::mods::toggle(r.mods, id); any = true; }
+    if (any && r.mods.empty()) r.mods = "-";   // "" means no choice was ever made (a load would add the old auto-mounted packs); "-" is the explicit empty one
     return any;
+}
+// What a save's recorded add-ons lack: `missing` refuses the load (the campaign's own mod, or an add-on whose folder is there but a
+// dependency is not), `gone` are add-ons of the rules whose folder is deleted (the load decides whether the company needed them).
+// `lacks(id)` names what the id needs that is not installed ("" = nothing); `needsFolder(id)` is false for ids that have no folder.
+struct RuleModsCheck { std::string missing; std::vector<std::string> gone; };
+template <class NeedsFolder, class Lacks>
+inline RuleModsCheck checkRuleMods(const GameRules& r, std::string_view layerMod, NeedsFolder&& needsFolder, Lacks&& lacks) {
+    RuleModsCheck out;
+    if (!layerMod.empty()) out.missing = lacks(std::string(layerMod));
+    for (const auto& id : mc2::mods::split(r.mods)) {
+        if (!out.missing.empty()) break;
+        if (!needsFolder(id)) continue;
+        const std::string what = lacks(id);
+        if (what == id) out.gone.push_back(id);
+        else out.missing = what;
+    }
+    return out;
 }
 // A campaign or a career never starts with an add-on that is not installed any more: `installed(id)` is false for a deleted one.
 template <class Installed>

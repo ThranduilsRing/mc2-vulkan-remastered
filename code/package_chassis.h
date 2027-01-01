@@ -17,6 +17,7 @@
 // BattleMech) and the offline doctest tier (tests/unit/test_package_chassis.cpp).
 // The engine half (enumerate + parse + lookups) lives in package_chassis_registry.cpp.
 
+#include <cctype>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -232,6 +233,20 @@ inline float massUsed(const std::vector<Placed>& items) {
     return m;
 }
 
+
+// The object number a mission part is fielded as: the installed package chassis named by its CSVFile wins (its number is handed out at run
+// time and shifts with the add-ons installed), the number the part carries only when no package chassis has that name.
+inline long partObjNumber(const std::vector<PackageChassis>& chassis, std::string_view csvFile, long number) {
+    if (csvFile.empty()) return number;
+    for (const auto& c : chassis) {
+        if (c.objTypeNum < 0 || c.stem.size() != csvFile.size()) continue;
+        bool same = true;
+        for (std::size_t i = 0; same && i < csvFile.size(); ++i)
+            same = std::tolower(static_cast<unsigned char>(c.stem[i])) == std::tolower(static_cast<unsigned char>(csvFile[i]));
+        if (same) return c.objTypeNum;
+    }
+    return number;
+}
 } // namespace mc2pkg
 
 // ---- engine registry (package_chassis_registry.cpp) ----------------------------------

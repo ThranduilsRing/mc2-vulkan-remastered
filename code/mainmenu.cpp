@@ -646,19 +646,9 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	const auto recordedRules = mc2::rules::readFit(file);
 	const auto layers = saveLayers(file, recordedRules);
 	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
-	std::string missing;
-	if ( !layers.mod.empty() ) missing = missingPackOf(layers.mod);
 	// An add-on of the rules whose folder is gone does not refuse the load by itself: the load below refuses when the company owns a chassis,
 	// variant or part of it, else it is dropped from the rules in memory once the save is loaded. The file is never written here.
-	std::vector<std::string> gone;
-	for ( const auto& id : mc2::mods::split(recordedRules.mods) )
-	{
-		if ( !missing.empty() ) break;
-		if ( !ruleModNeedsFolder(id) ) continue;
-		const std::string lacks = missingPackOf(id);
-		if ( lacks == id ) gone.push_back(id);
-		else missing = lacks;
-	}
+	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers.mod, ruleModNeedsFolder, missingPackOf );
 	if ( !missing.empty() )
 	{
 		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
@@ -699,7 +689,10 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	if (loaded) mc2::career::previewNotice().clear();
 	if (loaded && !gone.empty())
 	{
-		mc2::rules::GameRules kept = mc2::rules::current();
+		// The company's own rules too, or the next mission start and the next save put the id back.
+		mc2::rules::GameRules kept = LogisticsData::instance->rules();
+		if (mc2::rules::dropMods(kept, gone)) LogisticsData::instance->setRules(kept);
+		kept = mc2::rules::current();
 		if (mc2::rules::dropMods(kept, gone)) mc2::rules::publish(kept);
 	}
 	return loaded;

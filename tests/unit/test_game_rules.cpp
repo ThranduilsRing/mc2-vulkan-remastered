@@ -1459,6 +1459,17 @@ TEST_CASE("game rules: a start drops the add-ons that are not installed any more
     GameRules loaded; loaded.mods = "a,b";
     CHECK(dropMods(loaded, {"b", "zzz"}));
     CHECK(loaded.mods == "a");
+    GameRules only; only.mods = "deleted-pack";
+    CHECK(dropMods(only, {"deleted-pack"}));
+    CHECK(only.mods == "-");   // an emptied list stays an explicit choice, not "never chosen"
+    // A save's add-ons: a deleted folder is "gone" (the load decides), a present folder lacking a dependency refuses.
+    GameRules saved; saved.mods = "compat-core,deleted-pack,needs-dep,@x";
+    const auto needs = [](std::string_view id) { return id != "compat-core" && !id.starts_with('@'); };
+    const auto lacks = [](const std::string& id) { return id == "deleted-pack" ? id : id == "needs-dep" ? std::string("dep") : std::string(); };
+    auto check = checkRuleMods(saved, "", needs, lacks);
+    CHECK(check.gone == std::vector<std::string>{"deleted-pack"});
+    CHECK(check.missing == "dep");
+    CHECK(checkRuleMods(saved, "campaign-mod", needs, [](const std::string& id) { return id == "campaign-mod" ? id : std::string(); }).missing == "campaign-mod");
 }
 
 // The screen objects require a window. Pin the actual input guards, as in

@@ -12,6 +12,7 @@
 #include "career_home.h"
 #include "objective_text.h"
 #include "paths.h"
+#include "package_chassis.h"
 #include "rules_switch.h"
 
 #include <cstdio>
@@ -564,17 +565,23 @@ TEST_CASE("career: only a company's own file keeps its save slot; no free slot m
 }
 
 TEST_CASE("1960: a mission part is found by its CSVFile name before its number") {
+    std::vector<mc2pkg::PackageChassis> chassis(2);
+    chassis[0].stem = "bt2018_marauder"; chassis[0].objTypeNum = 1300;
+    chassis[1].stem = "mw5_hunchback"; chassis[1].objTypeNum = -1;   // no number handed out: not fielded by name
+    CHECK(mc2pkg::partObjNumber(chassis, "BT2018_Marauder", 45) == 1300);
+    CHECK(mc2pkg::partObjNumber(chassis, "Werewolf", 45) == 45);
+    CHECK(mc2pkg::partObjNumber(chassis, "", 45) == 45);
+    CHECK(mc2pkg::partObjNumber(chassis, "mw5_hunchback", 45) == 45);
     const std::string src = readSource("code/mission_init_parts.cpp");
-    const std::string body = between(src, "readIdString(\"CSVFile\"", "readIdULong(\"VariantNumber\"");
-    CHECK(body.find("packageChassisByStem(parts[i].csvFile)") != std::string::npos);
-    CHECK(body.find("parts[i].objNumber=") != std::string::npos);
+    CHECK(between(src, "readIdString(\"CSVFile\"", "readIdULong(\"VariantNumber\"").find("partObjNumber(packageChassisAll()") != std::string::npos);
 }
 
 TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed snapshot, the name lookup is the fallback") {
     const std::string src = readSource("code/logisticsdata_save.cpp");
-    const std::string body = between(src, "LogisticsVariant*pVariant=nullptr;for(DeployedMechSnapshot&snap", "if(pVariant){addMechToInventory");
+    const std::string body = between(src, "constchar*pilotKey=", "if(pVariant){addMechToInventory");
     const auto snapshot = body.find("deployedMechSnapshot"), byName = body.find("getVariant(vname)");
     REQUIRE(snapshot != std::string::npos);
     REQUIRE(byName != std::string::npos);
     CHECK(snapshot < byName);
+    CHECK(body.find("snap.pilotFile") != std::string::npos);   // the same name alone would take a destroyed or captured mech's snapshot
 }

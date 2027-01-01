@@ -468,6 +468,7 @@ private:
 	struct DeployedMechSnapshot
 	{
 		std::string			variantName;
+		std::string			pilotFile;   // the pilot the mech went out with: two mechs of one name are told apart by it
 		LogisticsVariant*	pVariant = nullptr;
 		long fitID = 0;
 		bool recovered = false;
