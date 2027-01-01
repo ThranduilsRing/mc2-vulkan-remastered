@@ -46,6 +46,7 @@ set(_mc2_shared_objects "$<OR:$<STREQUAL:$<TARGET_PROPERTY:NAME>,mc2_unit_suppor
 add_compile_definitions("$<$<NOT:${_mc2_shared_objects}>:MC2_UNIT_SOURCE_ID=\"${MC2_UNIT_SOURCE_ID}\">")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)   # before its first use: without it the generator below is an empty command
 add_custom_target(mc2_unit_sim_identity
+    COMMAND "${CMAKE_COMMAND}" -P "${MC2_WORKTREE_ROOT}/cmake/CheckSimulationRules.cmake"
     COMMAND "${Python3_EXECUTABLE}" "${MC2_WORKTREE_ROOT}/cmake/gen_build_fingerprint.py"
         --out "${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h" --src "${MC2_WORKTREE_ROOT}"
     BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/sim_code_identity.h)

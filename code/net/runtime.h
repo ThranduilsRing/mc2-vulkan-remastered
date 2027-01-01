@@ -14,6 +14,7 @@ struct StopNotice {
     std::string log;   // absolute path of the match's trace, read before the private match folder is given back
     std::chrono::steady_clock::time_point at{};
     std::string peerName;   // the other player's display name from the handshake; empty = "the other player"
+    std::string refusal;    // the hello's own sentence ("The two players ..."), shown as it is
 };
 StopReason stopReason(std::string_view error, std::uint32_t peerCloseCode);   // unknown texts are Fault
 const char* stopReasonId(StopReason reason);                                  // the word in the [MP_STOP v1] row
@@ -36,7 +37,7 @@ void openLobby(bool host, std::string_view endpoint, std::string_view mission, s
 void openMeetingLobby(bool host, std::string_view mission, std::string_view playerName = {});
 class InternetNat;
 InternetNat& internetNat();   // the lobby's session as the meeting uses it; MC2_MP_STUN=loopback for two copies on one PC
-std::string internetBuildText();   // 16 hex digits of this build's simulation code hash
+std::string internetBuildText();   // 16 hex digits of rules number and changed switches (simListKey): a hint, the hello decides
 void closeLobby();
 const LobbyState& lobbyState();
 bool lobbyConnected();

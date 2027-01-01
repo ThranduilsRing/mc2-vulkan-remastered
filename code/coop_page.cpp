@@ -435,7 +435,7 @@ void drawInternetPart(int& selectedMission) {
     ImGui::PopStyleVar();
     if (gamesOpen) {
         if (!games.empty()) {
-            const float versionW = ImGui::CalcTextSize("other version").x + ImGui::GetStyle().CellPadding.x * 2.f + 10 * s;
+            const float versionW = ImGui::CalcTextSize("other rules").x + ImGui::GetStyle().CellPadding.x * 2.f + 10 * s;
             if (ImGui::BeginTable("##net_table", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
                 ImGui::TableSetupColumn("GAME", ImGuiTableColumnFlags_WidthStretch, 3.f);
                 ImGui::TableSetupColumn("PLAYER", ImGuiTableColumnFlags_WidthStretch, 2.5f);
@@ -493,7 +493,7 @@ void drawInternetPart(int& selectedMission) {
     if (mcButton("REFRESH", 160 * s)) match.refreshList();
     coopProofItem("NetRefresh");
     if (pickedState == mc2::net::GameState::OtherVersion)
-        wrapped("This game has another version of MechCommander 2 than yours: the two cannot play together.", red);
+        wrapped("This game plays by other rules than yours (another game version or other start options): the two cannot play together.", red);
     else if (pickedState == mc2::net::GameState::OtherMods)
         wrapped("This game uses other mods than yours.", amberHot);
     else ImGui::Dummy(ImVec2(0, lineH));
@@ -543,7 +543,7 @@ void drawInternetPart(int& selectedMission) {
     if (mcButton("ONLY WITH CODE", -1.f, page.hostMode == 0)) page.hostMode = 0;
     if (mcButton("SHOW IN THE OPEN LIST", -1.f, page.hostMode == 1)) page.hostMode = 1;
     if (internetProofNames()) coopProofItem("HostOpen");
-    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Every player with this version can see and join your game.", amberSoft);
+    wrapped(page.hostMode == 0 ? "Only a player who has your code can join." : "Your game will appear in the public list.", amberSoft);
     ImGui::Dummy(ImVec2(0, 6 * s));
     ImGui::BeginDisabled(!haveName);
     if (mcButton("HOST GAME", -1.f, false, true)) {
@@ -581,7 +581,7 @@ void drawHomePart(int& selectedMission, const std::vector<std::string>& addresse
     static char endpoint[64] = "127.0.0.1:23460";
     const float s = look.s;
     heading("HOME NETWORK");
-    ImGui::TextUnformatted("Two PCs in the same house, or on a VPN. Both players need the same version of the game.");
+    ImGui::TextUnformatted("Two PCs in the same house, or on a VPN. Different game versions can play together when their rules are the same.");
     ImGui::Dummy(ImVec2(0, 8 * s));
     ImGui::TextUnformatted("Address");
     ImGui::SetNextItemWidth(300 * s);

@@ -110,6 +110,8 @@ void fields(save::Archive& a, Identity& id) {
     std::vector<std::uint8_t> name(id.mission.begin(), id.mission.end());
     a.sequence(name, 128);
     if (a.reading()) id.mission.assign(name.begin(), name.end());
+    auto& caps = id.capabilities;
+    a(caps.minRules, caps.maxRules, caps.maxPlayers, caps.transfers, caps.rosters, caps.target);
     a(id.roster, id.seed, id.syncData, id.difficulty, id.unlimitedAmmo, id.cpuPhongRetire, id.realLos, id.aoeStyle,
       id.cameraView, id.cameraFov, id.destructionEffects);
     a.sequence(id.components, 256, [](save::Archive& archive, Identity::Component& component) {
@@ -184,24 +186,59 @@ std::string digestText(const save::Digest& digest) {
 }
 namespace {
 constexpr std::string_view effectsMismatch = "The two players have different vehicle destruction effects. Use the same effect mods on both PCs.";
-constexpr std::string_view buildMismatch = "simulation code version mismatch";
+constexpr std::string_view syncMismatch = "simulation data sync capability mismatch";
+// The hello selects the highest common rules number. This engine can run exactly one, so a range alone must never imply
+// emulation of older rules. Order of the checks = order of the words a player reads: system, rules, then what the match needs.
+std::string negotiate(const Identity& local, Identity& remote) {
+    const auto& a = local.capabilities;
+    auto& b = remote.capabilities;
+    const auto first = (std::max)(a.minRules, b.minRules);
+    const auto last = (std::min)(a.maxRules, b.maxRules);
+    if (a.target != b.target)
+        return "The two players use different systems (Windows, Linux or Mac), which cannot play together yet.";
+    if (!a.minRules || !b.minRules || first > last || last != simulationRules)
+        return "The two players have game versions with different simulation rules (this PC: " + std::to_string(a.maxRules) +
+            ", other PC: " + std::to_string(b.maxRules) + "). Install the newest version on both PCs.";
+    if ((std::min)(a.maxPlayers, b.maxPlayers) < 2)
+        return "The two players need support for a two-player match.";
+    if (local.syncData != remote.syncData) return std::string(syncMismatch);
+
+    // The lobby must also verify the mounted files at the mission hello.
+    // A direct join uses the manifest's own final digest instead.
+    const auto shared = a.transfers & b.transfers;
+    const bool verify = !local.syncData || local.mission == "lobby";
+    if (local.syncData && !(shared & Capabilities::manifest))
+        return "The two players need support for transferring mission files.";
+    if (verify && !(shared & Capabilities::installed))
+        return "The two players need support for checking installed mission files.";
+    if (local.roster != remote.roster || local.roster > maxRosterTarget)
+        return "The two players need the same starting unit count, up to 16.";
+    const auto roster = local.roster ? Capabilities::topUp : Capabilities::authored;
+    if (!(a.rosters & b.rosters & roster))
+        return local.roster ? "The two players need support for adding extra starting units."
+                            : "The two players need support for the mission's original starting units.";
+    b = {last, last, 2, (local.syncData ? Capabilities::manifest : 0u) | (verify ? Capabilities::installed : 0u), roster, a.target};
+    return {};
+}
 // Fixed words only: a host never shows text that a visitor sent.
-std::string refusalText(std::string_view mismatch, std::uint32_t version, bool hosting) {
+std::string refusalText(std::string_view mismatch, bool hosting) {
     std::string text(mismatch);
-    if (mismatch.starts_with(buildMismatch))
-        text = "The two players have different versions of the game (both have number " + std::to_string(version) +
-            ", but not the same build). Install the same version on both PCs.";
-    else if (mismatch.starts_with("content SHA-256 mismatch") || mismatch.starts_with("simulation data sync capability mismatch"))
+    if (mismatch.starts_with("content SHA-256 mismatch") || mismatch.starts_with(syncMismatch))
         // The same actionable notice fits both peers without the generic host prefix.
         return "The two players have different game files, so install the same mods and imported games on both PCs.";
+    else if (mismatch.starts_with("malformed handshake") || mismatch == "handshake size")
+        text = "The other game sent an invalid multiplayer setup.";
     else if (hosting && !mismatch.starts_with("The two players "))
         text = "The two games do not match.";
     return hosting ? "A player tried to join. " + text : text;
 }
 }
 std::string versionsDiffer(std::uint32_t own, std::uint32_t other) {
+    // A game from before the rules numbers (0.2.5 and older) plays only with its own build: the cure is its update, not ours.
+    if (own >= firstRulesVersion && other >= firstVersionCode && other < firstRulesVersion)
+        return "The two players have different versions of the game: the other player's is 0.2.5 or older and must be updated.";
     return "The two players have different versions of the game (this PC: " + std::to_string(own) + ", other PC: " +
-        std::to_string(other) + "). Install the same version on both PCs.";
+        std::to_string(other) + "). Install the newest version on both PCs.";
 }
 std::string playerDisplayName(std::string_view name, bool host) {
     const std::string clean = lobbyCleanText(name, 24);
@@ -236,11 +273,17 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     if (version != ownVersion) return versionsDiffer(ownVersion, version);
     fields(a, remote);
     if (!a.finish() || remote.mission.empty()) return "malformed handshake";
-    if (!remote.validCamera() || !validMatchSettings(remote.difficulty, remote.unlimitedAmmo)) return "malformed handshake (match settings)";
-    if (remote.executable != local.executable) return std::string(buildMismatch) + "; install a compatible simulation build";
+    if (!local.validCamera() || !validMatchSettings(local.difficulty, local.unlimitedAmmo))
+        return "This game's own match settings are not valid for multiplayer.";
+    if (!remote.validCamera() || !validMatchSettings(remote.difficulty, remote.unlimitedAmmo))
+        return "malformed handshake (match settings)";
+    if (remote.mission != local.mission) return "The two players chose different missions.";
+    if (remote.seed != local.seed) return "The two players need the same mission seed.";
+    if (auto reason = negotiate(local, remote); !reason.empty()) return reason;
+    if (remote.executable != local.executable)
+        return "The two players have different simulation settings. Use the same mods and start options on both PCs.";
     // Definitions and clones are installed locally before the data transfer.
     if (remote.destructionEffects != local.destructionEffects) return std::string(effectsMismatch);
-    if (remote.syncData != local.syncData) return "simulation data sync capability mismatch";
     if (!local.syncData && remote.content != local.content) {
         std::string reason = "content SHA-256 mismatch";
         for (const auto& component : local.components) {
@@ -254,9 +297,6 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
                 reason += "\n" + printable(component.name) + " local=missing peer=" + digestText(component.digest);
         return reason;
     }
-    if (remote.mission != local.mission) return "mission mismatch";
-    if (remote.seed != local.seed) return "seed mismatch";
-    if (remote.roster != local.roster) return "MP roster mismatch"; // --mp-roster must match: it sets the initial mover population
     if (accepted) *accepted = std::move(remote);
     return {};
 }
@@ -332,25 +372,84 @@ std::string unsafeSimNamesError(const std::vector<std::string>& keys) {
 bool localSimAsset(std::string_view path) {
     return path.starts_with("data/tgl/") || path.starts_with("data/anim_overrides/");
 }
-save::Digest simCodeHash() {
-    constexpr std::string_view version = MC2_SIM_CODE_HASH;
-    save::Archive identity;
-    save::Bytes source(version.begin(), version.end()); identity(source);
-    for (const std::string_view name : {MC2_SIM_GATE_NAMES}) {
-        const auto info = gate::lookupName(name);
-        if (!info) throw std::runtime_error("unknown simulation gate");
-        save::Bytes key(name.begin(), name.end()); identity(key);
-        // Omit cache bookkeeping; retain the resolved value and classifications
-        // used by presence/state/rule-override readers of the same gate.
-        gate::detail::Slot& slot = *gate::detail::slotData()[info->index];
-        auto value = gate::detail::load(slot) & ((1ull << 50) - 1); identity(value);
-        if (info->kind == gate::Kind::String) {
-            const auto text = gate::detail::strRead(slot);
-            save::Bytes bytes(text.begin(), text.end()); identity(bytes);
-        }
+std::string_view simSourceHash() { return MC2_SIM_CODE_HASH; }
+namespace {
+// One simulation switch as "NAME=value", or empty while it has its table value (set or not: the resolved value counts, as
+// gate::get reads it, with exact float bits and the token of an enum, since an ordinal could name another policy in a later version).
+std::string simSetting(std::string_view name) {
+    const auto info = gate::lookupName(name);
+    if (!info) throw std::runtime_error("unknown simulation gate");
+    gate::detail::Slot& slot = *gate::detail::slotData()[info->index];
+    const auto& row = *slot.row;
+    std::string value;
+    if (info->kind == gate::Kind::String) {
+        value = gate::detail::strRead(slot);
+        return value == row.defStr ? std::string() : std::string(name) + "=" + value;
     }
+    const auto word = gate::detail::load(slot);
+    const auto bits = static_cast<std::uint32_t>(word);
+    if (info->kind == gate::Kind::Bool) {
+        const bool on = (word & gate::detail::kRowBit) != 0;   // presence-rule rows included
+        if (on == row.defBool) return {};
+        value = on ? "1" : "0";
+    } else if (info->kind == gate::Kind::Tri) {
+        if (!(bits & 0xFFu)) return {};
+        value = (bits & 0xFFu) == 2 ? "1" : "0";
+    } else if (info->kind == gate::Kind::Int) {
+        if (static_cast<std::int32_t>(bits) == row.defInt) return {};
+        value = std::to_string(static_cast<std::int32_t>(bits));
+    } else if (info->kind == gate::Kind::Float) {
+        if (bits == std::bit_cast<std::uint32_t>(row.defFloat)) return {};
+        value = "bits" + std::to_string(bits);
+    } else {
+        auto tokens = row.tokens;
+        for (auto i = bits; i; --i) {
+            const auto next = tokens.find('|');
+            if (next == tokens.npos) throw std::runtime_error("Unknown simulation policy.");
+            tokens.remove_prefix(next + 1);
+        }
+        auto token = tokens.substr(0, tokens.find('|'));
+        auto usual = row.defStr;
+        if (name == "MC2_BRAIN_POLICY") { if (token.empty()) token = "auto"; if (usual.empty()) usual = "auto"; }
+        // An explicit invalid mode forces legacy over the per-unit FIT modes.
+        if (name == "MC2_BRAIN_RUNTIME_FORCE_MODE" && token.empty() && gate::isSet<"MC2_BRAIN_RUNTIME_FORCE_MODE">()) token = "legacy";
+        if (token == usual) return {};
+        value = std::string(token);
+    }
+    return std::string(name) + "=" + value;
+}
+std::vector<std::string> simSettings() {
+    std::vector<std::string> changed;
+    for (const std::string_view name : {MC2_SIM_GATE_NAMES})
+        if (auto text = simSetting(name); !text.empty()) changed.push_back(std::move(text));
+    // These readers also consult the spelling independently of get(): forcing import bypasses mod capability checks, while
+    // explicit vetoes disable package defaults. The three names are part of the wire value: never rename, only append.
+    if (gate::state<"MC2_ASSIMP_MECH_IMPORT">() == gate::Tri::On) changed.emplace_back("MC2_ASSIMP_MECH_IMPORT!forced");
+    if (gate::state<"MC2_MECH_IMPORT_ANIMATE">() == gate::Tri::Off) changed.emplace_back("MC2_MECH_IMPORT_ANIMATE!vetoed");
+    if (gate::state<"MC2_EQUIPMENT_ADD">() == gate::Tri::Off) changed.emplace_back("MC2_EQUIPMENT_ADD!vetoed");
+    std::ranges::sort(changed);
+    return changed;
+}
+}
+save::Digest simSettingsDigest(std::vector<std::string> changed) {
+    std::ranges::sort(changed);
+    save::Archive identity;
+    for (const auto& text : changed) { save::Bytes bytes(text.begin(), text.end()); identity(bytes); }
     if (!identity.good()) throw std::runtime_error("simulation configuration exceeds identity limit");
     return save::sha256(identity.bytes());
+}
+save::Digest simCodeHash() { return simSettingsDigest(simSettings()); }
+std::string simSettingsText() {
+    std::string text;
+    for (const auto& one : simSettings()) text += one + ";";
+    return text.empty() ? std::string("none") : text;
+}
+std::string simListKey(std::uint32_t rules, const save::Digest& settings) {
+    save::Archive key;
+    auto number = rules;
+    auto digest = settings;
+    key(number, digest);
+    return digestText(save::sha256(key.bytes())).substr(0, 16);
 }
 save::Digest simDataHash(const SimFiles& files) {
     save::Archive a;
@@ -1518,7 +1617,7 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                 // Repeated until the visitor answers, a single datagram can get lost. The host has one place, so not for long.
                 enet_peer_timeout(event.peer, 8, 2000, 4000);
                 enet_peer_disconnect(event.peer, s.version);
-                s.refuse(refusalText(versionsDiffer(s.version, event.data), s.version, true));
+                s.refuse(refusalText(versionsDiffer(s.version, event.data), true));
                 continue;
             }
             s.peer = event.peer;
@@ -1579,12 +1678,12 @@ void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
                             s.keyed = true;
                         }
                     }
-                    else s.refuse(refusalText(mismatch, s.version, s.setup.hosting));
+                    else s.refuse(refusalText(mismatch, s.setup.hosting));
                     if (!mismatch.empty() && s.setup.hosting) {
                         enet_peer_disconnect_later(s.peer, s.version);
                         s.peer = nullptr; // An incompatible visitor must not consume the host lobby.
                     } else if (!mismatch.empty()) s.fail(std::move(mismatch));
-                    else if (s.transfer) {
+                    else if (s.transfer && (s.peerIdentity->capabilities.transfers & Capabilities::manifest)) {
                         s.transferStarted = true;
                         const auto first = s.transfer->begin();
                         if (!first.empty()) s.transmit(first, Wire::Sync);
