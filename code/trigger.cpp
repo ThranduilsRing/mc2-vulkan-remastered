@@ -41,25 +41,25 @@ void TriggerAreaManager::setHit (MoverPtr mover) {
 							case TRIGGER_AREA_MOVER:
 								if (triggerAreas[i].param > 0) {
 									if (mover->getWatchID() == triggerAreas[i].param)
-										triggerAreas[i].hit = true;
+										markHit(i);
 									}
 								else
-									triggerAreas[i].hit = true;
+									markHit(i);
 								break;
 							case TRIGGER_AREA_TEAM:
 								if (mover->getTeamId() == triggerAreas[i].param) {
-									triggerAreas[i].hit = true;
+									markHit(i);
 								//sprintf(s, "AREA HIT: %d", i);
 								//DEBUGWINS_print(s, 0);
 								}
 								break;
 							case TRIGGER_AREA_GROUP:
 								if (mover->getGroupId() == triggerAreas[i].param)
-									triggerAreas[i].hit = true;
+									markHit(i);
 								break;
 							case TRIGGER_AREA_COMMANDER:
 								if (mover->getCommanderId() == triggerAreas[i].param)
-									triggerAreas[i].hit = true;
+									markHit(i);
 								break;
 						}
 		if (!wasHit && triggerAreas[i].hit)

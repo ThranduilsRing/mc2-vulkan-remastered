@@ -232,9 +232,18 @@ TEST_CASE("brain dispatch rows: every manifest row gives the orders it names") {
 
 namespace {
 double s_areaHit = 0.0;
-bool readAreaHit(const char* word, int, MechWarrior*, double& out) {
-    if (std::string(word) != "istriggerareahit") return false;
-    out = s_areaHit;
+double s_objective = 0.0;
+struct ReadCall { std::string word; int arg; MechWarrior* unit; };
+std::vector<ReadCall> s_reads;
+// The reads the runner polls, as the tests set them; every call is kept.
+bool readAreaHit(const char* word, int arg, MechWarrior* unit, double& out) {
+    const std::string w = word;
+    s_reads.push_back({w, arg, unit});
+    if (w == "areaoccupied") out = s_areaHit;
+    else if (w == "checkobjectivestatus") out = s_objective;
+    else if (w == "getarmorpts") out = 10.0;
+    else if (w == "getmaxarmor") out = 100.0;
+    else return false;
     return true;
 }
 size_t triggerOf(techscript::Event e) {
@@ -320,5 +329,172 @@ TEST_CASE("mission runner: a file that is not strict makes none") {
     CHECK_FALSE(techscript::missionRunnerActive());
     CHECK(techscript::missionRunnersCreated() == createdBefore);
     resetMissionSpecialCache();
+}
+namespace {
+// The review fixture loaded as the mission's Specials, with a unit seated at warrior index 4.
+struct ReviewRunner {
+    std::string path = runnerFixture("mc2_01_techscript_runner_review_specials.fit");
+    ReviewRunner() {
+        techScriptMarkStrict(path);
+        resetMissionVarStore();
+        brainrows::timeMs = 0;
+        s_reads.clear();
+        captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+        REQUIRE(techscript::missionRunnerActive());
+    }
+    ~ReviewRunner() {
+        techscript::setReadHook(nullptr);
+        resetMissionSpecialCache();
+        brainrows::timeMs = 0;
+    }
+};
+struct Seated {
+    MechWarrior* was;
+    int index;
+    Seated(Pilot& p, int i) : was(MechWarrior::warriorList[i]), index(i) { p.setIndex(i); MechWarrior::warriorList[i] = &p; }
+    ~Seated() { MechWarrior::warriorList[index] = was; }
+};
+size_t occurrences(const std::string& text, const std::string& what) {
+    size_t n = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size())) ++n;
+    return n;
+}
+}  // namespace
+
+TEST_CASE("mission runner: the cases of its review") {
+    ReviewRunner run;
+    using techscript::Event;
+    std::string trace;
+
+    SUBCASE("event handlers are not normal entry bodies") {
+        BrainSpecialBody body;
+        SpecialIndex index;
+        captureStderr([&] { parseBrainSpecialBodyFromPath(run.path.c_str(), body, &index); });
+        REQUIRE(body.loaded);
+        REQUIRE_FALSE(body.verbs.empty());
+        CHECK(body.verbs[0].find("rv_entry") != std::string::npos);   // not rv.show, the handler that comes first in the file
+
+        BrainSpecialBody onlyHandlers;
+        const std::string other = runnerFixture("mc2_01_techscript_runner_strict_specials.fit");
+        techScriptMarkStrict(other);
+        captureStderr([&] { parseBrainSpecialBodyFromPath(other.c_str(), onlyHandlers, &index); });
+        CHECK(onlyHandlers.verbs.empty());   // a MissionSpecial and handlers only: the units get no body
+    }
+
+    SUBCASE("mission special preserves multiple bodies") {
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        CHECK(std::string(g_missionVarStore.get("rv_first")) == "1");
+        CHECK(std::string(g_missionVarStore.get("rv_second")) == "1");
+    }
+
+    SUBCASE("consecutive objective changes both fire") {
+        techscript::setReadHook(readAreaHit);
+        for (const double status : {0.0, 1.0, 0.0, 0.0}) {
+            s_objective = status;
+            trace += captureStderr([] { techscript::missionRunnerStep(); });
+        }
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnObjectiveChanged)) == 2);   // 0 to 1 and 1 to 0, not the unchanged step
+    }
+
+    SUBCASE("area target survives trigger reordering") {
+        techscript::setReadHook(readAreaHit);
+        s_areaHit = 1.0;
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        CHECK(trace.find("event=OnAreaEntered run=rv.show owner=0 target=5") != std::string::npos);
+        CHECK(trace.find("key=event.target value=5") != std::string::npos);
+        CHECK(triggerOf(Event::OnAreaEntered) != 5);   // the trigger's place in the file is not its area
+    }
+
+    SUBCASE("area reentry uses real trigger state") {
+        auto areas = std::make_unique<TriggerAreaManager>();
+        TriggerAreaManager* const saved = Mover::triggerAreaMgr;
+        Mover::triggerAreaMgr = areas.get();
+        areas->triggerAreas[5].type = static_cast<char>(TRIGGER_AREA_MOVER);
+        for (const bool inside : {true, false, true}) {
+            if (inside) areas->markHit(5);   // what setHit does for a mover in the area
+            trace += captureStderr([] { techscript::missionRunnerStep(); });
+        }
+        CHECK(areas->isHit(5));   // the latch the old scripts read stays set
+        Mover::triggerAreaMgr = saved;
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnAreaEntered)) == 2);
+    }
+
+    SUBCASE("low armor polls the selected unit") {
+        Pilot pilot;
+        Seated seat(pilot, 4);
+        techscript::setReadHook(readAreaHit);
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        bool armor = false, maxArmor = false;
+        for (const ReadCall& c : s_reads) {
+            if (c.word == "getarmorpts") { armor = true; CHECK(c.arg == -1); CHECK(c.unit == &pilot); }
+            if (c.word == "getmaxarmor") { maxArmor = true; CHECK(c.arg == -1); CHECK(c.unit == &pilot); }
+        }
+        CHECK(armor);
+        CHECK(maxArmor);
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnLowArmor)) == 1);
+    }
+
+    SUBCASE("destroyed owners deliver death once") {
+        techscript::unitKilledNote(3, 77);
+        techscript::unitKilledNote(3, 88);   // the same death recorded by a second path
+        techscript::unitKilledNote(5, 99);   // another unit: the trigger is for Warrior3
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        CHECK(trace.find("event=OnUnitKilled run=rv.show owner=3 target=77") != std::string::npos);
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnUnitKilled)) == 1);
+        techscript::unitKilledNote(3, 66);
+        trace = captureStderr([] { techscript::missionRunnerStep(); });
+        CHECK(techscript::triggerStarts(triggerOf(Event::OnUnitKilled)) == 1);
+    }
+
+    SUBCASE("state transitions finish event instances, and every one publishes its entry") {
+        const struct { PilotAlarmType alarm; const char* line; } transitions[] = {
+            {PILOT_ALARM_PLAYER_ORDER, "[BRAIN_FSM_SETSTATE] "},
+            {PILOT_ALARM_NO_MOVEPATH, "[BRAIN_FSM_SETSTATEPREV]"},
+            {PILOT_ALARM_DEATH_OF_MATE, "[BRAIN_FSM_SETSTATEIF] var=ready cur=1 want=1 match=1"}};
+        for (const auto& tr : transitions) {
+            INFO("alarm " << tr.alarm);
+            Pilot pilot;
+            Seated seat(pilot, 4);
+            brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(tr.alarm), 1);
+            trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
+            CHECK(trace.find(tr.line) != std::string::npos);
+            const uint8_t entry = static_cast<uint8_t>(1u << techscript::unitEventBit(Event::OnBrainStateEnter));
+            CHECK((pilot.runtime.pendingEventMask & entry) != 0);   // the transition published its entry
+            // Nothing new happened: the handler that made the transition must not run again.
+            trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
+            CHECK(trace.find(tr.line) == std::string::npos);
+        }
+    }
+
+    SUBCASE("patrol fired marks belong to the instance") {
+        Pilot pilot;
+        Seated seat(pilot, 4);
+        const SpecialIndexEntry* patrol = specialIndexFind(missionSpecialIndex(), "rv.patrol");
+        REQUIRE(patrol != nullptr);
+        MechBrainRuntime first, second;
+        const auto run_in = [&](MechBrainRuntime& flow) {
+            pilot.runtime.patrolActive = false;   // the patrol of the last run is over
+            bool finished = false;
+            return captureStderr([&] {
+                executeSpecialBody_Apply(patrol->body, &pilot, 2, &flow.varStore, &missionSpecialIndex(), "rv.patrol", &flow, &finished);
+            });
+        };
+        const std::string a = run_in(first), b = run_in(second), again = run_in(first);
+        CHECK(occurrences(a, "[BRAIN_PATROL_START]") == 1);
+        CHECK(occurrences(b, "[BRAIN_PATROL_START]") == 1);      // another instance starts its own patrol
+        CHECK(occurrences(again, "[BRAIN_PATROL_START]") == 0);  // the first one already did
+    }
+
+    SUBCASE("unit events follow source alarm order") {
+        Pilot pilot;
+        Seated seat(pilot, 4);
+        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE), 2);
+        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_TARGET_OF_WEAPONFIRE), 1);
+        trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
+        const size_t contact = trace.find("event=OnContact"), damaged = trace.find("event=OnUnitDamaged");
+        REQUIRE(contact != std::string::npos);
+        REQUIRE(damaged != std::string::npos);
+        CHECK(contact < damaged);   // target of weapon fire is alarm 0, a hit alarm 1
+    }
 }
 #endif  // MC2_BRAIN_ROWS

@@ -6,6 +6,7 @@
 #include "brain_special_dispatch.h"
 #include "mech_brain_runtime.h"
 #include "brain_task_queue.h"
+#include "techscript_mission.h"
 #include "warrior.h"
 
 #include <cstring>
@@ -126,6 +127,41 @@ void serializeBrainQueue(Archive& a, BrainQueueValue& q) {
 }
 
 namespace {
+// The mission runner's block, after the warriors; present only when a runner is active, so a stock mission saves the same bytes.
+void runnerBlock(Archive& a, techscript::RunnerImage& img) {
+    constexpr std::uint32_t cap = 4096;
+    auto sized = [&a](std::uint32_t& n) {
+        a(n);
+        if (a.good() && n > cap) a.reject("brain_runner_count");
+    };
+    a(img.started);
+    auto np = static_cast<std::uint32_t>(img.polls.size());
+    sized(np);
+    if (a.reading() && a.good()) img.polls.assign(np, {});
+    for (auto& p : img.polls) {
+        if (!a.good()) return;
+        a(p.seen, p.prev, p.prevValue, p.lastStartMs, p.everStarted, p.starts);
+    }
+    auto ni = static_cast<std::uint32_t>(img.instances.size());
+    sized(ni);
+    if (a.reading() && a.good()) img.instances.resize(ni);
+    for (auto& i : img.instances) {
+        if (!a.good()) return;
+        a(i.entry, i.owner, i.trigger, i.unitStep);
+        if (a.reading() && a.good()) i.flow = std::make_unique<MechBrainRuntime>();
+        if (a.good()) serializeBrainRuntime(a, *i.flow);
+    }
+    auto ns = static_cast<std::uint32_t>(img.stored.size());
+    sized(ns);
+    if (a.reading() && a.good()) img.stored.assign(ns, {});
+    for (auto& s : img.stored) a(s.warrior, s.ids);
+    auto nk = static_cast<std::uint32_t>(img.killed.size());
+    sized(nk);
+    if (a.reading() && a.good()) img.killed.assign(nk, {});
+    for (auto& k : img.killed) a(k.warrior, k.killer);
+    a(img.killedDone);
+}
+
 void missionVars(Archive& a, MissionVarStore& s) {
     int n = s.count;
     count(a, n, MissionVarStore::kMissionVarStoreCap);
@@ -149,7 +185,7 @@ Bytes saveBrainSection() {
         MechWarrior* w = MechWarrior::warriorList[i];
         if (w && w->isUsed() && (w->getBrainRuntime() || w->getBrainTaskQueue())) ids.push_back(i);
     }
-    if (ids.empty() && !g_missionVarStore.count && !tickIndex) return {};
+    if (ids.empty() && !g_missionVarStore.count && !tickIndex && !techscript::missionRunnerActive()) return {};
     Archive a;
     a(tickIndex, accum, simLast);
     missionVars(a, g_missionVarStore);
@@ -168,6 +204,8 @@ Bytes saveBrainSection() {
             serializeBrainQueue(a, q);
         }
     }
+    techscript::RunnerImage runner;
+    if (techscript::missionRunnerExport(runner)) runnerBlock(a, runner);
     return a.good() ? a.bytes() : Bytes{};
 }
 
@@ -196,7 +234,11 @@ bool restoreBrainSection(std::span<const std::uint8_t> payload, std::uint32_t ve
         if (s.hasQueue) serializeBrainQueue(a, s.q);
         staged.push_back(std::move(s));
     }
+    techscript::RunnerImage runner;
+    const bool hasRunner = a.good() && a.remaining() > 0;
+    if (hasRunner) runnerBlock(a, runner);
     if (!a.finish()) return false;
+    if (hasRunner && !techscript::missionRunnerAccepts(runner)) return false;
     setBrainFixedTickState(tickIndex, accum, simLast);
     g_missionVarStore = vars;
     for (auto& s : staged) {
@@ -212,6 +254,7 @@ bool restoreBrainSection(std::span<const std::uint8_t> payload, std::uint32_t ve
         }
         if (s.hasQueue) { w->ensureBrainTaskQueue()->restore(s.q.entries); w->getBrainTaskQueue()->setSeq(s.q.seq); }
     }
+    if (hasRunner) techscript::missionRunnerImport(std::move(runner));
     return true;
 }
 

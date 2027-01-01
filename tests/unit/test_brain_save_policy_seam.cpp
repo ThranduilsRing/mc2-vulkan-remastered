@@ -348,6 +348,71 @@ TEST_CASE("BrainSavePolicy/Legacy drops BRN1 without parsing or changing the fix
 }
 
 #include "brain_special_internal.h"
+#include "brain_special_dispatch.h"
+#include "techscript_mission.h"
+
+TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
+    struct Restore {
+        uint32_t tick;
+        float accum, last;
+        MissionVarStore vars = g_missionVarStore;
+        mc2::brainpolicy::Policy policy = mc2::brainpolicy::current();
+        std::array<MechWarrior*, MAX_WARRIORS> warriors;
+        Restore() {
+            getBrainFixedTickState(tick, accum, last);
+            std::copy(std::begin(MechWarrior::warriorList), std::end(MechWarrior::warriorList), warriors.begin());
+            std::fill(std::begin(MechWarrior::warriorList), std::end(MechWarrior::warriorList), nullptr);
+        }
+        ~Restore() {
+            resetMissionSpecialCache();
+            setBrainFixedTickState(tick, accum, last);
+            g_missionVarStore = vars;
+            mc2::brainpolicy::g_policy = policy;
+            std::copy(warriors.begin(), warriors.end(), std::begin(MechWarrior::warriorList));
+        }
+    } restore;
+    mc2::brainpolicy::g_policy = mc2::brainpolicy::Policy::TechBrain;
+    const std::string path = std::string(MC2_REPO_ROOT) + "/tests/fixtures/brain_runtime/mc2_01_techscript_runner_review_specials.fit";
+    techScriptMarkStrict(path);
+
+    SUBCASE("a stock mission has no runner and saves no runner bytes") {
+        resetMissionSpecialCache();
+        resetMissionVarStore();
+        setBrainFixedTickState(0, 0.0f, -1.0f);
+        CHECK_FALSE(techscript::missionRunnerActive());
+        CHECK(mc2::save::saveBrainSection().empty());
+    }
+
+    SUBCASE("the runner goes on where it was") {
+        resetMissionVarStore();
+        cacheMissionSpecialBodyFromPath(path.c_str());
+        REQUIRE(techscript::missionRunnerActive());
+        size_t start = 0;
+        for (size_t i = 0; i < missionTriggers().size(); ++i)
+            if (missionTriggers()[i].event == techscript::Event::OnMissionStart) start = i;
+        techscript::missionRunnerStep();   // OnMissionStart is delivered; the MissionSpecial runs to its end
+        CHECK(techscript::triggerStarts(start) == 1);
+        techscript::RunnerImage saved;
+        REQUIRE(techscript::missionRunnerExport(saved));
+        const auto bytes = mc2::save::saveBrainSection();
+        REQUIRE_FALSE(bytes.empty());
+
+        cacheMissionSpecialBodyFromPath(path.c_str());   // the load rebuilds the mission: the runner starts over
+        CHECK(techscript::triggerStarts(start) == 0);
+        techscript::RunnerImage fresh;
+        REQUIRE(techscript::missionRunnerExport(fresh));
+        CHECK(fresh.instances.size() != saved.instances.size());   // the finished MissionSpecial is back until the save says otherwise
+
+        REQUIRE(mc2::save::restoreBrainSection(bytes));
+        CHECK(techscript::triggerStarts(start) == 1);
+        techscript::RunnerImage loaded;
+        REQUIRE(techscript::missionRunnerExport(loaded));
+        CHECK(loaded.instances.size() == saved.instances.size());
+        CHECK(loaded.started == saved.started);
+        techscript::missionRunnerStep();
+        CHECK(techscript::triggerStarts(start) == 1);   // OnMissionStart is not delivered a second time
+    }
+}
 
 TEST_CASE("HUNT-022-01: target-priority slots outside [0, 20) are rejected before intent and setter") {
     MechBrainRuntime rt{};

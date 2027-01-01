@@ -41,10 +41,13 @@ class TriggerAreaManager {
 		unsigned char			map[kTriggerMapTiles][kTriggerMapTiles];
 		// Log only: the script was told "hit" since the area was set, reset or loaded. Not saved; no sim reads it.
 		bool					answerLogged[MAX_TRIGGER_AREAS];
+		// Not saved: a mover was in the area since takeOccupied last read it (the mission runner's area-entered edge).
+		bool					occupied[MAX_TRIGGER_AREAS];
 
 	public:
 
 		void init (void) {
+			std::fill(std::begin(occupied), std::end(occupied), false);
 			for (auto & triggerArea : triggerAreas)
 				triggerArea.type = static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE));
 			std::fill(std::begin(answerLogged), std::end(answerLogged), false);
@@ -106,6 +109,21 @@ class TriggerAreaManager {
 				return;
 			triggerAreas[areaHandle].hit = false;
 			answerLogged[areaHandle] = false;
+		}
+
+		// A matching mover is in the area: the script-visible latch stays set, and the area counts as occupied until takeOccupied reads it.
+		void markHit (long areaHandle) {
+			triggerAreas[areaHandle].hit = true;
+			occupied[areaHandle] = true;
+		}
+
+		// Whether a matching mover was in the area since the last call; clears it. Unlike isHit, leaving the area makes it false again.
+		bool takeOccupied (long areaHandle) {
+			if (areaHandle < 1 || areaHandle >= MAX_TRIGGER_AREAS)
+				return(false);
+			const bool was = occupied[areaHandle];
+			occupied[areaHandle] = false;
+			return(was && triggerAreas[areaHandle].type != static_cast<char>(std::to_underlying(TRIGGER_AREA_NONE)));
 		}
 
 		bool isHit (long areaHandle) {

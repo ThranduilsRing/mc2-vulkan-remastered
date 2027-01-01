@@ -1,0 +1,141 @@
+FITini
+
+; Mission runner fixture (strict), the cases of its review: a handler first in the file, a unit's own body after it, a MissionSpecial with
+; two Bodies, and a Trigger for each event the runner polls or delivers.
+
+TechSpecial {
+    key = "rv.show"
+    Body {
+        DO Var.Get "event.target"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "rv.entry"
+    Body {
+        DO Var.Set "rv_entry" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "rv.two_bodies"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set "rv_first" 1 scope=Mission
+    }
+    Body {
+        DO Var.Set "rv_second" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "rv.to_state"
+    Body {
+        DO Unit.SetState "alert"
+    }
+}
+
+TechSpecial {
+    key = "rv.to_prev"
+    Body {
+        DO Unit.SetStatePrev
+    }
+}
+
+TechSpecial {
+    key = "rv.to_state_if"
+    Body {
+        DO Var.Set "ready" "1"
+        DO Unit.SetStateIf "alert" "ready" "1"
+    }
+}
+
+TechSpecial {
+    key = "rv.patrol"
+    Body {
+        DO OPORD.CorePatrol 100 100 0 200 200 0
+    }
+}
+
+TechSpecial {
+    key = "rv.wait"
+    Body {
+        WAIT 5
+        DO Var.Get "event.target"
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitKilled"
+    run = "rv.show"
+    unit = "Warrior3"
+}
+
+Trigger {
+    event = "OnAreaEntered"
+    run = "rv.show"
+    area = 5
+}
+
+Trigger {
+    event = "OnObjectiveChanged"
+    run = "rv.show"
+    objective = 2
+}
+
+Trigger {
+    event = "OnContact"
+    run = "rv.show"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "rv.show"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnBrainStateEnter"
+    run = "rv.show"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnPlayerOrder"
+    run = "rv.to_state"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnNoPath"
+    run = "rv.to_prev"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnMateKilled"
+    run = "rv.to_state_if"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnLowArmor"
+    run = "rv.show"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnOPORDComplete"
+    run = "rv.wait"
+    unit = "Warrior4"
+}
+
+Trigger {
+    event = "OnMissionStart"
+    run = "rv.show"
+}
