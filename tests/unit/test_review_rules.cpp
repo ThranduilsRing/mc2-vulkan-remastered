@@ -12,6 +12,7 @@
 namespace mc2::brainpolicy {
 Policy g_policy = Policy::Legacy;
 std::uint32_t g_generation = 1;
+bool g_modCapability = false;
 const char* name(Policy p) { return p == Policy::Legacy ? "legacy" : "techbrain"; }
 static bool missionFitHasBrainBlock(std::string_view) { return false; }
 static bool overlayBrainFile(std::string_view) { return false; }
@@ -80,6 +81,8 @@ TEST_CASE("ReviewRules/a mod's techscript capability selects TechBrain on every 
             mc2::gate::ScopedOverride<"MC2_BRAIN_POLICY"> policy(legacy ? "legacy" : "auto");
             mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
             CHECK(mc2::brainpolicy::techBrain() == (!legacy && (capability || ai >= 2)));
+            // The Smarter-rule attack fallback (warrior_brain.cpp) stays off whenever the capability chose the policy.
+            CHECK(mc2::brainpolicy::modCapabilityOnly() == (!legacy && capability));
         }
     }
     mc2::brainpolicy::s_modTechScript = false;

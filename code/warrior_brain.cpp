@@ -542,7 +542,7 @@ long MechWarrior::runBrain (void) {
 	}
 
 	// Sidecar-free Smarter units keep their scripted ABL movement until a detected enemy is available.
-	if (mc2::brainpolicy::techBrain() && mc2::rules::current().ai == 1
+	if (mc2::brainpolicy::techBrain() && !mc2::brainpolicy::modCapabilityOnly() && mc2::rules::current().ai == 1
 	    && (!brainRuntime || brainRuntime->mode == BrainRuntimeMode::Legacy)
 	    && getVehicle()->getTeam() != Team::home && !getVehicle()->isDisabled()) {
 		std::array<int, MAX_CONTACTS_PER_TEAM> contacts;

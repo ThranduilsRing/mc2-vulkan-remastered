@@ -12,10 +12,12 @@
 #include "mc2fmt.h"
 #include "brain_missionfit_oporbd.h"
 #include "game_rules.h"
+#include "multplyr.h"
 
 namespace mc2::brainpolicy {
 
 Policy g_policy = Policy::Legacy;
+bool g_modCapability = false;
 std::uint32_t g_generation = 1;
 
 const char* name(Policy p) { return p == Policy::TechBrain ? "techbrain" : "legacy"; }
@@ -51,7 +53,10 @@ bool missionFitHasBrainBlock(std::string_view missionFitPath) {
 
 // mod.json "capabilities": ["techscript"] on the mod that owns the mission file or one of its brain sidecars. Such a mod's missions run
 // their TechScript on every AI rule. Stock files and every mod without that line never reach this and keep the decision below.
+// Never in a network match: the capability is local mod metadata that a guest's transferred files do not carry (TS09), so peers would choose
+// different brains.
 bool modDeclaresTechScript(std::string_view missionFitPath, std::string_view base) {
+	if (MPlayer) return false;
 	const std::string stem(base);
 	return ModOwnerHasCapability(missionFitPath, "techscript") || ModOwnerHasCapability(stem + "_specials.fit", "techscript") ||
 		ModOwnerHasCapability(stem + "_ai.fit", "techscript");
@@ -67,6 +72,7 @@ bool profileInstalled(std::string_view root) {
 void decide(std::string_view missionFitPath, std::string_view missionDir, std::string_view missionName) {
 	const char* why = "none";
 	Policy p = Policy::Legacy;
+	g_modCapability = false;
 	const std::string base = std::string(missionDir).append(missionName);
 	if (mc2::gate::is<"MC2_BRAIN_POLICY", "legacy">()) {
 		why = "forced-legacy";
@@ -74,7 +80,7 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 		p = Policy::TechBrain; why = "forced-techbrain";
 	} else if (modDeclaresTechScript(missionFitPath, base)) {
 		// The mission's own mod asked for TechScript in its mod.json: on every AI rule, below the legacy kill switch only.
-		p = Policy::TechBrain; why = "mod-capability-techscript";
+		p = Policy::TechBrain; why = "mod-capability-techscript"; g_modCapability = true;
 	} else if (mc2::rules::current().ai >= 2) {
 		// The TechBrain option: every mission, stock or modded, runs the TechBrain layer (code/techbrain_layer.h) over its ABL brains.
 		p = Policy::TechBrain; why = "player-techbrain";

@@ -44,7 +44,7 @@ One line in your mod's `mod.json` turns TechScript on for that mod's missions, w
 The line counts for a mission whose `.fit`, `<mission>_ai.fit` or `<mission>_specials.fit` comes from that mod. Stock missions and
 mods without the line are not touched. Without a mod, for a quick test, start the game with `MC2_BRAIN_POLICY=techbrain`;
 `MC2_BRAIN_POLICY=legacy` switches every TechScript off again and wins over the line. The log names the decision once per
-mission: `[BRAIN_POLICY] mission=<m> policy=techbrain reason=mod-capability-techscript`.
+mission: `[BRAIN_POLICY] mission=<m> policy=techbrain reason=mod-capability-techscript`. The line does not apply in network matches (a guest has no mod.json); it is single-player only for now.
 
 A unit runs the specials body only in Enhanced mode: an inline `Brain { PrimaryOPORD { type = Guard } }` block under its
 `[WarriorN]` in the mission file (any order type the engine knows), or `[Brain]` with `st unitRef = "WarriorN"` and `l mode = 2`
