@@ -122,8 +122,9 @@ TEST_CASE("hang dump: the exit keeps one 60 s deadline from the loop's end, a re
         mc2::hung::ExitClock clock;
         std::uint64_t at = 0;
         for (std::uint64_t now = exitAt + firstSample; now <= exitAt + 120000; now += 500) {
-            CHECK_FALSE((at != 0) && clock.step(now, exitAt));   // once
-            if (!at && clock.step(now, exitAt)) at = now;
+            const bool fired = clock.step(now, exitAt);
+            if (at) CHECK_FALSE(fired);   // once
+            else if (fired) at = now;
         }
         CHECK(at > exitAt + mc2::hung::LoadHold::kCapMs);
         CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 500);
