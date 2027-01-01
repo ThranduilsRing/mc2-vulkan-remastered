@@ -1173,7 +1173,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     mc2_vendor_warnings("${CMAKE_SOURCE_DIR}")
 endif()
 target_link_libraries(mc2 enet plum-static)
-target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp
+target_sources(mc2 PRIVATE code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/offline_peer.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp
     code/net/turn_crypto.cpp code/net/turn.cpp code/net/relay_path.cpp)
 # 1776: the relay client's MD5 / HMAC-SHA1 / random numbers come from the platform (CNG, CommonCrypto in libSystem, libcrypto of OpenSSL, already a dependency of libcurl-openssl). GLOBAL: tools/toy_scene links what mc2 links.
 if(WIN32)
@@ -1195,7 +1195,7 @@ if(WIN32)
 else()
     target_sources(mc2 PRIVATE Platform/posix/Network.cpp)
 endif()
-set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp code/net/turn_crypto.cpp code/net/turn.cpp code/net/relay_path.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/offline_peer.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp code/net/turn_crypto.cpp code/net/turn.cpp code/net/relay_path.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # 1559: the update notice uses the same libcurl and compares the release tag with this version.
 set_source_files_properties(code/update_check.cpp code/update_window.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 set_source_files_properties(code/update_window.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RELEASE_VERSION=\"${PROJECT_VERSION}\"")

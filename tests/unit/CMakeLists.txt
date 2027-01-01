@@ -111,6 +111,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/net/session.cpp
     test_net_lockstep.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lockstep.cpp
+    ${MC2_WORKTREE_ROOT}/code/net/offline_peer.cpp
     ${MC2_WORKTREE_ROOT}/code/net/runtime.cpp
     test_net_lobby_client.cpp
     ${MC2_WORKTREE_ROOT}/code/net/lobby_client.cpp

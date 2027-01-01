@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "internet_match.h"
+#include "offline_peer.h"
 #include "../../mclib/content_error.h"
 #include "user_paths.h"
 #include "../unit_owner.h"
@@ -51,6 +52,10 @@ namespace mc2::net {
 namespace {
 bool enabled = false, hosting = false;
 bool coopMatch = false;   // set only between missions; cleared where the match's other state is
+// The two-seat fixture: this game plays seat `offlineSeat` and an OfflinePeer (owned by `session`) plays the other one.
+std::optional<std::uint32_t> offlineSeat;
+OfflinePeer* offlinePeer = nullptr;
+std::string fixtureCompareFile;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this kind of computer yet.";
 std::uint32_t rosterTargetCount = 0;
@@ -150,7 +155,7 @@ PlayerSubmit playerSubmit;
 TargetLookup targetLookup;
 std::chrono::steady_clock::time_point began;
 std::chrono::steady_clock::time_point lastProgress;
-struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; };
+struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; float x = 0, y = 0; std::uint32_t target = 0; int seat = -1; };
 std::vector<ScriptOrder> scripted;
 GroupLookup groupLookup;
 UnitLookup unitLookup;
@@ -512,11 +517,24 @@ void scriptOrders(bool runEnd) {
             trace << "OWNERSHIP slot=" << localSlot() << " mover=" << row.mover << " rejected\n" << std::flush;
             continue;
         }
-        if (!owns(roster[row.mover], localSlot())) fail("script commands an unowned mover");
+        // Fixture rows name their seat (none: seat 0); the seat that is not this game's goes to the offline peer.
+        const auto seat = offlineSeat ? static_cast<std::uint32_t>(std::max(row.seat, 0)) : localSlot();
+        if (!owns(roster[row.mover], seat)) fail("script commands an unowned mover");
+        if (offlineSeat) {
+            if (!unitLookup) fail("script unit lookup unavailable");
+            const auto units = unitLookup();
+            if (row.mover >= units.size() || !units[row.mover].usable) fail("fixture row names a unit that cannot take orders");
+        }
         if (row.verb == "move") {
             auto& move = e.payload.move.emplace();
             move.wayPath.points = {{row.x, row.y, 0}};
             move.wayPath.mode = {sim::TravelMode::Slow};
+        }
+        if (seat != localSlot()) {
+            if (!offlinePeer || !offlinePeer->queueOther(std::move(e))) fail("fixture order of the other seat was refused");
+            trace << "FIXTURE_ORDER seat=" << seat << " row=" << row.tick << ' ' << row.mover << ' ' << row.verb
+                  << " after=" << gate->completed() << '\n' << std::flush;
+            continue;
         }
         // "hunt" is "attack" for a long scripted run: a target already dead (or a mover that cannot take the order) is skipped, not fatal.
         // The sim is identical on both peers, so the owner skips the same row at the same tick.
@@ -555,7 +573,7 @@ void readOrders() {
     std::ifstream file(userFile("orders.txt"));  // path-audit: loose-only (MP proof user dir)
     if (!file) throw std::runtime_error("cannot open MP orders fixture");
     std::string line;
-    while (std::getline(file, line)) {
+    for (unsigned lineNumber = 1; std::getline(file, line); ++lineNumber) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream input(line);
         ScriptOrder row{};
@@ -581,6 +599,15 @@ void readOrders() {
             ((row.verb == "move" || row.verb == "gmove" || row.verb == "ownmove") && !(input >> row.x >> row.y)) ||
             ((row.verb == "attack" || row.verb == "hunt") && !(input >> row.target)) || (!scripted.empty() && row.tick < scripted.back().tick))
             throw std::runtime_error("invalid MP script (tick mover move x y | skip | stop | ownmove dx dy | rejectother | attack target-part | hunt target-part | end win|loss|draw)");
+        std::string tail;
+        if ((input >> tail) && tail == "seat") {   // the optional ending of a two-seat fixture row
+            int seat = -1;
+            if (!(input >> seat) || (seat != 0 && seat != 1))
+                throw std::runtime_error("MP script line " + std::to_string(lineNumber) + ": seat must be 0 or 1");
+            row.seat = seat;
+        }
+        if (offlineSeat && row.verb != "move" && row.verb != "stop" && row.verb != "end")
+            throw std::runtime_error("MP script line " + std::to_string(lineNumber) + ": the two-seat fixture plays move, stop and end rows");
         scripted.push_back(row);
     }
     // Delay rows keep their own order (a fixture may write them anywhere); they apply from their step on.
@@ -589,6 +616,7 @@ void readOrders() {
 }
 void configure(int argc, char** argv) {
     executable = std::filesystem::absolute(argv[0]);
+    std::optional<std::uint32_t> fixtureSeat;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--host" || arg == "--join") {
@@ -604,8 +632,23 @@ void configure(int argc, char** argv) {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             if (!ownsUserDirectory) explicitUserDirectory = true;
             userDirectory = std::filesystem::absolute(argv[++i]);
+        } else if (arg == "--coop-offline-seat") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            const std::string_view value = argv[++i];
+            if (value != "0" && value != "1") throw std::runtime_error("--coop-offline-seat must be 0 or 1");
+            fixtureSeat = value == "1" ? 1u : 0u;
+        } else if (arg == "--coop-offline-compare") {
+            if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
+            fixtureCompareFile = argv[++i];
         }
     }
+    if (fixtureSeat) {
+        if (enabled) throw std::runtime_error("--coop-offline-seat cannot be combined with --host or --join");
+        if (userDirectory.empty()) throw std::runtime_error("--coop-offline-seat requires --mp-user-dir");
+        enabled = coopMatch = true;
+        hosting = *fixtureSeat == 0;
+        offlineSeat = fixtureSeat;
+    } else if (!fixtureCompareFile.empty()) throw std::runtime_error("--coop-offline-compare requires --coop-offline-seat");
     if (!enabled && userDirectory.empty()) return;
     if (userDirectory.empty()) throw std::runtime_error("MP requires a unique --mp-user-dir");
     std::filesystem::create_directories(userDirectory);
@@ -652,11 +695,13 @@ void endMission() {
         roomEffects = lobbyEffects;
         roomHosting = hosting;
     }
+    offlinePeer = nullptr;
     session.reset();
     if (!keepRoom) { clearMatchData(); matchRulesSet = false; }
     gate.reset();
     enabled = hosting = false;
     coopMatch = false;
+    offlineSeat.reset();
     endpoint.clear();
     orderQueue = nullptr;
     delayed.clear();
@@ -1166,7 +1211,7 @@ void agreeSeats(std::uint32_t partCommanderMask) {
 namespace {
 std::unique_ptr<Lockstep> makeGate() {
     if (coopSeats() && mc2::owner::matchSeats().commander[1] == mc2::owner::none) fail("co-op seats not set before the first step");
-    return std::make_unique<Lockstep>(localSlot(), session->inputDelay());
+    return std::make_unique<Lockstep>(localSlot(), offlinePeer ? offlinePeer->delay() : session->inputDelay());
 }
 }
 void missionLoadCheckpoint() {
@@ -1224,6 +1269,14 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         missionHandshakePending = true;
         session->send(hello(identity, protocolNumber));
         fromLobby = false;
+    } else if (offlineSeat) {
+        // No socket, transfer or hello: the other seat is in this process and the files are this game's own.
+        auto peer = std::make_unique<OfflinePeer>(localSlot(), inputDelay, identity);
+        offlinePeer = peer.get();
+        session = std::move(peer);
+        refusalsReported = 0;
+        trace << "OFFLINE_SEAT slot=" << localSlot() << '\n' << std::flush;
+        applyMatchSettings(identity, session->peerIdentity());
     } else {
         session = std::make_unique<Session>();
         session->useProtocol(protocolNumber);
@@ -1422,6 +1475,10 @@ bool prepareTick(bool due) {
     scripting = false;
     gate->seal();
     flushOutgoing();
+    if (offlinePeer) {   // the other seat seals after this game's batch arrived and answers at once
+        offlinePeer->sealOther();
+        for (const auto& packet : offlinePeer->pump()) gate->receive(packet);
+    }
     if (!due || !gate->ready()) return false;
     auto agreed = gate->beginTick();
     skipAgreedNow = gate->skipAgreed();
@@ -1434,6 +1491,7 @@ bool prepareTick(bool due) {
         trace << std::dec << '\n' << std::flush;
         const auto tick = order.applyTick, sequence = order.sequence;
         const auto source = order.sourceId;
+        if (offlinePeer) trace << "FIXTURE_ADMIT source=" << source << " sequence=" << sequence << " apply=" << tick << '\n' << std::flush;
         if (const auto result = admitAgreedOrder(queue, std::move(order), validator); !result) {
             constexpr std::array names{"Shape", "UnknownSource", "Permission", "Duplicate", "Sequence",
                 "Capacity", "Late", "Overflow", "TickContext", "UnknownReceipt", "AlreadyApplied", "Pending", "ApplicationResult"};
@@ -1495,6 +1553,7 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
         if (tick == 1) trace << "SELECTED slot=" << localSlot() << " units=" << (selected.empty() ? "none" : selected) << '\n';
         trace << std::flush;
     }
+    if (offlinePeer) offlinePeer->answer(wireHash);   // the other seat agrees with what this seat computed
     gate->finishTick(wireHash);
     lastProgress = std::chrono::steady_clock::now();
     if (tick % 300 == 0) trace << "NETWORK tick=" << tick << " rtt_ms=" << session->rtt()
@@ -1514,11 +1573,20 @@ void missionEnded(Outcome outcome) {
     terminalWritten = true;
     endBegan = std::chrono::steady_clock::now();
     trace << "T " << lastHashTick << ' ' << outcomeText(outcome) << '\n' << std::flush;
+    if (offlinePeer) offlinePeer->end(outcome);
     if (gate && session) { gate->finishMission(outcome); flushOutgoing(); checkError(); }
     else endRowWritten = true;   // no other game to wait for
 }
+// The second fixture run: its own H rows against those of the first run, printed once at the agreed end.
+static void reportFixture() {
+    if (fixtureCompareFile.empty()) return;
+    std::ifstream first(fixtureCompareFile), second(userFile(traceName));   // path-audit: loose-only (MP proof user dir)
+    const auto verdict = first && second ? compareFixtureTraces(first, second) : std::string("[COOP_FIXTURE v1] unusable reason=trace file not readable");
+    trace << verdict << '\n' << std::flush;
+    std::fprintf(stderr, "%s\n", verdict.c_str());
+}
 bool pumpMissionEnd() {
-    if (!terminalWritten) return true;   // nothing to agree on (no T row could be written): the result is not held back
+    if (!terminalWritten) return true;  // nothing to agree on (no T row could be written): the result is not held back
     if (endRowWritten) return true;
     for (const auto& packet : session->pump()) if (packet.empty() || !LobbyState::isPacket(packet)) acceptPacket(packet);
     if (gate->resuming() && gate->resumed()) {
@@ -1552,6 +1620,7 @@ bool pumpMissionEnd() {
         if (!finished && origin == MissionOrigin::Lobby)
             fail(error.empty() || gap.expired || session->peerCloseCode() == Session::closeFault ? unconfirmedOutcome : error);   // 60 s of gap without the other end: unconfirmed, not lost
         endRowWritten = true;
+        reportFixture();
     }
     return endRowWritten;
 }
@@ -1861,6 +1930,42 @@ TEST_CASE("NetRuntime/a delay row starts at its step and an end row ends the mis
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
     std::ofstream(userFile("orders.txt")) << "5 0 end tie\n";
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
+}
+// The two-seat fixture input: a row may end with `seat S`; the option refuses a network and needs its own folder.
+TEST_CASE("NetRuntime/fixture rows read their seat, the option refuses --host, --join and a missing user dir") {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::current_path() / testScratch("net-fixture-rows");
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { enabled = hosting = coopMatch = false; offlineSeat.reset(); fixtureCompareFile.clear(); scripted.clear(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
+    } cleanup{previous};
+    std::ofstream(userFile("orders.txt")) << "0 0 move 5 6\n1 1 stop seat 1\n2 0 move 1 2 seat 0\n";
+    readOrders();
+    REQUIRE(scripted.size() == 3);
+    CHECK(scripted[0].seat == -1); CHECK(scripted[1].seat == 1); CHECK(scripted[2].seat == 0);
+    std::ofstream(userFile("orders.txt")) << "0 0 move 5 6\n1 1 stop seat 2\n";
+    try { readOrders(); FAIL("seat 2 is refused"); } catch (const std::runtime_error& error) { CHECK(std::string(error.what()).find("line 2") != std::string::npos); }
+    offlineSeat = 0;
+    std::ofstream(userFile("orders.txt")) << "0 0 attack 3\n";
+    CHECK_THROWS_AS(readOrders(), std::runtime_error);
+    offlineSeat.reset();
+    const auto dir = userDirectory.string();
+    const auto run = [&](std::vector<const char*> arguments) {
+        arguments.insert(arguments.begin(), "mc2");
+        enabled = hosting = coopMatch = false;
+        configure(static_cast<int>(arguments.size()), const_cast<char**>(arguments.data()));
+    };
+    CHECK_THROWS_AS(run({"--coop-offline-seat", "0", "--mp-user-dir", dir.c_str(), "--host"}), std::runtime_error);
+    CHECK_THROWS_AS(run({"--join", "127.0.0.1:1", "--coop-offline-seat", "1", "--mp-user-dir", dir.c_str()}), std::runtime_error);
+    CHECK_THROWS_AS(run({"--coop-offline-seat", "2", "--mp-user-dir", dir.c_str()}), std::runtime_error);
+    const auto saved = userDirectory;
+    userDirectory.clear();
+    CHECK_THROWS_AS(run({"--coop-offline-seat", "1"}), std::runtime_error);
+    userDirectory = saved;
+    std::ofstream(userFile("orders.txt")) << "0 0 move 5 6 seat 1\n";
+    run({"--coop-offline-seat", "1", "--mp-user-dir", dir.c_str()});
+    CHECK(enabled); CHECK(!hosting); CHECK(coopMatch); CHECK(offlineSeat == 1u);
 }
 // 240: test orders that need no unit list; the game says which units exist and which can take an order.
 TEST_CASE("NetRuntime/ownmove sends every usable own unit to its own target, rejectother needs one foreign unit refused") {

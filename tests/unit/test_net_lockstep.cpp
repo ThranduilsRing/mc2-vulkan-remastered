@@ -1,6 +1,7 @@
 // Trigger paths: code/net/, code/tactical_order_queue.*, code/mission_update.cpp.
 #include "doctest.h"
 #include "net/lockstep.h"
+#include "net/offline_peer.h"
 #include "net/runtime.h"
 #include "net/script_view.h"
 #include "sim_tick_clock.h"
@@ -693,4 +694,52 @@ TEST_CASE("net lockstep: any cut of the link, 1 to 3 times at a random record, l
         }
         CHECK(m.side[0].applied == m.side[1].applied);  // and in the same order
     }
+}
+// The two-seat fixture: a real second seat between two Lockstep objects, and the comparison of two runs.
+TEST_CASE("net offline peer: the other seat's batches come back, a step needs both, its hash is ours") {
+    net::Lockstep game(0);
+    net::OfflinePeer peer(0, net::inputDelay, {});
+    CHECK(game.queue(command(1))); CHECK(peer.queueOther(command(2)));
+    game.seal();
+    const auto exchange = [&] {
+        for (const auto& packet : game.takeOutgoing()) peer.send(packet);
+        peer.sealOther();
+        for (const auto& packet : peer.pump()) game.receive(packet);
+    };
+    CHECK_FALSE(game.ready());   // nothing of the other seat has arrived
+    exchange();
+    for (sim::Tick tick = 1; tick <= 4; ++tick) {
+        REQUIRE(game.ready());
+        const auto orders = game.beginTick();
+        if (tick == 4) {
+            REQUIRE(orders.size() == 2);
+            CHECK(orders[0].sourceId == net::peerSourceBase); CHECK(orders[1].sourceId == net::peerSourceBase + 1);
+        } else CHECK(orders.empty());
+        const net::StateHash hash{tick, 2, 3, 4, 5};
+        peer.answer(hash);
+        game.finishTick(hash);
+        game.seal();
+        exchange();
+        exchange();
+    }
+    CHECK(game.error().empty()); CHECK(peer.error().empty());
+    CHECK(game.confirmed() == 4);
+}
+TEST_CASE("net coop fixture: the compare names the first differing step and part; a cut trace is never equal") {
+    const auto rows = [](unsigned steps, unsigned badStep, unsigned badPart, bool ended = true) {
+        std::ostringstream out;
+        for (unsigned step = 1; step <= steps; ++step) {
+            out << "H " << step;
+            for (unsigned part = 0; part < 5; ++part) out << ' ' << std::hex << (step == badStep && part == badPart ? 99u : part + 1) << std::dec;
+            out << '\n';
+        }
+        if (ended) out << "T " << steps << " win\n";
+        return out.str();
+    };
+    const auto compare = [](const std::string& a, const std::string& b) { std::istringstream first(a), second(b); return net::compareFixtureTraces(first, second); };
+    CHECK(compare(rows(5, 0, 0), rows(5, 0, 0)) == "[COOP_FIXTURE v1] equal steps=5 end_step=5 outcome=win");
+    CHECK(compare(rows(5, 0, 0), rows(5, 3, 2)) == "[COOP_FIXTURE v1] first_difference step=3 part=abl");
+    CHECK(compare(rows(5, 0, 0), rows(4, 0, 0)) == "[COOP_FIXTURE v1] first_difference step=5 part=clock");
+    CHECK(compare(rows(5, 0, 0), rows(5, 0, 0, false)).find("unusable") != std::string::npos);
+    CHECK(compare(rows(5, 0, 0), "H 1 1 2 3 4\nT 1 win\n").find("unusable") != std::string::npos);
 }
