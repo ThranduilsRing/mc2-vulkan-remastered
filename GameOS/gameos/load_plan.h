@@ -1,0 +1,94 @@
+// load_plan.h - the loading screen's progress bar value: the share of a mission load that is done.
+//
+// WHAT: the twelve phase marks in load order, each weighted by what it costs in a warm load, and a Bar that turns marks plus a true inner count
+// (render prewarm families, shader pipelines once their total is known) into one never-falling fraction.
+// WHY: loadProgress steers the doors and their sound and reaches 100 before the last, longest phase, so it cannot be a bar value.
+// Single-threaded (window thread) and Vulkan-free so tests/unit can drive it.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+namespace mc2::load {
+
+struct PlanPhase { std::string_view name; double weight; };   // weight: ms the phase takes in a warm load of mission 1
+
+inline constexpr std::array<PlanPhase, 12> kPlan = {{
+    {"setup_tgl_ready", 2}, {"mission_settings_ready", 9}, {"terrain_data_ready", 1726}, {"terrain_config_ready", 49},
+    {"terrain_ready", 891}, {"actor_spawn_ready", 217}, {"terrain_objects_ready", 692}, {"texture_prewarm_ready", 13},
+    {"mission_support_ready", 137}, {"gpu_finalize_ready", 54}, {"render_prewarm_ready", 1319}, {"mission_ready", 16},
+}};
+inline constexpr std::size_t kTimedPhase = 2;         // terrain_data_ready: its own steps end early, so time moves the bar
+inline constexpr std::size_t kRenderPhase = 10;       // render_prewarm_ready: families and pipelines are counted
+inline constexpr double kTimedCap = 0.9;              // the timed share never claims the last tenth of its phase
+inline constexpr std::uint32_t kRenderFamilies = 11;  // the ten warm calls and finishLoading
+
+struct BarStats { std::uint64_t longestStillMs = 0; double largestJumpPct = 0; std::uint32_t unknownMarks = 0, presents = 0; };
+
+class Bar {
+public:
+    void begin(std::uint64_t nowMs) { *this = Bar{}; active_ = true; changeMs_ = phaseMs_ = nowMs; }
+    void reset() { *this = Bar{}; }
+    bool active() const { return active_; }
+
+    // A mark names the phase just finished; an unknown name changes nothing, a known one out of order cannot move the bar back.
+    void mark(std::string_view name, std::uint64_t nowMs) {
+        std::size_t i = 0;
+        while (i < kPlan.size() && kPlan[i].name != name) ++i;
+        if (i == kPlan.size()) { ++stats_.unknownMarks; return; }
+        if (i < done_) return;
+        done_ = i + 1; inner_ = 0; phaseMs_ = nowMs;
+    }
+    void inner(double x) { inner_ = std::max(inner_, std::clamp(x > 0 ? x : 0.0, 0.0, 1.0)); }
+    void family(std::uint32_t finished) { if (done_ == kRenderPhase) inner(double(finished) / kRenderFamilies); }
+    // total == 0: the pipelines still to make are not known, so the bar holds rather than invent a count.
+    void shaders(std::uint32_t done, std::uint32_t total) { if (done_ == kRenderPhase && total) inner(double(std::min(done, total)) / total); }
+
+    double fraction(std::uint64_t nowMs) {
+        double sum = 0, all = 0;
+        for (std::size_t i = 0; i < kPlan.size(); ++i) {
+            all += kPlan[i].weight;
+            if (i < done_) sum += kPlan[i].weight;
+        }
+        if (done_ < kPlan.size()) {
+            double in = inner_;
+            if (done_ == kTimedPhase) in = std::max(in, std::min(kTimedCap, double(nowMs - phaseMs_) / kPlan[done_].weight));
+            sum += kPlan[done_].weight * std::min(in, 1.0);
+        }
+        high_ = std::max(high_, sum / all);
+        return high_;
+    }
+
+    // The draw takes the value it is about to show; only a present that really followed makes it the presented one.
+    double draw(std::uint64_t nowMs) { return pending_ = fraction(nowMs); }
+    void presented(std::uint64_t nowMs) {
+        if (!active_ || pending_ < 0) return;
+        ++stats_.presents;
+        if (pending_ != shown_) {
+            stats_.longestStillMs = std::max(stats_.longestStillMs, nowMs - changeMs_);
+            stats_.largestJumpPct = std::max(stats_.largestJumpPct, (pending_ - shown_) * 100.0);
+            shown_ = pending_; changeMs_ = nowMs;
+        }
+        pending_ = -1;
+    }
+    // The end of the load: the time since the bar last moved, before the first present and after the last, counts as still.
+    BarStats finish(std::uint64_t nowMs) const {
+        BarStats s = stats_;
+        s.longestStillMs = std::max(s.longestStillMs, nowMs - changeMs_);
+        return s;
+    }
+
+private:
+    bool active_ = false;
+    std::size_t done_ = 0;
+    double inner_ = 0, high_ = 0, shown_ = 0, pending_ = -1;
+    std::uint64_t changeMs_ = 0, phaseMs_ = 0;
+    BarStats stats_;
+};
+
+inline Bar g_bar;
+
+}  // namespace mc2::load

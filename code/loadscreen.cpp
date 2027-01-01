@@ -34,6 +34,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include <vector>
 #include "loading_detail.h"
 #include "../GameOS/gameos/load_status.h"
+#include "../GameOS/gameos/load_plan.h"
 #include "texture_assets.h"
 #include "Gates/render_options.h"
 #include "../GuiRuntime/GuiRuntime.h"
@@ -179,7 +180,7 @@ static std::string elideWithSuffix( std::string line, std::string_view suffix, f
 
 static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, std::string_view text,
                                 std::string_view detail, const std::vector<std::string>* goals,
-                                std::string_view missionName, float panelBottomPx )
+                                std::string_view missionName, float panelBottomPx, float barFraction )
 {
 	const std::string string( text );
 	if ( !GuiRuntime::IsReadyForUiText() )
@@ -219,7 +220,16 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	const float line = detailSize * 1.3f;
 	const float detailWidth = w;
 	const float detailX = x;
-	const float detailY = y + h;
+	// The bar's height is taken off the detail block before any of it is laid out, so goals and detail never run under it.
+	const float barGap = fontSize * 0.2f, barHeight = std::max( 3.f, fontSize * 0.25f );
+	const bool drawBar = barFraction >= 0.f && y + h + 2.f * barGap + barHeight <= panelBottomPx;
+	if ( drawBar )
+	{
+		const std::uint32_t fill = ( color & 0x00ffffffu ) | 0xff000000u, track = ( color & 0x00ffffffu ) | 0x40000000u;
+		GuiRuntime::DrawUiRect( x, y + h + barGap, w, barHeight, track, true );
+		GuiRuntime::DrawUiRect( x, y + h + barGap, w * std::clamp( barFraction, 0.f, 1.f ), barHeight, fill, true );
+	}
+	const float detailY = y + h + ( drawBar ? 2.f * barGap + barHeight : 0.f );
 	const std::size_t fit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / line ) : 0;
 	if ( goals && !goals->empty() )
 	{
@@ -929,11 +939,24 @@ void LoadScreen::render( int x, int y )
 	std::string detail;
 	if (showDetail) detail = loadingDetail();
 	else s_shownStatus.clear();
-	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, detail, goalLines, missionName, panelBottomPx)) {
+	// A fresh mission load only (the bar is begun by the mission's own load start); the shader count joins once it is known.
+	float barFraction = -1.f;
+	if (!phase.empty() && mc2::load::g_bar.active()) {
+		const mc2::load::StatusSnapshot shaders = mc2::load::status();
+		if (shaders.step == mc2::load::Step::Shaders) mc2::load::g_bar.shaders(shaders.done, shaders.total);
+		barFraction = static_cast<float>(mc2::load::g_bar.draw(mc2::platform::TicksMilliseconds()));
+	}
+	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, detail, goalLines, missionName, panelBottomPx, barFraction)) {
 		text.font.render(label.c_str(), boxX, boxY, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		if (showDetail) {
 			const auto stage = graphics::loading_label(phase);
 			text.font.render(stage.data(), boxX, boxY + lineHeight, boxWidth, lineHeight, text.getColor(), false, text.alignment);
+		}
+		// Below the stage line, in canvas units: the reservation is the two text lines above it.
+		const int barTop = boxY + (showDetail ? 2 : 1) * lineHeight + 2, barHeight = std::max(3, lineHeight / 4);
+		if (barFraction >= 0.f && barTop + barHeight <= static_cast<int>(panelBottomPx)) {
+			drawRect({boxX, barTop, boxX + boxWidth, barTop + barHeight}, (text.getColor() & 0x00ffffffu) | 0x40000000u);
+			drawRect({boxX, barTop, boxX + static_cast<int>(boxWidth * std::clamp(barFraction, 0.f, 1.f)), barTop + barHeight}, text.getColor() | 0xff000000u);
 		}
 	}
 	captureLoadingFrame( phase );

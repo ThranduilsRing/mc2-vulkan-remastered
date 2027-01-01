@@ -162,6 +162,7 @@ add_executable(mc2_tests
     test_loading_pump_meter.cpp
     test_hung_watch.cpp  # ALTTAB-INSTRUMENT: HUNG v1 edges, watchdog lateness, [FOCUS v1] regain meter
     test_loading_detail.cpp
+    test_load_plan.cpp
     test_commander_team.cpp # COMMANDER-TEAM: commanderPartTeam fallback (first part wins, team 0, non-home team, no parts)
     test_coop_authority.cpp
     test_unit_owner.cpp # CO-OP D01: guest commander, isPlayer and mine, owner rows of the state hash

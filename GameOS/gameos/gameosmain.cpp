@@ -12,6 +12,7 @@
 #include "../../code/prefs_init.h"
 #include "load_scope.h"
 #include "load_status.h"
+#include "load_plan.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
 #include "loading_pump_meter.h"
@@ -520,6 +521,7 @@ namespace {
 // The mission ended (Mission::destroy): the warm-up state and the spare host-memory reservation belong to that mission.
 static void mission_phase_unload()
 {
+    mc2::load::g_bar.reset();
     mc2::warmup::reset();
     if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->releaseSpareHostBlock();
 }
@@ -534,6 +536,7 @@ extern "C" void mission_phase_begin()
     mc2::vfs::resetPakIo();
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();
+    mc2::load::g_bar.begin(SDL_GetTicks());   // only a fresh mission load draws a bar
     graphics::loadProgressHook = &mc2::net::missionLoadCheckpoint;
     graphics::begin_loading_events();
     mc2::loadpump::meter.mission.begin(SDL_GetTicks(), "mission_load_start", SmokeMode::state().headless);
@@ -551,6 +554,7 @@ extern "C" void mission_phase_begin()
 extern "C" void mission_phase_mark(mc2::czstring name)
 {
     if (strcmp(name, "mission_destroy") == 0) { mission_phase_unload(); return; }   // Mission::destroy: not a load phase, no load metrics
+    mc2::load::g_bar.mark(name, SDL_GetTicks());   // before the pump, so the redraw it may run already shows the finished phase
     mission_load_pump();
     graphics::loading_events_phase(name);
     auto& pumpScope = mc2::loadpump::meter.mission;
@@ -595,6 +599,12 @@ extern "C" void mission_phase_report()
     mc2::platform::LogMissIndexSummary();
     graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
+    if (mc2::load::g_bar.active()) {
+        const mc2::load::BarStats bar = mc2::load::g_bar.finish(SDL_GetTicks());
+        mc2::fmt::print_out("[LOAD_BAR v1] longest_still_ms={} largest_jump_pct={:.1f} unknown_marks={} presents={}\n",
+                            bar.longestStillMs, bar.largestJumpPct, bar.unknownMarks, bar.presents);
+        mc2::load::g_bar.reset();
+    }
     if (!SmokeMode::state().headless && g_loadingWindow) {
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.

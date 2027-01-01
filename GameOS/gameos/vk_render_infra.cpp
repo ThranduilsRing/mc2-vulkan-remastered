@@ -10,6 +10,7 @@
 #include "diagnostic_trace.h"
 #include "load_scope.h"
 #include "load_status.h"
+#include "load_plan.h"
 #include "engine_present_vk.h"
 #include "render_backend_select.h"
 #include "vk_owned.h"
@@ -1138,7 +1139,8 @@ void prewarm(int width,int height) {
     if(width<=0 || height<=0 || !getOrCreateEngineVulkanContext().valid()) return;
     auto& s=state(); const auto begin=std::chrono::steady_clock::now(); const uint64_t before=s.creations;
     const double pipelineMsBefore=s.creationMs;
-    const auto warm = [&](std::string_view family, int (*prepare)(int,int)) {
+    std::uint32_t familiesDone=0;   // the bar counts finished families: the warm calls and finishLoading
+    const auto warm =[&](std::string_view family, int (*prepare)(int,int)) {
         ZoneScopedN("Mission::prewarmResource");
         ZoneName(family.data(), family.size());
         ::graphics::pump_loading_events();
@@ -1146,6 +1148,7 @@ void prewarm(int width,int height) {
         mc2::load::Scope loadScope(mc2::load::entry(family));   // family names are literals
         mc2::load::StatusScope status(prewarmStep(family));
         const int ready=prepare(width,height);
+        mc2::load::g_bar.family(++familiesDone);
         if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) std::fprintf(stderr,"[VK_LOAD_RESOURCE v1] family=%.*s ready=%d ms=%.3f\n",static_cast<int>(family.size()),family.data(),ready,
             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
         return ready;
@@ -1172,6 +1175,7 @@ void prewarm(int width,int height) {
             mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason).c_str());
     }
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
+    mc2::load::g_bar.family(++familiesDone);
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
     saveCache();
     reportPipereg("mission_prewarm_end");
