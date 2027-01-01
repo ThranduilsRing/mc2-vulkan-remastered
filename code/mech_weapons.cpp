@@ -663,7 +663,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 
 	if (mc2::pilot::pilotDrives(this) && (hitRoll < attackChance || !isStreakMissile))
 	{	// the player's own shot was made: the pad answers by the damage of the weapon (a missile rack by its salvo); render and input only
-		const MasterComponent& fired = MasterComponent::masterList[inventory[weaponIndex].masterID];
+		MasterComponent& fired = MasterComponent::masterList[inventory[weaponIndex].masterID];
 		float shotDamage = fired.getWeaponDamage();
 		if (fired.getForm() == COMPONENT_FORM_WEAPON_MISSILE)
 			shotDamage *= static_cast<float>(mc2::components::missilesPerHit(fired.getWeaponAmmoAmount(), isStreakMissile));
