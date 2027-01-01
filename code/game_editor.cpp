@@ -231,18 +231,33 @@ bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
     return false;
 }
 // The maps the editor can open: a FIT with its PAK in data/missions, from the install or the active mod (another mod's maps are not ours to save).
-// Finish or roll back every cut-off save of the player's own maps (loose files in data/missions) before they are listed or loaded.
-void recoverMaps() {
-    const auto directory = std::filesystem::current_path() / "data" / "missions";
-    std::set<std::string> stems;
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto file = it->path().filename().string();
-        if (const auto at = file.find(".transaction."); at != file.npos && at > 0) stems.insert(file.substr(0, at));
+// Finish or roll back every cut-off save of the player's own maps (data/missions of the install and of the active mod) before they are
+// listed or loaded. False = a repair is still pending (another program holds the map, or a file would not move): do not open that map.
+bool recoverMaps() {
+    const auto install = std::filesystem::current_path();
+    mc2::missions::Mission modMission;
+    modMission.name = "x";
+    modMission.modId = mc2::gate::str<"MC2_ACTIVE_MOD">();
+    std::vector<std::filesystem::path> directories{install / "data" / "missions"};
+    if (!modMission.modId.empty()) directories.push_back(mc2::missions::overridePath(install, modMission, ".fit").parent_path());
+    bool clear = true, touched = false;
+    for (const auto& directory : directories) {
+        std::set<std::string> stems;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto file = it->path().filename().string();
+            if (const auto at = file.find(".transaction."); at != file.npos && at > 0) stems.insert(file.substr(0, at));
+        }
+        for (const auto& stem : stems) {
+            touched = true;
+            if (!MissionDocument::recover(directory / (stem + ".fit"))) {
+                std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
+                clear = false;
+            }
+        }
     }
-    for (const auto& stem : stems)
-        if (!MissionDocument::recover(directory / (stem + ".fit"))) std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
-    if (!stems.empty()) mc2::vfs::invalidate();
+    if (touched) mc2::vfs::invalidate();
+    return clear;
 }
 std::vector<std::string> listMaps() {
     recoverMaps();
@@ -1052,6 +1067,11 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    if (!recoverMaps()) {
+        status = "An earlier save of this map is still being finished; reopen the editor in a moment.";
+        document.reset();
+        return;
+    }
     mc2::vfs::invalidate();
     saveUnverified = false;
     todEdited = false;
@@ -1168,6 +1188,7 @@ void enter(bool menu) {
     snapEyeToGround = true;
     defaultedMission = !missionName[0];
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
+    recoverMaps();   // before the mission is started: the scene must not load a half-saved map
 }
 bool confirmWindowClose(std::string_view reason) {
     if (!GuiRuntime::IsEditorMode()) return false;
@@ -1213,7 +1234,7 @@ void tick() {
         const auto name = std::exchange(openRequested, {});
         reload = false;
         if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
-        recoverMaps();
+        if (!recoverMaps()) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
         history.reset(); document.reset(); selected = {};
         areaPick = {}; waypointPick = {};
         std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());

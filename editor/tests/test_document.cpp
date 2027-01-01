@@ -10,6 +10,11 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 using namespace editor::document;
 
@@ -499,7 +504,6 @@ TEST_CASE("package/stock bytes export intact" * doctest::test_suite("stock-fixtu
 
 namespace {
 // The tests' own cut-off journals are seconds old: repair them at once (the product waits a minute for another program's save).
-const int healAtOnce = (MissionDocument::healMinAgeSeconds = 0);
 std::filesystem::path saveScratch(const char* tag)
 {
     const auto dir = std::filesystem::temp_directory_path() / (std::string("mc2-") + tag + "-" +
@@ -532,28 +536,7 @@ TEST_CASE("document/a preview leaves no copies and a save keeps only its own new
     fs::remove_all(dir);
 }
 
-TEST_CASE("document/a journal younger than the guard is left to its writer")
-{
-    namespace fs = std::filesystem;
-    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "young", {});
-    REQUIRE(doc);
-    const auto dir = saveScratch("young");
-    REQUIRE(doc->save(dir / "m", {}));
-    MissionDocument::saveCutAfter = 2;
-    REQUIRE_FALSE(doc->save(dir / "m", {}));
-    MissionDocument::saveCutAfter = 0;
-    MissionDocument::healMinAgeSeconds = 60;
-    const auto young = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
-    MissionDocument::healMinAgeSeconds = 0;
-    REQUIRE_FALSE(young);
-    CHECK(young.error().reason == "recovery_required");
-    CHECK(countNamed(dir, ".stage.") == 2);
-    CHECK(countNamed(dir, ".transaction.active") == 1);
-    CHECK(MissionDocument::read(dir / "m.fit", dir / "m.pak", {}));
-    fs::remove_all(dir);
-}
-
-TEST_CASE("document/a repair in progress elsewhere is left alone, and a verdict cut before the archive is only renamed")
+TEST_CASE("document/a map another program is saving or repairing is left alone")
 {
     namespace fs = std::filesystem;
     auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "lock", {});
@@ -563,22 +546,78 @@ TEST_CASE("document/a repair in progress elsewhere is left alone, and a verdict 
     MissionDocument::saveCutAfter = 3;
     REQUIRE_FALSE(doc->save(dir / "m", {}));
     MissionDocument::saveCutAfter = 0;
-    { std::ofstream(dir / "m.recovery.lock") << "x"; }
-    const auto held = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
-    REQUIRE_FALSE(held);
-    CHECK(held.error().reason == "recovery_required");
-    CHECK(countNamed(dir, ".stage.") == 2);
-    fs::remove(dir / "m.recovery.lock");
-    CHECK(MissionDocument::recover(dir / "m.fit"));
+    {
+        const auto other = MissionDocument::lockMap(dir / "m.fit");
+        REQUIRE(other);
+        const auto held = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
+        REQUIRE_FALSE(held);
+        CHECK(held.error().reason == "recovery_required");
+        CHECK(countNamed(dir, ".stage.") == 2);
+        CHECK(countNamed(dir, ".transaction.active") == 1);
+        const auto busy = doc->save(dir / "m", {});
+        REQUIRE_FALSE(busy);
+        CHECK(busy.error().reason == "map_busy");
+        CHECK_FALSE(MissionDocument::lockMap(dir / "m.fit"));
+    }
+    CHECK(MissionDocument::read(dir / "m.fit", dir / "m.pak", {}));
     CHECK(countNamed(dir, ".stage.") == 0);
-    CHECK_FALSE(fs::exists(dir / "m.recovery.lock"));
-    // The verdict was written but the archive rename never ran: the stamp must still be in the file.
-    { std::ofstream(dir / "m.transaction.active", std::ios::binary) << "rolled_back\npending\nFIT_previous=" << (dir / "m.fit.previous.777").string() << "\n"; }
-    CHECK(MissionDocument::recover(dir / "m.fit"));
-    CHECK(fs::exists(dir / "m.transaction.healed.777"));
-    CHECK_FALSE(fs::exists(dir / "m.transaction.active"));
+    CHECK(countNamed(dir, "save.lock") == 0);
     fs::remove_all(dir);
 }
+
+TEST_CASE("document/a repair cut before it archives the journal is finished by the next one")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "verdict", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("verdict");
+    REQUIRE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 3;
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    MissionDocument::healCutBeforeArchive = true;
+    (void)MissionDocument::recover(dir / "m.fit");
+    MissionDocument::healCutBeforeArchive = false;
+    CHECK(countNamed(dir, ".transaction.active") == 1);   // the verdict is written but the journal is still under the live name
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(countNamed(dir, ".transaction.active") == 0);
+    CHECK(doc->save(dir / "m", {}));
+    fs::remove_all(dir);
+}
+
+#ifdef _WIN32
+TEST_CASE("document/a rollback that fails half way is finished later and never becomes a committed mixed map")
+{
+    namespace fs = std::filesystem;
+    const auto bytes = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "half", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("half");
+    REQUIRE(doc->save(dir / "m", {}));
+    const auto oldFit = bytes(dir / "m.fit"), oldPak = bytes(dir / "m.pak");
+    {
+        CommandHistory history(*doc);
+        REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+        auto edited = doc->archive().packets[0].decoded;
+        edited[12] = static_cast<std::byte>(0x42);
+        REQUIRE(history.setTerrain(edited));
+    }
+    MissionDocument::saveCutAfter = 6;   // the new FIT is published, the PAK is backed up
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    const auto pakPath = (dir / "m.fit").wstring();
+    const HANDLE locked = CreateFileW(pakPath.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(locked != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(MissionDocument::recover(dir / "m.fit"));   // the new FIT cannot be removed
+    CHECK_FALSE(MissionDocument::recover(dir / "m.fit"));   // and a second try must not call the half-restored map finished
+    CloseHandle(locked);
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(bytes(dir / "m.fit") == oldFit);
+    CHECK(bytes(dir / "m.pak") == oldPak);
+    CHECK(countNamed(dir, ".stage.") == 0);
+    fs::remove_all(dir);
+}
+#endif
 
 TEST_CASE("document/a save cut off at any step is finished or rolled back, never refused")
 {

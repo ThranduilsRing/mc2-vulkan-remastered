@@ -6,6 +6,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -369,8 +370,10 @@ public:
     std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly = false, bool preview = false);
     // Tests only: end save() as if the process died after this numbered step (1 = journal written ... 9 = journal committed); 0 = off.
     static inline int saveCutAfter = 0;
-    // A pending journal younger than this may be another program's running save: it is not repaired yet (tests set 0).
-    static inline int healMinAgeSeconds = 60;
+    // Tests only: end a repair after its verdict is written and before the journal is archived, as if the process died there.
+    static inline bool healCutBeforeArchive = false;
+    // The map's lock, as a save or repair holds it (null = another program holds it). Tests hold it to stand in for a running save.
+    static std::shared_ptr<void> lockMap(const std::filesystem::path& fit);
     // Finish or roll back every save of this map that was cut off (what read and save do first); an error = one is still pending.
     static std::expected<void, LoadError> recover(const std::filesystem::path& fit);
     static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
