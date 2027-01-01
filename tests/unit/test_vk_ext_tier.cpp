@@ -120,6 +120,20 @@ TEST_CASE("ext tier: cache_key is 0 for no part, stable, and differs per part se
     CHECK(vkp::formatExtLine(c, vkp::selectExt(c, "all"), "all").find("cache_key=00000000") != std::string::npos);
 }
 
+TEST_CASE("shader config stamp: each device config gives the driver other SPIR-V words, never the plain ones") {
+    const std::vector<uint32_t> plain{0x07230203u, 0x00010600u, 40u << 16, 9u, 0u, 0x00020011u, 1u};
+    auto off = plain, on = plain;
+    vkp::stampShaderConfig(off, 0);
+    vkp::stampShaderConfig(on, vkp::extCacheKey(vkp::selectExt(xtx(), "")));
+    CHECK(off != plain);   // 0.2.4 left unstamped entries in the driver's cache
+    CHECK(on != off);
+    off[2] = plain[2];
+    CHECK(off == plain);   // only the generator word, which has no meaning to the driver
+    std::vector<uint32_t> junk{1, 2, 3, 4, 5};
+    vkp::stampShaderConfig(junk, 7);
+    CHECK(junk == std::vector<uint32_t>{1, 2, 3, 4, 5});
+}
+
 TEST_CASE("ext tier: cache_key is unique over all 512 part sets and pins a golden value") {
     std::vector<uint32_t> keys;
     for (uint32_t mask = 0; mask < 512; ++mask) {

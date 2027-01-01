@@ -405,6 +405,22 @@ bool resolveValidationPreset(std::vector<VkValidationFeatureEnableEXT>& feats,
 
 }  // namespace
 
+// Every shader module of the engine goes through volk's pointer: stamp the device config into the words the driver sees (profile::stampShaderConfig).
+static PFN_vkCreateShaderModule g_createShaderModule = nullptr;
+static uint32_t g_shaderConfigKey = 0;
+static VKAPI_ATTR VkResult VKAPI_CALL createStampedShaderModule(VkDevice d, const VkShaderModuleCreateInfo* ci, const VkAllocationCallbacks* al, VkShaderModule* out) {
+    std::vector<uint32_t> words(ci->pCode, ci->pCode + ci->codeSize / sizeof(uint32_t));
+    profile::stampShaderConfig(words, g_shaderConfigKey);
+    VkShaderModuleCreateInfo stamped = *ci;
+    stamped.pCode = words.data();
+    return g_createShaderModule(d, &stamped, al, out);
+}
+static void hookShaderModules(uint32_t extKey) {
+    g_shaderConfigKey = extKey;
+    g_createShaderModule = vkCreateShaderModule;   // volkLoadDevice has just written the driver's own pointer
+    vkCreateShaderModule = createStampedShaderModule;
+}
+
 bool VulkanContext::init(bool wantPresent) {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::init");
     health_.attempted = true;
@@ -1084,6 +1100,7 @@ bool VulkanContext::init(bool wantPresent) {
     // island is active in the same session, so this device is the sole owner of
     // the global table -- no clobber.
     volkLoadDevice(device_);
+    hookShaderModules(profile::extCacheKey(extSel_));
     vkImageResourceUseMemoryPriority(featureEnabled("memoryPriority"));
     {   // What the device really runs: the background pipeline warm-up replays only recipes whose requirements hold here.
         mc2vk::warm::DeviceCaps dc;

@@ -496,6 +496,13 @@ inline uint32_t extCacheKey(const ExtSelection& s) {
     return h ? h : 1u;
 }
 
+// AMD's driver (26.11.2) compiles other code when device generated commands are enabled, but files both forms under one key in its own shader cache; a start
+// that got the other form drew no mechs, no HUD and blank ground. It ignores VkApplicationInfo. The key does depend on the SPIR-V words, so the config goes
+// into the header's generator word, which carries no meaning. Key 0 is stamped too: releases up to 0.2.4 left unstamped entries compiled with the tier on.
+inline void stampShaderConfig(std::span<uint32_t> spirv, uint32_t extKey) {
+    if (spirv.size() >= 5 && spirv[0] == 0x07230203u) spirv[2] = (extKey ^ 0x4D433235u) * 16777619u;
+}
+
 // App pipeline cache file name stem (no extension): device identity plus the tier key in effect, so a cache written under one part set is never loaded under another.
 inline std::string pipelineCacheStem(uint32_t vendor, uint32_t device, uint32_t driver, std::span<const uint8_t> uuid, uint32_t extKey) {
     char buf[160]{};
