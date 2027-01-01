@@ -149,6 +149,7 @@ TEST_CASE("pose carry: records, scale, stale history, no cut")
 	a.apply(ta, lift, 1.05f);
 	b.apply(tb, lift, 1.05f);
 	CHECK(same(ta, tb));
+	CHECK((turn(ta, one(0)) > 0.0f && turn(ta, one(0)) < 10.0f));	// one record: the gap is the displayed pose against the target, still part-way
 
 	Sim s{.jump = 0, .scale = 1.2f}, n;
 	auto o = s.run(90);
