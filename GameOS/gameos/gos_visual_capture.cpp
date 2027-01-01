@@ -292,9 +292,11 @@ bool write_png_rgb(mc2::czstring path, int w, int h,
         mc2::fmt::print_err("[VISUAL_CAPTURE v1] ERROR fopen {}\n", mc2::fmt::safe(path));
         return false;
     }
-    fwrite(out.data(), 1, out.size(), f);
-    fclose(f);
-    return true;
+    const bool written = fwrite(out.data(), 1, out.size(), f) == out.size();
+    const bool closed = fclose(f) == 0;   // a full disk shows here
+    if (!written || !closed)
+        mc2::fmt::print_err("[VISUAL_CAPTURE v1] ERROR write {}\n", mc2::fmt::safe(path));
+    return written && closed;
 }
 
 // ---------------------------------------------------------------------------
@@ -1242,12 +1244,7 @@ bool cleanFrame() {
 bool vkCapturePending() { return g_vkReq.pending; }
 unsigned long long vkCapturePendingSince() { return g_vkReq.frame; }
 
-void vkCaptureDeliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
-    if (!g_vkReq.pending) return;
-    g_vkReq.pending = false;
-    if (!rgba || w == 0 || h == 0) return;
-    if (static_cast<int>(w) != g_vkReq.w || static_cast<int>(h) != g_vkReq.h)
-        mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN VK present {:d}x{:d} != requested {:d}x{:d} (PNG uses present size)\n", mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), mc2::fmt::as_i32(g_vkReq.w), mc2::fmt::as_i32(g_vkReq.h));
+bool writePngBottomUpRgba(mc2::czstring path, unsigned int w, unsigned int h, const unsigned char* rgba) {
     // sharedImg rows are bottom-up (GL orientation); PNG wants top-down.
     std::vector<unsigned char> rgb(static_cast<size_t>(w) * h * 3);
     for (unsigned y = 0; y < h; ++y) {
@@ -1259,7 +1256,16 @@ void vkCaptureDeliver(unsigned int w, unsigned int h, const unsigned char* rgba)
             dst[x * 3 + 2] = src[x * 4 + 2];
         }
     }
-    if (write_png_rgb(g_vkReq.png.c_str(), static_cast<int>(w), static_cast<int>(h), rgb)) {
+    return write_png_rgb(path, static_cast<int>(w), static_cast<int>(h), rgb);
+}
+
+void vkCaptureDeliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
+    if (!g_vkReq.pending) return;
+    g_vkReq.pending = false;
+    if (!rgba || w == 0 || h == 0) return;
+    if (static_cast<int>(w) != g_vkReq.w || static_cast<int>(h) != g_vkReq.h)
+        mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN VK present {:d}x{:d} != requested {:d}x{:d} (PNG uses present size)\n", mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), mc2::fmt::as_i32(g_vkReq.w), mc2::fmt::as_i32(g_vkReq.h));
+    if (writePngBottomUpRgba(g_vkReq.png.c_str(), w, h, rgba)) {
         mc2::fmt::print_err("[VISUAL_CAPTURE v1] wrote {} ({:d}x{:d}) src=vk_present\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
         fflush(stderr);
     }

@@ -78,6 +78,7 @@
 #include "gos_postprocess.h"
 #include "gos_validate.h"
 #include "gos_screenshot.h"   // TGA capture of the Vulkan present readback
+#include "player_screenshot.h"   // F12 picture file names
 #include "gos_dev_shell.h"    // DEV-SHELL-1: localhost dev command socket (MC2_DEV_SHELL)
 #include "gos_visual_capture.h"  // [VISUAL_CAPTURE v1] S9 PNG+sidecar + bookmark replay
 #include "gos_static_prop_killswitch.h"
@@ -168,6 +169,37 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // data-tool executables that link mclib but not gameos_main still resolve
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
+// F12: the picture on the screen as a PNG in <user data>/screenshots. One at a time; a press while one is being written is ignored.
+static std::atomic<bool> g_playerShotBusy{};
+static void player_shot_done(mc2::czstring path, bool ok, int, int) {
+    if (!ok) mc2::fmt::print_err("Picture not saved: {} (disk full or no write rights?)\n", mc2::fmt::safe(path));
+    g_playerShotBusy = false;
+}
+static void save_player_picture()
+{
+    if (g_playerShotBusy.exchange(true)) return;
+    const auto fail = [](const char* why) {
+        mc2::fmt::print_err("Picture not saved: {}\n", why);
+        g_playerShotBusy = false;
+    };
+    std::array<char, 1024> userDir{};
+    if (!gos_GetUserDataDirectory(userDir)) return fail("no folder for your files");
+    const std::filesystem::path dir = std::filesystem::path(userDir.data()) / "screenshots";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return fail("the screenshots folder cannot be made");
+    static mc2::player_screenshot::Namer namer;
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    const std::string file = namer.next({local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec});
+    if (!gos::screenshot::request((dir / file).string().c_str(), player_shot_done)) return fail("a picture is already being taken");
+}
+
 // RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
 static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
     const bool altHeld = (keysym->mod & SDL_KMOD_ALT) != 0;
@@ -177,6 +209,10 @@ static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
         // The documented quit chord is RAlt+Escape (docs/modding-guide.md); LAlt+Esc belongs to Windows window cycling.
         if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
             request_window_close("ralt_escape");
+        return;
+    }
+    if (key == SDLK_F12) {   // a player key, no developer switch; holding it saves one picture
+        if (!keysym->repeat) save_player_picture();
         return;
     }
     if (!altHeld || key == SDLK_LALT || key == SDLK_RALT)   // Alt itself is no developer key

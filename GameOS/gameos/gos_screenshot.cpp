@@ -3,9 +3,13 @@
 #include "gos_screenshot.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 
+#include "gos_visual_capture.h"
 #include "mc2fmt.h"
 #include "render_backend_select.h"
 
@@ -47,6 +51,30 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
     bool ok = false;
     if (!rgba || w == 0 || h == 0 || w > 0xFFFFu || h > 0xFFFFu) {
         mc2::fmt::print_err("[SCREENSHOT v1] readback rejected: {:d}x{:d} pixels={}\n", mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), mc2::fmt::safe(rgba ? "set" : "null"));
+    } else if (req.path.size() > 4 && req.path.compare(req.path.size() - 4, 4, ".png") == 0) {
+        // A player's picture: the frame is copied here, and the compression and the write run off the frame on one thread of their own
+        // (the caller lets one picture at a time in). The file appears under its name only once complete.
+        std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
+        try {
+            std::thread([req, w, h, copy = std::move(copy)] {
+                const std::string part = req.path + ".part";
+                bool written = visual_capture::writePngBottomUpRgba(part.c_str(), w, h, copy.data());
+                if (written) {
+                    std::error_code ec;
+                    std::filesystem::rename(part, req.path, ec);
+                    written = !ec;
+                }
+                if (!written) {
+                    std::error_code ec;
+                    std::filesystem::remove(part, ec);
+                } else
+                    mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
+                if (req.done) req.done(req.path.c_str(), written, static_cast<int>(w), static_cast<int>(h));
+            }).detach();
+        } catch (const std::system_error&) {
+            if (req.done) req.done(req.path.c_str(), false, 0, 0);
+        }
+        return;
     } else if (FILE* f = fopen(req.path.c_str(), "wb")) {
         unsigned char header[18] = {};
         header[2] = 2;   // uncompressed true-colour, origin bottom-left

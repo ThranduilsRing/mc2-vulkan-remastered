@@ -96,6 +96,8 @@ These developer toggles work with either Alt key while a mission runs. Apart fro
 | Alt+P | The projection debug overlay |
 | Right Alt+Escape | Quit. Left Alt+Escape is a Windows shortcut and does not quit. |
 
+F12 is a player key, no Alt and no switch: it saves the picture on the screen as a PNG in the `screenshots` folder of the user data folder (Ctrl+Alt+Z hides the interface first). Holding it saves one picture.
+
 ## Examples
 
 `mods/my-explosions/mod.json`, the smallest complete mod in the repository:
