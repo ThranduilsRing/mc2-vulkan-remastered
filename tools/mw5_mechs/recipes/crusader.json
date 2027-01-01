@@ -2,7 +2,7 @@
   "schema": "mw5-mech-recipe/1",
   "family": "crusader",
   "chassis_id": "mw5:crusader",
-  "requires_dlc": false,
+  "requires_dlc": true,
   "extraction": {
     "mesh": "/Game/DLC4/Objects/Mechs/Crusader/Model/Body/Crusader_SKM.Crusader_SKM",
     "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",

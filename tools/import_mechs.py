@@ -36,6 +36,20 @@ GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
 COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
                   "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
 PERSONAL_USE = "Personal use, do not share."
+# The DLCs as the shop writes them; the pak holds each as /Game/DLC<n>. Whether a player owns one is not in any file: the importer only
+# sees whether its files are there.
+MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Heavy Metal", 4: "Rise of Rasalhague",
+                 5: "Tactical Ops", 6: "Attack of the Clones", 7: "Shadow of Kerensky"}
+# Chassis of the MW5 pak with a body mesh and no recipe of ours (the 31 of the 17b report).
+MW5_NO_RECIPE = ("annihilator", "banshee", "battlemaster", "blackknight", "cataphract", "enforcer", "grasshopper", "griffin", "kingcrab",
+                 "kintaro", "mauler", "nightstar", "phoenixhawk", "spider", "stalker", "thunderbolt", "trebuchet", "wolverine",
+                 "charger", "corsair", "dervish", "hatamotochi", "marauderii", "hatchetman", "roughneck", "bullshark",
+                 "firemoth", "hellbringer", "mistlynx", "nova", "viper")
+# BattleTech roster mechs whose bundles only a DLC carries.
+BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
+               "raven", "rifleman", "vulcan")
+BT_LEFT_OUT = "left out: needs Flashpoint / Urban Warfare / Heavy Metal"
+LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fault
 METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
 
 
@@ -391,15 +405,48 @@ def publish_mw5(pack, target, log):
             raise
 
 
+def recipe_dlcs(recipe):
+    """The DLC numbers whose files a recipe reads."""
+    return {int(n) for n in re.findall(r"/Game/DLC(\d+)/", json.dumps(recipe))}
+
+
+def missing_dlcs(env, game, work, recipes):
+    """DLC numbers whose files this copy lacks: one probe package per DLC the recipes name, read before any work starts."""
+    probes = {}
+    for _, recipe in recipes:
+        for path, n in re.findall(r'"(/Game/DLC(\d+)/[^"]*)"', json.dumps(recipe)):
+            probes.setdefault(int(n), path.split(".")[0])
+    if not probes:
+        return set()
+    out = work / "dlc-probe"
+    try:
+        extract(env, game, "mw5", {"mesh": "", "packages": list(probes.values())}, out, work)
+        failed = {row["asset"] for row in json.loads((out / "bridge.json").read_text())}
+    except (OSError, ValueError, RuntimeError, KeyError):
+        return set()   # no answer is no claim: the mechs are tried and fail with their own text
+    return {n for n, path in probes.items() if path in failed}
+
+
+def left_out(recipe, missing):
+    """The one line for a mech whose DLC files are not in this copy, or None."""
+    gone = sorted(recipe_dlcs(recipe) & missing)
+    return "left out: needs the DLC " + " and ".join(MW5_DLC_NAMES.get(n, f"DLC{n}") for n in gone) if gone else None
+
+
 def mercs(game, install, work, env, recipes, report):
     env = dict(env, MW5_INSTALL=str(game))
+    recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
+    missing = missing_dlcs(env, game, work, recipes)
+    for _, recipe in recipes:
+        if left_out(recipe, missing):
+            report.append(("mw5", recipe["family"], LEFT, left_out(recipe, missing)))
+    recipes = [(p, r) for p, r in recipes if not left_out(r, missing)]
     material_defaults(env, game, work)
     stage = work / "base"
     base_install(install, stage)
-    for recipe_path, recipe in recipes:
-        if recipe.get("game", "mw5") != "mw5":
-            continue
+    for number, (recipe_path, recipe) in enumerate(recipes, 1):
         name = recipe["family"]
+        print(f"[{number} of {len(recipes)}] {name}", flush=True)
         dest = work / name
         dest.mkdir()
         pack = stage / "mods/mw5_mechs"
@@ -624,7 +671,9 @@ def main(argv=None):
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)
     if any(r[2] == "PASS" for r in report):
         print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
-    return int(any(r[2] == "FAIL" for r in report) or not any(r[2] == "PASS" for r in report))
+    if "mw5" in games and not only:
+        print("MechWarrior 5 chassis in your game that this kit has no recipe for yet: " + ", ".join(MW5_NO_RECIPE), flush=True)
+    return int(any(r[2] == "FAIL" for r in report) or not any(r[2] in ("PASS", LEFT) for r in report))   # only left-out mechs missing is good
 
 
 if __name__ == "__main__":
