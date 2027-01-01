@@ -295,7 +295,15 @@ int start(const Options& o, std::string mech) {
         if (packPath.filename().empty()) packPath = packPath.parent_path();
         char packHash[16];
         std::snprintf(packHash, sizeof(packHash), "%08x", unsigned(std::hash<std::string>{}(packPath.generic_string())));
-        std::ofstream out(fs::path(o.out) / ("gaits-" + packPath.filename().string() + "-" + packHash + ".tsv"));
+        const fs::path tablePath = fs::path(o.out) / ("gaits-" + packPath.filename().string() + "-" + packHash + ".tsv");
+        const std::string identity = "# pack " + packPath.generic_string();
+        {   // a table already there must be this pack's own: the hash is short, the header line is the full path
+            std::ifstream existing(tablePath);
+            std::string first;
+            if (existing && std::getline(existing, first) && first != identity) { fail("a table of another pack holds that name"); return 1; }
+        }
+        std::ofstream out(tablePath);
+        out << identity << '\n';
         out << "model\tgait\tclip\tWU/s\tclip_s\tcycle_s\tstep_WU\tHz\tgain\tdrift_pct\thip_WU\n";
         bool ok = true;
         for (current = 0; current < files.size(); ++current) {
