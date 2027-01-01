@@ -163,7 +163,7 @@ long MechWarrior::calcTacOrder (long goalAction,
 			STOP(("Mechwarrior.calcTacOrder: vehicle cannot capture")); //currentAction = GOAL_ACTION_ATTACK;
 
 	newTacOrder.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_NONE);
-	if (!mc2::warrior_ai::goalRunnable(currentAction, currentTarget != nullptr, GOAL_ACTION_ATTACK, GOAL_ACTION_CAPTURE))
+	if (!mc2::warrior_ai::goalRunnable(currentAction, currentTarget != nullptr, static_cast<long>(GOAL_ACTION_ATTACK), static_cast<long>(GOAL_ACTION_CAPTURE)))
 		return(1);
 	if (currentAction == GOAL_ACTION_MOVE) {
 		GlobalPathStep globalPath[MAX_GLOBAL_PATH];
