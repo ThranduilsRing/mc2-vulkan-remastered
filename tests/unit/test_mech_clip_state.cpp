@@ -2171,17 +2171,19 @@ TEST_CASE("interrupted gait transitions preserve the displayed pose") {
         CHECK(shown == doctest::Approx(std::lerp(1.0f, 10.0f, 2 * dt / .15f)));
         s.visual.tick({}, dt, leave, moving);
         CHECK(height(s, 0) == doctest::Approx(shown));
-        CHECK(height(s, 1) == doctest::Approx(std::lerp(shown, 1000.0f, dt / leave)));
+        CHECK(height(s, 1) == doctest::Approx(std::lerp(shown, 0.0f, dt / leave)));
     }
     // The loop still fading in from the solved pose, cut by another loop.
     ActorAnimState s;
     start(s, 2);
     const float rising = height(s, 1);
-    CHECK(rising == doctest::Approx(std::lerp(1000.0f, 1.0f, 2 * dt / mc2clip::kLoopFade)));
+    CHECK(rising == doctest::Approx(std::lerp(0.0f, 1.0f, 2 * dt / mc2clip::kLoopFade)));
     s.visual.tick(two, dt);
     CHECK(height(s, 0) == doctest::Approx(rising));
     s.visual.tick(two, dt);
-    CHECK(height(s, 0) < rising);   // the walk and the solved pose both give way to the run
+    // the walk and the solved pose (share 2/3) both give way to the run, each by the share the blend has reached
+    const float blend = dt / .15f;
+    CHECK(height(s, 0) == doctest::Approx((1 - blend) * (2 * dt / mc2clip::kLoopFade) + blend * 10.0f));
     // A loop that was complete, and a pair that was not cut, are as they were.
     ActorAnimState done;
     start(done, 20);
