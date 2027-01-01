@@ -55,7 +55,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
         with:
           path: D:/kept/vulkan-sdk
-          key: vulkan-sdk-windows-1.4.350.0-1
+          key: vulkan-sdk-windows-1.4.350.0-2
       - name: Vulkan SDK (fresh)
         if: steps.sdk.outputs.cache-hit != 'true'
         shell: bash
@@ -63,9 +63,9 @@ jobs:
           kept=$(cygpath -u "$VULKAN_SDK"); cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o sdk.exe https://sdk.lunarg.com/sdk/download/1.4.350.0/windows/vulkansdk-windows-X64-1.4.350.0.exe
           echo "855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b *sdk.exe" | sha256sum -c -
-          ./sdk.exe --root "$RUNNER_TEMP\\vulkan-full" --accept-licenses --default-answer --confirm-command install copy_only=1
+          ./sdk.exe --root "$RUNNER_TEMP\\vulkan-full" --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.glm copy_only=1   # the Windows build takes glm from the SDK
           cd vulkan-full; mkdir -p "$kept/Lib" "$kept/Bin"
-          cp -r Include "$kept/"
+          cp -r Include "$kept/"; test -f "$kept/Include/glm/glm.hpp"
           cp Lib/vulkan-1.lib "$kept/Lib/"
           for tool in dxc dxcompiler dxil glslang glslc spirv- slang gfx; do cp Bin/$tool*.exe Bin/$tool*.dll "$kept/Bin/" 2>/dev/null || true; done
           du -sh "$kept"; cd ..; rm -rf vulkan-full sdk.exe
@@ -73,7 +73,7 @@ jobs:
         if: steps.sdk.outputs.cache-hit != 'true'
         with:
           path: D:/kept/vulkan-sdk
-          key: vulkan-sdk-windows-1.4.350.0-1
+          key: vulkan-sdk-windows-1.4.350.0-2
       - name: Compile cache program
         shell: bash
         run: |
