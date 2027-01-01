@@ -155,7 +155,7 @@ def run(cmd, log, env=None, ok=(0,)):
 KTX_HOW = ("You need the free program KTX-Software (version 4.4 or newer) from Khronos. Download and install it from "
            "https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 , then start the import again. "
            "Nothing was imported and your game is unchanged.")
-KTX_FOLDERS = [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
+KTX_FOLDERS = [ROOT / "bin/ktx.exe"] + [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
                (("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(v)]   # the installer's usual places
 DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
 
@@ -436,7 +436,7 @@ def left_out(recipe, missing):
     return "left out: needs the DLC " + " and ".join(MW5_DLC_NAMES.get(n, f"DLC{n}") for n in gone) if gone else None
 
 
-def mercs(game, install, work, env, recipes, report):
+def mercs(game, install, work, env, recipes, report, paint="camo"):
     env = dict(env, MW5_INSTALL=str(game))
     recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
     missing = missing_dlcs(env, game, work, recipes)
@@ -455,7 +455,7 @@ def mercs(game, install, work, env, recipes, report):
         pack = stage / "mods/mw5_mechs"
         try:
             run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
-                 "--work", dest, "--install", stage], dest / "build.log", env)
+                 "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
             validate(pack)
             publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             report.append(("mw5", name, "PASS", str(dest / "build.log")))
@@ -601,6 +601,8 @@ def main(argv=None):
         parser.add_argument("--" + kind, type=Path, help=argparse.SUPPRESS if kind == "clans" else
                             f"your {GAME_NAMES[kind]} game folder (found by itself if left out)")
     parser.add_argument("--only", default="", help="comma-separated mech names, for example atlas")
+    parser.add_argument("--paint", choices=("camo", "mw5"), default="camo",
+                        help="MechWarrior 5 mechs: camo (every mech in one camouflage palette, the default) or mw5 (each chassis' own colours)")
     parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -665,7 +667,7 @@ def main(argv=None):
             if errors[kind]:
                 raise RuntimeError("; ".join(errors[kind]))
             if kind == "mw5":
-                mercs(game, install, dest, env, game_recipes, report)
+                mercs(game, install, dest, env, game_recipes, report, args.paint)
             elif kind == "clans":
                 clans(game, dest, env, game_recipes, report)
             else:

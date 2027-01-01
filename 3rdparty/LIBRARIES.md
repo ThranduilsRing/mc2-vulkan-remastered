@@ -49,5 +49,6 @@ The last column reads "newest X, date" (read from the maker's release page); whe
 | 3rdparty/renderdoc | RenderDoc in-application API header | v1.x branch header (API 1.7.0 declared; we request 1.5.0) | README.md; `eRENDERDOC_API_Version_*` in renderdoc_app.h | MIT | header only | - | - |
 | 3rdparty/ARM | Microsoft.Xna.Arm.h | - | one file | ours: a stand-in with empty stubs for the editor (no Microsoft text) | editor only | - | - |
 | 3rdparty/include/unistd.h | a stand-in header for Windows | - | ours | ours | no | - | - |
+| not vendored: KTX-Software (modkit/bin/ktx.exe, ktx.dll) | KTX-Software | 4.4.2 | `ktx --version` | Apache-2.0 | yes (modkit, importer) | files (texture packing) | - |
 | not vendored: CUE4Parse v1.2.2, CUE4Parse-Conversion v1.2.1 | CUE4Parse (NuGet, pinned) | 1.2.2 / 1.2.1 | notices heading | Apache-2.0 | tools only (MW5 extractor) | files (a player's MW5 install) | - |
 | not vendored: UI fonts | Roboto Medium, Cousine, Liberation Sans, Liberation Sans Narrow | - | notices, "UI fonts" | Apache-2.0, OFL-1.1, Liberation Font License and GPL-2.0 | data | - | - |

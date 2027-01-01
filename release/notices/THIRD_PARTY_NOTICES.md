@@ -187,6 +187,10 @@ Single header vendored at 3rdparty/unordered_dense/include/ankerl/unordered_dens
 MIT License, copyright Jordan Peck and contributors. Source: https://github.com/Auburn/FastNoiseLite/tree/v1.1.1
 C++ header (trailing whitespace removed) vendored at 3rdparty/fastnoiselite/; full LICENSE and SHA-256 provenance alongside them.
 
+## KTX-Software v4.4.2 (modkit/bin/ktx.exe, ktx.dll)
+Apache-2.0, copyright The Khronos Group Inc. Source: https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2
+Shipped as two files in the modkit folder; the importer packs the textures of a player's own games with it. Licence text: modkit/bin/LICENSE-KTX-Software.txt.
+
 ## meshoptimizer v1.3
 MIT License, copyright (c) 2016-2026 Arseny Kapoulkine. Source: https://github.com/zeux/meshoptimizer/tree/v1.3 (commit 9e1f07b159d3cb777f1c67ed31fc11fd117986f4)
 Vendored at 3rdparty/meshoptimizer/ (LICENSE.md alongside). Engine links a five-file subset (allocator, indexanalyzer, vcacheoptimizer, overdrawoptimizer, vfetchoptimizer) as static mc2_meshopt for static-prop/mech index+vertex ordering; the rest of the tree is not built.

@@ -548,6 +548,17 @@ done
 mv "$MODKIT_PY_TMP" "$STAGE/engine/modkit/python"
 echo "[modkit] modkit/python built and verified ($(find "$STAGE/engine/modkit/python" -type f | wc -l) files)"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
+# KTX-Software (Apache-2.0): the importer packs textures with it. Taken from the tools folder, never from git; the front finds modkit/bin/ktx.exe.
+KTX_SRC="${MC2_KTX_DIR:-A:/Games/mc2-tools/ktx}"
+mkdir -p "$STAGE/engine/modkit/bin"
+for f in ktx.exe ktx.dll; do
+    [ -s "$KTX_SRC/$f" ] || { echo "[modkit] FAIL: $KTX_SRC/$f missing (KTX-Software 4.4.2 for the importer)"; exit 1; }
+    cp "$KTX_SRC/$f" "$STAGE/engine/modkit/bin/$f"
+done
+{ printf 'KTX-Software v4.4.2 (ktx.exe, ktx.dll), Copyright The Khronos Group Inc., https://github.com/KhronosGroup/KTX-Software
+Licensed under the Apache License 2.0:
+
+'; cat "$REPO/release/licenses/Apache-2.0.txt"; } > "$STAGE/engine/modkit/bin/LICENSE-KTX-Software.txt"
 cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"

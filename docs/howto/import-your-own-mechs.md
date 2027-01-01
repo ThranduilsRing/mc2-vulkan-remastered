@@ -23,6 +23,9 @@ You do not have to work this list out yourself: step 1 checks every piece and pr
 
 - **Your files, your install.** The tool only reads the other game's folder and never writes there. It writes the packs into `..\mods` and its work files into your temporary folder, never into `modkit`.
 - **One pack per game.** All BattleTech mechs go into `mods\bt2018_mechs`, all MechWarrior 5 mechs into `mods\mw5_mechs`. A later run adds mechs to the pack and keeps the ones already there.
+- **Import only what you own.** Whether you own an add-on of the other game (a DLC) cannot be read from its files. A mech whose files are not in your copy is not an error: the run prints one line, for example `left out: needs the DLC Rise of Rasalhague`, and goes on with the rest. BattleTech mechs that only a DLC carries say `left out: needs Flashpoint / Urban Warfare / Heavy Metal`. The run still ends well when only such mechs are missing. The last line of a MechWarrior 5 run names the chassis of your game that this kit has no recipe for yet.
+- **MechWarrior 5 is Windows only.** Its reader and UE Viewer are Windows programs. On Linux, Steam Deck and Mac the run says `MechWarrior 5: Windows only`; BattleTech works there.
+- **Colours of MechWarrior 5 mechs.** By default every mech wears the camouflage palette. `--paint mw5` (in the window: **MW5 colours**) gives each chassis its own default colours: `py -3 tools/import_mechs.py --install .. --only atlas --paint mw5`.
 - **Add-on packs.** A pack adds new mechs; it changes no stock mech. You switch it on as an add-on when you start a campaign ([package-a-mod.md](package-a-mod.md)).
 - **Personal use.** Every pack says "(personal use)" in its name and "Personal use, do not share." in its description. The tool adds that note if a pack lacks it.
 
