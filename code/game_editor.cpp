@@ -823,7 +823,8 @@ void draw() {
         }
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
-    } else if (!ImGui::GetIO().KeyAlt && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    } else if (!ImGui::GetIO().KeyAlt && !ImGui::GetIO().WantTextInput && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
+               ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {   // an open list or popup takes the Escape: ImGui closes it
         if (placementArmed) placementArmed = false;
         else if (areaPick.value) areaPick = {};
         else if (waypointPick.value) waypointPick = {};
