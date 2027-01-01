@@ -515,11 +515,6 @@ long MechWarrior::runBrain (void) {
 				// BRAIN-OPORD-MOVE-1: Escort follow / ReturnToPost leash issued a move.
 				dispatcherAppliedEffect = true;
 			}
-			// Events stored since the last step start their Specials after this unit's own body.
-			if (techscript::deliverUnitEvents(this, brainRuntime, vehicleWID)) {
-				if (s_intentQueue && !s_brainCommitPhase) commitBrainIntents(this, brainRuntime);
-				dispatcherAppliedEffect = true;
-			}
 		}
 
 		if (!dispatcherAppliedEffect) {
@@ -548,6 +543,10 @@ long MechWarrior::runBrain (void) {
 		}
 		brainErr = 0;
 	}
+
+	// Events stored since the last step start their Specials after this unit's own body, on the legacy brain as on the runtime's.
+	if (techscript::deliverUnitEvents(this, brainRuntime, vehicleWID) && s_intentQueue && !s_brainCommitPhase)
+		commitBrainIntents(this, brainRuntime);
 
 	// Sidecar-free Smarter units keep their scripted ABL movement until a detected enemy is available.
 	if (mc2::brainpolicy::techBrain() && !mc2::brainpolicy::modCapabilityOnly() && mc2::rules::current().ai == 1
