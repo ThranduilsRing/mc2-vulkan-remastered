@@ -3,6 +3,7 @@
 #include "doctest.h"
 #include "../../mclib/texture_sources_internal.h"
 #include "../../mclib/texture_ref.h"
+#include "../../mclib/texture_pick.h"
 #include "../../mclib/sim_overlap.h"
 #include "tsan_barrier.h"
 #include <future>
@@ -302,4 +303,16 @@ TEST_CASE("HITCH-ATTRIB-3: a released base is not cloned, and a clone outlives i
     CHECK(s.index->get(copy)->bytes->size()==4);
     CHECK(s.index->cloneResident("tgl/128/a_gone.tga",2,gos_Texture_Solid,0,0)==0xffffffffu);
 }
+}
+
+TEST_CASE("2280: a loose picture newer than its cooked copy wins, an older or equal one does not") {
+    using mc2::textures::looseSourceBeatsCook;
+    const std::time_t cooked = 1000000;
+    CHECK(looseSourceBeatsCook(true, true, 2, 2, true, cooked + 1, cooked));
+    CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 2, true, cooked - 1, cooked));
+    CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 2, true, cooked, cooked));      // whole seconds: the cook's own second is not newer
+    CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 3, true, cooked + 1, cooked));  // another rank decides by rank, not by time
+    CHECK_FALSE(looseSourceBeatsCook(true, false, 2, 2, true, cooked + 1, cooked)); // two different owners
+    CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 2, false, cooked + 1, cooked)); // one of them packed
+    CHECK_FALSE(looseSourceBeatsCook(false, true, 2, 2, true, cooked + 1, cooked)); // no source
 }

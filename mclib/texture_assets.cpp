@@ -1,4 +1,5 @@
 #include "vfs.h"
+#include "texture_pick.h"
 #include "Platform/NativeFile.hpp"
 #include "mc2_czstring.h"
 #include "mech_texname_derive.h"
@@ -366,13 +367,12 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
             iequals(atlas, "a_treeclump1.ktx2") || iequals(atlas, "a_treeclump1l1.ktx2"))
             return false;
     }
-    if (exists && sourceMod && cookedMod && std::string_view(sourceMod) == cookedMod &&
-        sourceRank == cookedRank && original.isLoadedFromDisk() && cooked.isLoadedFromDisk() &&
+    if (exists && sourceMod && cookedMod && original.isLoadedFromDisk() && cooked.isLoadedFromDisk() &&
         original.getFilename() && cooked.getFilename()) {
         // Project file API (whole-second mtimes: an edit inside the cook's own second is not seen as newer).
-        const time_t sourceTime = original.getFileMTime();
-        const time_t cookedTime = cooked.getFileMTime();
-        if (sourceTime > cookedTime) return false;
+        if (mc2::textures::looseSourceBeatsCook(exists, std::string_view(sourceMod) == cookedMod, sourceRank, cookedRank, true,
+                                                original.getFileMTime(), cooked.getFileMTime()))
+            return false;
     }
     if (exists && !sourceMod && !cookedMod && sourceRank == cookedRank && original.isLoadedFromDisk() &&
         cooked.isLoadedFromDisk() && original.getFilename() && cooked.getFilename() && staleLooseCook(original, cooked, source, sidecar))
