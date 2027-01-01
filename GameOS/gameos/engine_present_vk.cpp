@@ -202,7 +202,7 @@ bool chooseQueuesAndPresentMode(EnginePresentVk::Impl& s, std::string& reason) {
                     && p == VK_TRUE) { s.presentFamily = q; break; }
         }
         if (s.presentFamily == UINT32_MAX) {
-            reason = "no present-capable queue family for the hidden surface";
+            reason = "no present-capable queue family for the window: choose another Video card (delete the GpuUuid line from options.cfg)";
             return false;
         }
     }
