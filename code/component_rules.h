@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include "logisticserrors.h"
@@ -118,6 +119,8 @@ inline const char* launcherIcon(std::string_view file) {
     for (const auto& [family, icon] : families) if (file.find(family) != file.npos) return icon;
     return nullptr;
 }
+// Ids of weapons the parts table gave no picture (LogisticsComponent::init fills it; only these are worth a line).
+inline std::set<int>& weaponsWithoutPicture() { static std::set<int> ids; return ids; }
 // The content-log line for a part the parts table left out (no picture), naming the mech that carries it.
 inline std::string leftOutPartLine(std::string_view mech, int id) {
     return "[CONTENT] mech " + std::string(mech) + " carries part " + std::to_string(id) + ", which the parts table left out (no picture); the mech goes without it";

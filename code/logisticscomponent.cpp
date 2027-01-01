@@ -207,6 +207,8 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	}
 	else
 	{
+		if ( isWeapon() )
+			mc2::components::weaponsWithoutPicture().insert( ID );
 		// Left out on purpose for ammo; for a weapon the mech that carries it says so (LogisticsVariant::init). A stand-in picture would
 		// give every stock mech with this part a weapon it has gone without, so the part stays out.
 		return std::unexpected(-1); // fail if no picture
