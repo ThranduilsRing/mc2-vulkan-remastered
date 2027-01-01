@@ -2,7 +2,10 @@
 
 #include "cockpit_glb.h"
 #include "mc2str.h"
+#include <algorithm>
+#include <iterator>
 #include <memory>
+#include <vector>
 
 namespace mc2::cockpit {
 // A stand-in type can name a different chassis. Cache by the effective identity and the
@@ -24,6 +27,16 @@ public:
         return model;
     }
 };
+
+// World effects (`worldFx`) travel in the HUD tail but belong behind the interior. Leaves those in `draws` and returns
+// the screen HUD, both in their old order: the present draws `draws`, the cockpit, then the returned ones.
+template<class Draw>
+std::vector<Draw> takeScreenDraws(std::vector<Draw>& draws) {
+    const auto screen = std::stable_partition(draws.begin(), draws.end(), [](const Draw& d) { return d.worldFx; });
+    std::vector<Draw> out(std::make_move_iterator(screen), std::make_move_iterator(draws.end()));
+    draws.erase(screen, draws.end());
+    return out;
+}
 
 // Main publishes this value alongside the HUD. The present worker never follows a sim pointer.
 struct Frame {

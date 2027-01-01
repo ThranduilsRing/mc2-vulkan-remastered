@@ -2233,6 +2233,8 @@ bool  gos_GetHudScaleActive();
 // 60%-height gate). Set true before the draw, false after.
 void  gos_SetHudScaleExempt(bool on);
 bool  gos_GetHudScaleExempt();
+// True while world effects are recorded into the HUD tail; the cockpit interior is drawn over those, not under them.
+void  gos_SetHudWorldFx(bool on);
 
 // Transform a complete display-only HUD panel (text and chrome) before the
 // canvas remap. End also exempts these draws from the bottom-band shrink.

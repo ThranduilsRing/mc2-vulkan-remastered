@@ -290,6 +290,7 @@ class gosFont {
 extern float s_hud_scale;
 extern bool  s_hud_scale_active;
 extern bool  s_hud_scale_exempt;
+extern bool  s_hud_world_fx;
 extern int   s_hud_canvas_exempt_mode;
 extern mc2::HudSegmentSpec s_hud_segment_spec;
 extern int s_hud_text_group;

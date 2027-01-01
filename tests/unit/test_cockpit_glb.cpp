@@ -62,6 +62,15 @@ TEST_CASE("cockpit glb: draws put glass last, transforms bake, attach bone and e
     for (const auto& v : m.vertices) { CHECK(v.nrm[0] == doctest::Approx(0.0f)); CHECK(v.nrm[1] == doctest::Approx(0.0f)); CHECK(v.nrm[2] == doctest::Approx(1.0f)); }
 }
 
+TEST_CASE("cockpit tail: world effects are drawn under the interior, the screen HUD over it, each in order") {
+    struct Draw { int id; bool worldFx; };
+    std::vector<Draw> draws{{1, false}, {2, true}, {3, false}, {4, true}};
+    const auto screen = mc2::cockpit::takeScreenDraws(draws);
+    REQUIRE((draws.size() == 2 && screen.size() == 2));
+    CHECK((draws[0].id == 2 && draws[1].id == 4));
+    CHECK((screen[0].id == 1 && screen[1].id == 3));
+}
+
 TEST_CASE("cockpit lookup follows a chassis override, changes of seat and remounts, including misses") {
     mc2::cockpit::InteriorCache cache;
     std::vector<std::string> requests;

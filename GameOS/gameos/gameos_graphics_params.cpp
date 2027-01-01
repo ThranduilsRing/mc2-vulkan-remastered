@@ -23,6 +23,7 @@ bool   s_hud_scale_active = false;  // gated: only shrink during mission
 // it crossed the 60%-height centroid gate (jump-at-center + 0.9x drift) and
 // dialogs straddling the gate tore at the seam.
 bool   s_hud_scale_exempt = false;
+bool   s_hud_world_fx = false;
 
 // UI-ASPECT-ANCHOR-1: per-call canvas exemption. Default (-1) FOLLOWS the
 // shrink-exempt bracket -- the existing exempt sites are the cursor, modal
@@ -185,6 +186,8 @@ bool gos_GetHudScaleActive()        { return s_hud_scale_active; }
 // and modal dialogs so the HUD-fit shrink never moves the pointer or a popup.
 void gos_SetHudScaleExempt(bool on) { s_hud_scale_exempt = on; }
 bool gos_GetHudScaleExempt()        { return s_hud_scale_exempt; }
+// World effects (gosFX, weapon bolts) that travel in the HUD tail: set while they are recorded.
+void gos_SetHudWorldFx(bool on) { s_hud_world_fx = on; }
 
 // Canvas part of the inverse alone: for chrome drawn canvas-remapped but not band-scaled (the pause panel).
 void gos_HudCanvasInversePoint(float& x, float& y) {

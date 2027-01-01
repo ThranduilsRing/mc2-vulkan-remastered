@@ -175,6 +175,7 @@ struct HudDrawCall {
     DWORD                    fontTexId;       // kHudTextQuadBatch only
     DWORD                    foregroundColor; // kHudTextQuadBatch only
     bool                     scaleExempt = false; // skip s_hud_scale shrink (cursor, modal dialogs)
+    bool                     worldFx = false;     // a world effect in the HUD tail: drawn behind the cockpit interior
     bool                     canvasExempt = false; // skip 16:9 HUD-canvas remap (cursor, world-anchored overlays, dialogs)
     bool                     fullDrawable = false;
     float                    postOffsetFx = 0.0f; // full-surface fractions added after the canvas remap (video panel corner anchor)

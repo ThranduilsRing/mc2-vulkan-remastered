@@ -282,6 +282,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             call.fontTexId = tex_id;
             call.foregroundColor = ta.Foreground;
             call.scaleExempt = s_hud_scale_exempt;
+            call.worldFx = s_hud_world_fx;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
             call.postOffsetFx = g_hudPostOffsetFx; call.postOffsetFy = g_hudPostOffsetFy;   // text follows its panel's anchor
@@ -803,6 +804,7 @@ void gosRenderer::flushHUDBatch()
                 draw.vertices.push_back(out);
             }
             }
+            draw.worldFx = call.worldFx;
             if (draw.hudAtlas && draw.kind == static_cast<uint32_t>(kHudQuadBatch) && mc2_diag::tagRequested("HUD_FRAME_RECTS")) {
                 static int s_rectDumps = 0;
                 if (s_rectDumps++ < 1)
