@@ -915,6 +915,7 @@ target_sources(mc2_tests PRIVATE
     test_save_identity.cpp
     test_warrior_archive.cpp
     test_object_value_codec.cpp
+    test_save_other_systems.cpp  # save and network numbers are the same on every system (fixtures read on Windows, record byte sizes)
     ${MC2_WORKTREE_ROOT}/code/save_sections.cpp
     ${MC2_WORKTREE_ROOT}/code/mover_dynamics_init.cpp
     test_abl_outarrays.cpp
