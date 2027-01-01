@@ -41,6 +41,14 @@ namespace imported_runtime_test {
 // distance matching and skeleton evaluation below are the production source.
 struct ActorAnimState : mc2::sim::ImportedAnimState {
     mc2clip::DrawClock visual;
+    unsigned tick = 0, cut = 0;
+    float cutAge = 0, cutFade = 0;
+    struct Hold {
+        std::vector<mc2skel::GpuBone> shown, from;
+        std::optional<float> lift, liftFrom;
+        unsigned tick = 0, cut = 0;
+        float in = 1;
+    } hold;
     std::vector<float> modelDelta;
     float gpuLift = 0.0f, turnRate = 0.0f, groundSpeed = 0.0f;
     std::array<mc2ground::FootAnchor, 2> anchors{};
@@ -2139,14 +2147,16 @@ TEST_CASE("legacy rotation-only gait retains grounded stance") {
 namespace {
 // One tick of the simulation and the pose drawn `alpha` of the way through it, in the order of CopyImportedActorPose.
 std::vector<mc2skel::GpuBone> drawnAt(const imported_runtime_test::ImportedAnimEntry& e, const mc2::sim::ImportedAnimState& before,
-                                      const imported_runtime_test::ActorAnimState& s, float alpha) {
+                                      imported_runtime_test::ActorAnimState& s, float alpha) {
     using namespace imported_runtime_test;
     ActorAnimState draw = s;
     mc2::sim::presentImportedAnimation(before, draw, alpha);
+    beginHold(draw);
     if (!poseLoop(e, draw, e.torsoTwist, nullptr)) {
         REQUIRE(solvedPose(e, draw, draw.lastGlobals, e.torsoTwist, nullptr));
         fadeLeftLoop(e, draw, e.torsoTwist, nullptr);
     }
+    s.hold = draw.hold;   // the game keeps it with the drawn shape
     return draw.lastGlobals;
 }
 }
@@ -2168,7 +2178,8 @@ TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is
     std::vector<mc2skel::GpuBone> globals, last;
     struct Part { int gesture, ticks; float speed; };
     for (const Part& part : {Part{2, 10, 0}, {kGestureWalk, 30, 4}, {kGestureRun, 2, 8}, {kGestureHitFront, 10, 8}, {kGestureRun, 2, 8},
-                             {kGestureWalk, 30, 4}, {kGestureRun, 30, 8}, {kGestureWalk, 2, 4}, {kGestureHitFront, 10, 4}, {kGestureRun, 30, 8}}) {
+                             {kGestureWalk, 30, 4}, {kGestureRun, 30, 8}, {kGestureWalk, 2, 4}, {kGestureHitFront, 10, 4}, {kGestureRun, 30, 8},
+                             {2, 10, 0}, {kGestureHitFront, 2, 0}, {kGestureFallForward, 10, 0}}) {
         motion.gestureId = part.gesture; motion.gestureSpeed = part.speed;
         for (int t = 0; t < part.ticks; ++t) {
             motion.py -= part.speed / 30;
