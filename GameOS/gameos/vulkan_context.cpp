@@ -1443,7 +1443,7 @@ void VulkanContext::flushPrefixLocked(size_t count) const {
         r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE);
         // No later wait can complete reliably. Preserve the distinction between a lost device and a refused signal.
         infra::checkDeviceResult(r, "vkQueueSubmit2 (empty signal)");
-        if (r != VK_SUCCESS) mc2::fatalBackendFailure(("Vulkan timeline signal failed (VkResult=" + std::to_string(r) + ")").c_str());
+        if (r != VK_SUCCESS) mc2::fatalBackendFailure(("Vulkan timeline signal failed (VkResult=" + std::to_string(r) + ")").c_str(), nullptr, r == VK_ERROR_OUT_OF_DEVICE_MEMORY ? mc2::FatalKind::Memory : mc2::FatalKind::Stall);
     }
 }
 
