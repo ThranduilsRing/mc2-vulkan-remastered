@@ -164,7 +164,7 @@
     }
   },
   "cockpit_interior": {
-    "mesh": "/Game/Objects/Mechs/Urbanmech/Model/Cockpit/Urbanmech_Cockpit_SKM.Urbanmech_Cockpit_SKM",
+    "mesh": "/Game/Objects/Mechs/Urbanmech/Model/Cockpit/Urbanmech_Cockpit_SKM.UrbanMech_Cockpit_SKM",
     "glass": "/Game/Objects/Mechs/Urbanmech/Model/Cockpit/Urbanmech_CockpitGlass_STM.Urbanmech_CockpitGlass_STM",
     "scale": 0.3,
     "offset_cm": [-0.7671, -4.6804, 3.422],

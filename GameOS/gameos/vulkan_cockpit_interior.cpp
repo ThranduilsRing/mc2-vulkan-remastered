@@ -1,6 +1,7 @@
 // Native-resolution cockpit, after MSAA resolve, spatial/temporal upscale and tone mapping.
 // The pilot and the frame have the same moving origin. No world depth, motion or history.
 #include "engine_present_vk_internal.h"
+#include "vk_gpu_profile.h"
 
 #include <algorithm>
 #include <bit>
@@ -341,6 +342,7 @@ void recordCockpit(Present& s) {
         if (!s.cockpit->ready) std::fprintf(stderr, "[COCKPIT] pass unavailable\n");
     }
     if (!s.cockpit->ready) return;
+    MC2_VK_GPU_SCOPE(gpuScope, s.curCbuf(), "VKIsl.Present.Cockpit");
     s.cockpit->draw(s);
     // Release the private attachment once all slots have retired on leaving the cockpit.
     if (!s.pendingCockpit.model && std::none_of(std::begin(s.cockpit->inFlight), std::end(s.cockpit->inFlight),
