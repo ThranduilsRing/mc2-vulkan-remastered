@@ -23,6 +23,7 @@
 #include "controlgui.h"
 #include "objective_script_bridge.h"
 #include "gate_in_the_way.h"
+#include "net/runtime.h"
 
 
 // Imported campaigns only: an order past another team's shut gate finds no path and the unit stands still without a word.
@@ -55,11 +56,13 @@ static bool stopAtShutGate (Mover* mover, TacticalOrder& order) {
 	GameObjectPtr gate = gateObject[hit];
 	const glm::vec3 away = mover->getPosition() - gate->getPosition();
 	const float length = glm::length(away), keep = 3.0f * Terrain::worldUnitsPerVertex;
-	const GateStop plan = gateStopPlan(hit, move, order.attackParams.pursue, length, keep);
+	MechWarriorPtr pilot = mover->getPilot();
+	const bool pursues = pilot && gateAttackPursues(mc2::stance::getFor(pilot->getIndex(), pilot->onHomeTeam(), mc2::net::active()),
+		static_cast<long>(order.attackParams.range), order.attackParams.pursue);
+	const GateStop plan = gateStopPlan(hit, move, pilot ? pursues : order.attackParams.pursue, length, keep);
 
 	// One line per gate per 20 s, never one per unit of the group (the notice line is the chat line, 5 s).
-	static GateNoticeHistory history;
-	if (plan.notice && history.due(static_cast<long>(gate->getWatchID()), scenarioTime, 20.0f)) {
+	if (plan.notice && gateNoticeHistory().due(static_cast<long>(gate->getWatchID()), scenarioTime, 20.0f)) {
 		if (ControlGui::instance)
 			ControlGui::instance->setChatText("", "A closed gate blocks the way. Destroy it, or capture its control building.", 0xf0000000, 0, 5);
 		mc2::fmt::print_err("[GATE_IN_THE_WAY v1] unit={} gate={} order goes to the gate\n", static_cast<long>(mover->getPartId()), static_cast<long>(gate->getPartId()));

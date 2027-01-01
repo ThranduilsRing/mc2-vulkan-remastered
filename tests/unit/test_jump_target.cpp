@@ -71,3 +71,22 @@ TEST_CASE("gate notice resets across mission and clock changes") {
     CHECK_FALSE(history.due(7, 40.0f, 20.0f));
     CHECK(history.due(8, 40.0f, 20.0f));          // another gate is its own line
 }
+
+TEST_CASE("gate fallback follows the stance the order will run under") {
+    using mc2::stance::UnitStance;
+    const long optimal = mc2::stance::kRangeOptimal, current = mc2::stance::kRangeCurrent;
+    CHECK_FALSE(gateAttackPursues(UnitStance::Defensive, optimal, true));   // Defensive holds ground whatever the order says
+    CHECK(gateAttackPursues(UnitStance::Aggressive, optimal, false));
+    CHECK(gateAttackPursues(UnitStance::Default, optimal, true));
+    CHECK_FALSE(gateAttackPursues(UnitStance::Aggressive, current, false)); // explicit hold-position stays so
+    CHECK_FALSE(gateStopPlan(0, false, gateAttackPursues(UnitStance::Defensive, optimal, true), 1000.0f, 384.0f).redirect);
+}
+
+TEST_CASE("gate notice history is emptied by a mission start without any encounter") {
+    GateNoticeHistory& history = gateNoticeHistory();
+    history = {};
+    CHECK(history.due(7, 100.0f, 20.0f));
+    gateNoticeHistory() = {};                       // Mission::start / destroy
+    CHECK(gateNoticeHistory().due(7, 105.0f, 20.0f));   // same ID, 5 s later on the new timeline
+    gateNoticeHistory() = {};
+}

@@ -34,6 +34,7 @@
 #include "mc2fmt.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "gate_in_the_way.h"
 #include "net/user_paths.h"
 #include "sim_tick_clock.h"
 #include "sim_speed.h"
@@ -1132,6 +1133,7 @@ void Mission::start (void)
 	const graphics::MainPhaseRestore callerPhase;
 	graphics::main_phase("mission_start");
 	missionTest = {};
+	gateNoticeHistory() = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
         std::vector<std::uint32_t> watchIds;
@@ -1352,6 +1354,7 @@ void Mission::destroy (bool initLogistics)
 {
 	saveInMissionSave = false;
 	missionTest = {};
+	gateNoticeHistory() = {};
 	ZoneScopedN("Mission.Destroy");
 #ifdef MC2_IMGUI
 	EditorInspector::clear();   // the picked object and the window do not outlive the mission
