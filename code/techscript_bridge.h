@@ -69,6 +69,7 @@ const BridgeRow* bridgeFind(const char* word);
 std::string bridgeNearest(const char* word);
 // Empty when the table equals the registry (all names, parameter letters, returns); else one line per difference.
 std::string bridgeSelfCheck();
+std::string bridgeSelfCheck(std::span<const BridgeRow> rows);	// the same check on another table (the test removes a row)
 // Counts every entry of bridgePrepare: a stock mission never enters the bridge.
 uint32_t bridgeEntries();
 

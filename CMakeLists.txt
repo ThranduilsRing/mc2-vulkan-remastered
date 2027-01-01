@@ -1232,6 +1232,12 @@ if(MC2_BUILD_TESTS)
     target_compile_definitions(mc2_authored_order_seam PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
     target_include_directories(mc2_authored_order_seam PRIVATE
         $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/tests/unit")
+    # MC2_REPO_ROOT comes from this header at runtime, as in the unit tier (tests/unit/CMakeLists.txt).
+    if(MSVC)
+        target_compile_options(mc2_authored_order_seam PRIVATE /FItest_repo_root.h)
+    else()
+        target_compile_options(mc2_authored_order_seam PRIVATE SHELL:-include\ test_repo_root.h)
+    endif()
     target_link_libraries(mc2_authored_order_seam PRIVATE $<TARGET_PROPERTY:mc2,LINK_LIBRARIES>)
     target_link_options(mc2_authored_order_seam PRIVATE $<TARGET_PROPERTY:mc2,LINK_OPTIONS>)
     add_dependencies(mc2_authored_order_seam build_fingerprint)

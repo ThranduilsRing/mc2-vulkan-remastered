@@ -5,6 +5,7 @@
 #include "brain_special_internal.h"
 #include "techscript_bridge.h"
 #include <string>
+#include <vector>
 
 using namespace techscript;
 
@@ -25,10 +26,16 @@ Outcome prepare (const char* line, const BridgeCaller& who, std::string& why) {
 
 }  // namespace
 
-TEST_CASE("bridge: the table equals the registry, all 310 commands") {
+TEST_CASE("bridge: the table equals the registry, and a removed or changed row fails the check") {
 	Registry registry;
-	CHECK(bridgeRows().size() == 310);
+	CHECK(bridgeRows().size() == 336);
 	CHECK(bridgeSelfCheck().empty());
+	std::vector<BridgeRow> rows(bridgeRows().begin(), bridgeRows().end());
+	rows.erase(rows.begin() + 5);
+	CHECK(bridgeSelfCheck(rows).find("has no row in the table") != std::string::npos);
+	rows = std::vector<BridgeRow>(bridgeRows().begin(), bridgeRows().end());
+	rows[5].params = "ZZ";
+	CHECK(bridgeSelfCheck(rows).find("the script command takes") != std::string::npos);
 }
 
 TEST_CASE("bridge: who may call, which arguments") {

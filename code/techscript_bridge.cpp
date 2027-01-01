@@ -333,6 +333,34 @@ constexpr BridgeRow kRows[] = {
 	{"fieldpointvisible", "i", 'b', C::Read, 0, 0x00, {0, 0, 0}},
 	{"setgroupmode", "ii", 0, C::World, 0, 0x00, {0, 0, 0}},
 	{"getgroupmode", "i", 'i', C::Read, 0, 0x00, {0, 0, 0}},
+	// Commands the registry gained after the draft (ablmc2.cpp, the block after getgroupmode).
+	{"mapsize", "", 'i', C::Read, 0, 0x00, {0, 0, 0}},
+	{"getpilotphoto", "i", 'i', C::Read, 0, 0x00, {0, 0, 0}},
+	{"getcurrenttonnage", "i", 'r', C::Read, 0, 0x00, {0, 0, 0}},
+	{"setunitwounds", "ii", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setnewpilot", "iCC", 0, C::World, 0, 0x00, {128, 128, 0}},
+	{"setbismsg", "iCi", 0, C::World, 0, 0x00, {128, 0, 0}},
+	{"togglesalavagecraft", "", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setairstrikeenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setartillerypieceenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setsensorstrikeenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setscoutcopterenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setdroneenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"sethumveeenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setrescueenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setstingerenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setsupplyenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"settransportenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setdeployerenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setelementalenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"sethoverenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setmarinesenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"setspotterenabled", "b", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"toggledeployer", "", 0, C::World, 0, 0x00, {0, 0, 0}},
+	{"addmovertoinventory", "iii", 0, C::World, 0, 0x00, {0, 0, 0}},
+	// The colon forms only the compiler selects: the plain names above are what a Special writes.
+	{":removemoverfromplayer", "i", 0, C::Vm, 0, 0x00, {0, 0, 0}},
+	{":autorepairwithinradius", "ir", 'i', C::Vm, 0, 0x00, {0, 0, 0}},
 };
 constexpr size_t kRowCount = sizeof(kRows) / sizeof(kRows[0]);
 
@@ -449,11 +477,13 @@ std::string bridgeNearest (const char* word) {
 	return best;
 }
 
-std::string bridgeSelfCheck () {
+std::string bridgeSelfCheck () { return bridgeSelfCheck({kRows, kRowCount}); }
+
+std::string bridgeSelfCheck (std::span<const BridgeRow> rows) {
 	std::string problems;
 	auto add = [&](const std::string& line) { problems += line; problems += '\n'; };
 	std::vector<std::string> seen;
-	for (const BridgeRow& row : kRows) {
+	for (const BridgeRow& row : rows) {
 		const long key = abl::builtinKey(row.name);
 		if (key < 0) { add(std::string("row ") + row.name + " names no script command"); continue; }
 		char params[MAX_FUNCTION_PARAMS + 1];
