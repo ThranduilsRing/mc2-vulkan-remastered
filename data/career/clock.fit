@@ -1,0 +1,12 @@
+FITini
+
+// The career calendar and the travel numbers of the big sector: a jump takes BaseDays + DaysPerJump * jumps days
+// and costs BaseFare + FarePerJump * jumps.
+
+[Clock]
+l StartYear = 3062
+l MonthDays = 30
+l BaseDays = 12
+l DaysPerJump = 8
+l BaseFare = 12000
+l FarePerJump = 8000

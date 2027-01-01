@@ -1,0 +1,75 @@
+FITini
+
+// The home sector: the four systems and six jumps the career starts with. Every name and sentence here is ours.
+
+[Sector]
+st Id = "home"
+st Name = "The Home Sector"
+
+[System1]
+st Id = "ember_quay"
+st Name = "Ember Quay"
+st Text = "A repair port above a copper desert."
+l X = 0
+l Y = 0
+st Tags = "port, desert"
+
+[System2]
+st Id = "glassmere"
+st Name = "Glassmere"
+st Text = "Reservoir settlements under mirrored ridges."
+l X = 30
+l Y = 10
+st Tags = "water, settlement"
+
+[System3]
+st Id = "quiet_anvil"
+st Name = "Quiet Anvil"
+st Text = "An independent foundry cooperative."
+l X = 50
+l Y = 30
+st Tags = "industry, independent"
+
+[System4]
+st Id = "reedfall"
+st Name = "Reedfall"
+st Text = "Marsh farms and a weather station."
+l X = 20
+l Y = 50
+st Tags = "farm, marsh"
+
+[Route1]
+st From = "ember_quay"
+st To = "glassmere"
+l Days = 3
+l Cost = 15000
+
+[Route2]
+st From = "ember_quay"
+st To = "quiet_anvil"
+l Days = 5
+l Cost = 25000
+
+[Route3]
+st From = "ember_quay"
+st To = "reedfall"
+l Days = 4
+l Cost = 20000
+
+[Route4]
+st From = "glassmere"
+st To = "quiet_anvil"
+l Days = 2
+l Cost = 10000
+
+[Route5]
+st From = "glassmere"
+st To = "reedfall"
+l Days = 6
+l Cost = 30000
+
+[Route6]
+st From = "quiet_anvil"
+st To = "reedfall"
+l Days = 3
+l Cost = 15000
