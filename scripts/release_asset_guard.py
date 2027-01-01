@@ -531,7 +531,8 @@ def _scan_file(name, stream, shared=None):
             if entry.is_dir():
                 continue
             logical = f"{prefix}/{member}" if prefix else member
-            if unapproved_executable(logical, ()) and not _stock_pak_executable(name, logical, pack, entry):
+            # A pinned modkit file is approved only as a loose file (content checked in _scan_member), never as a pack member.
+            if (logical.casefold() in MODKIT_PINNED or unapproved_executable(logical, ())) and not _stock_pak_executable(name, logical, pack, entry):
                 violations.append(f"{name}: {logical}: unapproved executable")
             with pack.open(entry) as payload:
                 if logical.lower().startswith(TREE_MAKER_PREFIX):
