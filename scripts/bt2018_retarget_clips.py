@@ -193,8 +193,8 @@ def retarget_file(target_path, atlas_path, out_path, own_clips=None):
             source = out_path
         retarget_file.last_report = None
         add_to_glb(source, out_path, own_clips)
-        return (sum(len(rots) for _, rots in own_clips.values()),
-                sum(len(q) for _, rots in own_clips.values() for q in rots.values()))
+        return (sum(len(c[1]) for c in own_clips.values()),
+                sum(len(q) for c in own_clips.values() for q in c[1].values()))
     tgt = GLTF2().load(target_path)
     atl = GLTF2().load(atlas_path)
     blob = bytearray(tgt.binary_blob())

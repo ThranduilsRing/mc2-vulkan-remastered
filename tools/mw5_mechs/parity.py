@@ -199,6 +199,34 @@ def stride_speeds(asset):
     return result
 
 
+def own_speeds(asset):
+    """The clip's OWN ground speed and stride (source units/s, units per cycle), measured where a foot stands.
+
+    A standing foot moves backward against the body at the ground speed, steadily: per 30 Hz sample and foot the
+    backward speed; the plateau is the samples at >= 75 % of the 90th percentile; the speed is the plateau's median.
+    Unlike distance_curves this keeps the ground a clip covers in flight.
+    """
+    speeds, strides = {}, {}
+    for a in asset.doc.get('animations', []):
+        name = a['name']
+        if not name.startswith(('atlas_moveCoreWalk', 'atlas_moveCoreRun', 'atlas_moveCoreSprint')):
+            continue
+        feet, duration = foot_tracks(asset, name)
+        ranges = [[max(p[c] for p in foot) - min(p[c] for p in foot) for c in (0, 2)] for foot in feet]
+        axis = 0 if sum(r[0] for r in ranges) > sum(r[1] for r in ranges) else 2
+        if any(n.get('name') == 'mw5_forward' for n in asset.doc.get('nodes', [])):
+            axis = 2
+        sign = 1 if name.endswith('Bwd') else -1
+        step = duration / (len(feet[0]) - 1)
+        dz = sorted(v for foot in feet for v in ((q[axis] - p[axis]) * sign / step for p, q in zip(foot, foot[1:])))
+        top = dz[min(len(dz) - 1, int(0.9 * (len(dz) - 1) + 0.5))]
+        plateau = [v for v in dz if top > 0 and v >= 0.75 * top]
+        if plateau:
+            speeds[name] = plateau[len(plateau) // 2] if len(plateau) % 2 else (plateau[len(plateau) // 2 - 1] + plateau[len(plateau) // 2]) / 2
+            strides[name] = speeds[name] * duration
+    return speeds, strides
+
+
 def sample(times, values, t, rotation):
     """Linear sample, held at both ends; rotations are normalised lerps on the shorter arc."""
     if t <= times[0] or len(times) == 1:

@@ -273,6 +273,11 @@ def _build_into(args, out: Path):
         retarget_file(str(conv / model["source_glb"]), str(conv / "atlas.glb"), str(dst), own_clips=native)
         from pygltflib import GLTF2
         fallback = sorted(a.name for a in GLTF2().load(str(dst)).animations if a.name not in native)
+        from tools.mw5_mechs.parity import Asset, own_speeds
+        speeds, strides = own_speeds(Asset(dst))   # the clip's own ground speed and stride, for the clock
+        pkg_key = f"data/tgl/{model['pack_path']}.package.json"
+        files[pkg_key] = json.dumps({**json.loads(files[pkg_key]), "ownSpeeds": speeds, "ownStrides": strides}, indent=2) + "\n"
+        write_text(out / pkg_key, files[pkg_key])
         clip_manifest[fam] = {"own": sorted(native), "fallback": fallback}
         print(f"[bt2018] {fam}: own={len(native)} fallback={fallback}")
         r = retarget_file.last_report
