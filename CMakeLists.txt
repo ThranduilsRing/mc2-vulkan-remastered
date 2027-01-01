@@ -550,6 +550,7 @@ set(SOURCES
     "code/unitprofile_fit.cpp"
     "code/equipment_registry_engine.cpp"
     "code/package_chassis_registry.cpp"
+    "code/mech_bodies.cpp"
     "code/canon_variants.cpp"
     "code/chassis_layout.cpp"
     "code/logisticsvariant_package.cpp"

@@ -19,6 +19,7 @@
 #include "vfs.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
+#include "mech_bodies.h"
 #include "ui_profile_registry.h"
 #include "unit_display_name.h"
 #include "chassis_vehicle_detect.h"
@@ -613,6 +614,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// the runtime object-type number the registry allocated after the last Object2.pak packet.
 	co_yield 0;
 	packageChassisEnsureRegistry(pakFile.getNumPackets(), mc2pkg::kPackageTypeLimit);
+	(void)mc2::bodies::catalogue();   // read once here so the table exists before the menus ask for it
 	for (const mc2pkg::PackageChassis& pc : packageChassisAll())
 	{
 		if (pc.objTypeNum < 0)

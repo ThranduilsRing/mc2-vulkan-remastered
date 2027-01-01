@@ -1,0 +1,39 @@
+FITini
+
+// Every spelling of one mech -> the stock name it goes by: "alias = canon". Bodies of the same canon name
+// belong to the same mech; madcat_mkii is its own mech.
+[Names]
+timberwolf = madcat
+timbrwlf = madcat
+summoner = thor
+maddog = vulture
+vulture1 = vulture
+hellbringer = loki
+hellbrgr = loki
+adder = puma
+stormcrow = ryoken
+strmcrow = ryoken
+kitfox = uller
+ebonjaguar = cauldron
+cauldronborn = cauldron
+masakari = warhawk
+manowar = gargoyle
+gladiator = executioner
+cougar1 = cougar
+jagermech = jaegermech
+jaegermech3 = jaegermech
+jaegermechiii = jaegermech
+hunchback2c = hunchbackiic
+direwolf = daishi
+nova = blackhawk
+blacknight = blackknight
+bttlmstr = battlemaster
+bma = battlemaster
+warhammr = warhammer
+ham = warhammer
+jen = jenner
+loc = locust
+mar = marauder
+pha = phoenixhawk
+rif = rifleman
+sha = shadowhawk
