@@ -1,3 +1,4 @@
+#include "campaign_hud.h"
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -397,7 +398,8 @@ void MissionInterfaceManager::update (void)
 			float buttonPosY = (targetButton->location[0].y + targetButton->location[1].y +
 								targetButton->location[2].y + targetButton->location[3].y) * 0.25f;
 
-			// The authored centre goes to where the button is drawn (band scale, HUD canvas).
+			// The authored centre goes to where the button is drawn (band scale, HUD canvas); the campaign display places it in raw pixels.
+			if (!CampaignHud::active())
 			{
 				float fx = buttonPosX, fy = buttonPosY;
 				gos_HudForwardFraction(fx, fy);
@@ -462,7 +464,8 @@ void MissionInterfaceManager::update (void)
 
 			float buttonPosY = (targetButton->rect.top + targetButton->rect.bottom) * 0.5f;
 
-			// The authored centre goes to where the rect is drawn (band scale, HUD canvas).
+			// The authored centre goes to where the rect is drawn (band scale, HUD canvas); the campaign display places it in raw pixels.
+			if (!CampaignHud::active())
 			{
 				float fx = buttonPosX, fy = buttonPosY;
 				gos_HudForwardFraction(fx, fy);

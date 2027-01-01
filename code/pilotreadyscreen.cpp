@@ -554,7 +554,7 @@ bool PilotReadyScreen::updateHirePanel()
 				return true;
 			}
 			// A press-move, drag or right click on the open panel is the panel's, never the screen below it.
-			return pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) );
+			return ( userInput->isRightClick() || userInput->isLeftDrag() ) && pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) );
 		}
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
