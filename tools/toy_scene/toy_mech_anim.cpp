@@ -83,6 +83,20 @@ struct Player {
                         fit.readIdFloat("EndVel", declared[id]);
                 fit.close();
             }
+            if (declared[GestureWalk] == 0) {   // a variant pack (archer_BHA) shares its chassis' ini, and some chassis keep theirs in the archives
+                const auto stem = file.stem().string();
+                auto base = dir / (stem.substr(0, stem.find('_')) + ".ini");
+                if (base != ini && fs::exists(base) && fit.open(base.generic_string().c_str()) == NO_ERR) {
+                    for (int id : gestures)
+                        if (fit.seekBlock(("Gestures" + std::to_string(id)).c_str()) == NO_ERR) fit.readIdFloat("EndVel", declared[id]);
+                    fit.close();
+                }
+                if (declared[GestureWalk] == 0) {
+                    Mech3DAppearanceType archived;
+                    archived.init(stem.substr(0, stem.find('_')).c_str());
+                    if (archived.mechShape[0]) for (int id : gestures) declared[id] = archived.getEndVel(id);
+                }
+            }
         } else {
             stock = std::make_unique<Mech3DAppearanceType>();
             stock->init(file.stem().string().c_str());
@@ -376,7 +390,7 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
         s.loopCm = std::max(s.loopCm, std::sqrt((a[3] - b[3]) * (a[3] - b[3]) + (a[7] - b[7]) * (a[7] - b[7]) + (a[11] - b[11]) * (a[11] - b[11])) * e.scale * kCm);
         s.loopDeg = std::max(s.loopDeg, turnDegrees(jointTurn(a), jointTurn(b)));
     }
-    const float lift = found->second.bare ? -floorY : e.restLift;
+    const float lift = -floorY;   // the clip's own ground: its lowest sole point, not the engine's guess
     const float dt = *seconds / n, flat = kLimits.flatCm * 0.01f * kMetre;
     std::vector<float> speeds;
     struct Swing { float z, h; };
@@ -722,7 +736,7 @@ int checkAll(const Options& o, const char* argv0) {
         std::vector<std::string> f;
         std::stringstream ss(line);
         for (std::string c; std::getline(ss, c, '\t');) f.push_back(c);
-        if (f.size() < 18) { problems.push_back("malformed row " + line.substr(0, 60)); continue; }
+        if (f.size() < 17) { problems.push_back("malformed row " + line.substr(0, 60)); continue; }
         if (f[16] == "ERROR") { ++errors; errorMechs.insert(f[0]); }
         else if (f[16] == "FAIL") { ++fails; badMechs.insert(f[0]); }
         if (f[14] != "-" && (f[1] == "walk" || f[1] == "run") && std::abs(std::atof(f[14].c_str())) > check::kLimits.ownSpeedPercent)
