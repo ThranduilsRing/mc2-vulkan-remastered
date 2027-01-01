@@ -719,7 +719,7 @@
       "apply_expectation": {
         "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
         "expected_count": 1,
-        "notes": "keyframes { } and typeInfo { inner { } } before Body are skipped by structure; Body is read."
+        "notes": "keyframes { } and typeInfo { inner { } } before Body are skipped by structure; Body is read. A Meta { } } TechSpecial { line closes one Special and opens the next: the entry scenario_main (POWERDOWN) is found."
       }
     },
     {
