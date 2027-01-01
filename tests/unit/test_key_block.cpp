@@ -22,13 +22,14 @@ wk::KeyTable stock() {
 	return t;
 }
 
+std::string crlf(std::string s) { for (std::size_t i = 0; (i = s.find('\n', i)) != std::string::npos; i += 2) s.insert(i, "\r"); return "FITini\r\n" + s; }
 std::string keyboard(const wk::KeyTable& t, std::string version, std::string waypoint, std::string lr) {
 	std::string s = "[Keyboard]\nl KeyboardVersion = " + version + "\n";
 	for (std::size_t c = 0; c < t.n; ++c) s += "l Key" + std::to_string(c) + " = " + std::to_string(t.keys[c]) + "\n";
 	return s + "l WayPointKey = " + waypoint + "\nb UseLeftRightMouseProfile = " + lr + "\n";
 }
 std::string keyboard(const wk::KeyTable& t) { return keyboard(t, std::to_string(t.n), std::to_string(t.keys[t.n]), "FALSE"); }
-std::string file(const std::string& block) { return "[MechCommander2]\nl Width = 800\n" + block + "FITend\n"; }
+std::string file(const std::string& block) { return crlf("[MechCommander2]\nl Width = 800\n" + block + "FITend\n"); }
 std::string save(const std::string& text, const wk::KeyTable& d, bool wasd = false) {
 	auto b = parseKeyBlock(text, d); b.table.layout(wasd);
 	return writeKeyBlock(text, b); }
@@ -37,9 +38,9 @@ bool has(const wk::KeyTable& t, long key) { for (std::size_t c = 0; c < t.n; ++c
 
 TEST_CASE("key block: no block gives the defaults, and a saved block loads back to the same table") {
 	const auto d = stock();
-	const auto b = parseKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", d);
+	const auto b = parseKeyBlock(crlf("[MechCommander2]\nl Width = 800\nFITend\n"), d);
 	CHECK(b.status == -1);
-	const auto again = parseKeyBlock(writeKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", b), d);
+	const auto again = parseKeyBlock(writeKeyBlock(crlf("[MechCommander2]\nl Width = 800\nFITend\n"), b), d);
 	CHECK((again.status == 0 && again.table.keys == d.keys));
 }
 
@@ -85,10 +86,10 @@ TEST_CASE("key block: a save leaves other blocks and comments untouched") {
 	auto t = d;
 	t.keys[3] = 'Q';
 	const std::string rest = "[Other]\nl X = 2\n// tail comment\n";
-	const std::string in = "// head comment\n[MechCommander2]\nl Width = 800\n" + keyboard(d) + rest + "FITend\n";
+	const std::string in = crlf("// head comment\n[MechCommander2]\nl Width = 800\n" + keyboard(d) + rest + "FITend\n");
 	auto b = parseKeyBlock(in, d);
 	b.table.keys[3] = 'Q';
-	CHECK(writeKeyBlock(in, b) == "// head comment\n[MechCommander2]\nl Width = 800\n" + keyboard(t) + rest + "FITend\n");
+	CHECK(writeKeyBlock(in, b) == crlf("// head comment\n[MechCommander2]\nl Width = 800\n" + keyboard(t) + rest + "FITend\n"));
 }
 
 TEST_CASE("pad string: a saved string formats back the same, an unknown action or button is skipped") {
@@ -100,7 +101,7 @@ TEST_CASE("pad string: a saved string formats back the same, an unknown action o
 
 TEST_CASE("key block: an odd old file reads as FitIniFile reads it (duplicate row, hex, missing rows)") {
 	const auto d = stock();
-	std::string in = "[Keyboard]\nl KeyboardVersion = " + std::to_string(d.n) + "\nl Key3 = 7\nl Key3 = 8\nl Key4 = 0x41\nFITend\n";
+	std::string in = crlf("[Keyboard]\nl KeyboardVersion = " + std::to_string(d.n) + "\nl Key3 = 7\nl Key3 = 8\nl Key4 = 0x41\nFITend\n");
 	FitIniFile f;
 	REQUIRE((f.open(in.data(), static_cast<int>(in.size())) == NO_ERR && f.seekBlock("Keyboard") == NO_ERR));
 	long k3 = d.keys[3], k4 = d.keys[4];
