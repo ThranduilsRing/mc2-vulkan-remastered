@@ -183,6 +183,57 @@ inline void solve(const Rig& rig, std::vector<glm::mat4>& pose, const float* leg
     }
 }
 
+// The drawn loop on uneven ground: the clip stays the pose, each foot is only moved up or down with the ground under it
+// and, near the ground, tilted with its slope; the knee follows (solve). A leg that would have to stretch lowers the hips
+// instead, at most kHipDrop of a leg. A toe the clip itself drives deeper than kToeSlack of a leg into the ground is raised
+// to there. under(point): ground height below a point against the ground below the root (clip units). On flat ground, with
+// no such toe, the pose is left untouched (false).
+inline constexpr float kHipDrop = 0.15f, kToeSlack = 0.01f, kTiltBand = 0.12f;
+template<class Under>
+bool followGround(const Rig& rig, std::vector<glm::mat4>& pose, const Under& under) {
+    std::array<glm::vec3, 2> targets;
+    std::array<glm::quat, 2> rotations;
+    float drop = 0.0f;
+    bool moved = false;
+    for (int side = 0; side < 2; ++side) {
+        const Leg& leg = rig.legs[side];
+        if (leg.thigh < 0 || leg.calf < 0 || leg.foot < 0 || leg.sole.empty()) return false;
+        const glm::vec3 hip(pose[leg.thigh][3]), knee(pose[leg.calf][3]), ankle(pose[leg.foot][3]);
+        const float length = glm::length(knee - hip) + glm::length(ankle - knee), band = kTiltBand * length, step = 0.1f * length;
+        if (!(length > 0.0f)) return false;
+        float sole = 1e30f;
+        for (const Point& p : leg.sole) sole = std::min(sole, (pose[p.bone] * glm::vec4(p.local, 1.0f)).y);
+        const float lift = under(ankle);
+        // How much the foot belongs to the ground: 1 standing, 0 once its sole is a band above it.
+        const float up = std::clamp((sole - rig.floor) / band, 0.0f, 1.0f), stand = 1.0f - up * up * (3.0f - 2.0f * up);
+        glm::vec3 slope(0.0f);
+        if (stand > 0.0f) {
+            slope.x = (under(ankle + glm::vec3(step, 0, 0)) - under(ankle - glm::vec3(step, 0, 0))) / (2 * step) * stand;
+            slope.z = (under(ankle + glm::vec3(0, 0, step)) - under(ankle - glm::vec3(0, 0, step))) / (2 * step) * stand;
+        }
+        const glm::quat tilt = between(glm::vec3(0, 1, 0), glm::vec3(-slope.x, 1, -slope.z));
+        const glm::mat3 turn(columnRotation(tilt));
+        glm::vec3 target = ankle;   // tilted about the ankle: moving it sideways with the slope kinked the leg
+        target.y += lift;
+        float deep = 0.0f;   // deepest sole point under the ground's plane at this foot
+        for (const Point& p : leg.sole) {
+            const glm::vec3 at = target + turn * (glm::vec3(pose[p.bone] * glm::vec4(p.local, 1.0f)) - ankle);
+            deep = std::max(deep, rig.floor + lift + slope.x * (at.x - ankle.x) + slope.z * (at.z - ankle.z) - at.y);
+        }
+        target.y += std::max(0.0f, deep - kToeSlack * length);
+        targets[side] = target;
+        rotations[side] = glm::normalize(tilt * columnQuaternion(pose[leg.foot]));
+        moved |= glm::length(target - ankle) > 1e-4f * length || glm::length(slope) > 1e-3f;
+        const float across = glm::length(glm::vec2(target.x - hip.x, target.z - hip.z)), reach = 0.9999f * length;
+        const float need = hip.y - target.y - std::sqrt(std::max(0.0f, reach * reach - across * across));
+        drop = std::max(drop, std::min(need, kHipDrop * length));
+    }
+    if (!moved) return false;
+    for (auto& bone : pose) bone[3].y -= drop;
+    solve(rig, pose, nullptr, &targets, &rotations);
+    return true;
+}
+
 // Clip-phase targets, shared by every instance. No previous-frame foot positions.
 // Build from the *grounded* pose: reach limiting can move an authored ankle.
 struct PlantTrack {
