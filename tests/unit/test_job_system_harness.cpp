@@ -277,7 +277,8 @@ TEST_CASE_FIXTURE(JobsFixture, "job_system_harness/startup_cannot_release_first_
         };
         if (legacy) {
             frameJobsInit();
-            REQUIRE(jobs::workerCount() == 4);
+            // the override is clamped to the machine's logical CPUs (a 3-core host gets 3)
+            REQUIRE(jobs::workerCount() == std::min(4, std::max(1, static_cast<int>(std::thread::hardware_concurrency()))));
         } else {
             jobs::startPool(4);
         }
