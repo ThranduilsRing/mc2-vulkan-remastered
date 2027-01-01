@@ -113,16 +113,19 @@ TEST_CASE("hang dump: the time of a load does not count against the step after i
 }
 
 // After a mission the program needed 12 to 16 s to end (the wait was in the exit, after main had returned) and the 12 s rule wrote a hang
-// report for a normal quit. The exit holds the dump off, one 60 s deadline from the loop's end.
+// report for a normal quit. The exit has one 60 s verdict from the loop's end, whatever the frame counter does meanwhile.
 TEST_CASE("hang dump: the exit keeps one 60 s deadline from the loop's end, a real hang in the exit still dumps") {
-    for (const std::uint64_t firstSample : {500u, 10000u}) {   // the watchdog may see the exit late: the deadline does not move
-        mc2::hung::HangClock clock{0, 0};
-        const std::uint64_t exitAt = 40000;
-        clock.step(exitAt - 100, 660, 0);
+    const std::uint64_t exitAt = 40000;
+    mc2::hung::ExitClock none;
+    CHECK_FALSE(none.step(500000, 0));   // not ending
+    for (const std::uint64_t firstSample : {500u, 10000u, 55000u}) {   // the watchdog may see the exit late, even on a new frame
+        mc2::hung::ExitClock clock;
         std::uint64_t at = 0;
-        for (std::uint64_t now = exitAt + firstSample; now <= exitAt + 120000 && !at; now += 500)
-            if (clock.step(now, 660, mc2::hung::exitHoldMs(now, exitAt))) at = now;
+        for (std::uint64_t now = exitAt + firstSample; now <= exitAt + 120000; now += 500) {
+            CHECK_FALSE((at != 0) && clock.step(now, exitAt));   // once
+            if (!at && clock.step(now, exitAt)) at = now;
+        }
         CHECK(at > exitAt + mc2::hung::LoadHold::kCapMs);
-        CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 1000);
+        CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 500);
     }
 }
