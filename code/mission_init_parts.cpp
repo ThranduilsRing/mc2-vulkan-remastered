@@ -6,6 +6,7 @@
 #include "mission_init_caps.h"
 #include "mission_commander_team.h"
 #include "mc2fmt.h"
+#include "package_chassis.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
 using enum MissionLoadType;
@@ -246,6 +247,11 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			// appearance name when the pak lookup fails for a high ObjectNumber.
 			parts[i].csvFile[0] = 0;
 			missionFile->readIdString("CSVFile", parts[i].csvFile, sizeof(parts[i].csvFile) - 1);
+			// A package chassis' number is handed out at run time and shifts with the add-ons installed: the named file decides, the number only
+			// when no installed package chassis has that name (docs/howto/add-a-mech.md).
+			if (parts[i].csvFile[0])
+				if (const auto* named = packageChassisByStem(parts[i].csvFile); named && named->objTypeNum >= 0)
+					parts[i].objNumber = static_cast<unsigned long>(named->objTypeNum);
 
 			result = missionFile->readIdULong("VariantNumber", parts[i].variantNum);
 			if (result != NO_ERR)

@@ -1319,26 +1319,26 @@ void	LogisticsData::setMissionCompleted( )
 					if ( !pMover->isDestroyed() && !pMover->isDisabled() )
 					{
 						const char* vname = (static_cast<BattleMech*>(pMover))->variantName;
-						LogisticsVariant* pVariant = getVariant( vname ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+						// The deployed snapshot holds the exact variant the mech went out with (a runtime or modified variant
+						// can share its name with another); the name lookup is only the fallback.
+						LogisticsVariant* pVariant = nullptr;
+						for ( DeployedMechSnapshot& snap : deployedMechSnapshot )
+						{
+							if ( !snap.recovered && snap.pVariant && mc2::str::iequals( snap.variantName, mc2::str::from_c( vname ) ) )
+							{
+								snap.recovered = true;   // two mechs of one variant take one snapshot each
+								pVariant = snap.pVariant;
+								break;
+							}
+						}
+						if ( !pVariant )
+							pVariant = getVariant( vname ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 						if ( !pVariant )
 						{
-							// Runtime variants can be absent from the base CSVs. Deployed snapshots
-							// retain variant owners after their inventory mechs are removed.
-							for ( const DeployedMechSnapshot& snap : deployedMechSnapshot )
-							{
-								if ( mc2::str::iequals( snap.variantName, mc2::str::from_c( vname ) ) && snap.pVariant )
-								{
-									pVariant = snap.pVariant;
-									break;
-								}
-							}
-							if ( !pVariant )
-							{
-								// A missing variant cannot be restored to inventory.
-								mc2::fmt::print_out( "[LOGISTICS] setMissionCompleted: no variant for surviving mech '{}' -- mech lost\n",
-								        mc2::fmt::safe(vname) );
-								fflush( stdout );
-							}
+							// A missing variant cannot be restored to inventory.
+							mc2::fmt::print_out( "[LOGISTICS] setMissionCompleted: no variant for surviving mech '{}' -- mech lost\n",
+							        mc2::fmt::safe(vname) );
+							fflush( stdout );
 						}
 						if ( pVariant )
 						{

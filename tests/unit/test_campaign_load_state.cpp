@@ -562,3 +562,19 @@ TEST_CASE("career: only a company's own file keeps its save slot; no free slot m
     CHECK_FALSE(mc2::career::quickSaveAllowed(true, ""));
     std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("1960: a mission part is found by its CSVFile name before its number") {
+    const std::string src = readSource("code/mission_init_parts.cpp");
+    const std::string body = between(src, "readIdString(\"CSVFile\"", "readIdULong(\"VariantNumber\"");
+    CHECK(body.find("packageChassisByStem(parts[i].csvFile)") != std::string::npos);
+    CHECK(body.find("parts[i].objNumber=") != std::string::npos);
+}
+
+TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed snapshot, the name lookup is the fallback") {
+    const std::string src = readSource("code/logisticsdata_save.cpp");
+    const std::string body = between(src, "constchar*vname=(static_cast<BattleMech*>(pMover))->variantName;", "if(pVariant){addMechToInventory");
+    const auto snapshot = body.find("deployedMechSnapshot"), byName = body.find("getVariant(vname)");
+    REQUIRE(snapshot != std::string::npos);
+    REQUIRE(byName != std::string::npos);
+    CHECK(snapshot < byName);
+}

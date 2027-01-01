@@ -155,7 +155,7 @@ The mission `howto_chassis_01` is a copy of `mc2_01` whose first player mech bec
         ('st CSVFile = "Werewolf"\r\nul VariantNumber = 0', 'st CSVFile = "howto_boxwalker"\r\nul VariantNumber = 0'),
 ```
 
-`number` defaults to 1188, the number the released game gave this chassis. If your log (step 4) prints another `objType=`, run the script again with that number as a third argument. Leaving the stock number 45 fields a stock Werewolf.
+`number` defaults to 1188, the number the released game gave this chassis. If your log (step 4) prints another `objType=`, run the script again with that number as a third argument. The file named by `CSVFile` decides: when an installed package chassis has that name the mission fields it whatever number the part carries, and the number only counts when no package chassis has the name. A stock chassis has no package entry, so its number still decides: leaving the stock number 45 with a stock name fields a stock Werewolf.
 
 #### 4. Run it
 
