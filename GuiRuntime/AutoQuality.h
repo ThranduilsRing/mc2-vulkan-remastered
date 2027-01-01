@@ -61,7 +61,7 @@ inline Pick pickPreset(const DeviceInfo& d) {
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
     const unsigned long long mib = (d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) / kMiB;
     if (d.apple) return {Tier::Apple, mib < kAppleHighMiB ? gp::Preset::Low : gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
-    if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, false};
+    if (isSteamDeck(d)) return {Tier::Deck, gp::Preset::Medium, false, "Steam Deck: Medium at 75% render scale, ray-traced shadows off", kDeckRenderScale, -1, -1, false};
     if (mib < kUltraMiB) return {Tier::SmallMemory, gp::Preset::Low, false, "under 3 GiB of video memory for the game"};
     if (isIntelHd630(d)) return {Tier::IntelHd630, gp::Preset::Medium, false, "Intel HD 630: Medium at 75% render scale, reflection quality 1", kHd630RenderScale, -1, 1, true};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
