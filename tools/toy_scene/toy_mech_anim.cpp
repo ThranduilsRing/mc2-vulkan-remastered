@@ -312,7 +312,7 @@ int start(const Options& o, std::string mech) {
     }
     if (current == files.size()) { fail("unknown mech stem"); return 1; }
     if (!openPlayer()) { stop(); return 1; }
-    output = fs::path(o.out) / (files[current].stem().string() + "-" + names[gait] + "-" + opt.play);
+    output = fs::path(o.out) / ((opt.pack.empty() ? std::string() : files[current].parent_path().filename().string() + "-") + files[current].stem().string() + "-" + names[gait] + "-" + opt.play);
     frames = std::max(1, int(std::ceil(60 * (o.play == "game" ? player->cycle : player->duration))));
     return 0;
 }
