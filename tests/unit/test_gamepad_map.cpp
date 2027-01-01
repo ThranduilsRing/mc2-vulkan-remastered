@@ -344,7 +344,45 @@ struct PadRumble { int calls = 0; Uint16 low = 0, high = 0; };
 bool onRumble(void* u, Uint16 low, Uint16 high) { auto* r = static_cast<PadRumble*>(u); ++r->calls; r->low = low; r->high = high; return true; }
 }
 
-TEST_CASE("pilot rumble follows the eligible state and the pad that got the pulse") {
+TEST_CASE("pilot rumble cancellation states") {
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    REQUIRE(init());
+    PadRumble a;
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD; desc.naxes = SDL_GAMEPAD_AXIS_COUNT; desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    desc.Rumble = onRumble; desc.name = "mc2-rumble-c"; desc.userdata = &a;
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    REQUIRE(id != 0);
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) handleEvent(e);
+    poll();
+    // The pilot glue turns eligibility off for the menu, a pause, a tactical view and the mission end (termination or results): each drops a pending request and stops a running pulse.
+    // The input step does the same for focus loss and a view the game does not own. Neither needs another poll, and nothing starts again until both are on.
+    for (int which = 0; which < 2; ++which) {
+        setRumbleAllowedByGame(true); setRumbleAllowedByInput(true);
+        requestRumble(0.8f, 0.8f, 5000);
+        poll();
+        CHECK(a.low > 0);
+        requestRumble(0.9f, 0.9f, 5000);   // pending, not yet at the pad
+        if (which == 0) setRumbleAllowedByGame(false); else setRumbleAllowedByInput(false);
+        CHECK(a.low == 0);
+        poll();
+        CHECK(a.low == 0);   // the pending one was dropped with it
+        requestRumble(0.9f, 0.9f, 5000);
+        poll();
+        CHECK(a.low == 0);   // refused while not eligible
+        if (which == 0) setRumbleAllowedByGame(true); else setRumbleAllowedByInput(true);
+        poll();
+        CHECK(a.low == 0);
+    }
+    setRumbleAllowedByInput(false);
+    SDL_DetachVirtualJoystick(id);
+    while (SDL_PollEvent(&e)) if (e.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) handleEvent(e);
+    shutdown();
+}
+
+TEST_CASE("pilot rumble follows the active device") {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     REQUIRE(init());
     PadRumble a, b;
