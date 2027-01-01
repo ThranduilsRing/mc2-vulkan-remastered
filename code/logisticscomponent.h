@@ -52,6 +52,7 @@ class LogisticsComponent
 		inline int	getHelpID() const { return helpStringID; }
 		const char* getIconFileName() const;
 		bool hasLauncherIcon() const;
+		bool hasStandInIcon() const { return standInIcon; }   // the parts table gave the part no picture
 		const char* getPictureFileName() const;
 		inline int		getComponentWidth() const { return iconX; }
 		inline int		getComponentHeight() const { return iconY; }
@@ -104,6 +105,7 @@ class LogisticsComponent
 
 		std::unique_ptr<char[]> iconFileName;
 		std::unique_ptr<char[]> pictureFileName;
+		bool standInIcon = false;
 		int range;
 		WEAPON_RANGE rangeType;
 

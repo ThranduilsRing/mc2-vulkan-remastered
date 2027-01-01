@@ -81,6 +81,15 @@ TEST_CASE("components/launcher size aliases use the base model art") {
     CHECK(launcherIcon("mcl_mc_gaussrifle.tga") == nullptr);
 }
 
+TEST_CASE("components/a weapon without a picture gets its family's, else the generic one") {
+    using mc2::components::standInIcon;
+    CHECK(std::string_view(standInIcon("SRM", false, false)) == "mcl_mc_srmpack.tga");
+    CHECK(std::string_view(standInIcon("LRM", false, false)) == "mcl_mc_lrmrack.tga");
+    CHECK(std::string_view(standInIcon("0", true, false)) == "MCL_MC_Laser.tga");
+    CHECK(std::string_view(standInIcon("1", false, true)) == "MCL_MC_MediumAutocannon.tga");
+    CHECK(std::string_view(standInIcon("", false, false)) == "mcl_mc_heatsink.tga");
+}
+
 TEST_CASE("components/reset ignores stale storage and preserves unmapped live items") {
     struct Item { unsigned char masterID; };
     struct Slot { bool clearOut; };
