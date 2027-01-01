@@ -756,7 +756,6 @@ uint32_t objectIdRawForStaticPropRecipe(int32_t recipeIndex) {
 }
 
 VisibilityResult queryVisibility(VisibilityRequest /*req*/) {
-    int mc2_probe_unused = 1;
     // V0+V1A: reporting-only. Does not drive culling, draw submission,
     // gameplay selection, or object lifetime.
     // req.kindMask / req.layerMask present for API stability; unused in V0+V1A.
