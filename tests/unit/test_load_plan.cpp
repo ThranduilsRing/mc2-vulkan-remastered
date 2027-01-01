@@ -67,11 +67,10 @@ TEST_CASE("load plan: cold shaders hold until the total is known, then max(famil
 TEST_CASE("load plan: reset after a failed load starts again at 0; presented values set the stats") {
     Bar b; b.begin(0);
     markAll(b, 8);
-    b.presented(5);   // a frame whose layout drew no bar counts nothing
-    b.drawn(b.fraction(10)); b.presented(10);
+    b.undrawn(); b.presented(b.pending(), 5);   // a frame whose layout drew no bar counts nothing
+    b.presented(b.fraction(10), 10);
     b.mark(kPlan[8].name, 20);
-    b.drawn(b.fraction(60)); b.undrawn(); b.presented(55);   // a drawn frame that never presented is dropped
-    b.drawn(b.fraction(60)); b.presented(60);
+    b.presented(b.fraction(60), 60);
     const BarStats s = b.finish(500);
     CHECK(s.presents == 2);
     CHECK(s.longestStillMs == 440);

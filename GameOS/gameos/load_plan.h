@@ -69,15 +69,16 @@ public:
     // then really reached the swapchain makes it the presented one, so skipped frames add their time to the next stall and jump.
     void drawn(double f) { pending_ = f; }
     void undrawn() { pending_ = -1; }
-    void presented(std::uint64_t nowMs) {
-        if (!active_ || pending_ < 0) return;
+    double pending() const { return pending_; }   // -1: the last frame carried no bar
+    // A frame showing f reached the display at nowMs (known only some time after the draw, so the caller keeps the sample until then).
+    void presented(double f, std::uint64_t nowMs) {
+        if (!active_ || f < 0) return;
         ++stats_.presents;
-        if (pending_ != shown_) {
+        if (f != shown_) {
             stats_.longestStillMs = std::max(stats_.longestStillMs, nowMs - changeMs_);
-            stats_.largestJumpPct = std::max(stats_.largestJumpPct, (pending_ - shown_) * 100.0);
-            shown_ = pending_; changeMs_ = nowMs;
+            stats_.largestJumpPct = std::max(stats_.largestJumpPct, (f - shown_) * 100.0);
+            shown_ = f; changeMs_ = nowMs;
         }
-        pending_ = -1;
     }
     // The end of the load: the time since the bar last moved, before the first present and after the last, counts as still.
     BarStats finish(std::uint64_t nowMs) const {
