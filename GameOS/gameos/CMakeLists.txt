@@ -58,7 +58,6 @@ set(SOURCES
     gos_particle_bridge_tube.cpp
     gos_vfx_mesh_bridge.cpp
     gos_fx_native_bridge.cpp
-    gos_vegetation.cpp
     gos_materials.cpp
     gos_mech_batcher.cpp
     gos_mech_batcher_geometry.cpp
@@ -103,7 +102,6 @@ set(SOURCES
     gpu_cull_parity.cpp
     gpu_cull_compute.cpp
     vk_actor_cull_native.cpp
-    vk_vegetation_state.cpp
     vk_scene_readback.cpp
     native_render_state.cpp
     gpu_cull_readback.cpp
@@ -132,6 +130,8 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr/miniz.c
     mc2_hitch_trace.cpp
     )
+
+set(VEGETATION_SOURCES gos_vegetation.cpp vk_vegetation_state.cpp)
 
 # Vulkan sources compile only when MC2_VULKAN=ON; when OFF no Vulkan headers/loader are pulled in.
 if(MC2_VULKAN)
@@ -219,7 +219,8 @@ if(MC2_VULKAN)
         # explicit =0 forces off -> GL particle draw. UNTEXTURED slice (textured
         # sprites + tube ribbons + gosFX mesh shapes are the deferred remainder).
         # extern "C" entry points only (no layout-affecting header members).
-        list(APPEND SOURCES vulkan_vfx_island.cpp vulkan_vfx_island_vegetation.cpp)
+        list(APPEND SOURCES vulkan_vfx_island.cpp)
+        list(APPEND VEGETATION_SOURCES vulkan_vfx_island_vegetation.cpp)
         # VK-INTEROP-BRIDGE-1 / T1: the GL-free VK-owned image core. vk_image_resource =
         # raw-allocated (dedicated) NON-exportable VkImage + double-buffered sync objects.
         # VK-RUNG8-ITEM1 deleted gl_interop_view.cpp (the GL-boundary import adapter) and
@@ -343,6 +344,18 @@ if(MC2_VULKAN)
 endif()
 endfunction()
 mc2_gameos_vulkan(gameos)
+
+# Grass and ground cover as their own object library, so the symbols it needs from the rest of the renderer are a counted list
+# (docs/render/vegetation-link-edges.md). Same definitions, includes and precompiled header as gameos; the editor compiles its own copy
+# like every other gameos source. Programs link it next to gameos.
+function(mc2_vegetation_unit name)
+    add_library(${name} OBJECT ${VEGETATION_SOURCES})
+    target_link_libraries(${name} PUBLIC mc2_core_diag)
+    target_link_libraries(${name} PRIVATE rendercore mc2_meshopt sentry mc2_platform)
+    mc2_enable_pch(${name})
+    mc2_gameos_vulkan(${name})
+endfunction()
+mc2_vegetation_unit(mc2_vegetation)
 
 # VULKAN-SHADER-TOOLCHAIN-1: compile the GLSL listed in MC2_VK_SHADER_BASENAMES to
 # SPIR-V at build time -- ONLY when MC2_VULKAN=ON. OFF -> this target/step does
@@ -559,6 +572,7 @@ add_library(gameos_editor OBJECT ${GAMEOS_EDITOR_SOURCES})
 target_link_libraries(gameos_editor PUBLIC mc2_core_diag)
 target_link_libraries(gameos_editor PRIVATE rendercore mc2_meshopt sentry mc2_platform)
 mc2_gameos_vulkan(gameos_editor)
+mc2_vegetation_unit(mc2_vegetation_editor)
 
 # STATIC stays: mc2_mod_load brings its own main() and links mc2's libraries, so gameos_entry.cpp's main() must be left out unless needed.
 add_library(gameos_main STATIC ${MAIN_SRC})
@@ -574,8 +588,12 @@ endif()
 if(TARGET gameos_main)
     target_link_libraries(gameos_main PUBLIC mc2_gate)
 endif()
+target_link_libraries(mc2_vegetation PUBLIC mc2_gate)
+target_link_libraries(mc2_vegetation_editor PUBLIC mc2_gate)
 
 # A single generated object supplies identity to game, editor, and tool consumers.
 target_link_libraries(gameos PUBLIC mc2_build_identity mimalloc_static)
 target_link_libraries(gameos_editor PUBLIC mc2_build_identity mimalloc_static)
+target_link_libraries(mc2_vegetation PUBLIC mc2_build_identity mimalloc_static)
+target_link_libraries(mc2_vegetation_editor PUBLIC mc2_build_identity mimalloc_static)
 target_link_libraries(gameos_main PUBLIC mc2_build_identity)

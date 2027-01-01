@@ -446,6 +446,7 @@ add_subdirectory(./GameOS/gameos ./out/GameOS/gameos)
 add_subdirectory("./tools/terrain_cook" "./out/tools/terrain_cook")
 if(MC2_RNG_TRACE)
     target_compile_definitions(gameos PRIVATE MC2_RNG_TRACE=1)
+    target_compile_definitions(mc2_vegetation PRIVATE MC2_RNG_TRACE=1)
 endif()
 if(MC2_SIM_TRACE)
     target_compile_definitions(mclib PRIVATE MC2_SIM_TRACE=1)
@@ -775,6 +776,7 @@ set(_fingerprint "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/cmake/gen_build_fi
 execute_process(COMMAND ${_fingerprint} COMMAND_ERROR_IS_FATAL ANY)
 add_custom_target(build_fingerprint
     COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/cmake/CheckSimulationRules.cmake"
+    COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_SOURCE_DIR}/cmake/CheckVegetationCallers.cmake"
     COMMAND ${_fingerprint}
     BYPRODUCTS "${MC2_BUILD_FINGERPRINT_H}" "${MC2_BUILD_FINGERPRINT_CPP}" "${CMAKE_BINARY_DIR}/generated/sim_code_identity.h"
     COMMENT "Refreshing build fingerprint (one translation unit)"
@@ -859,15 +861,16 @@ target_include_directories(gameos_main PRIVATE
 target_include_directories(gui_runtime PRIVATE
     "${CMAKE_SOURCE_DIR}/3rdparty/volk"
     ${Vulkan_INCLUDE_DIR})
-foreach(_sdl_target gameos gameos_editor gameos_main mclib windows gui_runtime)
+foreach(_sdl_target gameos gameos_editor mc2_vegetation mc2_vegetation_editor gameos_main mclib windows gui_runtime)
     target_link_libraries(${_sdl_target} PUBLIC SDL3::SDL3 SDL3_mixer::SDL3_mixer)
 endforeach()
-target_link_libraries(mc2 mclib fx_trace particles gosfx mlr stuff gui gameos gameos_main windows ZLIB::ZLIB ${SDL3_LIBRARIES} SDL3_mixer::SDL3_mixer ${ADDITIONAL_LIBS} renderworld gameadapters editorbridge imgui gui_runtime mc2_gate)
+target_link_libraries(mc2 mclib fx_trace particles gosfx mlr stuff gui gameos mc2_vegetation gameos_main windows ZLIB::ZLIB ${SDL3_LIBRARIES} SDL3_mixer::SDL3_mixer ${ADDITIONAL_LIBS} renderworld gameadapters editorbridge imgui gui_runtime mc2_gate)
 
 if(MC2_IMGUI)
     target_compile_definitions(mc2 PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gui_runtime PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gameos PRIVATE MC2_IMGUI=1)
+    target_compile_definitions(mc2_vegetation PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gameos_main PRIVATE MC2_IMGUI=1)
     # gameosmain.cpp includes imgui_impl_sdl3.h when MC2_IMGUI is set
     target_include_directories(gameos_main PRIVATE
@@ -1066,7 +1069,7 @@ if(MC2_EDITOR)
     include(cmake/GateHosts.cmake)
     mc2_read_gate_host_caps()
     if(TARGET EditRel AND (NOT MC2_EDITOR_IN_ALL OR NOT MC2_HOST_MFC))
-        set_target_properties(EditRel gameos_editor PROPERTIES EXCLUDE_FROM_ALL TRUE)
+        set_target_properties(EditRel gameos_editor mc2_vegetation_editor PROPERTIES EXCLUDE_FROM_ALL TRUE)
     endif()
 endif()
 
@@ -1074,7 +1077,7 @@ endif()
 # call fed a string object fails the build (step 4 batch B1, .claude/cleanup/cxx23-step4-b1-notes.md hazard H10). Applied to the first-party targets that
 # hold printf-style logging callers (the foreach below); the other first-party targets are not covered yet.
 if(MSVC)
-    foreach(_t mc2 mclib gui EditRel gameos gameos_editor gameos_main)
+    foreach(_t mc2 mclib gui EditRel gameos gameos_editor mc2_vegetation mc2_vegetation_editor gameos_main)
         if(TARGET ${_t})
             target_compile_options(${_t} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/we4840>")
         endif()

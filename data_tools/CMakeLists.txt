@@ -33,6 +33,7 @@ set(DATA_TOOLS_ENGINE_LIBS
     gui_runtime
     stuff
     gameos
+    mc2_vegetation
     windows
     ZLIB::ZLIB
     ${SDL3_LIBRARIES}

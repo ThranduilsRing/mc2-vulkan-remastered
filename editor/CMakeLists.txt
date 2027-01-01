@@ -185,6 +185,8 @@ add_executable(EditRel WIN32
 # Linked GameOS libraries require the current build fingerprint before compilation.
 add_dependencies(gameos build_fingerprint)
 add_dependencies(gameos_editor build_fingerprint)
+add_dependencies(mc2_vegetation build_fingerprint)
+add_dependencies(mc2_vegetation_editor build_fingerprint)
 
 # MFC setup
 set_target_properties(EditRel PROPERTIES
@@ -239,6 +241,7 @@ target_link_libraries(EditRel PRIVATE
     stuff
     gui
     gameos_editor
+    mc2_vegetation_editor
     particles
     fx_trace
     rendercore
