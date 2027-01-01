@@ -97,7 +97,8 @@ class Writer {
 public:
     // Starts `job` on a thread of its own; false (job not run) when no thread can be had. Several may run at once: a job can start while the
     // thread of the one before it, whose `done` already cleared the caller's busy flag, is still ending.
-    bool start(std::function<void()> job) {
+    // A job that ends by an exception (an allocation that fails) calls `onThrow` instead, so whoever waits for its report is not left waiting.
+    bool start(std::function<void()> job, std::function<void()> onThrow = {}) {
         const std::shared_ptr<State> st = state_;
         {
             std::lock_guard<std::mutex> lock(st->m);
@@ -105,9 +106,12 @@ public:
             st->abandoned = false;
         }
         try {
-            std::thread([st, job = std::move(job)]() mutable {
-                try { job(); } catch (...) {}
+            std::thread([st, job = std::move(job), onThrow = std::move(onThrow)]() mutable {
+                try { job(); } catch (...) {
+                    try { if (onThrow) onThrow(); } catch (...) {}
+                }
                 job = nullptr;   // what the job captured is released before the count drops
+                onThrow = nullptr;
                 {
                     std::lock_guard<std::mutex> lock(st->m);
                     --st->live;

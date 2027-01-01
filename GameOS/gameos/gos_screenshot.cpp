@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <memory>
+#include <new>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -76,8 +78,12 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
     } else if (asyncPng) {
         // A player's picture: the frame is copied here, and the compression and the write run off the frame on one thread of their own
         // (the caller lets one picture at a time in). The file appears under its name only once complete, and never over a file that exists.
+        // `done` is what frees the caller's busy flag: it is reported once, also when an allocation fails on either thread.
+        const auto reported = std::make_shared<std::atomic<bool>>(false);
+        bool started = false;
+        try {
         std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
-        const bool started = g_writer.start([req, w, h, copy = std::move(copy)] {
+        started = g_writer.start([req, w, h, reported, copy = std::move(copy)] {
                 // Exclusive create: a name that exists (a clock set back, a second copy of the game) is skipped for the next counter,
                 // and a file is never replaced. A failed write leaves what it made: it could also be another copy's file.
                 using mc2::player_screenshot::Claim;
@@ -92,8 +98,11 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
                 const std::string finalPath = written ? claimed : req.path;
                 if (written)
                     mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(finalPath.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
-                if (req.done) req.done(finalPath.c_str(), written, static_cast<int>(w), static_cast<int>(h));
+                if (!reported->exchange(true) && req.done) req.done(finalPath.c_str(), written, static_cast<int>(w), static_cast<int>(h));
+        }, [req, reported] {
+            if (!reported->exchange(true) && req.done) req.done(req.path.c_str(), false, 0, 0);
         });
+        } catch (const std::bad_alloc&) {}
         if (!started && req.done) req.done(req.path.c_str(), false, 0, 0);
         return;
     } else if (FILE* f = fopen(req.path.c_str(), "wb")) {

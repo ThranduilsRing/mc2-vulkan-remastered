@@ -8,6 +8,7 @@
 #include <chrono>
 #include <latch>
 #include <memory>
+#include <new>
 #include <string>
 
 using namespace mc2::player_screenshot;
@@ -81,7 +82,9 @@ TEST_CASE("writer: a hanging job lets the wait return at its limit, and its end 
         Writer w;
         REQUIRE(w.start([&go, &ended, seen] { go.wait(); ++*seen; ended.count_down(); }));
         CHECK_FALSE(w.waitFor(std::chrono::milliseconds(1)));
+        const auto t0 = std::chrono::steady_clock::now();
         CHECK_FALSE(w.waitFor(std::chrono::milliseconds(10000)));   // the second wait returns at once
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
     }   // the writer is gone while the job still hangs
     go.count_down();
     ended.wait();
@@ -90,17 +93,32 @@ TEST_CASE("writer: a hanging job lets the wait return at its limit, and its end 
 
 TEST_CASE("writer: a wait without a job returns at once") {
     Writer w;
+    const auto t0 = std::chrono::steady_clock::now();
     CHECK(w.waitFor(std::chrono::milliseconds(10000)));
     CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5));
+}
+
+TEST_CASE("png_job_exception_releases_busy") {
+    Writer w;
+    std::atomic<int> reports{0};
+    REQUIRE(w.start([] { throw std::bad_alloc(); }, [&] { ++reports; }));
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(reports == 1);
+    REQUIRE(w.start([&] { ++reports; }, [&] { reports += 100; }));   // a job that ends well never calls the failure report
+    CHECK(w.waitFor(std::chrono::milliseconds(10000)));
+    CHECK(reports == 2);
 }
 
 TEST_CASE("writer: a job may start while the thread of the one before it still ends, and none is lost") {
     Writer w;
-    std::latch firstDone(1), secondGo(1);
+    std::latch firstDone(1), firstEnd(1), secondGo(1);
     std::atomic<int> finished{0};
-    REQUIRE(w.start([&] { ++finished; firstDone.count_down(); }));   // from here the caller's busy flag is clear
+    REQUIRE(w.start([&] { ++finished; firstDone.count_down(); firstEnd.wait(); }));   // from firstDone the caller's busy flag is clear
     firstDone.wait();
-    REQUIRE(w.start([&] { secondGo.wait(); ++finished; }));
+    REQUIRE(w.start([&] { secondGo.wait(); ++finished; }));   // the first thread is still held: both run at once
+    CHECK(w.running());
+    firstEnd.count_down();
     secondGo.count_down();
     CHECK(w.waitFor(std::chrono::milliseconds(10000)));
     CHECK(finished == 2);
