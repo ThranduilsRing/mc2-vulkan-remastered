@@ -5,9 +5,11 @@
 #include "mc2_czstring.h"
 #include "ablmc2_internal.h"
 #include "mc2fmt.h"
+#include "script_command_page.h"
 #include "abl_script_events.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <climits>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -747,23 +749,29 @@ bool dumpScriptCommands (const char* path) {
 		text += "| `" + note.name + "` | " + (params.empty() ? "none" : params) + " | " + result + " | " + (note.order ? "yes" : "no") + " |\n";
 	}
 	// A page that exists keeps its own text: only what lies between the two marker comments is replaced. A new file is only the table.
-	static constexpr std::string_view begin = "<!-- script-commands:begin -->\n", end = "<!-- script-commands:end -->";
 	std::string page;
 	{
 		std::ifstream in(path, std::ios::binary);
 		if (in)
 			page.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 		else
-			page = std::string(begin) + std::string(end) + "\n";
+			page = "<!-- script-commands:begin -->\n<!-- script-commands:end -->\n";
 	}
-	const size_t from = page.find(begin);
-	const size_t to = from == std::string::npos ? from : page.find(end, from);
-	if (to == std::string::npos) {
+	const auto spliced = mc2::spliceCommandTable(page, text);
+	if (!spliced) {
 		mc2::fmt::print_err("--dump-script-commands: {} has no script-commands:begin / script-commands:end marker pair\n", mc2::fmt::safe(path));
 		return false;
 	}
-	page.replace(from + begin.size(), to - from - begin.size(), text);
-	std::ofstream out(path, std::ios::binary | std::ios::trunc);
-	out << page;
-	return static_cast<bool>(out);
+	// Written beside the page and moved over it: a failed write leaves the old page whole.
+	const std::string temp = std::string(path) + ".tmp";
+	{
+		std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+		out << *spliced;
+		out.flush();
+		if (!out) { out.close(); std::remove(temp.c_str()); return false; }
+	}
+	std::error_code moved;
+	std::filesystem::rename(temp, path, moved);
+	if (moved) { std::remove(temp.c_str()); return false; }
+	return true;
 }

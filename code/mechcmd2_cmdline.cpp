@@ -96,7 +96,11 @@ void ParseCommandLine(mc2::czstring command_line)
 		if (S_stricmp(argv[i], "--dump-script-commands") == 0) {
 			// No window: write the command table into the page (ablmc2.cpp) and leave.
 			if (i + 1 >= n_args) { fputs("--dump-script-commands needs a file\n", stderr); exit(2); }
-			exit(dumpScriptCommands(argv[i + 1]) ? 0 : 1);
+			// The line was split at spaces: the file is everything after the switch, put back together, without quotes.
+			std::string file = argv[i + 1];
+			for (int k = i + 2; k < n_args; ++k) file += std::string(" ") + argv[k];
+			if (file.size() >= 2 && file.front() == '"' && file.back() == '"') file = file.substr(1, file.size() - 2);
+			exit(dumpScriptCommands(file.c_str()) ? 0 : 1);
 		}
 		if (mc2::options::buildingArtArgument(argv[i])) { ++i; continue; }
 		if (!S_stricmp(argv[i], "-mission"))

@@ -14,6 +14,7 @@
 #include "ablexec.h"
 
 #include "Gates/gate_cold.h"
+#include "script_command_page.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -1093,4 +1094,14 @@ TEST_CASE("ABL command page: the names between the markers are the names in the 
 	REQUIRE(registered.size() > 300);
 	INFO("run mc2 --dump-script-commands docs/modding/abl-script-functions.md");
 	CHECK(listed == registered);
+}
+
+TEST_CASE("ABL command page: the splice keeps the page's line endings and refuses a page without both markers")
+{
+	const std::string lf = "a\n<!-- script-commands:begin -->\nold\n<!-- script-commands:end -->\nz\n";
+	CHECK(*mc2::spliceCommandTable(lf, "x\ny\n") == "a\n<!-- script-commands:begin -->\nx\ny\n<!-- script-commands:end -->\nz\n");
+	const std::string crlf = "a\r\n<!-- script-commands:begin -->\r\nold\r\n<!-- script-commands:end -->\r\nz\r\n";
+	CHECK(*mc2::spliceCommandTable(crlf, "x\ny\n") == "a\r\n<!-- script-commands:begin -->\r\nx\r\ny\r\n<!-- script-commands:end -->\r\nz\r\n");
+	CHECK(!mc2::spliceCommandTable("a\n<!-- script-commands:begin -->\n", "x\n"));
+	CHECK(!mc2::spliceCommandTable("no markers\n", "x\n"));
 }
