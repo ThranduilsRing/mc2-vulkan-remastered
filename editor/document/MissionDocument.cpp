@@ -158,6 +158,7 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
         for (std::size_t i = 0; i < 2; ++i) complete &= !present[i] || exists(sidecars[i]);
         if (complete) state = "committed";
         else {
+            if (!flagged && staged) return false;   // a journal from before the flags cannot say what existed: keep the stages and the refusal
             bool ok = true;
             const auto restore = [&](const fs::path& current, bool existedBefore) {
                 const auto previous = tagged(current, ".previous.");
@@ -1011,7 +1012,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     if (oldFit) made.push_back(fitBackup);
     if (oldPak) made.push_back(pakBackup);
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) made.push_back(sidecarBackups[i]);
-    if (!preview && mission != mission_) ownLeftovers_.clear();
+    if (!preview && mission != mission_) { ownLeftovers_.clear(); made.resize(1); }   // the map this Save As replaced keeps its previous files
     for (const auto& older : preview ? made : ownLeftovers_) std::filesystem::remove(older, ec);
     if (!preview) ownLeftovers_ = std::move(made);
     savedFit_ = output;

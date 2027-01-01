@@ -532,6 +532,27 @@ TEST_CASE("document/a preview leaves no copies and a save keeps only its own new
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a journal younger than the guard is left to its writer")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "young", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("young");
+    REQUIRE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 2;
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    MissionDocument::healMinAgeSeconds = 60;
+    const auto young = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
+    MissionDocument::healMinAgeSeconds = 0;
+    REQUIRE_FALSE(young);
+    CHECK(young.error().reason == "recovery_required");
+    CHECK(countNamed(dir, ".stage.") == 2);
+    CHECK(countNamed(dir, ".transaction.active") == 1);
+    CHECK(MissionDocument::read(dir / "m.fit", dir / "m.pak", {}));
+    fs::remove_all(dir);
+}
+
 TEST_CASE("document/a save cut off at any step is finished or rolled back, never refused")
 {
     namespace fs = std::filesystem;
