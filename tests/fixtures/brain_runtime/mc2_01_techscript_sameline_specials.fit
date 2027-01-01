@@ -38,6 +38,17 @@ TechSpecial {
     }
 }
 
+; a quoted argument is data, in brackets too
+TechSpecial {
+    key = [br}ackets] type = [a{b]
+    Body {
+        DO Var.Set [a}b] 1
+        DO TechSpecial.Call [c{;d]
+        WAIT_UNTIL [e}f] 1
+        DO Var.Get "g}h"
+        DO OPORD.CoreGuard }
+}
+
 ; no closing brace: what was read stays, and the next Special is still read
 TechSpecial {
     key  = "unclosed"

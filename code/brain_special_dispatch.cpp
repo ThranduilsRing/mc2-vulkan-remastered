@@ -2194,26 +2194,28 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         }
         return true;
     };
+    // True: a field that this reader keeps.
     const auto field = [&](const std::string& name, const std::string& value) {
-        if (open.empty()) return;
+        if (open.empty()) return false;
         if (open.back() == Block::Aliases) {
             // BRAINSPECIAL-ALIAS-1: top-level Aliases { <alias> = "<canonical>" } block.
-            if (name.empty() || name.size() >= 64 || value.empty()) return;
+            if (name.empty() || name.size() >= 64 || value.empty()) return true;
             aliasRegistryAdd(name.c_str(), value.c_str());
             if (s_brainAliasGate()) {
                 std::fprintf(stderr, "[BRAIN_ALIAS_REG] alias=%s canonical=%s\n", name.c_str(), value.c_str());
                 std::fflush(stderr);
             }
-        } else if (open.back() == Block::Special) {
-            RawSpecial& sp = specials.back();
-            std::string* slot = name == "key" ? &sp.key : name == "type" ? &sp.type : name == "alias" ? &sp.alias
-                              : name == "variantOf" ? &sp.variantOf : nullptr;
-            if (!slot) return;
-            if (static_cast<int>(value.size()) > kMaxLineLen)
-                refuseLine("line too long (" + std::to_string(value.size()) + " bytes), skipped");
-            else
-                *slot = value;
+            return true;
         }
+        if (open.back() != Block::Special) return false;
+        RawSpecial& sp = specials.back();
+        std::string* slot = name == "key" ? &sp.key : name == "type" ? &sp.type : name == "alias" ? &sp.alias
+                          : name == "variantOf" ? &sp.variantOf : nullptr;
+        if (slot && static_cast<int>(value.size()) > kMaxLineLen)
+            refuseLine("line too long (" + std::to_string(value.size()) + " bytes), skipped");
+        else if (slot)
+            *slot = value;
+        return slot != nullptr;
     };
     // One line of a Body: DO <order>, STOP, WAIT, WAIT_UNTIL (the last three with the flow gate). Never dropped silently.
     const auto statement = [&](const std::string& text) {
@@ -2250,8 +2252,10 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         const size_t first = t.find_first_not_of(" \t\r");
         return first == std::string_view::npos ? std::string() : std::string(t.substr(first, t.find_last_not_of(" \t\r") + 1 - first));
     };
-    // Past one character, or past a whole quoted text (an unclosed one ends with the line).
-    const auto past = [](const char* t) {
+    // Past one character, or past a whole quoted text (an unclosed one ends with the line). `brackets`: [text] is a
+    // quoted text too, up to its first ']', as in parseQuotedField and the readers of the order arguments.
+    const auto past = [](const char* t, bool brackets) {
+        if (const char* close = brackets && *t == '[' ? std::strchr(t, ']') : nullptr) return close + 1;
         if (*t++ != '"') return t;
         while (*t && *t != '"') t += *t == '\\' && t[1] ? 2 : 1;
         return *t ? t + 1 : t;
@@ -2277,7 +2281,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 // A statement ends with the line or at the brace that closes the block around it.
                 int inner = 0;
                 const char* end = p;
-                for (; *end && *end != ';' && (*end != '}' || inner > 0); end = past(end))
+                for (; *end && *end != ';' && (*end != '}' || inner > 0); end = past(end, true))
                     inner += (*end == '{') - (*end == '}');
                 if (*end == ';') end += std::strlen(end);
                 if (const std::string t = trimmed({p, static_cast<size_t>(end - p)}); !t.empty() && t[0] != ';') statement(t);
@@ -2298,15 +2302,14 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 ++p;
                 p += std::strspn(p, " \t");
                 if (*p == '{') continue;   // `flags = {`: a block too
-                field(trimmed(text), parseQuotedField(p));
+                const bool ours = field(trimmed(text), parseQuotedField(p));
                 text.clear();
                 header.clear();
-                if (*p == '"') p = past(p);
-                else if (*p != '[') p += std::strcspn(p, " \t;{}\"");
-                else if (const size_t n = std::strcspn(p, "]{}\""); p[n] == ']') p += n + 1;
-                else ++p;                  // a list with blocks or quoted texts in it: read on inside
+                // A list of a field that is not ours may hold blocks and quoted texts: read on inside it.
+                if (*p == '"' || *p == '[') p = past(p, ours || p[std::strcspn(p, "]{}\"")] == ']');
+                else p += std::strcspn(p, " \t;{}\"");
             } else {
-                const char* next = past(p);
+                const char* next = past(p, false);
                 text.append(p, next);
                 p = next;
             }

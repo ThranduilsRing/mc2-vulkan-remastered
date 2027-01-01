@@ -59,7 +59,7 @@ TEST_CASE("TechScript scan: no block loses what follows it") {
     CHECK(readSpecials("flags", false) == off + "|" + guard + " / mission.mc2_01.special.flags:" + off + "|" + guard);
     CHECK(readSpecials("nested", false) == off + " / mission.mc2_01.special.nested:" + guard + " mission.mc2_01.special.joined: mission.mc2_01.scenario_main:" + off);
     CHECK(readSpecials("sameline", false) == off + "|Unit.Retreat / sameline:" + off + " second: one:" + guard + " two: three:Unit.Eject four:" + guard +
-        " mission.mc2_01.scenario_main:" + off + "|Unit.Retreat unclosed:" + guard + " last:Unit.Eject");
+        " mission.mc2_01.scenario_main:" + off + "|Unit.Retreat br}ackets:Var.Set [a}b] 1|TechSpecial.Call [c{;d]|WAIT_UNTIL [e}f] 1|Var.Get \"g}h\"|" + guard + " unclosed:" + guard + " last:Unit.Eject");
     CHECK(readSpecials("if_lenient", false) == guard + " / mission.mc2_01.special.iflenient:" + guard);
     CHECK(said("2 lines were not understood"));
 }
