@@ -93,3 +93,11 @@ A mission can have several failing files. Repeated unit loads count once.
 Unsupported calls consume their arguments and log `event=unsupported_mc2x` once per command
 per mission. The existing void repair statement and three-argument removal keep their original
 signatures. Mission variables, functions and library members take precedence over new names.
+
+## Every command
+
+The game registers these commands. The game writes each row itself: after adding a command, run
+`mc2 --dump-script-commands docs/modding/abl-script-functions.md` and commit the page. Names are lower case as registered; scripts are not case sensitive.
+
+<!-- script-commands:begin -->
+<!-- script-commands:end -->

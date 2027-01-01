@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1067,4 +1068,29 @@ TEST_CASE("ABL integer-or-real arguments: setglobalvalue stores 300 for 300 and 
 		CHECK(globalMissionValues[3] == expected);
 	}
 	globalMissionValues[3] = saved;
+}
+
+// The script command page lists every command the game registers (read from the source text: ablmc2.cpp does not link into this program).
+TEST_CASE("ABL command page: the names between the markers are the names in the registration table")
+{
+	auto slurp = [](const char* path) {
+		std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / path, std::ios::binary);
+		return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	};
+	auto names = [](const std::string& text, const std::regex& form) {
+		std::vector<std::string> found;
+		for (std::sregex_iterator it(text.begin(), text.end(), form), none; it != none; ++it)
+			found.push_back((*it)[1]);
+		std::sort(found.begin(), found.end());
+		return found;
+	};
+	const std::string page = slurp("docs/modding/abl-script-functions.md");
+	const size_t from = page.find("<!-- script-commands:begin -->"), to = page.find("<!-- script-commands:end -->");
+	REQUIRE(from != std::string::npos);
+	REQUIRE(to > from);
+	const auto listed = names(page.substr(from, to - from), std::regex("\n\\| `([^`]+)` \\|"));
+	const auto registered = names(slurp("code/ablmc2.cpp"), std::regex("(?:ABLi_addFunction|mc2x)\\(\"([^\"]+)\""));
+	REQUIRE(registered.size() > 300);
+	INFO("run mc2 --dump-script-commands docs/modding/abl-script-functions.md");
+	CHECK(listed == registered);
 }
