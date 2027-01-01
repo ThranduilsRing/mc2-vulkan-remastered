@@ -102,8 +102,9 @@ void startSpecial(Runner& r, size_t ti, int owner, int32_t target, bool unitStep
 	p.lastStartMs = nowMs;
 	p.everStarted = true;
 	++p.starts;
-	std::fprintf(stderr, "[TECHSCRIPT_EVENT] event=%s run=%s owner=%d target=%d\n", kEventNames[static_cast<int>(t.event)], t.run.c_str(), owner,
-		static_cast<int>(target));
+	const std::string_view name = kEventNames[static_cast<int>(t.event)];
+	std::fprintf(stderr, "[TECHSCRIPT_EVENT] event=%.*s run=%s owner=%d target=%d\n", static_cast<int>(name.size()), name.data(), t.run.c_str(),
+		owner, static_cast<int>(target));
 	std::fflush(stderr);
 	Instance inst;
 	inst.key = entry->key;
