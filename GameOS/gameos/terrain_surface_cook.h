@@ -23,6 +23,7 @@ struct SurfaceCookInput {
     std::array<float, 4> shoreBounds{}; // north-west x/y, width/height in world units
     float waterElevation = 0;
     bool followCoast = false;
+    bool sharp = false; // no nine-tap blur: the colour image itself is the ground (streets, runways)
     bool staticBreakup = false; // encoded in macroColor alpha; editable tint stays in the shader
     uint32_t outputWidth = 0, outputHeight = 0;
 };
