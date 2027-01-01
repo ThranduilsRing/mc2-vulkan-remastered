@@ -427,6 +427,10 @@ std::vector<std::string> simSettings() {
     if (gate::state<"MC2_ASSIMP_MECH_IMPORT">() == gate::Tri::On) changed.emplace_back("MC2_ASSIMP_MECH_IMPORT!forced");
     if (gate::state<"MC2_MECH_IMPORT_ANIMATE">() == gate::Tri::Off) changed.emplace_back("MC2_MECH_IMPORT_ANIMATE!vetoed");
     if (gate::state<"MC2_EQUIPMENT_ADD">() == gate::Tri::Off) changed.emplace_back("MC2_EQUIPMENT_ADD!vetoed");
+    // warrior_combat.cpp fires the fixture on presence: set empty or to an unknown token resolves to the table value but still fires.
+    if (gate::isSet<"MC2_FX_FORCE_SPAWN">() && !gate::is<"MC2_FX_FORCE_SPAWN", "0">() &&
+        std::ranges::none_of(changed, [](const std::string& one) { return one.starts_with("MC2_FX_FORCE_SPAWN="); }))
+        changed.emplace_back("MC2_FX_FORCE_SPAWN!set");
     std::ranges::sort(changed);
     return changed;
 }

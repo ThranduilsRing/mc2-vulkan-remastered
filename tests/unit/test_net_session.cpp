@@ -1334,6 +1334,19 @@ TEST_CASE("net explicit defaults that change package or FIT policy still differ"
     }
 }
 
+TEST_CASE("net a switch read by presence still differs when set empty or to an unknown token") {
+    gate::ScopedEnv unset("MC2_FX_FORCE_SPAWN", nullptr);
+    const auto original = net::simCodeHash();
+    {
+        gate::ScopedEnv empty("MC2_FX_FORCE_SPAWN", "");
+        CHECK(net::simCodeHash() != original);
+    }
+    {
+        gate::ScopedEnv unknown("MC2_FX_FORCE_SPAWN", "on");
+        CHECK(net::simCodeHash() != original);
+    }
+}
+
 // Delivers what a lobby owes the other one, until nothing is left.
 static void lobbyExchange(net::LobbyState& from, net::LobbyState& to, net::LobbyState::Clock::time_point now) {
     auto out = std::move(from.outbox);
