@@ -338,3 +338,30 @@ TEST_CASE("gamepad camera pan and rotate press the player's rebound camera keys"
     synthesize(s, false, 1.0f, 0.016f, &o); g_commandHotkey = nullptr; g_tacticalLive = nullptr;
     CHECK_FALSE(o.key[SDL_SCANCODE_RETURN]); CHECK(o.key[SDL_SCANCODE_UP]); CHECK(o.key[SDL_SCANCODE_LEFT]); CHECK(o.key[SDL_SCANCODE_LSHIFT]);
 }
+
+TEST_CASE("pilot rumble: strength rule, off switch, strongest pending, stop") {
+    using namespace gos::gamepad;
+    const Rumble small = rumbleForDamage(2.0f, false, 2), big = rumbleForDamage(20.0f, false, 2), huge = rumbleForDamage(500.0f, false, 2);
+    CHECK(rumbleStrength(big) > rumbleStrength(small));
+    CHECK(big.ms > small.ms);
+    CHECK(big.ms <= 250);
+    CHECK(small.ms >= 80);
+    CHECK(huge.low <= 1.0f);
+    CHECK(huge.high <= 1.0f);
+    CHECK(rumbleForDamage(500.0f, true, 2).ms <= 350);
+    CHECK(rumbleForDamage(10.0f, true, 2).ms >= 100);
+    CHECK(rumbleForDamage(20.0f, false, 0).ms == 0);   // Off gives nothing
+    CHECK(rumbleStrength(rumbleForDamage(20.0f, false, 1)) < rumbleStrength(big));
+    CHECK_FALSE(rumbleTakesOver(0.2f, 0.9f, 100, 200));   // a weak request never shortens a strong one still running
+    CHECK(rumbleTakesOver(0.2f, 0.9f, 250, 200));
+    CHECK(rumbleTakesOver(0.9f, 0.2f, 100, 200));
+    stopRumble(); takePendingRumble();
+    requestRumble(0.9f, 0.9f, 200);
+    requestRumble(0.1f, 0.1f, 400);   // a weaker request changes nothing
+    const Rumble r = takePendingRumble();
+    CHECK(r.low == doctest::Approx(0.9f).epsilon(0.001));
+    CHECK(r.ms == 200);
+    requestRumble(0.5f, 0.5f, 100);
+    stopRumble();
+    CHECK(takePendingRumble().ms == 0);   // stop clears a pending one
+}

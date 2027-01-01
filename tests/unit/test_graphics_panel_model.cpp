@@ -305,7 +305,7 @@ TEST_CASE("graphics panel/pilot mouse gains: sensitivity 1 is today's constants,
 }
 
 TEST_CASE("graphics panel/Pilot rows sit in Section::Pilot and the CONTROLS sections own the moved rows") {
-    for (const char* key : {"PilotMode", "PilotAimAssist", "PilotCamera", "PilotDisplay", "CockpitFrame", "PilotSteering", "PilotMouseSens", "PilotInvertY"})
+    for (const char* key : {"PilotMode", "PilotAimAssist", "PilotCamera", "PilotDisplay", "CockpitFrame", "PilotSteering", "PilotRumble", "PilotMouseSens", "PilotInvertY"})
         for (const auto& row : gp::kRows) if (std::strcmp(row.key, key) == 0) CHECK(row.section == gp::Section::Pilot);
     for (const auto& row : gp::kRows) if (std::strcmp(row.key, "WasdLayout") == 0) CHECK(row.section == gp::Section::Camera);
     // DEFAULT on the CONTROLS page resets only those sections

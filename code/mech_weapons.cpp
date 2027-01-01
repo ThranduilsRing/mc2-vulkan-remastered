@@ -12,6 +12,8 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "net/runtime.h"
 #include "pilot_targeting.h"
+#include "Gates/render_options.h"
+#include "../GameOS/gameos/gos_gamepad.h"
 
 
 // ISSUE-17 (MC2_FIRE_DECISION_TRACE, default OFF = byte-identical): fireWeapon
@@ -658,6 +660,16 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 		targetPilot->triggerAlarm(PILOT_ALARM_TARGET_OF_WEAPONFIRE, getWatchID());
 
 	timeSinceFiredLast = 0.0f;
+
+	if (mc2::pilot::pilotDrives(this) && (hitRoll < attackChance || !isStreakMissile))
+	{	// the player's own shot was made: the pad answers by the damage of the weapon (a missile rack by its salvo); render and input only
+		const MasterComponent& fired = MasterComponent::masterList[inventory[weaponIndex].masterID];
+		float shotDamage = fired.getWeaponDamage();
+		if (fired.getForm() == COMPONENT_FORM_WEAPON_MISSILE)
+			shotDamage *= static_cast<float>(mc2::components::missilesPerHit(fired.getWeaponAmmoAmount(), isStreakMissile));
+		const auto pulse = gos::gamepad::rumbleForDamage(shotDamage, false, mc2::options::current().pilotRumble);
+		gos::gamepad::requestRumble(pulse.low, pulse.high, pulse.ms);
+	}
 
 	if (getGroup())
 		getGroup()->handleMateFiredWeapon(getWatchID());

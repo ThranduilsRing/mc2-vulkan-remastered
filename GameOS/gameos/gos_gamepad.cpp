@@ -1,7 +1,9 @@
 #include "gos_gamepad.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 namespace gos::gamepad {
@@ -91,6 +93,71 @@ bool init() {
     return true;
 }
 
+namespace {
+// Pending rumble request packed as low | high << 16 | ms << 32 (16 bits each); 0 = none. Written by the simulation thread, taken by poll().
+std::atomic<uint64_t> s_rumblePending{0};
+std::atomic<bool> s_rumbleStop{false};
+int64_t s_rumbleEnd = 0;       // Main thread only: end of the pulse started by the last request
+float s_rumbleRunning = 0.0f;
+int s_rumbleTraced = 0;
+
+uint64_t packRumble(const Rumble& r) {
+    auto q = [](float v) { return static_cast<uint64_t>(std::clamp(v, 0.0f, 1.0f) * 65535.0f + 0.5f); };
+    return q(r.low) | (q(r.high) << 16) | (static_cast<uint64_t>(std::clamp(r.ms, 0, 65535)) << 32);
+}
+Rumble unpackRumble(uint64_t v) {
+    return {static_cast<float>(v & 0xFFFF) / 65535.0f, static_cast<float>((v >> 16) & 0xFFFF) / 65535.0f, static_cast<int>((v >> 32) & 0xFFFF)};
+}
+
+// Main thread, once per frame: hands the strongest pending request to the pad in use.
+void applyRumble(SDL_Gamepad* g) {
+    const int64_t now = static_cast<int64_t>(SDL_GetTicks());
+    if (s_rumbleStop.exchange(false)) {
+        if (g && s_rumbleEnd > now) SDL_RumbleGamepad(g, 0, 0, 0);
+        s_rumbleEnd = 0;
+        s_rumbleRunning = 0.0f;
+    }
+    const Rumble r = takePendingRumble();
+    if (r.ms <= 0 || !g) return;
+    if (!rumbleTakesOver(rumbleStrength(r), s_rumbleRunning, now, s_rumbleEnd)) return;
+    const bool ok = SDL_RumbleGamepad(g, static_cast<Uint16>(r.low * 65535.0f + 0.5f), static_cast<Uint16>(r.high * 65535.0f + 0.5f), static_cast<Uint32>(r.ms));
+    if (s_rumbleTraced < 4 || (!ok && s_rumbleTraced == 4)) {   // a pad without motors says no; logged a few times, never every hit
+        std::fprintf(stderr, "[PILOT_RUMBLE] SDL_RumbleGamepad low=%.2f high=%.2f ms=%d -> %s\n", r.low, r.high, r.ms, ok ? "ok" : "no motors");
+        ++s_rumbleTraced;
+    }
+    if (ok) { s_rumbleEnd = now + r.ms; s_rumbleRunning = rumbleStrength(r); }
+}
+}
+
+Rumble rumbleForDamage(float damage, bool hitTaken, int mode) {
+    if (mode <= 0 || !(damage > 0.0f)) return {};
+    const float scale = mode == 1 ? 0.5f : 1.0f;
+    if (hitTaken) {
+        const float t = std::min(damage / 30.0f, 1.0f);
+        return {(0.25f + 0.75f * t) * scale, 0.3f * t * scale, 100 + static_cast<int>(250.0f * t)};
+    }
+    const float t = std::min(damage / 20.0f, 1.0f);
+    return {(0.05f + 0.8f * t) * scale, (0.1f + 0.9f * t) * scale, 80 + static_cast<int>(170.0f * t)};
+}
+
+void requestRumble(float low, float high, int ms) {
+    const Rumble r{low, high, ms};
+    if (ms <= 0) return;
+    const uint64_t mine = packRumble(r);
+    uint64_t cur = s_rumblePending.load();
+    while (cur == 0 || rumbleStrength(unpackRumble(mine)) > rumbleStrength(unpackRumble(cur))
+           || (rumbleStrength(unpackRumble(mine)) == rumbleStrength(unpackRumble(cur)) && (mine >> 32) > (cur >> 32))) {
+        if (s_rumblePending.compare_exchange_weak(cur, mine)) return;
+    }
+}
+
+void stopRumble() {
+    s_rumblePending.store(0);
+    s_rumbleStop.store(true);
+}
+
+Rumble takePendingRumble() { return unpackRumble(s_rumblePending.exchange(0)); }
+
 void shutdown() {
     for (const Pad& p : s_pads) SDL_CloseGamepad(p.g);
     s_pads.clear();
@@ -120,7 +187,7 @@ void poll() {
     }
     SDL_UpdateGamepads();
     s_state = State{};
-    if (s_pads.empty()) return;
+    if (s_pads.empty()) { s_rumblePending.store(0); s_rumbleStop.store(false); s_rumbleEnd = 0; s_rumbleRunning = 0.0f; return; }
     size_t used = s_pads.size();   // a wheel adapter or virtual pad may have been found before the pad in the player's hands
     for (size_t i = 0; i < s_pads.size(); ++i)   // every pad, each keeps its own held state
         if (pressed(s_pads[i])) used = std::min(used, i);
@@ -157,6 +224,7 @@ void poll() {
     };
     for (const auto& m : map)
         if ((pad.held & ~pad.blocked) & (1u << m.sb)) s_state.buttons |= m.b;
+    applyRumble(g);
 }
 
 const State& state() { return s_state; }

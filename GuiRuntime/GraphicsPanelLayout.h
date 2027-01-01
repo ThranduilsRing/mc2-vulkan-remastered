@@ -104,7 +104,7 @@ inline constexpr Plan plan(bool advanced, bool controls = false, bool access = f
 // The pilot-mode controls (not pilot videos or the health bar, which are display choices); they sit in Section::Pilot.
 inline constexpr bool isPilotControlRow(const Row& row) {
     const std::string_view k = row.key;
-    return k == "PilotMode" || k == "PilotAimAssist" || k == "PilotCamera" || k == "PilotSteering";
+    return k == "PilotMode" || k == "PilotAimAssist" || k == "PilotCamera" || k == "PilotSteering" || k == "PilotRumble";
 }
 
 inline constexpr Group rowGroup(const Row& row) {

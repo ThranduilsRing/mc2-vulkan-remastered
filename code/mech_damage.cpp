@@ -5,6 +5,9 @@
 #include "mc2fmt.h"
 #include "sim_trace.h"
 #include "net/runtime.h"
+#include "pilot_drive.h"
+#include "Gates/render_options.h"
+#include "../GameOS/gameos/gos_gamepad.h"
 
 
 bool BattleMech::hitInventoryItem (long itemIndex, bool setupOnly) {
@@ -569,6 +572,11 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 		return(NO_ERR);
 
 	numWeaponHitsHandled++;
+	if (mc2::pilot::pilotDrives(this))
+	{	// the player's mech took a real hit (past the refusals above): the heavy motor by damage; render and input only
+		const auto pulse = gos::gamepad::rumbleForDamage(shotInfo->damage, true, mc2::options::current().pilotRumble);
+		gos::gamepad::requestRumble(pulse.low, pulse.high, pulse.ms);
+	}
 	if (addMultiplayChunk)
 		MPlayer->addWeaponHitChunk(this, shotInfo);
 

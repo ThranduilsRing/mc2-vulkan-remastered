@@ -57,6 +57,22 @@ void poll();
 const State& state();
 int openCount();
 
+// Rumble (pilot mode). The simulation may run on a worker thread: requestRumble only stores the strongest pending value in an atomic; poll() (Main) hands it to SDL.
+struct Rumble {
+    float low = 0, high = 0;   // 0..1, low = heavy motor, high = light motor
+    int ms = 0;
+};
+constexpr float rumbleStrength(const Rumble& r) { return r.low > r.high ? r.low : r.high; }
+// Damage to a pulse. hitTaken: the heavy motor by damage, 100 to 350 ms; own shot: both motors, 80 to 250 ms. mode = PilotRumble option (0 Off, 1 Light = half strength, 2 Full).
+Rumble rumbleForDamage(float damage, bool hitTaken, int mode);
+// A request takes over from the pulse still running only when it is at least as strong or that one has ended.
+constexpr bool rumbleTakesOver(float requestStrength, float runningStrength, int64_t nowMs, int64_t runningEndMs) {
+    return nowMs >= runningEndMs || requestStrength >= runningStrength;
+}
+void requestRumble(float low, float high, int ms);
+void stopRumble();   // drops the pending request and stops the motors at the next poll
+Rumble takePendingRumble();   // poll() and tests: the pending request, cleared (zero when none)
+
 constexpr int kKeyCount = 512;   // SDL scancode space, same as input::KeyboardInfo::last_state_
 struct Synth {
     bool any = false;                // pad produced any input this frame (false = leave the frame untouched)
