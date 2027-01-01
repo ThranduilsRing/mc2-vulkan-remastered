@@ -65,7 +65,9 @@ TEST_CASE("TechScript scan: no block loses what follows it") {
 }
 
 TEST_CASE("TechScript scan: a control line that cannot be read refuses its Special in a lenient file too") {
-    CHECK(readSpecials("controllines", false) == " / badelseif: badcase: fine:OPORD.CoreGuard");
+    CHECK(readSpecials("controllines", false) == " / badelseif: badcase: badside: singleeq: fine:OPORD.CoreGuard");
+    CHECK(said("a condition needs a value on each side"));
+    CHECK(said("a condition compares with =="));
     CHECK(said("ELSE IF needs a condition"));
     CHECK(said("unknown line"));
 }

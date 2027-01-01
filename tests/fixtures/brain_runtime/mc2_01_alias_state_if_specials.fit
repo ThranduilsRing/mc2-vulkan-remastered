@@ -1,0 +1,20 @@
+FITini
+
+; order 1988: a state line that an alias names stands in an IF as little as the written one: the body stops, IF 0 stays closed.
+
+Aliases {
+    gate = "Unit.InState"
+}
+
+TechSpecial {
+    key = "alias_state_if"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.InState "a"
+        DO OPORD.CoreGuard
+        IF 0
+        DO gate "b"
+        DO Unit.Retreat
+        ENDIF
+    }
+}

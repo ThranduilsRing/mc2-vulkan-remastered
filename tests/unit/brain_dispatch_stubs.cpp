@@ -70,6 +70,7 @@ const BridgeRow kFakeRows[] = {
     {"getid", "", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
     {"setintegermemory", "ii", 0, BridgeClass::Self, 0, 0, {0, 0, 0}},   // queued: writes mem[] when commitBrainIntents runs it
     {"getintegermemory", "i", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
+    {"selectobject", "i", 0, BridgeClass::Self, 0, 0, {0, 0, 0}},
 };
 int mem[8];
 }  // namespace

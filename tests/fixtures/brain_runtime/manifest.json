@@ -824,6 +824,38 @@
       "apply_expectation": {"expected_count": 1, "expected_codes": ["GUARD"], "notes": "order 1988: a read after a queued line waits one step and sees its effect; run at once it would read 0 and retreat."}
     },
     {
+      "name": "alias-state-in-if",
+      "file": "mc2_01_alias_state_if_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"state": "b"}],
+      "expected_trace_substrings": ["cannot stand inside an IF block; the body stops"],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: an aliased state line inside an IF stops the body; it did reopen the closed section and give WITHDRAW."}
+    },
+    {
+      "name": "read-after-select",
+      "file": "mc2_01_read_after_select_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}, {}],
+      "expected_trace_substrings": ["a read cannot follow a Select line"],
+      "apply_expectation": {"expected_count": 0, "notes": "order 1988: the queued selection ends with the commit, so a later read would see the unit alone."}
+    },
+    {
+      "name": "scope-right-side",
+      "file": "mc2_01_scope_right_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: scope=Mission after the right-side Var belongs to that Var."}
+    },
+    {
       "name": "math-random-range",
       "file": "mc2_01_random_range_specials.fit",
       "mission": "mc2_01",

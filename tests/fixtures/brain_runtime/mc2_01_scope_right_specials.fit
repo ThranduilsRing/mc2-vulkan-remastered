@@ -1,0 +1,14 @@
+FITini
+
+; order 1988: a Var keeps its scope on the right side of a comparison: the mission var go is 1.
+
+TechSpecial {
+    key = "scope_right"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set [go] 1 scope=Mission
+        IF 1 == Var [go] scope=Mission
+        DO Unit.Retreat
+        ENDIF
+    }
+}

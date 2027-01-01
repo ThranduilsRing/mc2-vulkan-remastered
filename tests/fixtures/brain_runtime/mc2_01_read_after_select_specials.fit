@@ -1,0 +1,14 @@
+FITini
+
+; order 1988: a read cannot follow a Select line of the same step (its selection ends with the commit): the body stops with a message.
+
+TechSpecial {
+    key = "read_after_select"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.Selectobject 1
+        IF Unit.Getintegermemory 0 == 0
+        DO OPORD.CoreGuard
+        ENDIF
+    }
+}
