@@ -39,7 +39,7 @@ bool has(const wk::KeyTable& t, long key) { for (std::size_t c = 0; c < t.n; ++c
 TEST_CASE("key block: no block gives the defaults, and a saved block loads back to the same table") {
 	const auto d = stock();
 	const auto b = parseKeyBlock(crlf("[MechCommander2]\nl Width = 800\nFITend\n"), d);
-	CHECK(b.status == -1);
+	CHECK((b.status == -1 && b.table.keys == d.keys));
 	const auto again = parseKeyBlock(writeKeyBlock(crlf("[MechCommander2]\nl Width = 800\nFITend\n"), b), d);
 	CHECK((again.status == 0 && again.table.keys == d.keys));
 }
@@ -94,8 +94,7 @@ TEST_CASE("key block: a save leaves other blocks and comments untouched") {
 
 TEST_CASE("pad string: a saved string formats back the same, an unknown action or button is skipped") {
 	using namespace gos::gamepad;
-	const std::string s = "FIRE1=X;VIEW=B";
-	CHECK(formatBindings(parseBindings(s)) == s);
+	CHECK(formatBindings(parseBindings("FIRE1=X;VIEW=B")) == "FIRE1=X;VIEW=B");
 	CHECK(formatBindings(parseBindings("FIRE1=X;BOGUS=A;VIEW=NOPE;ROTL=LT")) == "FIRE1=X;ROTL=LT");
 }
 
@@ -105,8 +104,7 @@ TEST_CASE("key block: an odd old file reads as FitIniFile reads it (duplicate ro
 	FitIniFile f;
 	REQUIRE((f.open(in.data(), static_cast<int>(in.size())) == NO_ERR && f.seekBlock("Keyboard") == NO_ERR));
 	auto legacy = d.keys;   // the old loader read the version, then every row in order
-	long version = -1;
-	f.readIdLong("KeyboardVersion", version);
+	long version = -1; f.readIdLong("KeyboardVersion", version);
 	for (std::size_t c = 0; c < d.n; ++c) f.readIdLong("Key" + std::to_string(c), legacy[c]);
 	f.readIdLong("WayPointKey", legacy[d.n]);
 	const auto b = parseKeyBlock(in, d);
