@@ -5,6 +5,7 @@
 #include "GameAdapters/vegetation_noise.h"
 #include "GameOS/gameos/vegetation_cutout.h"
 #include "GameOS/gameos/prop_lit_core.h"
+#include "GameOS/gameos/terrain_surface_cook.h"
 #include "GameAdapters/vegetation_budget.h"
 #include "GameAdapters/vegetation_clumps.h"
 #include <cstring>
@@ -312,6 +313,34 @@ TEST_CASE("producer retains cement beneath dirt-road and rough overlays") {
         CHECK(renderedHardSurfaceCoverage(cement, overlayAlpha, false) == 1);
         CHECK(renderedHardSurfaceCoverage(cementWordCoverage(0,0,0.5f,0.5f,0,dirt), overlayAlpha, false) == 0);
     }
+}
+
+TEST_CASE("overlay field kind: each of the 17 overlay types, independent of the road layers") {
+    using mc2terrain::FieldKind;
+    using mc2terrain::RoadTile;
+    // Index = Overlays id of mapdata.h; INVALID_OVERLAY (-1) is Empty.
+    const FieldKind expected[] = {
+        FieldKind::Soft, FieldKind::Paved, FieldKind::Soft, FieldKind::Other, FieldKind::Other, FieldKind::Other,
+        FieldKind::Paved, FieldKind::Runway, FieldKind::Other, FieldKind::Other, FieldKind::Other, FieldKind::Other,
+        FieldKind::Paved, FieldKind::Other, FieldKind::Bridge, FieldKind::Bridge, FieldKind::Bridge};
+    CHECK(mc2terrain::fieldKindOf(-1) == FieldKind::Empty);
+    for (int id = 0; id < static_cast<int>(std::size(expected)); ++id) {
+        CAPTURE(id);
+        CHECK(mc2terrain::fieldKindOf(id) == expected[id]);
+        // The legacy readers see Soft and Bridge as they saw Other.
+        const RoadTile legacy = mc2terrain::roadTileOf(expected[id]);
+        const bool named = expected[id] == FieldKind::Paved || expected[id] == FieldKind::Runway;
+        CHECK((legacy == RoadTile::Other) == !named);
+    }
+    // An overlay edit refreshes the kept kind, with roadTiles left empty (road layers off).
+    mc2terrain::roadTiles.clear();
+    mc2terrain::fieldKinds.assign(4, FieldKind::Empty);
+    mc2terrain::setFieldKind(1, 0, 2, 14);
+    CHECK(mc2terrain::fieldKinds[2] == FieldKind::Bridge);
+    mc2terrain::setFieldKind(1, 0, 2, -1);
+    CHECK(mc2terrain::fieldKinds[2] == FieldKind::Empty);
+    CHECK(mc2terrain::roadTiles.empty());
+    mc2terrain::fieldKinds.clear();
 }
 
 TEST_CASE("placement samples coverage and keeps weeds sparse away from seams") {

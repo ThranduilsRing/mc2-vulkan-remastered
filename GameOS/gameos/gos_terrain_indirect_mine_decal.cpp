@@ -281,8 +281,23 @@ void MarkDecalDirty() {
     g_decalVBODirty = true;
 }
 
+// Who draws each tile of the last complete bake (index row * mapSide + col); recorded only, nothing reads it yet.
+static std::vector<uint8_t> g_roadOwner;
+static long g_roadOwnerSide = 0;
+static uint64_t g_roadOwnerVersion = 0;
+
+uint8_t RoadOwner(long row, long col) {
+    if (row < 0 || col < 0 || row >= g_roadOwnerSide || col >= g_roadOwnerSide) return RoadOwnerNone;
+    return g_roadOwner[static_cast<size_t>(row) * g_roadOwnerSide + col];
+}
+uint64_t RoadOwnerVersion() { return g_roadOwnerVersion; }
+
 // Clear the mission-owned CPU decal bake; the native consumer owns its GPU copy.
 void ResetDecalStaticVBO() {
+    // An old map's record must not answer for the next one.
+    if (!g_roadOwner.empty()) ++g_roadOwnerVersion;
+    g_roadOwner.clear();
+    g_roadOwnerSide = 0;
     InvalidateHardSurfaceField();
     g_decalVertCount = 0;
     g_decalVBODirty  = true;
@@ -428,6 +443,7 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
     struct PendingTri { uint32_t texId; DecalVert v[3]; };
     std::vector<PendingTri> pending;
     int cementSuppressed = 0, sidecarSuppressed = 0, unresolved = 0;
+    std::vector<uint8_t> owner(plane, RoadOwnerNone);   // tiles the loop skips before any test stay None
 
     for (long tileR = 0; tileR < cacheW; ++tileR) {
         for (long tileC = 0; tileC < cacheW; ++tileC) {
@@ -475,10 +491,13 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
             DWORD    decalOverlayOffset = 0;
             if (overlayMetadata)
                 Terrain::mapData->getOverlay(tileR, tileC, decalOverlayType, decalOverlayOffset);
-            if (CementWordSuppressesDecal(e, decalOverlayType, tileR, tileC, overlayMetadata)) { ++cementSuppressed; continue; }
+            const size_t ownerAt = static_cast<size_t>(tileR) * mapSide + tileC;
+            if (CementWordSuppressesDecal(e, decalOverlayType, tileR, tileC, overlayMetadata)) {
+                ++cementSuppressed; owner[ownerAt] = RoadOwnerGroundSlab; continue;
+            }
 
             const DWORD overlayTexId = tex_resolve(overlayHandle);
-            if (overlayTexId == 0) { ++unresolved; continue; }
+            if (overlayTexId == 0) { ++unresolved; owner[ownerAt] = RoadOwnerUnresolved; continue; }
 
             const DWORD slot = Terrain::mapData->getTexture(tileR, tileC) & 0xffffu;
             const uint16_t artLayer = slot < MC_MAX_TERRAIN_TXMS && g_cementAlphaLayerMapReady
@@ -499,6 +518,7 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
                 surfaceWords[plane + static_cast<size_t>(tileR) * mapSide + tileC] =
                     0x80000000u | (adopt ? 0x00010000u : 0u) | artLayer;
                 ++cookedRoads;
+                owner[ownerAt] = RoadOwnerGroundRoad;
                 continue;
             }
 
@@ -574,9 +594,10 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
                         if (cElem.wx < bMinX || cElem.wx > bMaxX ||
                             cElem.wy < bMinY || cElem.wy > bMaxY) { allInside = false; break; }
                     }
-                    if (allInside) { ++sidecarSuppressed; continue; }   // sidecar owns this tile's overlay
+                    if (allInside) { ++sidecarSuppressed; owner[ownerAt] = RoadOwnerSidecar; continue; }   // sidecar owns this tile's overlay
                 }
             }
+            owner[ownerAt] = RoadOwnerOverlayPass;
 
             if (mc2terrain::roadTiles.size() == plane && mc2terrain::roadTiles[idx0] == mc2terrain::RoadTile::Paved)
                 surfaceWords[plane + idx0] = mc2terrain::kRoadDecal | artLayer;
@@ -672,7 +693,23 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
     }
 
     g_decalVertCount = static_cast<int>(verts.size());
-    if (fields && fields->cementWords() != surfaceWords)
+    // Publish only a bake of the map that is live now; a changed record raises the version and is logged once.
+    if (Terrain::mapData && Terrain::realVerticesMapSide == mapSide && (owner != g_roadOwner || g_roadOwnerSide != mapSide)) {
+        long counts[6] = {}, slabWithoutWord = 0;
+        for (long r = 0; r < cacheW; ++r)
+            for (long c = 0; c < cacheW; ++c) {
+                const size_t i = static_cast<size_t>(r) * mapSide + c;
+                ++counts[owner[i] < 6 ? owner[i] : 0];
+                slabWithoutWord += owner[i] == RoadOwnerGroundSlab && !(surfaceWords[i] & 0x80000000u);
+            }
+        g_roadOwner = owner;
+        g_roadOwnerSide = mapSide;
+        ++g_roadOwnerVersion;
+        mc2::fmt::print_out("ROAD_OWNER: none={} slab={} road={} sidecar={} overlay={} unresolved={} slab_without_word={} version={}\n",
+            counts[RoadOwnerNone], counts[RoadOwnerGroundSlab], counts[RoadOwnerGroundRoad], counts[RoadOwnerSidecar],
+            counts[RoadOwnerOverlayPass], counts[RoadOwnerUnresolved], slabWithoutWord, g_roadOwnerVersion);
+    }
+    if (fields &&fields->cementWords() != surfaceWords)
         fields->setCementWords(surfaceWords.data(), static_cast<int>(surfaceWords.size()));
     MC2_DIAGF("[TERRAIN_ROAD_COOK] tiles=%d fallback_vertices=%d unresolved=%d\n",
         cookedRoads, g_decalVertCount, unresolved);

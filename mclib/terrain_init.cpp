@@ -1422,6 +1422,7 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	// Derived color never survives a mission switch. Source loaders below retain their provider order.
 	mc2terrain::setSurfaceMissionCook({});
 	mc2terrain::roadTiles.clear();
+	mc2terrain::fieldKinds.clear();
 	colour_grade::reset();   // the grade is latched again by the first lighting publish of this mission
 	if (auto* fields = gos_TerrainFieldStore()) fields->clearSurfaceAsset();
 	initMapExtents(verticesPerMapSide, visibleVertices);
@@ -1436,20 +1437,27 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	initMapData(pakFile, percent, percentRange);
 
 	// TerrainTextures::update drops the overlay table before later decal rebuilds.
+	static_assert(DIRT_ROAD == 0 && PAVED_ROAD == 1 && ROUGH == 2 && DAMAGED_ROAD == 6 && RUNWAY == 7 &&
+	              X_DAMAGED_PAVED == 12 && OBRIDGE == 14 && X_PAVED_ROAD_BRIDGE == 15 && DAMAGED_BRIDGE == 16 &&
+	              INVALID_OVERLAY == -1, "fieldKindOf in terrain_surface_cook.h names these ids");
 	using mc2terrain::RoadTile;
 	auto& tiles = mc2terrain::roadTiles;
-	if (mc2::options::loadRoadLayers() && mapData && mapData->getBlocks() && terrainTextures) {
+	auto& kinds = mc2terrain::fieldKinds;
+	kinds.clear();
+	if (mapData && mapData->getBlocks() && terrainTextures) {
 		const long side = realVerticesMapSide;
-		tiles.resize(static_cast<size_t>(side) * side);
+		// The field kinds are kept on every device; roadTiles stays the road-layer copy of them.
+		const bool roads = mc2::options::loadRoadLayers();
+		kinds.resize(static_cast<size_t>(side) * side);
+		if (roads) tiles.resize(static_cast<size_t>(side) * side);
 		for (long row = 0; row + 1 < side; ++row)
 			for (long col = 0; col + 1 < side; ++col) {
 				const size_t i = static_cast<size_t>(row) * side + col;
 				if ((mapData->getBlocks()[i].textureData >> 16) == 0xffffu) continue;
 				Overlays kind = INVALID_OVERLAY; DWORD offset = 0;
 				mapData->getOverlay(row, col, kind, offset);
-				if (kind == PAVED_ROAD || kind == DAMAGED_ROAD || kind == X_DAMAGED_PAVED) tiles[i] = RoadTile::Paved;
-				else if (kind == RUNWAY) tiles[i] = RoadTile::Runway;
-				else if (kind != INVALID_OVERLAY) tiles[i] = RoadTile::Other;
+				kinds[i] = mc2terrain::fieldKindOf(kind);
+				if (roads) tiles[i] = mc2terrain::roadTileOf(kinds[i]);
 			}
 	}
 

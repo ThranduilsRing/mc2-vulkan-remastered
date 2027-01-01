@@ -315,6 +315,10 @@ int          GetDecalVertCount();
 // world XY, rasterised from the same face-cache walk as the decal bake (overlay
 // alpha for alpha-cement tiles, 1.0 for pure-cement tiles). Lazy, once per mission.
 void  InvalidateHardSurfaceField();
+// Who draws a tile, as of the last complete decal bake. Recorded only; no consumer yet.
+enum RoadOwnerKind : uint8_t { RoadOwnerNone, RoadOwnerGroundSlab, RoadOwnerGroundRoad, RoadOwnerSidecar, RoadOwnerOverlayPass, RoadOwnerUnresolved };
+uint8_t  RoadOwner(long row, long col);   // RoadOwnerNone when not built
+uint64_t RoadOwnerVersion();
 void  MarkDecalDirtyTile(long row, long col);   // MarkDecalDirty() that names the changed tile (incremental hard-surface update)
 struct HardSurfaceDirty {
     bool all = false;                          // recomposite everything

@@ -82,6 +82,31 @@ void spreadPavingSnow(std::span<const uint8_t> base, std::span<uint8_t> rgba, in
 std::vector<uint8_t> roadArtSides(std::span<const uint8_t> atlas, int atlasSide, int grid, int count);
 enum class RoadTile : uint8_t { Empty, Paved, Runway, Other };
 inline std::vector<RoadTile> roadTiles;
+
+// What a tile's overlay is, kept from load: the overlay table is purged before the first draw, and the
+// legacy roadTiles only exist when road layers load. Soft and Bridge stay Other for every roadTiles reader.
+enum class FieldKind : uint8_t { Empty, Paved, Runway, Other, Soft, Bridge };
+inline std::vector<FieldKind> fieldKinds;
+
+// The ids are the Overlays enum of mapdata.h (terrain_init.cpp asserts it); this header cannot include it.
+inline FieldKind fieldKindOf(int overlay) {
+    switch (overlay) {
+    case -1: return FieldKind::Empty;
+    case 0: case 2: return FieldKind::Soft;                  // DIRT_ROAD, ROUGH
+    case 1: case 6: case 12: return FieldKind::Paved;        // PAVED_ROAD, DAMAGED_ROAD, X_DAMAGED_PAVED
+    case 7: return FieldKind::Runway;
+    case 14: case 15: case 16: return FieldKind::Bridge;     // OBRIDGE, X_PAVED_ROAD_BRIDGE, DAMAGED_BRIDGE
+    default: return FieldKind::Other;
+    }
+}
+inline void setFieldKind(long row, long col, long side, int overlay) {
+    const size_t i = static_cast<size_t>(row) * side + col;
+    if (fieldKinds.size() == static_cast<size_t>(side) * side && i < fieldKinds.size()) fieldKinds[i] = fieldKindOf(overlay);
+}
+inline RoadTile roadTileOf(FieldKind kind) {
+    return kind == FieldKind::Paved ? RoadTile::Paved : kind == FieldKind::Runway ? RoadTile::Runway
+         : kind == FieldKind::Empty ? RoadTile::Empty : RoadTile::Other;
+}
 inline constexpr uint32_t kRoadDecal = 1u << 23;
 bool markAsphalt(std::span<uint32_t> words, int side, std::span<const RoadTile> tiles, std::span<const uint8_t> art);
 // Roads that stop in open ground, for snow to bury their last metres (drawing only; terrain_snow_slab.slang). `words`:

@@ -45,6 +45,7 @@
 #include "Gates/render_options.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/load_scope.h"
+#include "../GameOS/gameos/terrain_surface_cook.h"
 //---------------------------------------------------------------------------
 // c'tors for postCompVertex
 PostcompVertex& PostcompVertex::operator=( const PostcompVertex& src )
@@ -1151,6 +1152,7 @@ void MapData::setOverlay (long row, long col, Overlays kind, DWORD tileOffset)
 	vertex->textureData &= 0x0000ffff;
 	vertex->textureData |= Terrain::terrainTextures->getOverlayHandle( kind, tileOffset );
 
+	mc2terrain::setFieldKind(row, col, Terrain::realVerticesMapSide, kind);
 	setTerrain(row,col,-1);		// same terrain, but the tile and its neighbours get new textures
 }
 
