@@ -1048,6 +1048,7 @@ bool enabled() { return pilotAvailable(requested(), mc2::net::active()); }
 static bool s_netNoticePrevKey = false;
 static std::chrono::steady_clock::time_point s_netNoticeUntil{};
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+bool pilotDrives(const BattleMech* m) { return pilotDrives(isPossessed(m), g.view != View::Tactical); }
 // The possessed mech translates along the torso's ground heading (the camera's), not the legs': W goes where the view looks. Same Rotate() the legs vector uses.
 glm::vec3 moveVector(const BattleMech* m) {
 	glm::vec3 v(0.0f, -1.0f, 0.0f);
@@ -1481,7 +1482,6 @@ void simTickBegin() {
 	}
 	const int cockpitCap = g.mech ? coolCockpit(g.mech) : 0;
 	if (g.mech && g.view != View::Tactical) {
-		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
 		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
 		g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mouse::pitchGain(g.mouseSens, g.invertY));
 		g.state.aimPitchDeg = camera::aimPitch(g.pitchNorm, g.view == View::Chase);

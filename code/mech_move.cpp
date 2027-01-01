@@ -643,7 +643,7 @@ void BattleMech::setNextMovePath (char& newThrottleSetting, long& newGestureStat
 void BattleMech::updateTorso (float newRotatePerSec)
 {
 	// The pilot owns the torso: the AI's aim-at-target and recentre-to-fire-arc logic would fight the twist input.
-	if (mc2::pilot::isPossessed(this))
+	if (mc2::pilot::pilotDrives(this))
 		return;
 
 	float torsoRelFacing = 0.0;
@@ -754,7 +754,7 @@ void BattleMech::startShutDown (void)
 // (velocity from the gesture, terrain height, dynamics clamps) is the stock code that runs for every mech.
 bool BattleMech::updatePilotMovement (void) {
 
-	if (!mc2::pilot::isPossessed(this))
+	if (!mc2::pilot::pilotDrives(this))
 		return false;
 
 	pilot->pausePath();

@@ -448,7 +448,7 @@ void BattleMech::updateAIControl (void) {
 
 		if (!isDisabled() && pilot->alive() && !pilot->hasEjected()) {
 			// The possessed mech takes its orders from the pilot, not the brain: no target picking, no autonomous fire.
-			if (getTeamId() > -1 && !mc2::pilot::isPossessed(this))
+			if (getTeamId() > -1 && !mc2::pilot::pilotDrives(this))
 				pilot->mainDecisionTree();
 			updateMovement();
 			}
