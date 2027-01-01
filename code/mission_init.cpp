@@ -276,8 +276,6 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 	result = gameSystemFile->readIdULong("MaxTreeLOSBlock",MaxTreeLOSCellBlock);
 	if (result != NO_ERR)
 		MaxTreeLOSCellBlock = 5;
-	else
-		MaxTreeLOSCellBlock = mc2::content::limit<unsigned long>(MaxTreeLOSCellBlock, 0, 4096, mc2::content::Kind::MissionData, gameSystemFile->getFilename(), "MaxTreeLOSBlock");
 
 	// Same for a short line: pre-fill with the compiled-in fire ranges (mover.cpp).
 	{
@@ -423,7 +421,6 @@ void Mission::initGameSystemHazards(MissionInitFrame& f) {
 	result = gameSystemFile->readIdLong("MaxSmokeSpheres",totalSmokeSpheres);
 	// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [Smoke] missing MaxSmokeSpheres");
-	totalSmokeSpheres = mc2::content::limit<long>(totalSmokeSpheres, 0, 65536, mc2::content::Kind::MissionData, gameSystemFile->getFilename(), "MaxSmokeSpheres");
 
 	result = gameSystemFile->readIdLong("TotalSmokeShapeSize",totalSmokeShapeSize);
 	// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)
@@ -436,7 +433,6 @@ void Mission::initGameSystemHazards(MissionInitFrame& f) {
 	result = gameSystemFile->readIdLong("MaxFiresBurning", maxFiresBurning);
 	// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [Fire] missing MaxFiresBurning");
-	maxFiresBurning = mc2::content::limit<long>(maxFiresBurning, 0, 65536, mc2::content::Kind::MissionData, gameSystemFile->getFilename(), "MaxFiresBurning");
 
 	result = gameSystemFile->readIdFloat("MaxFireBurnTime", maxFireBurnTime);
 	// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)

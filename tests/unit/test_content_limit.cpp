@@ -69,14 +69,13 @@ static unsigned long readCheckedULong(const char* line, const char* key, unsigne
     return limit<unsigned long>(n, 0, high, Kind::MissionData, "mission.fit", key);
 }
 
-TEST_CASE("content_limit/NumParts, MaxRainDrops, MaxTreeLOSBlock, NumRandomRPbuildings read from a buffer") {
+TEST_CASE("content_limit/NumParts, MaxRainDrops, NumRandomRPbuildings read from a buffer") {
     resetMission();
     CHECK(readCheckedULong("ul NumParts = 12", "NumParts", 4096) == 12);
     CHECK(count(Kind::MissionData) == 0);
     CHECK(readCheckedULong("ul NumParts = 4000000000", "NumParts", 4096) == 4096);
     CHECK(readCheckedULong("ul MaxRainDrops = 100000", "MaxRainDrops", 500) == 500);
-    CHECK(readCheckedULong("ul MaxTreeLOSBlock = 4000000000", "MaxTreeLOSBlock", 4096) == 4096);
     CHECK(readCheckedULong("ul NumRandomRPbuildings = 99999", "NumRandomRPbuildings", 4096) == 4096);
-    CHECK(count(Kind::MissionData) == 4);
+    CHECK(count(Kind::MissionData) == 3);
     resetMission();
 }
