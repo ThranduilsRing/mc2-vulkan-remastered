@@ -272,18 +272,23 @@ def reader_png(path, max_px, cutout=False):
     return buf.getvalue()
 
 
+def outward(indices):
+    """read_mesh returns triangles that face into the surface (against the normals); the game's pass culls back faces, so turn each one."""
+    return np.asarray(indices, np.uint32).reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
+
+
 def write_reader_glb(native, cfg, out_glb, slots=None):
-    """The one file the game's cockpit reader loads (GameOS/gameos/cockpit_glb.h): static, eye-relative, pictures embedded as PNG, glass last.
+    """The one file the game's cockpit reader loads (GameOS/gameos/cockpit_glb.h): static, eye-relative, pictures embedded as PNG.
 
     Only base colour and emissive pictures are embedded: the interior pass samples nothing else. Masked slots become blended draws with
     a hard-cut alpha (the pass has no alpha test). The bone, the attach and the eye stay in the node and file extras for the torso twist.
+    The canopy glass is left out: the mesh is only a rim round each pane and came out as a hard-edged dark band in the view.
     Returns the manifest (the file's own extras)."""
     native = Path(native)
     skeleton = json.loads((native / "skeleton.json").read_text())
     vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
     sections = json.loads((native / "lods.json").read_text())[0]["sections"]
     slots = slot_materials(native) if slots is None else slots
-    glass = next(iter(read_statics(native).values()), None)
     g = Glb()
     images, image_of = [], {}
 
@@ -326,16 +331,11 @@ def write_reader_glb(native, cfg, out_glb, slots=None):
     attrs = geometry([v[0] for v in vertices], [v[1] for v in vertices], [v[2] for v in vertices])
     for sec in sections:
         a, c = sec["firstIndex"], sec["indexCount"]
-        prims.append({"attributes": attrs, "indices": g.accessor(np.asarray(indices[a:a + c], np.uint32), 5125, "SCALAR", 34963),
+        prims.append({"attributes": attrs, "indices": g.accessor(outward(indices[a:a + c]), 5125, "SCALAR", 34963),
                       "material": sec["material"]})
-    if glass:
-        materials.append({"name": "canopy_glass", "pbrMetallicRoughness": {"baseColorFactor": GLASS_RGBA, "metallicFactor": 0.0,
-                                                                            "roughnessFactor": 0.05}, "alphaMode": "BLEND"})
-        prims.append({"attributes": geometry(glass["positions"], glass["normals"], glass["uvs"]),
-                      "indices": g.accessor(np.asarray(glass["indices"], np.uint32), 5125, "SCALAR", 34963), "material": len(materials) - 1})
     manifest = {"attach_bone": BONE, "scale": cfg["scale"], "offset_cm": cfg["offset_cm"], "camera_cm": cfg["camera_cm"],
                 "yaw_deg": cfg.get("yaw_deg", 0.0), "eye_in_bone_m": eye_in_bone(cfg).tolist(), "frame": "eye, +Z forward, +Y up, +X left",
-                "slots": manifest_slots, "glass": bool(glass), "local_only": True}
+                "slots": manifest_slots, "glass": False, "local_only": True}
     g.doc.update(materials=materials, textures=textures, images=images, meshes=[{"name": "cockpit_interior", "primitives": prims}],
                  nodes=[{"name": "cockpit_interior_n", "mesh": 0, "extras": {"attach_bone": BONE}}], scenes=[{"nodes": [0]}], scene=0,
                  extras=manifest)
