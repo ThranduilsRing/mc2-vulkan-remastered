@@ -124,6 +124,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "ToeMiddle0_Left", "ToeMiddle1_Left", "Foot1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "ToePinky0_Left", "ToePinky1_Left", "ToePinky2_Left", "ToeIndex0_Left", "ToeIndex1_Left", "ToeIndex2_Left", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "ToeMiddle0_Right", "ToeMiddle1_Right", "Foot1_Right", "TalonIndex0_Right", "TalonIndex1_Right", "ToePinky0_Right", "ToePinky1_Right", "ToePinky2_Right", "ToeIndex0_Right", "ToeIndex1_Right", "ToeIndex2_Right", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Weapon_Melee_Left", "Clavicle_Right", "Upperarm_Right", "Elbow_Right", "Forearm_Right", "Hand_Right", "Cockpit", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",

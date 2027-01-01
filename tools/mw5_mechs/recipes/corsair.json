@@ -40,14 +40,10 @@
       "Weapon_Mech_COR_Torso_Right_BH1_AC20_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_BH1_AC20_SKM",
       "Weapon_Mech_COR_Torso_Right_MH1_Missile10_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_MH1_Missile10_SKM",
       "Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Upperarm_Right_BH1_AC20_SKM",
-      "Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM",
-      "Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM",
-      "Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM",
       "Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM",
       "Weapon_Mech_COR_Torso_Right_MB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Right_MB1_Blank_SKM",
       "Weapon_Mech_COR_Torso_Center_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Center_GB1_Blank_SKM",
       "Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM",
-      "Weapon_Mech_COR_B_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_B_Left_GB1_Blank_SKM",
       "Weapon_Mech_COR_Forearm_Left_GB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_GB2_Blank_SKM",
       "Weapon_Mech_COR_Forearm_Left_BB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_BB1_Blank_SKM",
       "Weapon_Mech_COR_Forearm_Left_BB3_Blank_SKM": "/Game/DLC1/Objects/Mechs/Corsair/Model/Weapons/Weapon_Mech_COR_Forearm_Left_BB3_Blank_SKM"
@@ -135,6 +131,7 @@
     "Torso_Pitch": "j_Spine2",
     "Cockpit": "j_COCKPIT"
   },
+  "bones": ["Root", "Pelvis", "Hip_Left", "Thigh_Left", "Knee_Left", "Calf_Left", "Foot0_Left", "Foot1_Left", "ToeIndex0_Left", "ToeIndex1_Left", "ToePinky0_Left", "ToePinky1_Left", "TalonPinky0_Left", "TalonPinky1_Left", "TalonIndex0_Left", "TalonIndex1_Left", "Hip_Right", "Thigh_Right", "Knee_Right", "Calf_Right", "Foot0_Right", "Foot1_Right", "ToeIndex0_Right", "ToeIndex1_Right", "ToePinky0_Right", "ToePinky1_Right", "TalonIndex0_Right", "TalonIndex1_Right", "TalonPinky0_Right", "TalonPinky1_Right", "Torso_Twist", "Torso_Animation", "Torso_Pitch", "Clavicle_Left", "Upperarm_Left", "Elbow_Left", "Forearm_Left", "Hand_Left", "Flap_0_Clavicle_Left", "Clavicle_Right", "Upperarm_Right", "Cockpit", "Torso_Center_Rear", "Torso_Center_Front", "Torso_Left_Rear", "Torso_Left_Front", "Torso_Right_Rear", "Torso_Right_Front", "Torso_Head", "Pelvis_Center_Front", "Pelvis_Center_Rear"],
   "keep_bones": [
     "Cockpit",
     "Pelvis",
@@ -237,27 +234,6 @@
     },
     {
       "node": null,
-      "mesh": "Weapon_Mech_COR_Forearm_Right_GB1_Blank_SKM",
-      "bone": "Forearm_Right",
-      "type": 0,
-      "fires": []
-    },
-    {
-      "node": null,
-      "mesh": "Weapon_Mech_COR_Forearm_Right_GB2_Blank_SKM",
-      "bone": "Forearm_Right",
-      "type": 0,
-      "fires": []
-    },
-    {
-      "node": null,
-      "mesh": "Weapon_Mech_COR_Forearm_Right_BB3_Blank_SKM",
-      "bone": "Forearm_Right",
-      "type": 0,
-      "fires": []
-    },
-    {
-      "node": null,
       "mesh": "Weapon_Mech_COR_Torso_Left_EB2_Blank_SKM",
       "bone": "Torso_Pitch",
       "type": 0,
@@ -281,13 +257,6 @@
       "node": null,
       "mesh": "Weapon_Mech_COR_Torso_Left_GB1_Blank_SKM",
       "bone": "Torso_Pitch",
-      "type": 0,
-      "fires": []
-    },
-    {
-      "node": null,
-      "mesh": "Weapon_Mech_COR_B_Left_GB1_Blank_SKM",
-      "bone": "Upperarm_Left",
       "type": 0,
       "fires": []
     },

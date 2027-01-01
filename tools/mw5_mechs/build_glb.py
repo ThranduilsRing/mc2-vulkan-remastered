@@ -162,7 +162,43 @@ def split_parts(g, buf):
     return parts, total, mixed, pairs
 
 
-def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None):
+TOUCH_M = .05   # a part this close to the body or to a mounted part sits on it
+
+
+def surface_points(pos, tri, step=.02):
+    """Points on the triangles, at most step metres apart along their edges (100 per edge at most)."""
+    p = pos[tri]
+    n = np.clip(np.ceil(np.linalg.norm(p - np.roll(p, 1, axis=1), axis=2).max(1) / step), 1, 100).astype(int)
+    out = []
+    for k in np.unique(n):
+        u, v = np.meshgrid(np.arange(k + 1), np.arange(k + 1))
+        u, v = u[u + v <= k] / k, v[u + v <= k] / k
+        out.append((np.stack([1 - u - v, u, v], 1) @ p[n == k]).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def part_gaps(body, parts, limit=TOUCH_M, reach=1.0):
+    """Metres from each part to the body or to a part that is itself mounted (within limit of them); all are point clouds.
+    Measured up to reach: a part farther away gets reach."""
+    from scipy.spatial import cKDTree
+    gaps, todo, near = [reach] * len(parts), set(range(len(parts))), [body]
+    while near:
+        trees = [cKDTree(points, balanced_tree=False) for points in near] if todo else []
+        for i in todo:   # the wide search costs minutes on all points, so only a part that touches nothing gets it, on some of them
+            for t in trees:
+                d = t.query(parts[i], distance_upper_bound=limit)[0].min()
+                d = d if d <= limit else t.query(parts[i][::50], distance_upper_bound=reach)[0].min()
+                gaps[i] = min(gaps[i], max(float(d), 0.0))
+        mounted = [i for i in sorted(todo) if gaps[i] <= limit]
+        todo -= set(mounted)
+        near = [parts[i] for i in mounted]
+    return gaps
+
+
+def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), recipe=None, optional=(), report=None):
+    """optional: the attachments that only fill an empty slot. One that has no bone or file, or that floats, is left out with a
+    line; any other attachment without its bone stops the build. report: a list that gets (source, bone, gap in cm, why left out)."""
+    report = [] if report is None else report
     recipe = load_recipe() if recipe is None else recipe
     rename = recipe["bone_rename"]
     node_map = recipe["mc2"]["nodes"]
@@ -247,14 +283,17 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
 
     hull = np.concatenate([q[0] for plist in parts.values() for q in plist])
     true_height = float(np.ptp(hull[:, 1]))
-    part_joints, part_names, attached = {}, {}, []
+    part_joints, part_names, attached, specs = {}, {}, [], []
     materials_in = list(g.get("materials") or [{}])
     by_name = {nodes[j]['name']: b for b, j in enumerate(joint_nodes)}
     for ai, spec in enumerate(attachments):
         source, bone = spec.rsplit('=', 1)
+        path = Path(source)
+        if spec in optional and (bone not in by_name or not path.is_file()):
+            report.append((path.stem, bone, None, f"no bone {bone}" if bone not in by_name else "no such part in the game"))
+            continue
         if bone not in by_name:
             raise ValueError(f"attachment bone not found: {bone}")
-        path = Path(source)
         ag = json.loads(path.read_text())
         abuf = read_buffer(ag, path)
         anodes = ag['nodes']
@@ -279,6 +318,21 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
             parts[key] = [((np.c_[p, np.ones(len(p))] @ frame.T)[:, :3].astype(np.float32),
                            (n @ frame[:3, :3].T).astype(np.float32), uv, tri, material_base + mat) for p, n, uv, tri, mat in plist]
         attached.append(entry)
+        specs.append((spec, bone))
+
+    if attached:
+        def cloud(keys):
+            return np.concatenate([surface_points(q[0], q[3]) for key in keys for q in parts[key]])
+        gaps = part_gaps(cloud([b for b in parts if b not in part_joints]), [cloud(entry['meshes']) for entry in attached])
+        for entry, (spec, bone), gap in zip(list(attached), specs, gaps):
+            floats = spec in optional and gap > TOUCH_M
+            report.append((entry['source'], bone, round(gap * 100, 1), f"floats {gap * 100:.0f} cm from the mech" if floats else None))
+            if floats:
+                attached.remove(entry)
+                for key in entry['meshes']:
+                    del parts[key], part_joints[key], part_names[key]
+    for source, bone, gap, why in report:
+        print(f"part {source} on {bone}: " + (f"left out, {why}" if why else f"{gap} cm"))
 
     keep = set()
     for b in parts:
