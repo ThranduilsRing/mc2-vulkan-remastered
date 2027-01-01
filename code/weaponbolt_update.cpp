@@ -96,7 +96,6 @@ long WeaponBolt::update (void)
 			position.y += (static_cast<int>((getWatchID(false) / 5) % 4) - 1) * 1.5f;
 		}
 		laserPosition = position;
-		launchPoint = position;
 
 		glm::vec3 ownerPosition = laserPosition;
 		glm::vec3 actualPosition;
@@ -528,15 +527,8 @@ void WeaponBolt::updatePresentation()
 	const glm::vec3 hardpoint = myOwner ? myOwner->getPositionFromHS(hotSpotNumber) : position;
 	visualOrigin = hardpoint;
 	hasVisualOrigin = myOwner != nullptr;
-	bool waitsInRack = !presentationStarted;
-	if (missile && salvoId && !hitTarget && !waitsInRack) {
-		const auto slot = mc2::fx_packet::stampedRocket(salvoPlace, salvoSize, mc2::missile_model::kMaxRockets);
-		mc2::missile_model::SalvoInput in;
-		in.launch = hardpoint; in.aim = *targetPosition; in.current = laserPosition; in.count = slot.count;
-		in.flight = mc2::fx_packet::missileFlightSeconds(hardpoint, *targetPosition, static_cast<WeaponBoltTypePtr>(getObjectType())->velocity);
-		waitsInRack = mc2::missile_model::rocketInRack(in, slot.firstRocket);
-	}
-	if (waitsInRack) launchDrawOffset = hardpoint - position;
+	if (!presentationStarted) launchDrawOffset = hardpoint - position;
+	if (!launchDrawn) launchPoint = hardpoint;   // a rocket waiting for its turn stays on the drawn rack
 	if (missile) {
 		visualTarget = impactPoint(target);
 		visualPosition = hitTarget ? visualTarget
@@ -547,6 +539,16 @@ void WeaponBolt::updatePresentation()
 	const glm::vec3 savedVisual = visualPosition;
 	if (!hitTarget && !static_cast<WeaponBoltTypePtr>(getObjectType())->isBeam)
 		visualPosition += launchOffsetRemaining(launchDrawOffset, laserPosition, position, *targetPosition);
+	if (missile && !launchDrawn) {
+		// The draw's own test on the draw's own inputs (drawPacket): the first frame it shows the rocket fixes the launch point.
+		const auto slot = mc2::fx_packet::stampedRocket(salvoPlace, salvoSize, mc2::missile_model::kMaxRockets);
+		mc2::missile_model::SalvoInput in;
+		in.launch = launchPoint; in.aim = *targetPosition; in.current = visualPosition;
+		in.count = slot.count; in.firstRocket = slot.firstRocket;
+		in.flight = mc2::fx_packet::missileFlightSeconds(launchPoint, *targetPosition, static_cast<WeaponBoltTypePtr>(getObjectType())->velocity);
+		mc2::missile_model::Rocket rocket;
+		launchDrawn = mc2::missile_model::salvoRockets(in, &rocket, 1) > 0;
+	}
 	glm::vec3 laserDirection = visualTarget - (hitTarget ? hardpoint : visualPosition);
 	if (glm::length(laserDirection) > 0.0f) laserDirection = glm::normalize(laserDirection);
 	glm::vec3 savedDirection = visualTarget - (hitTarget ? position : savedVisual);

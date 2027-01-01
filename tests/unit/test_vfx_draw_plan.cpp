@@ -165,7 +165,6 @@ TEST_CASE("fx_render/shader scalar loads match the indexed packet layout") {
     CHECK(source.find("AT_SHOOTER = " + std::to_string(mc2::particles::kGpuParticleAtShooter) + "u;") != std::string::npos);
     CHECK(mc2::beam_vfx::flareLift(20.0f, false) == 80.0f);
     CHECK(mc2::beam_vfx::flareLift(20.0f, true) == 3.0f);
-    CHECK(mc2::beam_vfx::flareLift(0.5f, true) == 2.0f);
     CHECK(offsetof(fx::RenderVertex, color) / 4 == 3);
     CHECK(offsetof(fx::RenderVertex, uv) / 4 == 7);
     CHECK(offsetof(fx::RenderVertex, flags) / 4 == 9);

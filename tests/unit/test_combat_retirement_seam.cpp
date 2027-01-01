@@ -29,6 +29,8 @@ TEST_CASE("weapon bolt master id is bounded above and below before indexing the 
 #include "logisticsdata.h"
 #include "mech.h"
 #include "contact.h"
+#include "fx_packet_derive.h"
+#include "missile_model_core.h"
 #include "warrior.h"
 #include <bit>
 #include <array>
@@ -49,7 +51,10 @@ extern char versionStamp[];
 template <class Tag, auto Member> struct ComponentPeek { friend constexpr decltype(Member) peek(Tag) { return Member; } };
 struct PeekForm { friend constexpr ComponentFormType MasterComponent::* peek(PeekForm); };
 struct PeekHealth { friend constexpr char MasterComponent::* peek(PeekHealth); };
+using ComponentName = char[MAXLEN_COMPONENT_NAME];
+struct PeekName { friend constexpr ComponentName MasterComponent::* peek(PeekName); };
 template struct ComponentPeek<PeekForm, &MasterComponent::form>;
+template struct ComponentPeek<PeekName, &MasterComponent::name>;
 template struct ComponentPeek<PeekHealth, &MasterComponent::health>;
 
 TEST_CASE("heat production/real mech Save and Load preserve heat on reused objects and clear legacy state") {
@@ -615,6 +620,61 @@ TEST_CASE("CombatRetirementProduction/texture allocation order never enters bolt
     WeaponBoltData resaved{};
     bolt.CopyTo(&resaved);
     CHECK(std::memcmp(&resaved, &remastered, sizeof(resaved)) == 0);
+}
+
+TEST_CASE("a delayed rocket leaves the rack as drawn at the frame it first shows, whatever the shooter does") {
+    World world;
+    struct RepoRoot {   // the packet names a rocket only when its stock model loads
+        std::filesystem::path before = std::filesystem::current_path();
+        ~RepoRoot() { std::filesystem::current_path(before); }
+    } root;
+    std::filesystem::current_path(MC2_REPO_ROOT);
+    struct Rack {
+        MasterComponent parts[1]; MasterComponent* list = MasterComponent::masterList; long count = MasterComponent::numComponents;
+        Rack() { parts[0].*peek(PeekForm{}) = COMPONENT_FORM_WEAPON_MISSILE; std::strcpy(parts[0].*peek(PeekName{}), "LRM 20"); MasterComponent::masterList = parts; MasterComponent::numComponents = 1; }
+        ~Rack() { MasterComponent::masterList = list; MasterComponent::numComponents = count; }
+    } rack;
+    struct Shooter : GameObject { glm::vec3 gun{0.0f}; glm::vec3 getPositionFromHS(long) override { return gun; } } shooter;
+    world.objects->entries[1] = &shooter;
+    WeaponBoltType type; loadType(type, "");
+    frameLength = 1.0f / 60.0f;
+    type.velocity = 75.0f;   // a missile flies at twice that
+    struct Rocket : Bolt {
+        using Bolt::Bolt;
+        void fire(uint32_t salvo, int place, const glm::vec3& from) {
+            init(true, type); setExists(true);
+            ownerWID = 1; targetWID = 0; hitTarget = false; weaponShot.masterId = 0;
+            salvoId = salvo; salvoPlace = place; salvoSize = salvo ? 20 : 0;
+            setTargetPosition(glm::vec3(600, 0, 10));
+            if (!salvo) { setFlag(OBJECT_FLAG_JUSTCREATED, false); laserPosition = from; distanceToTarget = 0; }   // as loaded
+        }
+    } bolt(type);   // one pool slot for every shot: nothing of the last rocket may stay
+    const glm::vec3 start(0, 0, 10);
+    const auto gunAt = [&](int motion, float t) {   // still, forward, backward, sideways, torso turn
+        if (motion == 4) return start + 12.0f * glm::vec3(std::cos(1.5f * t) - 1, std::sin(1.5f * t), 0);
+        return start + 30 * t * std::array{glm::vec3(0), glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0)}[motion];
+    };
+    for (int motion = 0; motion < 5; ++motion)
+        for (const int place : {0, 1, 10, 19, -1}) {   // -1: loaded from a save in mid flight, no salvo stamp
+            CAPTURE(motion); CAPTURE(place);
+            bolt.fire(place < 0 ? 0 : 7, std::max(place, 0), start + glm::vec3(200, 0, 0));
+            std::optional<glm::vec3> left;   // the gun at the frame the draw (drawPacket's test) first shows the rocket
+            for (int k = 0; k < 120; ++k) {
+                const glm::vec3 gun = shooter.gun = gunAt(motion, k / 60.0f);
+                REQUIRE(bolt.update()); bolt.updatePresentation();
+                mc2::render_view::RenderList list; bolt.extractFxPacket(list);
+                const auto& packet = list.fx.at(0);
+                REQUIRE(packet.has(mc2::render_view::MissileModels));
+                const auto slot = mc2::fx_packet::stampedRocket(packet.salvoPlace, packet.salvoSize, mc2::missile_model::kMaxRockets);
+                mc2::missile_model::SalvoInput in; in.launch = packet.missileLaunch; in.aim = in.target = packet.aux[2];
+                in.current = packet.aux[0]; in.flight = packet.missileFlight; in.count = slot.count; in.firstRocket = slot.firstRocket;
+                mc2::missile_model::Rocket rocket; const bool shows = mc2::missile_model::salvoRockets(in, &rocket, 1) > 0;
+                if (shows && !left) left = gun;
+                CHECK(shows == left.has_value());   // once out, it stays out
+                CHECK(glm::distance(packet.missileLaunch, left.value_or(gun)) < 1e-3f);
+            }
+            CHECK(left.has_value());
+        }
 }
 
 // Trigger paths: code/carnage.*, code/weaponbolt*.cpp.
