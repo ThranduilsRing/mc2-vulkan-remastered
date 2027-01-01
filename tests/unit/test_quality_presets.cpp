@@ -80,6 +80,10 @@ TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     CHECK(packProblem(Json{{"id", "pack"}, {"type", "assets"}, {"dependencies", Json::array({"base"})}}, true, true, false, "pack").empty());
     CHECK_FALSE(packProblem(Json::object(), false, true, false, "bad;name").empty());
     CHECK(packNameProblem("assets", "mod(1)") == "Rename the folder: letters, numbers, - and _ only.");
+    CHECK_FALSE(packNameProblem("campaign", "-").empty());
+    CHECK_FALSE(packNameProblem("campaign", "a\"b").empty());
+    CHECK_FALSE(packNameProblem("campaign", "a\nb").empty());
+    CHECK(packNameProblem("campaign", "My Missions").empty());
     CHECK(mc2::mods::manifestId("", "my_mod") == "my_mod");
     CHECK(mc2::mods::manifestId("real", "my_mod") == "real");
     CHECK(packNameProblem("dependency", "my mod") == "Rename the folder: letters, numbers, - and _ only.");
