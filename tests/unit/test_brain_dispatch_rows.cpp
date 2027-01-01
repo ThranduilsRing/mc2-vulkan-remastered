@@ -533,7 +533,7 @@ TEST_CASE("mission runner: the second round of its review") {
     resetMissionVarStore();
     brainrows::timeMs = 0;
 
-    SUBCASE("the units' body is never a handler, a helper of one, or a Trigger's typo") {
+    SUBCASE("the units' body is never a handler, a helper of one, or a Trigger's typo") {   // helpers are found on the resolved index, as execution finds them
         const struct { const char* file; const char* body; } rows[] = {
             {"mc2_01_techscript_runner_review_specials.fit", "rv_entry"},     // not rv.show, the handler that comes first in the file
             {"mc2_01_techscript_runner_strict_specials.fit", ""},             // a MissionSpecial and handlers only: the units get no body
