@@ -21,11 +21,11 @@
     },
     "materials": [
       "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
-      "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Materials/dervish_MTI.dervish_MTI"
+      "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Materials/Dervish_MTI.Dervish_MTI"
     ],
     "textures": {
       "mask": "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Materials/Textures/Dervish_Body_Default_MSK.Dervish_Body_Default_MSK",
-      "normal": "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Materials/Textures/dervish_Body_NRM.dervish_Body_NRM",
+      "normal": "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Materials/Textures/Dervish_Body_NRM.Dervish_Body_NRM",
       "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
       "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
       "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
@@ -44,73 +44,73 @@
     }
   },
   "clips": {
-    "Stand": "dervish_moveCoreIdle",
-    "WalkForward_Straight": "dervish_moveCoreWalkFwd",
-    "RunForward_Straight": "dervish_moveCoreRunFwd",
-    "WalkBackward_Straight": "dervish_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "dervish_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "dervish_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "dervish_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "dervish_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "dervish_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "dervish_moveCoreIdle": "feet",
-    "dervish_moveCoreWalkFwd": "feet",
-    "dervish_moveCoreRunFwd": "feet",
-    "dervish_moveCoreWalkBwd": "feet",
-    "dervish_moveCoreWalkLimpFwdLeft": "feet",
-    "dervish_moveCoreWalkLimpFwdRight": "feet",
-    "dervish_moveCoreTurnLeftIdle": "feet",
-    "dervish_moveCoreTurnRightIdle": "feet",
-    "dervish_hitReactKnockdownInpl": "body",
-    "dervish_downedIdle": "body",
-    "dervish_deathKnockdown": "body",
-    "dervish_deathIdle": "body",
-    "dervish_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "dervish_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "dervish_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "dervish_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "dervish_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "dervish_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "dervish_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "dervish_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "dervish_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "dervish_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "dervish_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "dervish_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]

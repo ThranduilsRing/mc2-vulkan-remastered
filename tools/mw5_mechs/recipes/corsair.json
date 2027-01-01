@@ -43,73 +43,73 @@
     }
   },
   "clips": {
-    "Stand": "corsair_moveCoreIdle",
-    "WalkForward_Straight": "corsair_moveCoreWalkFwd",
-    "RunForward_Straight": "corsair_moveCoreRunFwd",
-    "WalkBackward_Straight": "corsair_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "corsair_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "corsair_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "corsair_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "corsair_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "corsair_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "corsair_moveCoreIdle": "feet",
-    "corsair_moveCoreWalkFwd": "feet",
-    "corsair_moveCoreRunFwd": "feet",
-    "corsair_moveCoreWalkBwd": "feet",
-    "corsair_moveCoreWalkLimpFwdLeft": "feet",
-    "corsair_moveCoreWalkLimpFwdRight": "feet",
-    "corsair_moveCoreTurnLeftIdle": "feet",
-    "corsair_moveCoreTurnRightIdle": "feet",
-    "corsair_hitReactKnockdownInpl": "body",
-    "corsair_downedIdle": "body",
-    "corsair_deathKnockdown": "body",
-    "corsair_deathIdle": "body",
-    "corsair_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "corsair_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "corsair_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "corsair_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "corsair_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "corsair_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "corsair_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "corsair_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "corsair_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "corsair_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "corsair_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "corsair_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]

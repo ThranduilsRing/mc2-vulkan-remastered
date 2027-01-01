@@ -41,73 +41,73 @@
     }
   },
   "clips": {
-    "Stand": "wolverine_moveCoreIdle",
-    "WalkForward_Straight": "wolverine_moveCoreWalkFwd",
-    "RunForward_Straight": "wolverine_moveCoreRunFwd",
-    "WalkBackward_Straight": "wolverine_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "wolverine_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "wolverine_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "wolverine_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "wolverine_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "wolverine_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "wolverine_moveCoreIdle": "feet",
-    "wolverine_moveCoreWalkFwd": "feet",
-    "wolverine_moveCoreRunFwd": "feet",
-    "wolverine_moveCoreWalkBwd": "feet",
-    "wolverine_moveCoreWalkLimpFwdLeft": "feet",
-    "wolverine_moveCoreWalkLimpFwdRight": "feet",
-    "wolverine_moveCoreTurnLeftIdle": "feet",
-    "wolverine_moveCoreTurnRightIdle": "feet",
-    "wolverine_hitReactKnockdownInpl": "body",
-    "wolverine_downedIdle": "body",
-    "wolverine_deathKnockdown": "body",
-    "wolverine_deathIdle": "body",
-    "wolverine_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "wolverine_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "wolverine_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "wolverine_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "wolverine_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "wolverine_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "wolverine_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "wolverine_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "wolverine_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "wolverine_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "wolverine_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "wolverine_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]
