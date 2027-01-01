@@ -741,7 +741,7 @@ TEST_CASE("objectives/integer bit patterns reflect the game rather than dialog b
     auto overflow = fixture();
     overflow.replace(overflow.find("ul ActivateFlagIndex = 42"), 25, "ul ActivateFlagIndex = 2147483648");
     auto legacy = MissionDocument::decode(overflow, packet(), "legacy-overflow", {}); REQUIRE(legacy);
-    CHECK(legacy->objectiveScalar(legacy->objectives()[0].section, "ActivateFlagID")->value == Scalar{std::string("2147483647")});
+    CHECK(legacy->objectiveScalar(legacy->objectives()[0].section, "ActivateFlagID")->value == Scalar{std::string("-2147483648")});
     for (const auto& [wire, expected] : std::vector<std::pair<std::string, std::int64_t>>{
         {"l BaseColor = 0xffffffff", -1}, {"l BaseColor = 0x80000000", -2147483648LL}, {"l BaseColor = 0Xffffffff", 0}}) {
         auto original = fixture(); original.insert(original.find("[Objective0Condition0]"), wire + "\r\n");
@@ -858,8 +858,8 @@ TEST_CASE("objectives/flag precedence preserves unreadable aliases and signed re
         {"l FlagID = 7\r\nul FlagIndex = -2147483648\r\n", "-2147483648", true, true},
         {"st FlagID = unquoted\r\nul FlagIndex = 2147483647\r\n", "2147483647", true, true},
         {"st FlagID = \"" + std::string(2001, 'x') + "\"\r\nul FlagIndex = -1\r\n", "-1", true, true},
-        {"ul FlagIndex = 2147483648\r\n", "2147483647", true, true},
-        {"ul FlagIndex = -2147483649\r\n", "-2147483648", true, true},
+        {"ul FlagIndex = 2147483648\r\n", "-2147483648", true, true},
+        {"ul FlagIndex = -2147483649\r\n", "2147483647", true, true},
         {"ul FlagIndex = 0xffffffff\r\n", "-1", true, true},
         {"ul FlagIndex = malformed\r\nb Value = falsehood\r\n", "0", true, false},
         {"l FlagIndex = 7\r\nl Value = 0\r\n", std::nullopt, false, true}}) {

@@ -33,6 +33,16 @@ TEST_CASE("revert restores earlier moves on failure and removes the sidecars on 
     std::ofstream(pak) << "override";
     CHECK(MissionDocument::revertOverride(fit));
     CHECK(fs::is_empty(dir));
+    {   // Windows deletes a read-only file: the failed-cleanup half needs a platform where that is refused
+        const auto probe = dir / "probe";
+        std::ofstream(probe) << "x";
+        fs::permissions(probe, fs::perms::owner_read, fs::perm_options::replace);
+        std::error_code removed;
+        fs::remove(probe, removed);
+        const bool deleted = !fs::exists(probe);
+        if (!deleted) { fs::permissions(probe, fs::perms::owner_write, fs::perm_options::add); fs::remove(probe); }
+        if (deleted) { fs::remove_all(dir); return; }
+    }
     for (const auto& path : {fit, pak, ai, specials}) std::ofstream(path) << "override";
     fs::permissions(fit, fs::perms::owner_read, fs::perm_options::replace);
     const auto failedRemove = MissionDocument::revertOverride(fit);
@@ -525,7 +535,7 @@ TEST_CASE("package/saved mission round trip and export refusal")
     REQUIRE(document->save(directory / "authored", {}));
     { std::ofstream sidecar(directory / "authored.foliage.json"); sidecar << "{\"instances\":[]}"; }
     { std::ofstream sidecar(directory / "authored.weather.json"); sidecar << "{\"rain\":0.5}"; }
-    { std::ofstream sidecar(directory / "authored.plants"); sidecar << "MC2PLANTS 1\nend\n"; }
+    { std::ofstream sidecar(directory / "authored.plants", std::ios::binary); sidecar << "MC2PLANTS 1\nend\n"; }
     const auto read = [](const fs::path& path) {
         std::ifstream input(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>{input}, {});
