@@ -782,17 +782,17 @@ inline Outcome apply(const Options& o) {
     if (!versionParts(o.version)) return {Result::Failed, "the version is not of the form X.Y.Z"};
     const fs::path work = workFolder(o.game, o.version);
     std::error_code ec;
-    auto j = readJournal(work);
+    auto prior = readJournal(work);
     // A stopped --undo is finished first: old/ and the kept records are what it still needs, a fresh update must not drop them.
-    if (j && j->undoCut()) {
+    if (prior && prior->undoCut()) {
         const auto u = undoCommitted(o);
         if (u.result != Result::RolledBack) return u;
-        j = readJournal(work);
+        prior = readJournal(work);
     }
-    if (j) {
+    if (prior) {
         // A finished journal kept in the folder (a done that was not cleaned, the game put back by hand) must not make this a no-op.
         // A journal without begin is a cut only for a resumed run; a fresh start drops it and begins again.
-        if (!j->finished && !j->undone && (j->committed || j->begun || o.resumed)) return recover(o);
+        if (!prior->finished && !prior->undone && (prior->committed || prior->begun || o.resumed)) return recover(o);
         fs::remove(work / "journal.txt", ec);
         fs::remove_all(work / "old", ec);
         fs::remove_all(work / "records-before", ec);
