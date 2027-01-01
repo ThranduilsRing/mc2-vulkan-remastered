@@ -89,6 +89,7 @@
 #include "../../mclib/camera.h"   // CAMERA-PARK-1: extern CameraPtr eye (pose pin fixture)
 #include "asset_scale.h"
 #include "gos_crashbundle.h"
+#include "hung_watch.h"
 #include "gos_smoke.h"
 #include "gpu_memory_report.h"   // [VRAM v1] load_end / run_end lines and the Tracy VRAM plot
 
@@ -146,6 +147,19 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan " MC2_RELEAS
 // This TU owns the per-frame increment; everyone else is a read-only extern.
 
 static bool g_exit{};
+// The frame counter stands still for good once the loop is over and the teardown after it may outlast the 12 s frame rule. The ordinary
+// watchdog is disarmed; this thread waits out the 60 s cap alone (no lock, no trace row, so a stalled flush cannot hold it up) and a real
+// hang in the exit still gets its dump.
+static void begin_exit_timer()
+{
+    graphics::g_exitDisarmed.store(true, std::memory_order_release);
+    const Uint64 startMs = SDL_GetTicks();
+    std::thread([startMs] {
+        for (Uint64 waited = 0; !mc2::hung::ExitTimer::due(waited); waited = SDL_GetTicks() - startMs)
+            std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::ExitTimer::kMs - waited));
+        crashbundle_hang_dump("program exit made no progress for 60 s");
+    }).detach();
+}
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
 bool mc2_deferWindowClose(std::string_view why);   // code/logistics.cpp: the result pages of a win ask BACK / EXIT first
@@ -1554,7 +1568,7 @@ int gameos_main(int argc, char** argv)
         if (headless && mc2::net::missionOver()) { g_exit = true; break; }
     }
 
-    graphics::g_exitStartMs.store((std::max)(SDL_GetTicks(), Uint64{1}), std::memory_order_relaxed);   // the first thing after the loop: the frame counter stays still from here
+    begin_exit_timer();   // the first thing after the loop: the frame counter stays still from here
     mc2::platform::TimerResolution(false);
 
     {   // stdout/stderr are NUL in normal play: the trace file is the durable record of why the loop ended

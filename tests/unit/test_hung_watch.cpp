@@ -113,20 +113,11 @@ TEST_CASE("hang dump: the time of a load does not count against the step after i
 }
 
 // After a mission the program needed 12 to 16 s to end (the wait was in the exit, after main had returned) and the 12 s rule wrote a hang
-// report for a normal quit. The exit has one 60 s verdict from the loop's end, whatever the frame counter does meanwhile.
-TEST_CASE("hang dump: the exit keeps one 60 s deadline from the loop's end, a real hang in the exit still dumps") {
-    const std::uint64_t exitAt = 40000;
-    mc2::hung::ExitClock none;
-    CHECK_FALSE(none.step(500000, 0));   // not ending
-    for (const std::uint64_t firstSample : {500u, 10000u, 55000u}) {   // the watchdog may see the exit late, even on a new frame
-        mc2::hung::ExitClock clock;
-        std::uint64_t at = 0;
-        for (std::uint64_t now = exitAt + firstSample; now <= exitAt + 120000; now += 500) {
-            const bool fired = clock.step(now, exitAt);
-            if (at) CHECK_FALSE(fired);   // once
-            else if (fired) at = now;
-        }
-        CHECK(at > exitAt + mc2::hung::LoadHold::kCapMs);
-        CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 500);
-    }
+// report for a normal quit. Once the loop is over the ordinary watchdog is silent and the exit timer fires at 60 s, not before.
+TEST_CASE("hang dump: the ordinary watchdog is silent once the loop ended, the exit timer fires at 60 s") {
+    CHECK(mc2::hung::ExitTimer::ordinaryVerdict(false, true));
+    CHECK_FALSE(mc2::hung::ExitTimer::ordinaryVerdict(true, true));
+    CHECK_FALSE(mc2::hung::ExitTimer::ordinaryVerdict(false, false));
+    CHECK_FALSE(mc2::hung::ExitTimer::due(mc2::hung::LoadHold::kCapMs - 1));
+    CHECK(mc2::hung::ExitTimer::due(mc2::hung::LoadHold::kCapMs));
 }

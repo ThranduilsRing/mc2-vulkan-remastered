@@ -65,14 +65,12 @@ struct LoadHold {
 };
 
 // The program exit: the frame counter stands still for good once the loop is over, and the teardown, the static destructors and the
-// driver unload after main returns may take more than kFrameMs. The verdict is one shot and reads only the time the loop ended: no frame
-// tick, load scope, checkpoint or late watchdog sample moves it, and a real hang in the exit still gets its dump after kCapMs.
-struct ExitClock {
-    bool dumped = false;
-    bool step(std::uint64_t now, std::uint64_t exitStartMs) {
-        if (!exitStartMs || dumped || now <= exitStartMs + LoadHold::kCapMs) return false;
-        return dumped = true;
-    }
+// driver unload after main returns may take more than kFrameMs. The ordinary watchdog gives no verdict once disarmed; a separate timer
+// dumps after kMs if the process still lives, so a real hang in the exit is still reported.
+struct ExitTimer {
+    static constexpr std::uint64_t kMs = LoadHold::kCapMs;
+    static bool due(std::uint64_t waitedMs) { return waitedMs >= kMs; }
+    static bool ordinaryVerdict(bool disarmed, bool stepFired) { return stepFired && !disarmed; }
 };
 
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.

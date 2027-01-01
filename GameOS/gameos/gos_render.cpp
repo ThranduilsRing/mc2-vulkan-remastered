@@ -360,20 +360,16 @@ static void start_main_stall_watchdog()
         mc2::hung::Watch hungWatch;
         mc2::hung::HangClock hang{0, SDL_GetTicks()};
         mc2::hung::LoadHold loadHold;
-        mc2::hung::ExitClock exitClock;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
+            // After the loop the exit timer owns the verdict; nothing here may take a lock a stalled exit holds.
+            if (g_exitDisarmed.load(std::memory_order_acquire)) continue;
+            sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            // The exit has its own one-shot verdict; no trace row is written from here, a stalled exit may hold the trace lock.
-            if (const Uint64 exitStartMs = g_exitStartMs.load(std::memory_order_relaxed)) {
-                if (exitClock.step(SDL_GetTicks(), exitStartMs)) crashbundle_hang_dump("program exit made no progress for 60 s");
-                continue;
-            }
-            sample_hung(hungWatch, frame);
             const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
-            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), loading ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
-            if (hang.step(SDL_GetTicks(), frame, loadMs))
+            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
+            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs)))
                 crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks() - last : 0, loading ? 2001 : 4000);
