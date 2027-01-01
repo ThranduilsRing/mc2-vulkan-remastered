@@ -179,9 +179,9 @@ const std::optional<mc2::vegetation::Digest>& vegetationBuildDigest() {
 }
 }
 
-void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
+void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameMap)
 {
-    if (!land) return;
+    if (!terrain) return;
     if (!GosVegetation::isEnabled()) return;
     GosVegetation::init();  // no-op if already initialized
 
@@ -290,16 +290,17 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             { MC2_LOAD_SCOPE("cook.veg.key.types");
             types.reserve(static_cast<size_t>(Terrain::realVerticesMapSide)*Terrain::realVerticesMapSide);
             for(long r=0;r<Terrain::realVerticesMapSide;++r) for(long c=0;c<Terrain::realVerticesMapSide;++c)
-                types.push_back(static_cast<uint32_t>(land->getTerrain(r,c))); }
+                types.push_back(static_cast<uint32_t>(terrain->getTerrain(r,c))); }
             { MC2_LOAD_SCOPE("cook.veg.key.heights");
             elevations.reserve(types.size());
             for(long r=0;r<Terrain::realVerticesMapSide;++r) for(long c=0;c<Terrain::realVerticesMapSide;++c)
-                elevations.push_back(land->getTerrainElevation(r,c)); }
+                elevations.push_back(terrain->getTerrainElevation(r,c)); }
             { MC2_LOAD_SCOPE("cook.veg.key.masks");
             masks.reserve(static_cast<size_t>(gameMap->getHeight())*gameMap->getWidth());
             for(long r=0;r<gameMap->getHeight();++r) for(long c=0;c<gameMap->getWidth();++c) {
                 auto& m=gameMap->cellAt(r,c);
-                masks.push_back(static_cast<uint8_t>(m.getOffMap() | (m.getPassable()<<1) | (m.getForest()<<2) | (m.getWall()<<3) | (static_cast<bool>(m.getGate())<<4) | (m.getRoad()<<5)));
+                auto bit=[](bool v,int s){ return static_cast<int>(v)<<s; };
+                masks.push_back(static_cast<uint8_t>(bit(m.getOffMap(),0) | bit(m.getPassable(),1) | bit(m.getForest(),2) | bit(m.getWall(),3) | bit(static_cast<bool>(m.getGate()),4) | bit(m.getRoad(),5)));
             } }
             // topLeftVertex parity cancels: ((meshOffset-topLeft)&1) XOR (topLeft&1) == meshOffset&1.
             in.types=types; in.elevations=elevations; in.masks=masks;
@@ -351,9 +352,9 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             if (single && clumpRoll(col,row,seed,111) > 0.10f) { ++diagNotGreen; continue; }
             const glm::vec3 pos(wx,wy,0);
             int tr=0,tc=0,sr=0,sc=0;
-            land->worldToTileCell(pos,tr,tc,sr,sc);
+            terrain->worldToTileCell(pos,tr,tc,sr,sc);
             if (tr<0 || tc<0 || tr>=mapSide || tc>=mapSide) { ++diagOOB; continue; }
-            const int code = land->getTerrain(tr,tc);
+            const int code = terrain->getTerrain(tr,tc);
             const auto tier = classifyTerrainType(code);
             if (tier == VegDensity::kHard) { ++diagHard; continue; }
             Biome biome = Biome::Temperate;
@@ -366,14 +367,14 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 { ++diagNotGreen; continue; }
             glm::vec3 normal;
             const auto clump = makeClump(col,row,seed,recipes[static_cast<size_t>(biome)],
-                                          moisture,land->getTerrainAngle(pos,&normal),single);
+                                          moisture,terrain->getTerrainAngle(pos,&normal),single);
             // Where the meadow field carpets the ground, shrubs and saplings gather under
             // and around the stock trees (owner 2026-11-10); open meadow keeps a rare one.
             // Every biome but snow: mc2_01's stock tile codes put most clumps in other biomes.
             int forestCells = 0;
             if (gameMap) {
                 int cr=0,cc=0;
-                land->worldToCell(pos,cr,cc);
+                terrain->worldToCell(pos,cr,cc);
                 for (int dr=-3; dr<=3; ++dr) for (int dc=-3; dc<=3; ++dc)
                     if (gameMap->inBounds(cr+dr,cc+dc) && gameMap->cellAt(cr+dr,cc+dc).getForest()) ++forestCells;
             }
@@ -390,22 +391,22 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 const glm::vec3 instPos(instWx,instWy,0);
                 ++instTriedTotal;
                 int ir=0,ic=0,isr=0,isc=0;
-                land->worldToTileCell(instPos,ir,ic,isr,isc);
+                terrain->worldToTileCell(instPos,ir,ic,isr,isc);
                 if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide) { ++instRejHard; continue; }
-                if (classifyTerrainType(land->getTerrain(ir,ic)) == VegDensity::kHard)
+                if (classifyTerrainType(terrain->getTerrain(ir,ic)) == VegDensity::kHard)
                     { ++instRejHard; continue; }
                 const float elevation = TerrainRuntime::sampleVisibleGroundHeight(instPos);
                 if (!TerrainRuntime::visibleGroundSupports(instPos, member.scale)) { ++instRejSlope; continue; }
                 bool occupied = false;
                 if (gameMap) {
                     int cr=0,cc=0;
-                    land->worldToCell(instPos,cr,cc);
+                    terrain->worldToCell(instPos,cr,cc);
                     // Read-only static masks: never alter movement, LOS or RNG.
                     occupied = !gameMap->inBounds(cr,cc) ||
                         clumpStaticOccupied(gameMap->cellAt(cr,cc), fieldRecipe.has_value() && biome != Biome::Snow);
                 }
                 const float coverage = gos_terrain_indirect_HardSurfaceCoverage(instWx,instWy);
-                const float slope = land->getTerrainAngle(instPos,&normal);
+                const float slope = terrain->getTerrainAngle(instPos,&normal);
                 if (!clumpSurfaceAllowed(true,elevation<=Terrain::waterElevation,occupied,coverage,slope,member.woody)) {
                     if (elevation<=Terrain::waterElevation) ++instRejWater;
                     else if (occupied || coverage>=0.15f) ++instRejOverlay;
@@ -450,9 +451,9 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 const glm::vec3 pos(originX+(static_cast<float>(col)+0.5f)*gridStep,
                                     originY-(static_cast<float>(row)+0.5f)*gridStep, 0);
                 int tr=0,tc=0,sr=0,sc=0;
-                land->worldToTileCell(pos,tr,tc,sr,sc);
+                terrain->worldToTileCell(pos,tr,tc,sr,sc);
                 if (tr<0 || tc<0 || tr>=mapSide || tc>=mapSide) continue;
-                const int code = land->getTerrain(tr,tc);
+                const int code = terrain->getTerrain(tr,tc);
                 // Every cell gets a slope (also the excluded ones): blades interpolate it, so the steep-ground
                 // fade does not follow cell or tile edges.
                 {   // visible (smoothed) ground: the gameplay quad's face angle is constant over 128 WU and would end the meadow in quad-sized steps
@@ -478,7 +479,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         // Terrain-only MOVE rule (shader crBlockedTile): a 128 WU tile whose gameplay rise exceeds 45 degrees.
         const auto terrainBlocked = [&](int r, int c) {
             if (r<0 || c<0 || r+1>=mapSide || c+1>=mapSide) return false;
-            const float a=land->getTerrainElevation(r,c), b=land->getTerrainElevation(r+1,c), cc=land->getTerrainElevation(r+1,c+1), d=land->getTerrainElevation(r,c+1);
+            const float a=terrain->getTerrainElevation(r,c), b=terrain->getTerrainElevation(r+1,c), cc=terrain->getTerrainElevation(r+1,c+1), d=terrain->getTerrainElevation(r,c+1);
             const float rise = ((r+c)&1)==0 ? std::max({std::abs(a-cc),std::abs(a-b),std::abs(a-d)})
                                             : std::max({std::abs(a-b),std::abs(a-d),std::abs(b-cc),std::abs(b-d)});
             return rise > 90.509668f;
@@ -486,12 +487,12 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         // Static blockers (props, gates, roads, map edge) exclude the meadow; plain steep ground does not: it is
         // already thinned by the slope fade, and its impassable cells are quad-aligned squares.
         const auto fieldOccupied = [&](const glm::vec3& p) {
-            int cr=0,cc=0; land->worldToCell(p,cr,cc);
+            int cr=0,cc=0; terrain->worldToCell(p,cr,cc);
             if (!gameMap->inBounds(cr,cc)) return true;
             auto m = gameMap->cellAt(cr,cc);
             if (m.getOffMap() || m.getWall() || m.getGate() || m.getRoad()) return true;
             if (m.getPassable()) return false;
-            int tr=0,tc=0,sr=0,sc=0; land->worldToTileCell(p,tr,tc,sr,sc);
+            int tr=0,tc=0,sr=0,sc=0; terrain->worldToTileCell(p,tr,tc,sr,sc);
             return !terrainBlocked(tr,tc);
         };
         // Ground slope in degrees, bilinear between the cell-centre samples (x right, y down from the map corner).
@@ -509,9 +510,9 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             if (col<0 || row<0 || col>=side || row>=side || slopeAt(x,y)>=kFieldSlopeCutDeg) return true;
             const glm::vec3 pos(originX+x,originY-y,0);
             int tr=0,tc=0,sr=0,sc=0;
-            land->worldToTileCell(pos,tr,tc,sr,sc);
+            terrain->worldToTileCell(pos,tr,tc,sr,sc);
             if (tr<0 || tc<0 || tr>=mapSide || tc>=mapSide ||
-                fieldHardTile(land->getTerrain(tr,tc))) return true;
+                fieldHardTile(terrain->getTerrain(tr,tc))) return true;
             if (TerrainRuntime::sampleVisibleGroundHeight(pos)<=Terrain::waterElevation+kBeachMarginWU) return true;
             if (gameMap && fieldOccupied(pos)) return true;
             return gos_terrain_indirect_HardSurfaceCoverage(pos.x,pos.y)>=kHardFalloffLo;
@@ -567,8 +568,8 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 const bool flower = macroZone(bx+911.0f, by-377.0f+static_cast<float>(seed&2047u), 45.0f) > 0.74f &&
                                     blade.seed < 0.4f*cover.flowers;
                 int ir=0,ic=0,isr=0,isc=0;
-                land->worldToTileCell(bpos,ir,ic,isr,isc);
-                if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(land->getTerrain(ir,ic))) continue;
+                terrain->worldToTileCell(bpos,ir,ic,isr,isc);
+                if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(terrain->getTerrain(ir,ic))) continue;
                 // Density falls off with this blade's own slope and reaches zero where the impassable-cell cut starts, so the
                 // cut (cell and tile aligned squares) lies in bare ground instead of ending the meadow in a hard step.
                 const float slope = slopeAt(bx-originX, originY-by);
@@ -590,7 +591,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 // role 0: the shader bends field blades downwind; bit 2 = white wildflower heads.
                 inst.atlasFrame = blade.frame | (flower ? kFieldFlowerBit : 0u);
                 if (GosVegetation::groundGrassActive() && gameMap) {   // no flowers in this mode: their bit marks tufts near trees
-                    int cr=0,cc=0,trees=0; land->worldToCell(bpos,cr,cc);
+                    int cr=0,cc=0,trees=0; terrain->worldToCell(bpos,cr,cc);
                     for (int dr=-1; dr<=1; ++dr) for (int dc=-1; dc<=1; ++dc)
                         trees += gameMap->inBounds(cr+dr,cc+dc) && gameMap->cellAt(cr+dr,cc+dc).getForest() ? (dr==0 && dc==0 ? 3 : 1) : 0;
                     if (hashf(bx*0.61f+7.0f,by*0.83f+29.0f)*4.0f < static_cast<float>(trees)) inst.atlasFrame |= kFieldFlowerBit;
@@ -652,7 +653,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             // 1 beside trees, 0 from about 45 m on: the paving is mostly whole in the open and overgrown toward the woods.
             const auto nearTrees = [&](const glm::vec3& at) {
                 constexpr int kReach = 5;
-                int row = 0, col = 0, best = kReach * kReach + 1; land->worldToCell(at, row, col);
+                int row = 0, col = 0, best = kReach * kReach + 1; terrain->worldToCell(at, row, col);
                 for (int dr = -kReach; dr <= kReach; ++dr) for (int dc = -kReach; dc <= kReach; ++dc)
                     if (dr*dr + dc*dc < best && gameMap->inBounds(row + dr, col + dc) && gameMap->cellAt(row + dr, col + dc).getForest()) best = dr*dr + dc*dc;
                 return 1.0f - smoothstep01(1.0f, static_cast<float>(kReach), std::sqrt(static_cast<float>(best)));
@@ -702,8 +703,8 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 if (static_cast<int>(instances.size()) >= maxInst) return;
                 const glm::vec3 rpos(originX+static_cast<float>(col)*gridStep+rx, originY-static_cast<float>(row)*gridStep+ry, 0);
                 int ir=0,ic=0,isr=0,isc=0;
-                land->worldToTileCell(rpos,ir,ic,isr,isc);
-                if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(land->getTerrain(ir,ic))) return;
+                terrain->worldToTileCell(rpos,ir,ic,isr,isc);
+                if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(terrain->getTerrain(ir,ic))) return;
                 const float elevation = TerrainRuntime::sampleVisibleGroundHeight(rpos);
                 if (elevation <= Terrain::waterElevation+kBeachMarginWU*0.5f) return;
                 if (gameMap && fieldOccupied(rpos)) return;
@@ -807,7 +808,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 const float sx = originX + stepX * (si + 0.5f);
                 const float sy = originY - stepY * (sj + 0.5f);
                 const glm::vec3 sp(sx, sy, 0.0f);
-                const float e = land->getTerrainElevation(sp);
+                const float e = terrain->getTerrainElevation(sp);
                 elevMin = std::min(elevMin, e);
                 elevMax = std::max(elevMax, e);
             }
@@ -824,13 +825,13 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             const float gy = originY - mapSpan * ((gr + 0.5f) / 5.0f);
             for (int gc = 0; gc < 5; ++gc) {
                 const float gx = originX + mapSpan * ((gc + 0.5f) / 5.0f);
-                const float ge = land->getTerrainElevation(glm::vec3(gx, gy, 0.0f));
+                const float ge = terrain->getTerrainElevation(glm::vec3(gx, gy, 0.0f));
                 int gTR = 0, gTC = 0, gSR = 0, gSC = 0;
-                land->worldToTileCell(glm::vec3(gx, gy, 0.0f), gTR, gTC, gSR, gSC);
+                terrain->worldToTileCell(glm::vec3(gx, gy, 0.0f), gTR, gTC, gSR, gSC);
                 const long gMapSide = static_cast<long>(Terrain::realVerticesMapSide);
                 VegDensity gvd = VegDensity::kHard;
                 if (gTR >= 0 && gTC >= 0 && gTR < gMapSide && gTC < gMapSide) {
-                    gvd = classifyTerrainType(land->getTerrain(gTR, gTC));
+                    gvd = classifyTerrainType(terrain->getTerrain(gTR, gTC));
                 }
                 const char cls = (gvd == VegDensity::kFull) ? 'F'
                                : (gvd == VegDensity::kSparse) ? 'S' : 'H';
