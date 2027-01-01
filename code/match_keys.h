@@ -49,6 +49,14 @@ constexpr bool allowed(DevKey key, bool match, bool devKeys = true) {
 	return devKeys && (!match || row(key).inMatch);
 }
 
+// A mission part authored with the keyboard control type (CONTROL_PLAYER, 1) is driven by this PC's keys every step. In a match
+// the other PC does not have those keys, and without developer keys nobody meant it: the part becomes CONTROL_BASE (0) and the
+// normal rules give it its AI or net control. Any other type comes back unchanged.
+inline constexpr int kKeyboardControl = 1;
+constexpr int controlFor(int authoredType, bool inMatch, bool devKeys) {
+	return authoredType == kKeyboardControl && (inMatch || !devKeys) ? 0 : authoredType;
+}
+
 // One log row per press: a held key asks again within this many seconds and stays quiet.
 class PressLog {
 public:

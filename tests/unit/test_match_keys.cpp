@@ -54,3 +54,16 @@ TEST_CASE("match keys: with developer keys off only win and lose act, outside a 
 	}
 	CHECK(allowed(DevKey::ShadowSoftness, true, true));
 }
+
+TEST_CASE("match keys: a match never has a keyboard unit, and neither does play without developer keys")
+{
+	for (int authored : {0, 1, 2, 3}) {
+		for (bool match : {false, true})
+			for (bool devKeys : {false, true}) {
+				CAPTURE(authored);
+				const int got = controlFor(authored, match, devKeys);
+				if (authored != kKeyboardControl) CHECK(got == authored);
+				else CHECK((got == kKeyboardControl) == (!match && devKeys));
+			}
+	}
+}

@@ -14,7 +14,15 @@
 #include "bounded_text.h"
 #include "mission_input_guard.h"
 #include "mission_init_caps.h"
+#include "match_keys.h"
+#include "gameos_debug_keys.h"
 #include "net/runtime.h"
+static_assert(CONTROL_PLAYER == mc2::match::kKeyboardControl);
+
+// The control type a mission part gets: the keyboard type only outside a match and with developer keys (match_keys.h).
+static long keyboardOrOther(long authoredType) {
+	return mc2::match::controlFor(static_cast<int>(authoredType), mc2::net::active(), gosdebugkeys::devKeysOn());
+}
 
 
 
@@ -120,7 +128,7 @@ bool Mission::createPartObject (long partIndex, MoverPtr mover) {
 		mover->calcWeaponEffectiveness(TRUE);
 		mover->calcWeaponEffectiveness(FALSE);
 		
-		if (parts[partIndex].controlType == CONTROL_PLAYER)
+		if (keyboardOrOther(parts[partIndex].controlType) == CONTROL_PLAYER)
 			mover->setControl(CONTROL_PLAYER);
 		else if (MPlayer)
 			mover->setControl(MPlayer->isServer() ? CONTROL_AI : CONTROL_NET);
@@ -425,7 +433,7 @@ typedef struct _MoverInitData {
 			mover->calcWeaponEffectiveness(true);
 			mover->calcWeaponEffectiveness(false);
 		
-			if (moverSpec->controlType == CONTROL_PLAYER)
+			if (keyboardOrOther(moverSpec->controlType) == CONTROL_PLAYER)
 				mover->setControl(CONTROL_PLAYER);
 			else if (MPlayer)
 				mover->setControl(MPlayer->isServer() ? CONTROL_AI : CONTROL_NET);
