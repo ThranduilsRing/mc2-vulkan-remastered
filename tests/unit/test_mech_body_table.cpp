@@ -91,11 +91,10 @@ TEST_CASE("bodies: at most eight distinct types, failed loads do not count") {
 }
 
 TEST_CASE("bodies: stock mechs survive an overlay or a stock pack, vehicles and float tons are read right") {
-    CHECK(csvSource(true, 105, true, false) == Source::Original);
-    CHECK(csvSource(false, -1, true, false) == Source::Original);   // a csv that only overlays variants over a stock chassis
-    CHECK(csvSource(true, -1, true, false) == std::nullopt);        // stock vehicle
-    CHECK(csvSource(true, 105, false, true) == Source::Community);
-    CHECK(csvSource(true, 105, false, false) == std::nullopt);
+    CHECK(csvSource(105, true, false) == Source::Original);
+    CHECK(csvSource(-1, true, false) == std::nullopt);   // stock vehicle, or a table that is no chassis
+    CHECK(csvSource(105, false, true) == Source::Community);
+    CHECK(csvSource(105, false, false) == std::nullopt);   // a mod's own chassis is not stock
     CHECK(packageVehicle(3, std::nullopt) == true);
     CHECK(packageVehicle(2, std::nullopt) == false);
     CHECK(packageVehicle(2, true) == true);

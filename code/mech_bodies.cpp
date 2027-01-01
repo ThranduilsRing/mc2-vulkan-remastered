@@ -7,11 +7,14 @@
 #include "file.h"
 #include "inifile.h"
 #include "mc2fmt.h"
+#include "pak_zip.h"
 #include "qualified_id.h"
 #include "vfs.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 namespace mc2::bodies {
 namespace {
@@ -27,6 +30,19 @@ std::string readText(const std::string& path) {
     if (!text.empty()) f.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size()));
     f.close();
     return text;
+}
+
+std::string readCandidate(const mc2::vfs::Entry& c, const std::string& key) {
+    if (c.pak) {
+        if (const auto* member = c.pak->find(c.member()))
+            if (auto bytes = c.pak->read(*member)) return std::string(bytes->begin(), bytes->end());
+        return {};
+    }
+    if (!c.physicalPath.empty()) {
+        std::ifstream in(c.physicalPath, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }
+    return c.source.authorityRank == 0 ? readText(key) : std::string();
 }
 
 std::string readStr(FitIniFile& f, std::string_view key) {
@@ -89,7 +105,7 @@ void build() {
         const std::string stem = readStr(f, "Stem");
         if (id.empty() || stem.empty()) continue;
         long objectType = 2;
-        if (f.seekBlock("ObjectClass") == NO_ERR) f.readIdLong("ObjectTypeNum", objectType);
+        if (f.seekBlock("ObjectClass") == NO_ERR && f.readIdLong("ObjectTypeNum", objectType) != NO_ERR) objectType = 2;
         f.seekBlock("Chassis");
         bool flag = false;
         const auto vehicle = packageVehicle(objectType, f.readIdBoolean("Vehicle", flag) == NO_ERR ? std::optional<bool>(flag) : std::nullopt);
@@ -102,13 +118,17 @@ void build() {
     for (const auto& entry : mc2::vfs::enumerate("data/objects/", ".csv")) {
         std::string stem = entry.key.substr(entry.key.find_last_of('/') + 1);
         stem.resize(stem.size() - 4);
-        bool stockUnder = false;
-        for (const auto& c : mc2::vfs::candidates(entry.key))
-            stockUnder = stockUnder || c.mountName.starts_with("fst:") || c.mountName == "loose";
-        int house = -1;
+        std::optional<Source> source;
         float tons = 0;
-        const bool houseSeen = chassisCsv(readText(entry.key), house, tons);
-        const auto source = csvSource(houseSeen, house, stockUnder, mc2::mods::stockCompatModels(true, entry.mountName));
+        // The first copy that carries a chassis header decides, so an overlay of variants only (or a stock table that is
+        // no chassis) never stands for the mech under it.
+        for (const auto& c : mc2::vfs::candidates(entry.key)) {
+            const std::string text = readCandidate(c, entry.key);
+            int house = -1;
+            if (!chassisCsv(text, house, tons)) continue;
+            source = csvSource(house, c.provider != mc2::vfs::Provider::Mod, mc2::mods::stockCompatModels(true, c.mountName));
+            break;
+        }
         if (!source || have(g_table, stem)) continue;
         g_table.push_back({*source, stem, canonOf(names, stem), tons});
     }

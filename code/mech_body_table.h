@@ -176,14 +176,12 @@ inline std::optional<bool> packageVehicle(long objectType, std::optional<bool> f
     return flag ? *flag : objectType == 3;
 }
 
-// What a data/objects csv is, from the winner's header and whether a stock file lies under it: a mod that only
-// overlays variants (no HouseID) or replaces a stock chassis still leaves the stock mech; a csv no stock file backs
-// counts only from the compat packs. nullopt = not a body.
-inline std::optional<Source> csvSource(bool houseSeen, int house, bool stockUnder, bool compatMount) {
-    if (!(houseSeen ? house >= 0 : stockUnder)) return std::nullopt;
-    if (stockUnder) return Source::Original;
+// What a data/objects csv copy that carries a chassis header is: HouseID -1 marks a vehicle. A copy from a mod that is
+// not a compat pack is no stock mech. nullopt = not a body.
+inline std::optional<Source> csvSource(int house, bool fromBase, bool compatMount) {
+    if (house < 0) return std::nullopt;
     if (compatMount) return Source::Community;
-    return std::nullopt;
+    return fromBase ? std::optional<Source>(Source::Original) : std::nullopt;
 }
 
 struct Want {
