@@ -55,7 +55,7 @@ tb::UnitKind kindOf(MoverPtr me) {
 
 void MechWarrior::techBrainThink() {
 	const bool laneOn = tb::laneBrainActive(mc2::brainpolicy::generation());   // test command lance_brain, this mission only
-	const int level = laneOn ? tb::laneBrain.level : tb::levelFromAi(mc2::rules::current().ai);
+	const int level = tb::layerLevel(mc2::rules::current().ai, laneOn, tb::laneBrain.level);
 	MoverPtr me = getVehicle();
 	if (level < 0 || (!laneOn && !mc2::brainpolicy::techBrain()) || !me || !me->getExistsAndAwake() || me->isDisabled() || me->isDestroyed()) return;
 	const bool homeTeam = me->getTeam() == Team::home;

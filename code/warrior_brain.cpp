@@ -8,6 +8,7 @@
 #include "mc2_czstring.h"
 #include <atomic>
 #include "warrior_internal.h"
+#include "techbrain_layer.h"
 #include "sim_overlap.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -566,7 +567,7 @@ long MechWarrior::runBrain (void) {
 	}
 
 	// The TechBrain option (AI rule 2..5): the TechBrain layer decides engagement, target, tactic, command and morale for ABL units.
-	if (mc2::rules::current().ai >= 2)
+	if (mc2::techbrain::layerReached(mc2::rules::current().ai, mc2::techbrain::laneBrainActive(mc2::brainpolicy::generation())))
 		techBrainThink();
 
 	// UNCONDITIONAL housekeeping — runs for BOTH paths (preserves Legacy invariant).

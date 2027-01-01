@@ -392,6 +392,21 @@ TEST_CASE("techbrain: lance_brain state stays within its mission and refuses the
     laneBrain = {};
 }
 
+TEST_CASE("techbrain: lance activation reaches the layer for every AI rule") {
+    for (long ai = 0; ai <= 5; ++ai) {
+        CHECK(layerReached(ai, true));                       // an active lance_brain: under Stock, Magic Enhanced and every TechBrain level
+        CHECK(layerReached(ai, false) == (ai >= 2));         // without it: the TechBrain rules only, as before
+        CHECK(layerLevel(ai, true, 1) == 1);                 // the command's level, not the rule's
+        CHECK(layerLevel(ai, false, 1) == levelFromAi(ai));
+    }
+    laneBrain = {};
+    CHECK(laneBrainCommand(true, false, true, 2, 5));
+    CHECK(layerReached(0, laneBrainActive(5)));              // active in its own mission
+    CHECK_FALSE(layerReached(0, laneBrainActive(6)));        // expired at the next mission load
+    CHECK_FALSE(layerReached(1, laneBrainActive(6)));
+    laneBrain = {};
+}
+
 TEST_CASE("techbrain: a contact outside the player's sight is never a candidate") {
     // The lance filter passes canTuneAttack(true, ownContact, recentAttacker): unseen and not attacking means dropped.
     CHECK_FALSE(canTuneAttack(true, false, false));

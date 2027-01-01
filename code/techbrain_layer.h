@@ -68,6 +68,10 @@ inline bool laneBrainCommand(bool testGate, bool networked, bool on, int level, 
 	return true;
 }
 inline bool laneBrainActive(std::uint32_t generation) { return laneBrain.on && laneBrain.generation == generation; }
+// The one place that says whether the layer runs and at which level, whatever the AI rule (Stock, Magic Enhanced or TechBrain): an active
+// lance_brain reaches it under every rule; without it only the TechBrain rules do. Used by the call site and by the layer.
+constexpr bool layerReached(long ai, bool laneActive) { return laneActive || ai >= kAiTechBrainBase; }
+constexpr int layerLevel(long ai, bool laneActive, int laneLevel) { return laneActive ? laneLevel : levelFromAi(ai); }
 // Only the home commander's own units are newly admitted; another commander's units on the home team stay as before.
 constexpr bool layerDecidesFor(bool homeTeam, bool homeCommander, bool laneBrainActive, bool networked) {
 	return !homeTeam || (homeCommander && laneBrainActive && !networked);
