@@ -14,7 +14,6 @@ LogisticsVariant.cpp			: Implementation of the LogisticsVariant component.
 #include "purchase_catalog.h"
 #include "unit_display_name.h"
 #include "component_rules.h"
-#include "../mclib/content_error.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <set>
 #include <charconv>
@@ -502,8 +501,12 @@ int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Varia
 		if ( NO_ERR == file->readLong( offset + i, 5, componentID ) && componentID != 0xff )
 		{
 			LogisticsComponent* pComp = LogisticsData::instance->getComponent(componentID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-			if ( pComp && pComp->hasStandInIcon() )
-				mc2::content::error( mc2::content::Kind::WeaponAmmo, file->getFilename(), std::string( "mech " ) + variantName + " carries " + pComp->getName() + ", which has no picture in the parts table (stand-in shown)" );
+			if ( !pComp )
+			{
+				static std::set<std::pair<std::string, long>> told;
+				if ( told.emplace( variantName, componentID ).second )
+					mc2::fmt::print_out( "{}\n", mc2::components::leftOutPartLine( variantName, static_cast<int>( componentID ) ) );
+			}
 			if ( pComp && pComp->getComponentWidth() > 0 && pComp->getComponentHeight() > 0 )
 			{
 				file->readLong( offset + i, 4, yLocs[componentCount] );

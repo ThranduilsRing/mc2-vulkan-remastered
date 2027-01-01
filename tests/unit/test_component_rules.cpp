@@ -81,13 +81,8 @@ TEST_CASE("components/launcher size aliases use the base model art") {
     CHECK(launcherIcon("mcl_mc_gaussrifle.tga") == nullptr);
 }
 
-TEST_CASE("components/a weapon without a picture gets its family's, else the generic one") {
-    using mc2::components::standInIcon;
-    CHECK(std::string_view(standInIcon("SRM", false, false)) == "mcl_mc_srmpack.tga");
-    CHECK(std::string_view(standInIcon("LRM", false, false)) == "mcl_mc_lrmrack.tga");
-    CHECK(std::string_view(standInIcon("0", true, false)) == "MCL_MC_Laser.tga");
-    CHECK(std::string_view(standInIcon("1", false, true)) == "MCL_MC_MediumAutocannon.tga");
-    CHECK(std::string_view(standInIcon("", false, false)) == "mcl_mc_heatsink.tga");
+TEST_CASE("components/a part left out for want of a picture is named with its mech") {
+    CHECK(mc2::components::leftOutPartLine("Marauder", 124).find("mech Marauder carries part 124") != std::string::npos);
 }
 
 TEST_CASE("components/reset ignores stale storage and preserves unmapped live items") {

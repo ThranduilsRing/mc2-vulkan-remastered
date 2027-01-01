@@ -10,7 +10,6 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include<gameos.hpp>
 #include"cmponent.h"
 #include"component_rules.h"
-#include"../mclib/content_error.h"
 #include<algorithm>
 
 #include"../res/strings.res.h"
@@ -178,12 +177,10 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 
 	// Columns 18-21: only the streak marker (19) and the weapon flag bits (20) matter, to the missile volley.
 	char streakMark[16] = "";
-	char missileFamily[16] = "";
 	int weaponFlags = 0;
 	for ( i = 0; i < 4; ++i )
 	{
 		extractString( pLine, pBuffer, 1024 );
-		if ( i == 0 ) { strncpy( missileFamily, pBuffer, sizeof( missileFamily ) - 1 ); missileFamily[sizeof( missileFamily ) - 1] = '\0'; }
 		if ( i == 1 ) { strncpy( streakMark, pBuffer, sizeof( streakMark ) - 1 ); streakMark[sizeof( streakMark ) - 1] = '\0'; }
 		if ( i == 2 ) weaponFlags = atoi( pBuffer );
 	}
@@ -208,17 +205,11 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 		iconFileName = std::make_unique<char[]>(sizeof("mcl_mc_heatsink.tga"));
 		strcpy(iconFileName.get(), "mcl_mc_heatsink.tga");
 	}
-	else if ( !isWeapon() )
-		return std::unexpected(-1); // fail if no picture (ammo and removed rows are left out on purpose)
 	else
 	{
-		// A weapon without a picture stays in the table, or every mech that carries it loses it without a word.
-		// The stand-in is a picture of the same family; a family without one gets the generic picture.
-		const char* standIn = mc2::components::standInIcon( missileFamily, Type == COMPONENT_FORM_WEAPON_ENERGY, Type == COMPONENT_FORM_WEAPON_BALLISTIC );
-		iconFileName = std::make_unique_for_overwrite<char[]>(strlen( standIn ) + 1);
-		strcpy( iconFileName.get(), standIn );
-		standInIcon = true;
-		mc2::content::error( mc2::content::Kind::WeaponAmmo, "compbas.csv", std::string( "part " ) + std::to_string( ID ) + " " + authoredName + " has no picture; shown with " + standIn );
+		// Left out on purpose for ammo; for a weapon the mech that carries it says so (LogisticsVariant::init). A stand-in picture would
+		// give every stock mech with this part a weapon it has gone without, so the part stays out.
+		return std::unexpected(-1); // fail if no picture
 	}
 
 	extractString( pLine, pBuffer, 1024 );
@@ -226,13 +217,6 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	{
 		pictureFileName = std::make_unique_for_overwrite<char[]>(strlen( pBuffer ) + 1);	//Forgot the NULL all over the place did we?
 		strcpy( pictureFileName.get(), pBuffer );
-	}
-	else if ( standInIcon )
-	{
-		const size_t n = strlen( iconFileName.get() ) - 4;	// the stand-in's name without ".tga"
-		pictureFileName = std::make_unique_for_overwrite<char[]>(n + 1);
-		memcpy( pictureFileName.get(), iconFileName.get(), n );
-		pictureFileName[n] = '\0';
 	}
 
 	stringID = extractInt( pLine );

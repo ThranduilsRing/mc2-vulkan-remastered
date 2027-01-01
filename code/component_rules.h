@@ -118,13 +118,9 @@ inline const char* launcherIcon(std::string_view file) {
     for (const auto& [family, icon] : families) if (file.find(family) != file.npos) return icon;
     return nullptr;
 }
-// Picture shown for a weapon the parts table gave none: its own family's, else the generic one that exists.
-inline const char* standInIcon(std::string_view missileFamily, bool energy, bool ballistic) {
-    if (missileFamily == "SRM" || missileFamily == "srm") return "mcl_mc_srmpack.tga";
-    if (missileFamily == "LRM" || missileFamily == "lrm") return "mcl_mc_lrmrack.tga";
-    if (energy) return "MCL_MC_Laser.tga";
-    if (ballistic) return "MCL_MC_MediumAutocannon.tga";
-    return "mcl_mc_heatsink.tga";
+// The content-log line for a part the parts table left out (no picture), naming the mech that carries it.
+inline std::string leftOutPartLine(std::string_view mech, int id) {
+    return "[CONTENT] mech " + std::string(mech) + " carries part " + std::to_string(id) + ", which the parts table left out (no picture); the mech goes without it";
 }
 // Variants without stock models share the same textured family preview as their icons.
 inline const char* previewModel(std::string_view file) {
