@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include "tacordr.h"   // TacticalOrderCode — we store the code by value
+#include "techscript_bridge.h"   // BridgeCall: a queued old script command
 
 // ---------------------------------------------------------------------------
 // Order-slot tag: all 6 verbs write to the GENERAL slot (this rung).
@@ -41,6 +42,8 @@ enum class BrainIntentKind : uint8_t {
     // UNITQUERY-SETTARGETPRIORITY-1: a per-warrior target-priority list write,
     // committed via MechWarrior::setTargetPriority(). policyArgs = {slot,type,p1,p2,p3}.
     TARGET_POLICY = 2,
+    // TechScript bridge (order 1986): an old script command made in commit order; the call is in `bridge`.
+    BRIDGE = 3,
 };
 
 // ---------------------------------------------------------------------------
@@ -66,6 +69,7 @@ struct BrainOrderIntent {
     // UNITQUERY-SETTARGETPRIORITY-1: TARGET_POLICY payload = {slot,type,p1,p2,p3};
     // zeroed otherwise. Passed verbatim to MechWarrior::setTargetPriority() on commit.
     int32_t           policyArgs[5];
+    techscript::BridgeCall bridge;  // BRIDGE payload; empty otherwise
 };
 
 // ---------------------------------------------------------------------------

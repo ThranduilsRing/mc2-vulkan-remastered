@@ -31,6 +31,7 @@ add_executable(brain_dispatch_harness
     stubs/inifile_stub.cpp
     stubs/brain_tick_stub.cpp   # BRAIN-DECISION-INTENT-QUEUE-1: stub for getBrainTickIndex()
     stubs/tac_order_sink.cpp    # BRAIN-DISPATCH-HARNESS-V2: g_activeSink global
+    stubs/techscript_bridge_stub.cpp  # order 1986: the bridge has no interpreter here, every bridge word is unknown
 )
 mc2_link_gate(brain_dispatch_harness)
 

@@ -544,6 +544,7 @@ set(SOURCES
     "code/brain_special_vars.cpp"
     "code/brain_special_apply.cpp"
     "code/brain_symbol_resolve.cpp"
+    "code/techscript_bridge.cpp"
     "code/brain_missionfit_oporbd.cpp"
     "code/brain_execution_policy.cpp"
     "code/brain_tactic_select.cpp"
@@ -1226,6 +1227,7 @@ if(MC2_BUILD_TESTS)
         tests/unit/test_objtype_init_failure.cpp
         tests/unit/test_abl_magic_compat.cpp tests/unit/test_mech_loadout_stock.cpp
         tests/unit/test_abl_builtin_stack_balance.cpp tests/unit/test_career_scenarios.cpp
+        tests/unit/test_techscript_bridge.cpp
         tests/unit/test_coop_roster_seam.cpp)
     target_compile_definitions(mc2_authored_order_seam PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
     target_include_directories(mc2_authored_order_seam PRIVATE

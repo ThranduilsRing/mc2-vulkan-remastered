@@ -33,6 +33,9 @@ bool s_missionVarGate();
 bool emitBrainTargetPolicyIntent(MechBrainRuntime* runtime, int warriorId,
                                  long slot, long type, long p1, long p2, long p3);
 
+namespace techscript { struct BridgeCall; }
+bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techscript::BridgeCall& call);
+
 struct BrainVerbFrame;
 
 // Effect handlers of executeSpecialBody_Apply (brain_special_apply.cpp).

@@ -306,6 +306,15 @@ static void reportUnknownVerb(const BrainSpecialBody& body, size_t idx, const ch
     else      techScriptMessage("specials", 0, reason);
 }
 
+// True when the first word of a DO line names a bridge command (order 1986).
+static bool isBridgeVerbToken(mc2::czstring verb) {
+    char word[96];
+    size_t n = 0;
+    while (verb[n] && verb[n] != ' ' && verb[n] != '\t' && n < sizeof(word) - 1) { word[n] = verb[n]; ++n; }
+    word[n] = '\0';
+    return techscript::bridgeFind(word) != nullptr;
+}
+
 // ---------------------------------------------------------------------------
 // executeSpecialBody_TraceOnlyChained
 //
@@ -407,6 +416,8 @@ void executeSpecialBody_TraceOnlyChained(const BrainSpecialBody& body,
         // does NOT call setGeneralTacOrder (1A: no chained effects; deferred to 1B).
         if (isRecognizedVerb(vpr)) {
             std::fprintf(stderr, "[BRAIN_DISPATCH] depth=%d verb=%s wid=%d\n", depth, vp, wid);
+        } else if (isBridgeVerbToken(vpr)) {
+            std::fprintf(stderr, "[BRAIN_DISPATCH] depth=%d verb=%s wid=%d (bridge word: a called body is traced, not run)\n", depth, vp, wid);
         } else {
             reportUnknownVerb(body, vi, vp);
         }
@@ -511,6 +522,8 @@ void executeSpecialBody_TraceOnly(const BrainSpecialBody& body, int wid, VarStor
         }
         if (isRecognizedVerb(vpr)) {
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d\n", vp, wid);
+        } else if (isBridgeVerbToken(vpr)) {
+            std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d (bridge word: traced, not run)\n", vp, wid);
         } else {
             reportUnknownVerb(body, vi, vp);
         }
@@ -973,6 +986,59 @@ bool emitBrainTargetPolicyIntent(MechBrainRuntime* runtime, int warriorId,
     return true;
 }
 
+// TechScript bridge (order 1986): a SELF call is stored and made by commitBrainIntents, in the unit's intent order.
+bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techscript::BridgeCall& call) {
+    if (!runtime) return false;
+    if (runtime->pendingIntentCount >= kBrainIntentCap) {
+        std::fprintf(stderr, "[BRAIN_INTENT_EMIT_OVERFLOW] wid=%d order=BRIDGE cap=%d\n", warriorId, kBrainIntentCap);
+        std::fflush(stderr);
+        return false;
+    }
+    BrainOrderIntent& out = runtime->pendingIntents[runtime->pendingIntentCount++];
+    out.warriorId   = warriorId;
+    out.slot        = BrainIntentSlot::GENERAL;
+    out.kind        = BrainIntentKind::BRIDGE;
+    out.orderType   = TACTICAL_ORDER_NONE;
+    out.targetWID   = -1;
+    out.waypoint[0] = 0.0f; out.waypoint[1] = 0.0f; out.waypoint[2] = 0.0f;
+    out.sourceBodyId = 0;
+    out.brainTick   = getBrainTickIndex();
+    out.bridge      = call;
+    return true;
+}
+
+// One DO line that no engine word owns: the bridge. Prints what it did or why it refused; returns false for an
+// unknown word (the caller keeps its [BRAIN_DISPATCH_UNKNOWN] line).
+static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, MechBrainRuntime* runtime,
+                               const VarStore* vars, mc2::czstring special, const BrainSpecialBody& body, size_t vi) {
+    char word[96];
+    size_t wl = 0;
+    while (line[wl] && line[wl] != ' ' && line[wl] != '\t' && wl < sizeof(word) - 1) { word[wl] = line[wl]; ++wl; }
+    word[wl] = '\0';
+    if (!techscript::bridgeFind(word)) return false;   // not ours: the caller prints the unknown-word line
+    techscript::BridgeCaller who;
+    who.unit = warrior;
+    who.vars = vars;
+    techscript::BridgeCall call;
+    std::string why;
+    const auto outcome = techscript::bridgePrepare(line, who, call, why);
+    // File and line of the script line (TS04), the way every other TechScript message names it.
+    auto say = [&](const std::string& reason) {
+        const std::string_view key = special ? special : "";
+        if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, reason, key);
+        else techScriptMessage("specials", 0, reason, key);
+    };
+    if (outcome == techscript::Outcome::Refused) {
+        say(why);
+    } else if (outcome == techscript::Outcome::Queue) {
+        if (!emitBrainBridgeIntent(runtime, wid, call))
+            say("not stored: the unit has no intent queue (TechBrain policy) or it is full");
+    } else {
+        techscript::bridgeRun(call, warrior);
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // executeSpecialBody_Apply
 //
@@ -1270,7 +1336,15 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d (apply-mode: no effect this verb)\n", vp, wid);
             std::fflush(stderr);
         } else {
-            reportUnknownVerb(body, vi, vp);
+            // TechScript bridge (order 1986): an old script command under its own name. Once per DO line (the fired mark).
+            const uint16_t bridgeIdx = static_cast<uint16_t>(verbIdx);
+            if (flowRt && flowVerbFired(flowRt, bridgeIdx)) continue;
+            if (dispatchBridgeVerb(vp, warrior, wid, runtime, varStore, callerKey, body, vi)) {
+                if (flowRt) flowMarkFired(flowRt, bridgeIdx);
+                continue;
+            }
+            const std::string nearest = techscript::bridgeNearest(vp);
+            reportUnknownVerb(body, vi, nearest.empty() ? vp : (std::string(vp) + " (nearest: " + nearest + ")").c_str());
         }
 
         // BRAINSPECIAL-FLOW-WAIT-1: mark GENERAL-slot effect verbs fired (per-verb-index
@@ -1333,6 +1407,14 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
                                        intent.policyArgs[2], intent.policyArgs[3], intent.policyArgs[4]);
             std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=UnitQuery.SetTargetpriority order=TARGET_POLICY slot=%d type=%d tick=%u wid=%d\n",
                          intent.policyArgs[0], intent.policyArgs[1], intent.brainTick, intent.warriorId);
+            std::fflush(stderr);
+            continue;
+        }
+        // TechScript bridge (order 1986): an old script command, made here in commit order with this unit selected.
+        if (intent.kind == BrainIntentKind::BRIDGE) {
+            techscript::bridgeRun(intent.bridge, warrior);
+            std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=Bridge.%s order=BRIDGE tick=%u wid=%d\n",
+                         techscript::bridgeRows()[intent.bridge.row].name, intent.brainTick, intent.warriorId);
             std::fflush(stderr);
             continue;
         }
