@@ -308,7 +308,17 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
     if (dump) {
         bool recorded = false;
         if (!mc2vk::submitOneShot(ctx, [&](VkCommandBuffer cb) { recorded = recordBake(cb); }, "water reflection bake") || !recorded) return false;
-    } else if (ctx.submitRecorded(recordBake, [&b](bool ok) { if (!ok) b.ready = false; }, nullptr) != VK_SUCCESS) return false;   // not ready: the next frame bakes again
+    } else {
+        // A recorded island begins and ends its own command buffer (the one-shot did it above).
+        auto record = [recordBake](VkCommandBuffer cb) -> bool {
+            VkCommandBufferBeginInfo bi{};
+            bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+            const bool recorded = recordBake(cb);
+            return vkEndCommandBuffer(cb) == VK_SUCCESS && recorded;
+        };
+        if (ctx.submitRecorded(std::move(record), [&b](bool ok) { if (!ok) b.ready = false; }, nullptr) != VK_SUCCESS) return false;   // not ready: the next frame bakes again
+    }
     double ms = -1.0;   // only the dump run is timed here (the pass list has VKIsl.Water.Bake); the bake never fails over timing
     uint64_t timestamps[2]{};
     if (dump && b.timed && mc2vk::infra::queryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
