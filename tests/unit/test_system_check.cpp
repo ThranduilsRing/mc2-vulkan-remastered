@@ -46,12 +46,12 @@ TEST_CASE("system check: each row warns alone with its sentence") {
          "Less than 2 GB free on the game's disk. Saves, updates and imports need room."},
         {6, [](Facts& f) { f.folderWritable = false; },
          "The game folder cannot be written. Updates, imports and mods will fail. "
-         "Move the game out of Program Files, for example to C:\Games\MC2."},
+         "Move the game out of Program Files, for example to C:\\Games\\MC2."},
         {8, [](Facts& f) { f.firstBadFile = "a.zip"; },
          "a.zip is missing or damaged. Unpack both base zips again, or press UPDATE."},
         {9, [](Facts& f) { f.folderPathLength = 151; },
          "The game's folder path is long or inside OneDrive. Imports and mods can fail. "
-         "Move the game, for example to C:\Games\MC2."},
+         "Move the game, for example to C:\\Games\\MC2."},
     };
     for (const auto& c : cases) {
         Facts f = healthy();
