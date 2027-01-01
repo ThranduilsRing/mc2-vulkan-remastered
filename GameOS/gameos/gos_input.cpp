@@ -177,6 +177,19 @@ struct ScriptPlayer {
             const std::string name = line.substr(line.find(' ') + 1);
             push_front({"keydown " + name, "wait 4", "keyup " + name, "wait 4"});
         }
+        else if (v == "sdlkey" && n >= 2) {   // a real SDL key press and release (the game's own key handlers see it, unlike keydown/keyup)
+            int sc;
+            if (key_of(std::string_view(line).substr(line.find(' ') + 1), &sc)) {
+                for (const bool down : {true, false}) {
+                    SDL_Event event = {};
+                    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                    event.key.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;
+                    event.key.scancode = static_cast<SDL_Scancode>(sc);
+                    event.key.down = down;
+                    SDL_PushEvent(&event);
+                }
+            }
+        }
         else if (v == "text" && n >= 2) {   // typed text: a real SDL_EVENT_TEXT_INPUT event, the way a keyboard reaches an ImGui InputText
             SDL_Event event = {};
             event.type = SDL_EVENT_TEXT_INPUT;
