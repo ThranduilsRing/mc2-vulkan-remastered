@@ -1,0 +1,131 @@
+// Trigger: code/career_state.h (Block, setBytes), code/career_archive.h (v4 blocks). Through the REAL FitIniFile, as test_career.cpp does.
+#include "doctest.h"
+#include "career_archive.h"
+#include "inifile.h"
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+using namespace mc2::career;
+
+namespace {
+struct Scratch {
+    std::string path;
+    explicit Scratch(const char* name) : path(std::string("career_blocks_") + name + ".fit") { std::remove(path.c_str()); }
+    ~Scratch() { std::remove(path.c_str()); }
+    std::string bytes() const { std::ifstream in(path, std::ios::binary); return {std::istreambuf_iterator<char>(in), {}}; }
+};
+template<class Tail> std::string build(const char* name, Tail tail) {
+    Scratch s(name);
+    {
+        FitIniFile f; REQUIRE(f.create(s.path.c_str()) == NO_ERR);
+        f.writeBlock("General"); f.writeIdLong("PilotCount", 3);
+        tail(f); f.close();
+    }
+    return s.bytes();
+}
+template<class Fn> void withFile(const char* name, const std::string& bytes, Fn fn) {
+    Scratch s(name);
+    { std::ofstream out(s.path, std::ios::binary); out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())); }
+    FitIniFile f; REQUIRE(f.open(s.path.c_str()) == NO_ERR);
+    fn(f); f.close();
+}
+std::string saved(const char* name, const State& s, Save expect = Save::wrote) {
+    return build(name, [&](FitIniFile& f) { CHECK(save(f, s, "") == expect); });
+}
+State company() { State s; REQUIRE(s.start("Blocks Co", 5000)); return s; }
+std::vector<unsigned char> sample(std::size_t n) {
+    std::vector<unsigned char> v(n);
+    for (std::size_t i = 0; i < n; ++i) v[i] = static_cast<unsigned char>(i * 37 + i / 251);
+    return v;
+}
+}
+
+TEST_CASE("Career blocks: a block nobody knows is written back unchanged") {
+    State s = company();
+    REQUIRE(set(*blockFor(s, "zeta_unknown"), "a", "one"));
+    REQUIRE(set(*blockFor(s, "zeta_unknown"), "empty", ""));
+    Block* known = blockFor(s, "alpha");
+    known->version = 3;
+    REQUIRE(set(*known, "n", 42L));
+    REQUIRE(s.blocks.front().name == "alpha");   // kept sorted
+    const auto first = saved("rt1", s);
+    State back;
+    withFile("rt1r", first, [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(number(*findBlock(back, "alpha"), "n", -1) == 42);
+    CHECK(findBlock(back, "alpha")->version == 3);
+    CHECK(text(*findBlock(back, "zeta_unknown"), "a", "") == "one");
+    CHECK(saved("rt2", back) == first);
+}
+
+TEST_CASE("Career blocks: a long value comes back whole, and a damaged one not at all") {
+    State s = company();
+    Block& b = *blockFor(s, "start");
+    const auto data = sample(3000);
+    REQUIRE(setBytes(b, "rec", data));
+    REQUIRE(valid(s));
+    State back;
+    withFile("lv", saved("lv1", s), [&](FitIniFile& f) { REQUIRE(read(f, back) == Read::ok); });
+    CHECK(bytes(*findBlock(back, "start"), "rec") == data);
+
+    const auto damaged = [&](auto change) { Block c = b; change(c); return bytes(c, "rec"); };
+    CHECK_FALSE(damaged([](Block& c) { std::erase_if(c.rows, [](const auto& r) { return r.first == "rec3"; }); }));
+    CHECK_FALSE(damaged([](Block& c) { c.rows.push_back({"rec3", c.rows.back().second}); }));
+    CHECK_FALSE(damaged([](Block& c) { for (auto& r : c.rows) if (r.first == "rec2") r.second[5] = 'g'; }));
+    CHECK_FALSE(damaged([](Block& c) { for (auto& r : c.rows) if (r.first == "recLen") r.second = "2999"; }));
+
+    REQUIRE(setBytes(b, "rec", sample(10)));    // a shorter value leaves no row of the old one
+    CHECK(bytes(b, "rec") == sample(10));
+    CHECK(b.rows.size() == 3);
+    std::vector<unsigned char> none;
+    REQUIRE(setBytes(b, "rec", none));
+    CHECK(bytes(b, "rec") == none);
+}
+
+TEST_CASE("Career blocks: a state past a bound is invalid and nothing is written") {
+    const auto refused = [](const char* name, auto change) {
+        State s = company(); change(s);
+        CHECK_FALSE(valid(s));
+        CHECK(saved(name, s, Save::invalid).find("[Career]") == std::string::npos);
+    };
+    refused("b33", [](State& s) { for (int i = 0; i < 33; ++i) s.blocks.push_back({std::format("b{:02}", i), 1, {}}); });
+    refused("r513", [](State& s) {
+        s.blocks.push_back({"big", 1, {}});
+        for (int i = 0; i < 513; ++i) s.blocks[0].rows.push_back({std::format("k{}", i), "v"});
+    });
+    refused("space", [](State& s) { s.blocks.push_back({"a", 1, {{"bad key", "v"}}}); });
+    refused("twin", [](State& s) { s.blocks.push_back({"a", 1, {}}); s.blocks.push_back({"a", 1, {}}); });
+    refused("order", [](State& s) { s.blocks.push_back({"b", 1, {}}); s.blocks.push_back({"a", 1, {}}); });
+    refused("dupkey", [](State& s) { s.blocks.push_back({"a", 1, {{"k", "1"}, {"k", "2"}}}); });
+    refused("big", [](State& s) {   // past what an older build can keep raw
+        for (int i = 0; i < 5; ++i) {
+            s.blocks.push_back({std::format("b{}", i), 1, {}});
+            for (int j = 0; j < 512; ++j) s.blocks[i].rows.push_back({std::format("key{}", j), std::string(500, 'x')});
+        }
+    });
+}
+
+TEST_CASE("Career blocks: a v4 file that holds fewer blocks than it counts is refused whole") {
+    State s = company();
+    REQUIRE(set(*blockFor(s, "one"), "k", "v"));
+    auto bytes = saved("cnt", s);
+    const auto at = bytes.find("l BlockCount = 1"); REQUIRE(at != std::string::npos);
+    bytes[at + 15] = '2';
+    State state; state.company = "untouched";
+    withFile("cntr", bytes, [&](FitIniFile& f) { CHECK(read(f, state) == Read::bad); });
+    CHECK(state.company == "untouched");
+    CHECK(state.blocks.empty());
+}
+
+TEST_CASE("Career blocks: a company without blocks writes the v3 bytes it always did") {
+    const std::string body = build("v3", [&](FitIniFile& f) { REQUIRE(save(f, company(), "") == Save::wrote); });
+    const std::string frozen =
+        "l Version = 3\r\nl Phase = 1\r\nst Company = \"Blocks Co\"\r\nst Location = \"ember_quay\"\r\nl Funds = 5000\r\n"
+        "l Reputation = 0\r\nl Day = 0\r\nl Seed = 1\r\nl NextId = 1\r\nl HasContract = 0\r\nl Won = 0\r\nl Fees = 0\r\n"
+        "l PilotCount = 0\r\nl MechCount = 0\r\nl Order = 0\r\nl CompletedCount = 0\r\nst CareerFile = \"\"\r\n";
+    const auto head = body.find("[Career]\r\n"); REQUIRE(head != std::string::npos);
+    const auto from = head + 10;
+    CHECK(body.compare(from, frozen.size(), frozen) == 0);
+    CHECK(body.find_first_not_of("\r\n", from + frozen.size()) == body.find("FITend", from));
+}

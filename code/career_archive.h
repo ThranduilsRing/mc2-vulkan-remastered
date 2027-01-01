@@ -19,12 +19,22 @@ enum class Save { nothing, wrote, kept_raw, invalid, io_error, raw_lost };
 // v3: adds Order 2 (ALL MAPS), the company's save-file name, and the contract's title, campaign, level and light, all after the Completed
 // list. A v1 or v2 block still reads with the same contract, order and fingerprint; every save writes v3. Inactive careers still write
 // nothing, so legacy saves stay byte-identical.
-inline constexpr long archiveVersion = 3;
+// v4: named blocks (career_state.h Block) after the v3 fields. A company without blocks still writes v3, byte for byte as before; an older
+// build that meets v4 keeps the body raw like any newer version.
+inline constexpr long archiveVersion = 4;
+inline constexpr long blockFreeVersion = 3;
 inline constexpr long oldestReadableVersion = 1;
 inline constexpr std::size_t maxRawBytes = 1 << 20;   // an unreadable block larger than this cannot be kept: saving over it is refused
 
-template<class File> bool write(File& file, const State& state) {
-    if (!valid(state)) return false;
+// Stands in for a file to measure what emit() would put in the block.
+struct Measure {
+    std::size_t bytes = 0;
+    long writeBlock(const char*) { bytes += 12; return 12; }
+    long writeIdLong(std::string_view key, long n) { const auto size = std::format("l {} = {}\r\n", key, n).size(); bytes += size; return static_cast<long>(size); }
+    long writeIdString(const char* key, const char* s) { const auto size = std::format("st {} = \"{}\"\r\n", key, s).size(); bytes += size; return static_cast<long>(size); }
+};
+
+template<class File> bool emit(File& file, const State& state) {
     auto number = [&](std::string_view key, long n) {
         return file.writeIdLong(key, n) == static_cast<long>(std::format("l {} = {}\r\n", key, n).size());
     };
@@ -32,7 +42,7 @@ template<class File> bool write(File& file, const State& state) {
         return file.writeIdString(std::string(key).c_str(), std::string(s).c_str()) == static_cast<long>(std::format("st {} = \"{}\"\r\n", key, s).size());
     };
     if (file.writeBlock("Career") != 12) return false;
-    bool ok = number("Version", archiveVersion) && number("Phase", static_cast<long>(state.phase)) && text("Company", state.company) &&
+    bool ok = number("Version", state.blocks.empty() ? blockFreeVersion : archiveVersion) && number("Phase", static_cast<long>(state.phase)) && text("Company", state.company) &&
         text("Location", state.location) && number("Funds", state.funds) && number("Reputation", state.reputation) &&
         number("Day", state.day) && number("Seed", state.seed) && number("NextId", state.nextId) &&
         number("HasContract", state.contract ? 1 : 0) && number("Won", state.result.won ? 1 : 0) && number("Fees", state.result.fees);
@@ -55,7 +65,27 @@ template<class File> bool write(File& file, const State& state) {
         const auto& c = *state.contract;
         ok = text("Title", c.source.title) && text("ContractCampaign", c.source.campaign) && number("Level", c.level) && number("Light", c.light);
     }
+    if (ok && !state.blocks.empty()) {
+        ok = number("BlockCount", std::ssize(state.blocks));
+        for (long i = 0; ok && i < std::ssize(state.blocks); ++i) {
+            const auto& b = state.blocks[i];
+            ok = text(std::format("Block{}Name", i), b.name) && number(std::format("Block{}Version", i), b.version) &&
+                number(std::format("Block{}Rows", i), std::ssize(b.rows));
+            for (long j = 0; ok && j < std::ssize(b.rows); ++j)
+                ok = text(std::format("Block{}K{}", i, j), b.rows[j].first) && text(std::format("Block{}V{}", i, j), b.rows[j].second);
+        }
+    }
     return ok;
+}
+
+// A body an older build could not keep raw (past maxRawBytes) would make the file unsavable for it, so it is never written.
+template<class File> bool write(File& file, const State& state) {
+    if (!valid(state)) return false;
+    if (!state.blocks.empty()) {
+        Measure size;
+        if (!emit(size, state) || size.bytes > maxRawBytes) return false;
+    }
+    return emit(file, state);
 }
 
 // Parses into a copy and replaces `state` only on Read::ok; a bad block leaves `state` untouched.
@@ -106,6 +136,20 @@ template<class File> Read read(File& file, State& state) {
         if (!text("CareerFile", v.saveName)) return Read::bad;
         if (v.contract && (!text("Title", v.contract->source.title) || !text("ContractCampaign", v.contract->source.campaign) ||
             !number("Level", v.contract->level) || !number("Light", v.contract->light))) return Read::bad;
+    }
+    if (version >= 4) {
+        long count = 0;
+        if (!number("BlockCount", count) || count < 0 || count > static_cast<long>(maxBlocks)) return Read::bad;
+        v.blocks.resize(count);
+        for (long i = 0; i < count; ++i) {
+            auto& b = v.blocks[i];
+            long rows = 0;
+            if (!text(std::format("Block{}Name", i), b.name) || !number(std::format("Block{}Version", i), b.version) ||
+                !number(std::format("Block{}Rows", i), rows) || rows < 0 || rows > static_cast<long>(maxBlockRows)) return Read::bad;
+            b.rows.resize(rows);
+            for (long j = 0; j < rows; ++j)
+                if (!text(std::format("Block{}K{}", i, j), b.rows[j].first) || !text(std::format("Block{}V{}", i, j), b.rows[j].second)) return Read::bad;
+        }
     }
     if (!valid(v)) return Read::bad;
     state = std::move(v);

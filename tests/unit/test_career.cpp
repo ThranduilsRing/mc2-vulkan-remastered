@@ -244,7 +244,7 @@ TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is
     const State company = rosterCompany();
     const auto good = build("bad_good", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     const std::vector<std::pair<const char*, std::string>> damaged{
-        {"future version", replaceOnce(good, "l Version = 3", "l Version = 4")},
+        {"future version", replaceOnce(good, "l Version = 3", "l Version = 5")},
         {"old version", replaceOnce(good, "l Version = 3", "l Version = 0")},
         {"bad order", replaceOnce(good, "l Order = 0", "l Order = 7")},
         {"duplicate win", replaceOnce(good, "st Completed1 = \"acb_carver_02\"", "st Completed1 = \"acb_carver_01\"")},
@@ -284,7 +284,7 @@ TEST_CASE("Career: a small unreadable block survives a large block after it") {
         REQUIRE(f.writeBlock("Padding") == 13);
         const auto pad = padLines(3u << 20);
         REQUIRE(f.write(reinterpret_cast<unsigned char*>(const_cast<char*>(pad.data())), pad.size()) == static_cast<long>(pad.size()));
-    }), "l Version = 3", "l Version = 4");
+    }), "l Version = 3", "l Version = 5");
     const std::string original = careerBody(bytes, "[Padding]");
     Kept kept;
     withFile("big_after_r", bytes, [&](FitIniFile& f) {
