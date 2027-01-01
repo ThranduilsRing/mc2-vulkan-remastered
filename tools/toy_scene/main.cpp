@@ -1544,10 +1544,11 @@ int main(int argc, char** argv) {
                     ++made;
                 }
                 std::printf("toy_scene forest=%zu pines (requested %d)\n", forestShapes.size(), options.forest);
-                if (options.scene.rfind("vegetation", 0) == 0 && int(forestShapes.size()) != options.forest) {
-                    std::fprintf(stderr, "toy_scene FAIL: %s made %zu of %d trees\n", options.scene.c_str(), forestShapes.size(), options.forest);
-                    forestShort = true;
-                }
+            }
+            // Outside the branch above: a tree type that failed to load plants none and must fail the run too.
+            if (options.scene.rfind("vegetation", 0) == 0 && int(forestShapes.size()) != options.forest) {
+                std::fprintf(stderr, "toy_scene FAIL: %s made %zu of %d trees\n", options.scene.c_str(), forestShapes.size(), options.forest);
+                forestShort = true;
             }
             // No visible preview sphere: the prop island still wants one caster to run, so it is parked far below the map.
             if (options.bare) casters.front().modelMatrix[11] = -50000.f;
