@@ -61,6 +61,15 @@ inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {
 // A bare WASD letter pans only while no command (stock or user-bound) owns that exact key.
 inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { return !keyTaken(keys, a.key); }
 
+// A key the hotkey page must ask about: a pan letter while the layout is on, or the key of a command that has no list row
+// (hasRow[cmd] false), which the page cannot show or swap.
+inline bool reserved(std::span<const long> keys, std::span<const bool> hasRow, bool on, long key) {
+	if (on) for (const auto& a : kPanAliases) if (a.key == key) return true;
+	for (std::size_t c = 0; c < keys.size() && c < hasRow.size(); ++c)
+		if (!hasRow[c] && keys[c] == key) return true;
+	return false;
+}
+
 inline std::string panLabel(std::span<const long> keys) {
 	std::string label;
 	for (const auto& a : kPanAliases) {

@@ -37,6 +37,8 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../res/strings.res.h"
 #include"prefs.h"
 #include"missiongui.h"
+#include "wasd_layout.h"
+#include <array>
 #include"gamecam.h"
 #include <cmath>
 #include <cstdlib>
@@ -3216,6 +3218,26 @@ void OptionsHotKeys::update()
 					bShowDlg = true;
 				}
 
+				// A pan letter (WASD camera keys on) or a key of a command with no row here is taken too, and the page cannot show whose.
+				if ( !bShowDlg )
+				{
+					const auto* cmds = MissionInterfaceManager::getCommands();
+					std::array<long, MAX_COMMAND> live{};
+					std::array<bool, MAX_COMMAND> hasRow{};
+					for ( int c = 0; c < MAX_COMMAND; ++c )
+					{
+						live[c] = cmds[c].key;
+						hasRow[c] = cmds[c].hotKeyDescriptionText != -1;
+					}
+					if ( mc2::wasdkeys::reserved( live, hasRow, mc2::options::current().wasdLayout, curHotKey ) )
+					{
+						LogisticsOKDialog::instance()->setText( IDS_OPTIONS_HOTKEY_ERROR, IDS_DIALOG_NO, IDS_DIALOG_YES );
+						LogisticsOKDialog::instance()->setText( "This key already moves the camera or runs another order. Bind it anyway?" );
+						LogisticsOKDialog::instance()->begin();
+						bShowDlg = true;
+					}
+				}
+
 				if ( !bShowDlg )
 				{
 					pItem->setHotKey( tmpKey );
@@ -3389,6 +3411,7 @@ void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& 
 
 void OptionsHotKeys::reset( bool useOld )
 {
+	MissionInterfaceManager::syncWasdLayout();	// the list shows the keys the mission dispatches, also before the first mission
 
 	hotKeyList.removeAllItems( true );
 	char shift[32];

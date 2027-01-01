@@ -171,3 +171,21 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 		CHECK_FALSE(panAliasActive(keys, kPanAliases[0]));
 	}
 }
+
+TEST_CASE("wasd layout: a key the page cannot show or swap is reserved") {
+	const Table t = stockTable();
+	using namespace mc2::wasdkeys;
+	std::vector<char> moved(t.keys.size(), 0);
+	const auto on = layout(t.keys, moved, true);
+	std::vector<char> rowFlags(on.size(), 1);
+	rowFlags[kDefaultAttack] = rowFlags[kConserveAmmo] = 0;
+	bool hasRow[256] = {};
+	for (size_t i = 0; i < rowFlags.size(); ++i) hasRow[i] = rowFlags[i] != 0;
+	const std::span<const bool> rows(hasRow, on.size());
+	for (const auto& a : kPanAliases) { CHECK(reserved(on, rows, true, a.key)); }
+	CHECK(reserved(on, rows, true, 'R'));    // default attack moved here
+	CHECK(reserved(on, rows, true, 'K'));    // conserve ammo moved here
+	CHECK_FALSE(reserved(on, rows, true, 'Z'));
+	CHECK_FALSE(reserved(t.keys, rows, false, 'S'));   // layout off: S belongs to a row, the swap question covers it
+	CHECK(reserved(t.keys, rows, false, 'D'));         // default attack holds D, and no row shows it
+}
