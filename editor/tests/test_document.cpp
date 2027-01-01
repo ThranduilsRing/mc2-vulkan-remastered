@@ -671,8 +671,10 @@ TEST_CASE("document/game-supported weather survives document read and Save As")
     REQUIRE(loaded);
     CHECK(loaded->companion(Companion::weather) == weather);
     REQUIRE(loaded->save(dir / "b", {}, true));
-    std::ifstream in(dir / "b.weather.json", std::ios::binary);
-    CHECK(std::string(std::istreambuf_iterator<char>{in}, {}) == weather);
+    {
+        std::ifstream in(dir / "b.weather.json", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>{in}, {}) == weather);
+    }
     fs::remove_all(dir);
 }
 
