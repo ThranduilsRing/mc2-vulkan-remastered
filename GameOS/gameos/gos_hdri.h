@@ -38,10 +38,19 @@ bool prefetchHdriSource(mc2::czstring path);
 struct HdriCpuImage {
     enum class Format { Rgba16f, Bc6hUfloat, Bc6hSfloat };
     Format format = Format::Rgba16f;
-    std::vector<std::vector<uint8_t>> levels;   // RGBA16F: w*h*8 bytes per level; BC6H: the compressed mip 0 only
+    std::vector<std::vector<uint8_t>> levels;   // RGBA16F: w*h*8 bytes per level; BC6H: every authored mip. Empty once the card has the image (dropped)
     std::vector<std::pair<int, int>> dims;       // width, height per level
+    std::vector<size_t> levelBytes;              // byte size of every level, kept after `levels` is dropped
+    std::string sourcePath;                      // the file really decoded (the tier that won), read again by a late reader
     uint64_t generation = 0;                     // set by the owner, bumps on every (re)load; 0 = empty
+    bool dropped() const { return levels.empty() && !dims.empty(); }
 };
+
+// The card has the sky image of `generation`: free the CPU levels (current generation only). Returns the bytes freed.
+size_t gos_DropHdriCpuLevels(uint64_t generation);
+// A late reader of a dropped image: decodes the same file again into `out` (not kept) and checks format, sizes against the kept ones.
+// False with `reason` set when the file is gone or does not match. Main thread only (decodeHdriSource shares state with the prefetch).
+bool gos_ReloadHdriLevels(const HdriCpuImage& kept, std::vector<std::vector<uint8_t>>& out, const char*& reason);
 
 // The CPU copy of the current sky HDRI (owned by the post-process object); null when there is none (no HDRI, or the
 // copy was not requested because no Vulkan consumer is armed).

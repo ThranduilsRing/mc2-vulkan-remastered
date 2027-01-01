@@ -129,6 +129,7 @@ void gosPostProcess::loadHdri(mc2::czstring path, float* outSunAz, bool* outSunV
     auto cpu = std::make_shared<HdriCpuImage>();
     const bool decoded = decodeHdriSource(path, outSunAz, outSunValid, cpu.get());
     if (decoded && !cpu->levels.empty()) {
+        cpu->sourcePath = path ? path : "";
         adoptHdriCpuImage(std::move(cpu), outSunAz ? *outSunAz : 0.0f, outSunValid && *outSunValid);
     }
 }
@@ -137,10 +138,49 @@ bool gosPostProcess::adoptHdriCpuImage(std::shared_ptr<HdriCpuImage> image, floa
 {
     mc2::overlap::assertMainThread("HDRI.adopt");
     if (!image || image->levels.empty()) return false;
+    image->levelBytes.clear();
+    for (const auto& level : image->levels) image->levelBytes.push_back(level.size());
     image->generation = ++hdriCpuGeneration_;
     hdriCpu_ = std::move(image);
     hdriBakedSunAz_ = sunAz;
     hdriBakedSunValid_ = sunValid;
+    return true;
+}
+
+size_t gos_DropHdriCpuLevels(uint64_t generation)
+{
+    gosPostProcess* pp = getGosPostProcess();
+    const HdriCpuImage* cur = pp ? pp->getHdriCpu() : nullptr;
+    if (!cur || generation == 0 || cur->generation != generation || cur->levels.empty()) return 0;
+    auto* img = const_cast<HdriCpuImage*>(cur);   // owned by the post-process object; the drop is its own doing
+    size_t freed = 0;
+    for (size_t n : img->levelBytes) freed += n;
+    std::vector<std::vector<uint8_t>>().swap(img->levels);
+    MC2_DIAGFE(stderr, "[HDRI_SKY v1] dropped the CPU copy after upload: freed_mb=%.1f generation=%llu\n",
+               static_cast<double>(freed) / (1024.0 * 1024.0), static_cast<unsigned long long>(generation));
+    return freed;
+}
+
+bool gos_ReloadHdriLevels(const HdriCpuImage& kept, std::vector<std::vector<uint8_t>>& out, const char*& reason)
+{
+    mc2::overlap::assertMainThread("HDRI.reload");
+    out.clear();
+    HdriCpuImage again;
+    if (kept.sourcePath.empty() || !decodeHdriSource(kept.sourcePath.c_str(), nullptr, nullptr, &again)) {
+        reason = "HDRI file could not be read again";
+    } else if (again.format != kept.format || again.dims != kept.dims || again.levels.size() != kept.levelBytes.size()) {
+        reason = "HDRI file read again does not match the uploaded image";
+    } else {
+        reason = "";
+        for (size_t i = 0; i < again.levels.size(); ++i)
+            if (again.levels[i].size() != kept.levelBytes[i]) { reason = "HDRI file read again does not match the uploaded image"; break; }
+    }
+    if (*reason) {
+        MC2_DIAGFE(stderr, "[HDRI_SKY v1] late reader refused: %s path=%s generation=%llu\n", reason, kept.sourcePath.c_str(),
+                   static_cast<unsigned long long>(kept.generation));
+        return false;
+    }
+    out = std::move(again.levels);
     return true;
 }
 

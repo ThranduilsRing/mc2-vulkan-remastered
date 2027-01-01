@@ -213,6 +213,7 @@ bool ensure_hdri(Island* s, uint64_t generation) {
     if (!ctx.textures().ready(hdri.texture.get()) || hdri.texture.view() == VK_NULL_HANDLE) { vlog("HDRI image not resident -- no sky this frame."); s->hdriAttempted = false; return false; }
     s->hdriTex = std::move(hdri.texture);
     s->hdriReal = hdri.real;
+    if (hdri.real) (void)gos_DropHdriCpuLevels(generation);   // the card has it (ready, held by this island); a late reader reads the file again
     ctx.waitIdle("hdri_descriptors");
     update_set(s);
     const auto [residentW, residentH] = s->hdriTex.extent();   // after the residency's refusals: what the sky samples

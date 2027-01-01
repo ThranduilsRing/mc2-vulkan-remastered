@@ -32,24 +32,24 @@ inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::v
     dims.clear();
     generation = 0;
     const HdriCpuImage* img = gos_GetHdriCpuImage();
-    if (!img || img->levels.empty()) { reason = "no CPU HDRI"; return false; }
-    if (img->levels.size() != img->dims.size()) { reason = "level / size count mismatch"; return false; }
+    if (!img || img->dims.empty()) { reason = "no CPU HDRI"; return false; }
+    if (img->levelBytes.size() != img->dims.size()) { reason = "level / size count mismatch"; return false; }
     const auto& [w0, h0] = img->dims[0];
     if (w0 <= 0 || h0 <= 0 || w0 > 16384 || h0 > 16384) { reason = "bad base size"; return false; }
     if (img->format == HdriCpuImage::Format::Rgba16f) {
-        for (size_t i = 0; i < img->levels.size(); ++i) {
+        for (size_t i = 0; i < img->dims.size(); ++i) {
             const int lw = (w0 >> i) > 0 ? (w0 >> i) : 1, lh = (h0 >> i) > 0 ? (h0 >> i) : 1;
             const auto& [dw, dh] = img->dims[i];
-            if (dw != lw || dh != lh || img->levels[i].size() != static_cast<size_t>(lw) * lh * 8) {
+            if (dw != lw || dh != lh || img->levelBytes[i] != static_cast<size_t>(lw) * lh * 8) {
                 reason = "RGBA16F level does not match the mip chain"; return false;
             }
         }
         fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
     } else {
-        for (size_t i = 0; i < img->levels.size(); ++i) {
+        for (size_t i = 0; i < img->dims.size(); ++i) {
             const int lw = (w0 >> i) > 0 ? (w0 >> i) : 1, lh = (h0 >> i) > 0 ? (h0 >> i) : 1;
             const size_t blocks = static_cast<size_t>((lw + 3) / 4) * static_cast<size_t>((lh + 3) / 4);
-            if (img->dims[i].first != lw || img->dims[i].second != lh || img->levels[i].size() != blocks * 16) { reason = "BC6H level does not match the mip chain"; return false; }
+            if (img->dims[i].first != lw || img->dims[i].second != lh || img->levelBytes[i] != blocks * 16) { reason = "BC6H level does not match the mip chain"; return false; }
         }
         VkPhysicalDeviceFeatures feats{};
         vkGetPhysicalDeviceFeatures(phys, &feats);
@@ -61,13 +61,22 @@ inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::v
     size_t first = 0;
     const int cap = mc2::options::current().baseQuality == 0 ? 512 : 1024;
     if (mc2::options::lowCost() && img->format == HdriCpuImage::Format::Rgba16f) {
-        while (first + 1 < img->levels.size()) {
+        while (first + 1 < img->dims.size()) {
             const auto& [width, height] = img->dims[first];
             if (width <= cap) break;
             ++first;
         }
     }
-    if (copy) for (size_t i = first; i < img->levels.size(); ++i) levels.emplace_back(img->levels[i].begin(), img->levels[i].end());
+    if (copy) {
+        // Dropped after the upload: a late reader (texture evicted, device rebuilt) reads the same file again, whole image or nothing.
+        std::vector<std::vector<uint8_t>> again;
+        const std::vector<std::vector<uint8_t>>* src = &img->levels;
+        if (img->dropped()) {
+            if (!gos_ReloadHdriLevels(*img, again, reason)) { dims.clear(); return false; }
+            src = &again;
+        }
+        for (size_t i = first; i < src->size(); ++i) levels.emplace_back((*src)[i].begin(), (*src)[i].end());
+    }
     dims.assign(img->dims.begin() + first, img->dims.end());
     generation = img->generation;
     return true;
