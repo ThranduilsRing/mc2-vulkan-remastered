@@ -3,6 +3,7 @@
 #include "../../Platform/Process.hpp"
 #include <cstdlib>
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
 
 // Trigger: GuiRuntime/ImportModel.h and the Mods window's import page.
@@ -137,9 +138,74 @@ TEST_CASE("import: a folder chosen again is checked again; a partial run keeps i
     chooseFolder(folder, checked, "D:/old");   // the player repaired it and chose it again
     CHECK(checkDue(folder, checked));
     CHECK_FALSE(checkDue("", ""));
-    const auto partial = finishText("bt2018", 0, "3 of 5 'Mechs imported; not made: atlas, vulcan");
+    const auto partial = finishText(Game{"bt2018", "", "", "mechs", true}, 0, "3 of 5 'Mechs imported; not made: atlas, vulcan");
     CHECK(partial.find("not made: atlas, vulcan") != std::string::npos);
     CHECK(partial.find("Took 1 minutes") != std::string::npos);
     CHECK(partial.find("New Campaign") == std::string::npos);
-    CHECK(finishText("mc1", 20, "the 43 missions").find("New Campaign") != std::string::npos);
+    CHECK(finishText(Game{"mc1", "", "", "campaign", true}, 20, "the 43 missions").find("New Campaign") != std::string::npos);
+}
+
+namespace {
+// The pinned tools commit's modkit/tools/games.json, its fields we read.
+const char* const kitTable = R"([
+  {"key": "mc1", "title": "MechCommander Gold (both campaigns)", "script": "convert_game.py", "brings": "campaign", "converter": "mc1", "shown": true, "files": ["MISSION.FST"], "needs_gb": 8, "minutes": "20 to 60", "mods": ["mc1_campaign"]},
+  {"key": "mw4", "title": "MechWarrior 4: Mercenaries", "script": "convert_game.py", "brings": "campaign", "converter": "mw4", "shown": true, "files": ["RESOURCE/core.mw4"], "needs_gb": 12, "minutes": "20 to 60", "mods": ["mw4_mechs", "mw4_objects", "mw4_vehicles", "mw4_campaign"]},
+  {"key": "bt2018", "title": "BattleTech (2018)", "script": "import_mechs.py", "brings": "mechs", "flag": "--bt", "shown": true, "files": ["BattleTech_Data"], "needs_gb": 10, "minutes": "", "mods": []},
+  {"key": "mw5", "title": "MechWarrior 5: Mercenaries", "script": "import_mechs.py", "brings": "mechs", "flag": "--mw5", "shown": true, "files": ["MW5Mercs/Content/Paks"], "needs_gb": 10, "minutes": "", "mods": []}
+])";
+fs::path tableFile(const char* name, const std::string& text) {
+    const auto file = scratch(name).parent_path() / "games.json";
+    put(file, text.c_str());
+    return file;
+}
+bool fallbackRows() {
+    const auto four = fallbackGames();
+    const auto& now = games();
+    return fallbackUsed() && now.size() == four.size() && std::equal(now.begin(), now.end(), four.begin(), [](const Game& a, const Game& b) { return a.key == b.key && a.title == b.title && a.mods == b.mods && a.brings == b.brings; });
+}
+}
+
+TEST_CASE("import: the kit's games table gives the rows the window had built in") {
+    CHECK(games().size() == fallbackGames().size());   // before any load
+    loadGames(tableFile("kit", kitTable));
+    CHECK_FALSE(fallbackUsed());
+    const auto four = fallbackGames();
+    REQUIRE(games().size() == four.size());
+    for (size_t i = 0; i < four.size(); ++i) {
+        const auto& got = games()[i];
+        CHECK(got.key == four[i].key);
+        CHECK(got.brings == four[i].brings);
+        CHECK(got.shown == four[i].shown);
+        CHECK_FALSE(got.title.empty());
+        for (size_t at = 0, next; at < four[i].mods.size(); at = next + 1) {
+            next = std::min(four[i].mods.find(',', at), four[i].mods.size());
+            CHECK((std::string(",") + got.mods + ",").find("," + four[i].mods.substr(at, next - at) + ",") != std::string::npos);
+        }
+    }
+    using V = std::vector<std::string>;
+    for (const auto& g : four) {
+        CHECK(command({"py"}, "f.py", g.key, "D:/a", "G:/b", false) == V{"py", "f.py", g.key, "--from", "D:/a", "--install", "G:/b"});
+        CHECK(command({"py"}, "f.py", g.key, "", "", true) == V{"py", "f.py", g.key, "--find"});
+    }
+}
+
+TEST_CASE("import: one more row in the table is enough; a damaged table gives the built-in rows whole") {
+    const std::string fifth = R"({"key": "x1", "title": "Another Game", "brings": "campaign", "mods": ["x1_a", "x1_b"]})";
+    loadGames(tableFile("five", "[" + fifth + "," + std::string(kitTable).substr(1)));
+    CHECK_FALSE(fallbackUsed());
+    const auto& row = games().front();
+    CHECK(row.title == "Another Game");
+    CHECK(row.mods == "x1_a,x1_b");
+    CHECK(row.shown);
+    CHECK(finishText(row, 5, "").find("New Campaign") != std::string::npos);
+    CHECK(finishText(Game{"x2", "", "", "mechs", true}, 5, "").find("New Campaign") == std::string::npos);
+
+    loadGames(scratch("none") / "missing.json");
+    CHECK(fallbackRows());
+    loadGames(tableFile("text", "not json"));
+    CHECK(fallbackRows());
+    loadGames(tableFile("nomods", "[" + fifth + R"(,{"key": "x2", "title": "T", "brings": "mechs"}])"));
+    CHECK(fallbackRows());
+    loadGames(tableFile("modstext", R"([{"key": "x2", "title": "T", "brings": "mechs", "mods": "x2_a"}])"));
+    CHECK(fallbackRows());
 }

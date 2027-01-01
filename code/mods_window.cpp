@@ -42,7 +42,8 @@ struct Row {
     int paint = 0;   // MechWarrior 5 row: 0 = camouflage (default), 1 = the chassis' own colours
     std::string checkedFolder, checkLine;
 };
-std::vector<Row> state(im::games().size());
+std::vector<Row> state;   // sized when the page is first drawn, from the kit's game table
+bool tableLoaded = false;
 std::mutex pickMutex;
 std::string pickedFolder;
 int pickedFor = -1;
@@ -59,7 +60,7 @@ std::string readTail(const std::string& path) {
     text.resize(static_cast<size_t>(in.gcount()));
     return text;
 }
-std::string logOf(const char* key, const char* what) { return mc2::net::userFile((std::string("import_") + what + "_" + key + ".log").c_str()); }
+std::string logOf(const std::string& key, const char* what) { return mc2::net::userFile((std::string("import_") + what + "_" + key + ".log").c_str()); }
 std::string gameFolder() {
     std::error_code ec;
     return std::filesystem::absolute(".", ec).lexically_normal().string();
@@ -128,14 +129,14 @@ void poll(size_t i) {
     if (exited) {
         r.running = false;
         if (*exited != 0 && r.last.rfind("Import failed", 0) != 0) r.last = "Import failed: " + r.last;
-        else if (*exited == 0) r.last = im::finishText(g.key, static_cast<int>((now - r.startedAt) / 60), r.last);
+        else if (*exited == 0) r.last = im::finishText(g, static_cast<int>((now - r.startedAt) / 60), r.last);
         loaded = false;   // the new mods show in the list above
     }
 }
 void cancel(size_t i) {
     auto& r = state[i];
-    const std::string game = im::games()[i].key;
-    if (game == "mc1" || game == "mw4") {   // Cancel and the replacing step race for this folder; only its creator goes on
+    const auto& game = im::games()[i].key;
+    if (im::games()[i].brings == "campaign") {   // Cancel and the replacing step race for this folder; only its creator goes on
         namespace fs = std::filesystem;
         std::error_code ec;
         const auto work = fs::path("mods") / ("_converting_" + game);
@@ -193,10 +194,16 @@ void pollClean(size_t i) {
     else r.last = std::string("Cancelled, but mods\\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";
 }
 void draw(float uiScale) {
+    if (!tableLoaded) {
+        im::loadGames(std::filesystem::path(gameFolder()) / "modkit" / "tools" / "games.json");
+        state = std::vector<Row>(im::games().size());
+        tableLoaded = true;
+    }
     const bool imported = std::any_of(rows.begin(), rows.end(), [](const auto& row) {
         return std::any_of(im::games().begin(), im::games().end(), [&](const im::Game& g) { return (std::string(",") + g.mods + ",").find("," + row.id + ",") != std::string::npos; });
     });
     if (!ImGui::CollapsingHeader("Import from another game", imported ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) return;   // open while nothing was imported yet
+    if (im::fallbackUsed()) ImGui::TextDisabled("The list of games could not be read from the modkit; showing the built-in four.");
     ImGui::TextWrapped("Use your own copy of an older game; it is only read. Needs 10 GB free (MechWarrior 4: 12 GB) and takes 20 to 60 minutes. MechCommander 1 also needs the campaigns download and, once, the internet. Keep the game open; do not start a mission.");
     bool dialogOpen;   // one folder dialog at a time: its answer must reach the row that asked
     {
@@ -214,7 +221,7 @@ void draw(float uiScale) {
         poll(i);
         if (!r.running && !r.cleaning && !r.finding && im::checkDue(r.folder, r.checkedFolder)) startCheck(i);
         ImGui::PushID(static_cast<int>(i));
-        ImGui::Text("%s", g.title);
+        ImGui::Text("%s", g.title.c_str());
         ImGui::Indent();
         if (r.folder.empty()) ImGui::TextUnformatted(r.finding ? "Looking for it..." : "Not found. Choose its folder:");
         else ImGui::TextWrapped("%s", r.folder.c_str());
@@ -232,7 +239,7 @@ void draw(float uiScale) {
             if (mcui::menuButton("IMPORT")) { r.percent = 0; r.last.clear(); start(i, false); }
             ImGui::EndDisabled();
             ImGui::EndDisabled();
-            if (std::string_view(g.key) == "mw5") {
+            if (g.key == "mw5") {
                 ImGui::RadioButton("Camo", &r.paint, 0);
                 ImGui::SameLine();
                 ImGui::RadioButton("MW5 colours", &r.paint, 1);

@@ -4,21 +4,53 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "../3rdparty/include/nlohmann/json.hpp"
 
 namespace PlayerFrontEnd::importmodel {
 // mods: the mod ids it writes, comma separated. A row with shown = false stays in the table and is not drawn.
-struct Game { const char* key; const char* title; const char* mods; bool shown; };
-inline const std::vector<Game>& games() {
-    static const std::vector<Game> g = {
-        {"mc1", "MechCommander 1 (Gold)", "mc1_campaign", true},
-        {"mw4", "MechWarrior 4: Mercenaries", "mw4_campaign,mw4_mechs,mw4_objects,mw4_vehicles", true},
-        {"bt2018", "BattleTech (2018)", "bt2018_mechs", true},
-        {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", true}};
-    return g;
+// brings: "campaign" or "mechs".
+struct Game { std::string key, title, mods, brings; bool shown; };
+// The table of the kit's modkit/tools/games.json; the built-in four stand in while it is not loaded or cannot be read whole.
+inline std::vector<Game> fallbackGames() {
+    return {
+        {"mc1", "MechCommander 1 (Gold)", "mc1_campaign", "campaign", true},
+        {"mw4", "MechWarrior 4: Mercenaries", "mw4_campaign,mw4_mechs,mw4_objects,mw4_vehicles", "campaign", true},
+        {"bt2018", "BattleTech (2018)", "bt2018_mechs", "mechs", true},
+        {"mw5", "MechWarrior 5: Mercenaries", "mw5_mechs", "mechs", true}};
+}
+struct GameTable { std::vector<Game> rows = fallbackGames(); bool fallback = false; };
+inline GameTable& gameTable() {
+    static GameTable table;
+    return table;
+}
+inline const std::vector<Game>& games() { return gameTable().rows; }
+inline bool fallbackUsed() { return gameTable().fallback; }
+inline void loadGames(const std::filesystem::path& file) {
+    GameTable table;
+    std::ifstream in(file, std::ios::binary);   // data-path-seam: the kit's own table next to the importer
+    const auto json = in.is_open() ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json();
+    bool good = json.is_array() && !json.empty();
+    std::vector<Game> rows;
+    if (good) for (const auto& row : json) {
+        const auto text = [&](const char* name) { return row.is_object() && row.contains(name) && row[name].is_string(); };
+        if (!text("key") || !text("title") || !text("brings") || !row.contains("mods") || !row["mods"].is_array()) { good = false; break; }
+        std::string mods;
+        for (const auto& id : row["mods"]) {
+            if (!id.is_string()) { good = false; break; }
+            if (!mods.empty()) mods += ',';
+            mods += id.get<std::string>();
+        }
+        if (!good) break;
+        rows.push_back({row["key"].get<std::string>(), row["title"].get<std::string>(), mods, row["brings"].get<std::string>(), !row.contains("shown") || row["shown"] != false});
+    }
+    if (good) table.rows = std::move(rows);
+    else table.fallback = true;
+    gameTable() = std::move(table);
 }
 // The command: python (one or more words), the front, the game key, the two folders. `find` lists installs instead.
 // Every folder is one argument, so spaces and non-ASCII letters reach the importer unchanged. paint: "mw5" asks a MechWarrior 5
@@ -37,11 +69,11 @@ inline std::vector<std::string> command(const std::vector<std::string>& python, 
 inline void chooseFolder(std::string& folder, std::string& checked, std::string picked) { folder = std::move(picked); checked.clear(); }
 inline bool checkDue(std::string_view folder, std::string_view checked) { return !folder.empty() && folder != checked; }
 // The window's last line after a finished run: the importer's own result (a partial run says what was not made), the time, what to do next.
-inline std::string finishText(std::string_view key, int minutes, std::string_view result) {
+inline std::string finishText(const Game& game, int minutes, std::string_view result) {
     std::string text(result);
     if (!text.empty()) text += ' ';
     text += "Took " + std::to_string(std::max(1, minutes)) + " minutes. ";
-    text += key == "mc1" || key == "mw4" ? "Open New Campaign and choose the new campaign. " : "Switch the new mechs on in the list below. ";
+    text += game.brings == "campaign" ?"Open New Campaign and choose the new campaign. " : "Switch the new mechs on in the list below. ";
     return text + "These folders are for you alone.";
 }
 struct Line { int percent = -1; std::string text; bool done = false, error = false; };
