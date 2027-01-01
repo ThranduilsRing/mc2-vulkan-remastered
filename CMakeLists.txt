@@ -873,6 +873,8 @@ foreach(_dll ${FFmpegLGPL_RUNTIME_DLLS})
                 "${_dll}" "$<TARGET_FILE_DIR:mc2>")
 endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
+# A file the game opens at run time must be installed here AND be on its ship list (cooked files: tools/cooked_outputs.json; DLLs: scripts/release-dlls.txt).
+# If it is only in your game folder, it works for you and is missing for every player.
 # `cmake --install <build> --component Game --prefix <game folder>` puts a fresh build over an unpacked release.
 install(PROGRAMS "$<TARGET_FILE:mc2>" DESTINATION "." COMPONENT Game)
 if(WIN32)
