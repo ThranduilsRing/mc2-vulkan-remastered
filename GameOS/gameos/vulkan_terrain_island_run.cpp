@@ -1703,7 +1703,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // The test channel answers a look change once the rebuilt ground has been drawn on its settled pipeline for several distinct frames. Settled
     // also means no specialized pipeline is coming (switched off, key not specializable, compile failed); a frame cap ends the wait on a busy pool.
     namespace tl = mc2::options::tunelook;
-    if (static uint32_t s_awaitFrame = ~0u; !supplied && tl::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
+    if (static uint32_t s_awaitFrame = ~0u; !supplied && !target && tl::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
         s_awaitFrame = g_mc2RenderFrame;
         const bool settled = cacheQuiet && !variants.compiling() && (variant || variants.failed() || !specKey.valid() || !mc2::gate::get<"MC2_TERRAIN_SPEC">());
         if (settled) --tl::g_awaitFrames;
