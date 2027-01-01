@@ -21,7 +21,8 @@
 #include "mech_model_delta.h"
 #include "mech_selection_bounds.h"
 #include "content_ir.h"
-#include "mech_texname_derive.h"  // GLB-TEXNAME-DERIVE-EXTRACT-1 pure name rules
+#include "math/sim_math.h"
+#include "mech_texname_derive.h"// GLB-TEXNAME-DERIVE-EXTRACT-1 pure name rules
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "mc2fmt.h"
@@ -163,8 +164,8 @@ static inline void applyYaw(float& X, float& Z) {
 	if (fabsf(yaw) < 0.001f)
 		return;
 	const float r = yaw * 0.017453292519943295769f;
-	const float c = cosf(r);
-	const float s = sinf(r);
+	const float c = mc2::sim::math::cos(r);
+	const float s = mc2::sim::math::sin(r);
 	const float x = X * c - Z * s;
 	const float z = X * s + Z * c;
 	X = x;

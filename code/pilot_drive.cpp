@@ -7,6 +7,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "pilot_weapon_groups.h"
 #include "pilot_targeting.h"
+#include "math/sim_math.h"
 #include "game_rules.h"
 #include "mission.h"
 #include "missiongui.h"
@@ -304,9 +305,9 @@ StructVolume structureVolume(const GameObjectPtr& o) {
 // World xy heading of the torso (the pilot's aim yaw) as a unit vector.
 glm::vec2 torsoHeading(const BattleMech* m) {
 	const glm::vec3 fv = const_cast<BattleMech*>(m)->getRotationVector();
-	const float yaw = glm::degrees(std::atan2(fv.x, -fv.y)) + m->torsoRotation;
+	const float yaw = glm::degrees(mc2::sim::math::atan2(fv.x, -fv.y)) + m->torsoRotation;
 	const float r = glm::radians(yaw);
-	return {std::sin(r), -std::cos(r)};
+	return {mc2::sim::math::sin(r), -mc2::sim::math::cos(r)};
 }
 
 glm::vec3 world(camera::Vec3 p) {
@@ -337,7 +338,7 @@ constexpr float kProneHalfHeightM = 2.5f;
 // Never consult a presented pose, render LOD, visual terrain bake or frame clock here.
 camera::Placement placeSight(BattleMech* m) {
 	const glm::vec2 heading = torsoHeading(m);
-	const float yaw = glm::degrees(std::atan2(heading.x, -heading.y));
+	const float yaw = glm::degrees(mc2::sim::math::atan2(heading.x, -heading.y));
 	const camera::Vec3 foot = metres(m->getPosition());
 	auto* app = m->getAppearance();
 	if (app) app->settleSimPose();
@@ -1557,7 +1558,7 @@ void simTickBegin() {
 				const auto angleTo = [&](const GameObjectPtr& o) {
 					const glm::vec3 toT = aimCentre(o) - aim.eye;
 					const float len = glm::length(toT);
-					return len > 1.0e-3f ? glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f))) : 180.0f;
+					return len > 1.0e-3f ? glm::degrees(mc2::sim::math::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f))) : 180.0f;
 				};
 				const auto inReach = [&](const GameObjectPtr& o, const StructVolume* vol = nullptr) {   // a structure is in reach when its near surface is
 					if (!vol) return targetRangeM(own, o) <= reach + MapCellDiagonal;

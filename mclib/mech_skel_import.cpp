@@ -2,6 +2,7 @@
 // The one place the FK chain lives; harness and game both link this TU.
 #include "mech_skel_import.h"
 #include "clip_sample.h"
+#include "math/sim_math.h"
 #include "unit_anim_state.h"
 
 #include <assimp/scene.h>
@@ -340,7 +341,7 @@ LocalRotation ResolveTorsoTwist(const SkelPlan& plan) {
                 aiQuaternion delta = inverse.Conjugate() * ch->mRotationKeys[k].mValue;
                 delta.Normalize();
                 // Twist about world-up, excluding pitch/roll and quaternion sign.
-                const float yaw = std::abs(2.0f * std::atan2(
+                const float yaw = std::abs(2.0f * mc2::sim::math::atan2(
                     aiVector3D(delta.x, delta.y, delta.z) * yawAxis, std::abs(delta.w)));
                 if (yaw <= largestYaw) continue;
                 result.node = static_cast<int>(i);

@@ -1,0 +1,81 @@
+# file | line text | reason. One row per call line; a row that matches no call, or two lines, stops the build.
+# Reasons: draw only (reaches no compared state and no order), screen, campaign only (no multiplayer match runs it).
+GameOS/gameos/airfield_wear_table.h | const float r = std::hypot(AW_X0 + x * AW_CELL - t.x, AW_Y0 + y * AW_CELL - t.y) | draw only: the value reaches no compared state and no order
+GameOS/gameos/airfield_wear_table.h | const float s = ((by - ay) * (px - ax) - (bx - ax) * (py - ay)) / std::max(std:: | draw only: the value reaches no compared state and no order
+GameOS/gameos/beam_vfx.h | const float ang = 3.14159265f * static_cast<float>(r) / static_cast<float>(kTube | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | const float scale = std::pow(2.0f, static_cast<float>(static_cast<int>(rgbe[3])  | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationX(float radians) requires (N == 4) { float c = std::cos(radians); float s = std::sin(radians); | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationX(float radians) requires (N == 4) { float c = std::cos(radians); | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationY(float radians) requires (N == 4) { float c = std::cos(radians); float s = std::sin(radians); | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationY(float radians) requires (N == 4) { float c = std::cos(radians); | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationZ(float radians) requires (N == 4) { float c = std::cos(radians); float s = std::sin(radians); | draw only: the value reaches no compared state and no order
+GameOS/gameos/utils/vec.h | static Mat<4> rotationZ(float radians) requires (N == 4) { float c = std::cos(radians); | draw only: the value reaches no compared state and no order
+RenderCore/TreeCanopy.h | inline float leafGrowth(float halved) { return std::exp2(.4f*halved); } | draw only: the value reaches no compared state and no order
+RenderCore/TreeCanopy.h | return std::clamp(2.f*std::log2(leafPixels/(std::max)(pixels,.01f)),0.f,5.f); | draw only: the value reaches no compared state and no order
+code/airfield_footprints.h | const float c = std::cos(obj->getRotation() * 0.017453293f), s = std::sin(obj->g | draw only: the value reaches no compared state and no order
+code/dropweight_rules.h | const double p = kBasePrice * (1.0 + kLogK * std::log(1.0 + std::max(n, 0))); | campaign only: no multiplayer match prices a purchase (dropweight_rules.h purchaseAvailable)
+code/dropweight_rules.h | sum += static_cast<long>(std::floor(250.0 * (1.0 + kLogK * std::log(1.0 + i)) +  | campaign only: no multiplayer match prices a purchase (dropweight_rules.h purchaseAvailable)
+code/mech_update.cpp | const glm::vec3 lateral(std::cos(yaw), -std::sin(yaw), 0.0f); | draw only: the value reaches no compared state and no order
+code/missile_model_core.h | const float weave = 0.3f * std::sin(7.0f * tau + 6.2831853f * hash01(in.seed * 2 | draw only: the value reaches no compared state and no order
+code/missile_model_core.h | p.alpha = std::pow(1.0f - since / smoke, 1.5f); | draw only: the value reaches no compared state and no order
+code/missile_model_core.h | return diameter * (1.0f + growth * (1.0f - std::exp(-since / 0.45f))); | draw only: the value reaches no compared state and no order
+code/missile_model_core.h | return in.launch + chord * s + arc + steer + (r * std::cos(ang) + u * std::sin(a | draw only: the value reaches no compared state and no order
+code/missile_presentation.h | return {at, glm::degrees(std::atan2(toAim.x, -toAim.y))}; | draw only: the value reaches no compared state and no order
+code/pilot_drive.cpp | const float an = k * 0.5235988f, c0 = std::cos(an), s0 = std::sin(an), len = (k  | screen
+code/pilot_drive.cpp | const float hdg = std::atan2(heading.x, heading.y) * 57.29577951f; // degrees cl | screen
+code/pilot_drive.cpp | const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y)); | screen
+code/pilot_drive.cpp | f.headingDeg = std::atan2(hd.x, hd.y) * 57.29577951f; | screen
+code/pilot_drive.cpp | for (int sgn = -1; sgn <= 1; sgn += 2) line2({ic.x + std::sin(sgn * lim) * ir *  | screen
+code/pilot_drive.cpp | frame.focal = 1.0f / std::tan(camera::rad(camera::kCockpitFovDeg * 0.5f)); | screen
+code/pilot_drive.cpp | line2(ic, {ic.x + std::sin(-tw) * ir * 0.9f, ic.y - std::cos(-tw) * ir * 0.9f},  | screen
+code/pilot_hud_mw4.cpp | const float range = std::hypot(k.right, k.fwd); | screen
+code/pilot_hud_mw4.cpp | for (int sg = -1; sg <= 1; sg += 2) d.line(cx, cy, cx + std::sin(sg * cone) * R, | screen
+code/pilot_targeting.h | return -std::atan2(cross, dot) * 57.29577951308232f; | screen
+code/snow_footprints.h | const float c = std::cos(obj->getRotation() * 0.017453293f), s = std::sin(obj->g | draw only: the value reaches no compared state and no order
+code/terrain_clutter_collect.h | const float c = std::cos(degrees * 0.017453293f), s = std::sin(degrees * 0.01745 | draw only: the value reaches no compared state and no order
+code/terrain_clutter_collect.h | for (size_t i = 0; i + 1 < hull.size(); i += 2) radius = std::max(radius, std::h | draw only: the value reaches no compared state and no order
+mclib/assimp_importer.cpp | bodyStep.travel = glm::vec3(ddx * std::cos(h) + ddy * std::sin(h), 0.0f, ddx * s | draw only: the value reaches no compared state and no order
+mclib/assimp_importer.cpp | const float pitch = b < pose.size() ? std::atan2(pose[b][1].z, pose[b][1].y) * 5 | draw only: the value reaches no compared state and no order
+mclib/camera_elevation.h | const float decay = std::exp(-omega * dt); | draw only: the value reaches no compared state and no order
+mclib/lighting_state.h | out[0] = cos((yaw + 45.0f) * DEGREES_TO_RADS); | draw only: the value reaches no compared state and no order
+mclib/lighting_state.h | out[1] = sin((yaw + 45.0f) * DEGREES_TO_RADS); | draw only: the value reaches no compared state and no order
+mclib/lighting_state.h | out[2] = sin(pitch * DEGREES_TO_RADS); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | altitudeCosine = cosf(polar.pitch); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | const float azimuthSine = sinf(polar.yaw), azimuthCosine = cosf(polar.yaw), alti | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | inline float acosD(float x) { return static_cast<float>(std::acos(static_cast<do | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | inline float atan2D(float y, float x) { return static_cast<float>(std::atan2(sta | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | inline float cosD(float x) { return static_cast<float>(std::cos(static_cast<doub | draw only: the value reaches no compared state and no order
+mclib/math/mc2_math.h | inline float sinD(float x) { return static_cast<float>(std::sin(static_cast<doub | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | *horizontal_fov = 2.0f * static_cast<float>(atan(left_clip / near_clip)); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | const auto cosine = [](float x) { if constexpr (Sim) return mc2::sim::math::cos( | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | const auto sine = [](float x) { if constexpr (Sim) return mc2::sim::math::sin(x) | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | const float len = static_cast<float>(atan2(sine_of_half, q.w)) * 2.0f / sine_of_ | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | const float width = static_cast<float>(near_clip * tan(horizontal_fov * 0.5f)); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | return Euler(static_cast<float>(atan2(-at(m, 1, 0), -at(m, 2, 0))), -HalfPi, 0.0 | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | return Euler(static_cast<float>(atan2(at(m, 1, 0), at(m, 2, 0))), HalfPi, 0.0f); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | return Euler(static_cast<float>(atan2(pSine, pCosine)), static_cast<float>(atan2 | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | return quatXYZW(v.x * rotation, v.y * rotation, v.z * rotation, cosf(half)); | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | rotation = sinf(half) / rotation; | draw only: the value reaches no compared state and no order
+mclib/math/mc2_xform.h | static_cast<float>(atan2(rSine, rCosine))); | draw only: the value reaches no compared state and no order
+mclib/mech_clip_state.h | const auto off = [&](int i) { return clips[i].speed > 1e-3f ? std::fabs(std::log | draw only: the value reaches no compared state and no order
+mclib/mech_clip_state.h | float best = std::min(off(gestureClip), std::log(kNearestForwardRatio)); | draw only: the value reaches no compared state and no order
+mclib/mech_clip_state.h | off(current) <= off(best) + std::log(1.0f + kCadenceHysteresis)) | draw only: the value reaches no compared state and no order
+mclib/mech_clip_state.h | return speed > 1e-3f && declaredSpeed > 1e-3f ? std::fabs(std::log(declaredSpeed | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | at.y += a.stepHeight * track.swingPeak[side] * std::sin(t * 3.14159265f); | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | const float a = degrees * (3.14159265f / 180.0f), c = std::cos(a), s = std::sin( | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | const float yaw = std::atan2(delta[2].x, delta[2].z); | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | const glm::quat level = glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * columnQuaterni | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | out[side] = glm::slerp(rotations[i][side], rotations[j][side], f - std::floor(f) | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | return glm::angleAxis(3.14159265f, glm::normalize(axis)); | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | rot = glm::slerp(level, columnQuaternion(foot), std::clamp(swing / band, 0.0f, 1 | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | rotations[side] = glm::angleAxis(yaw * (3.14159265f / 180.0f), glm::vec3(0, 1, 0 | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | rotations[side] = glm::slerp(rotations[side], swing, std::sin(t * 3.14159265f)); | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | track.rotations[f % n][side] = glm::slerp(originalRotations[f % n][side], | draw only: the value reaches no compared state and no order
+mclib/mech_grounding.h | track.rotations[f % n][side] = glm::slerp(track.rotations[f % n][side], | draw only: the value reaches no compared state and no order
+mclib/mech_texname_derive.h | const float s = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | pow(static_cast<double>(x), static_cast<double>(y)) | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | return static_cast<Scalar>(acos(x)); | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | return static_cast<Scalar>(atan2(y,x)); | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | return static_cast<Scalar>(cos(v)); | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | return static_cast<Scalar>(exp(v)); | draw only: the value reaches no compared state and no order
+mclib/stuff/scalar.hpp | return static_cast<Scalar>(sin(v)); | draw only: the value reaches no compared state and no order

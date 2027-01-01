@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cmath>
+
+#include "math/sim_math.h"
 #include <cstdint>
 
 namespace mc2::pilot {
@@ -233,8 +235,8 @@ inline float angleToVolumeDeg(const float eye[3], const float dir[3], const floa
 	const float len = std::sqrt(ox * ox + oy * oy + oz * oz);
 	if (len < 1.0e-3f || len <= r) return 0.0f;   // the eye is inside the volume: every ray starts in it
 	const float cs = std::clamp((ox * dir[0] + oy * dir[1] + oz * dir[2]) / len, -1.0f, 1.0f);
-	const float ang = std::acos(cs) * (180.0f / 3.14159265358979f);
-	const float half = std::asin(std::clamp(r / len, 0.0f, 1.0f)) * (180.0f / 3.14159265358979f);
+	const float ang = mc2::sim::math::acos(cs) * (180.0f / 3.14159265358979f);
+	const float half = mc2::sim::math::asin(std::clamp(r / len, 0.0f, 1.0f)) * (180.0f / 3.14159265358979f);
 	return std::max(0.0f, ang - half);
 }
 

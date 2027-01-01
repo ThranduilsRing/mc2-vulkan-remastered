@@ -126,7 +126,131 @@ def sim_files(src):
     return seen
 
 
-def sim_header(src):
+# Host libm results differ in the last bit between systems; sqrt, fabs, floor, ceil, trunc, round, fmod, fmin, fmax and copysign are exact
+# everywhere and stay out of the list on purpose.
+LIBM = "sin cos tan asin acos atan atan2 exp exp2 log log2 log10 pow cbrt hypot sinh cosh tanh".split()
+GLM_ONLY = "slerp rotate angleAxis eulerAngles".split()
+LIBM_CALL = re.compile(r"(?<!\w)((?:%s)f?|%s)\s*\(" % ("|".join(sorted(LIBM, key=len, reverse=True)), "|".join(GLM_ONLY)))
+GLM_NAMES = set(GLM_ONLY) | set("sin cos tan acos asin atan pow exp log".split())
+# A name before the call that makes it an expression rather than a declaration's return type.
+CALL_KEYWORDS = {"return", "else", "case", "throw", "co_return", "co_yield", "do", "if", "while", "and", "or", "not"}
+EXEMPT_REASONS = ("draw only: the value reaches no compared state and no order", "screen",
+                  "campaign only: no multiplayer match prices a purchase (dropweight_rules.h purchaseAvailable)")
+# The vendored kernels and their wrapper are where the host call is replaced.
+SCAN_SKIP = re.compile(r"^(3rdparty/|mclib/math/sim_math[.]h$)")
+
+
+def blank_literals(text):
+    """text with comments, string and character literals blanked to spaces; newlines stay, so line numbers hold."""
+    out, i, n = [], 0, len(text)
+
+    def blank(chunk):
+        return re.sub(r"[^\n]", " ", chunk)
+
+    while i < n:
+        two = text[i:i + 2]
+        if two == "//":
+            j = i
+            while j < n and text[j] != "\n":
+                # a backslash before the line end continues the comment
+                j += 2 if text[j] == "\\" and text[j + 1:j + 2] == "\n" else 1
+            out.append(blank(text[i:j]))
+            i = j
+        elif two == "/*":
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(blank(text[i:j]))
+            i = j
+        elif text[i] == '"' or (text[i] == "'" and not (i and (text[i - 1].isalnum() or text[i - 1] == "_"))):
+            raw = re.match(r'R"([^()\\ ]{0,16})\(', text[i - 1:i + 20]) if text[i] == '"' and i and text[i - 1] == "R" else None
+            if raw:
+                j = text.find(f"){raw[1]}\"", i)
+                j = n if j < 0 else j + len(raw[1]) + 2
+            else:
+                j = i + 1
+                while j < n and text[j] not in (text[i], "\n"):
+                    j += 2 if text[j] == "\\" else 1
+                j = min(j + 1, n)
+            out.append(text[i] + blank(text[i + 1:j - 1]) + text[j - 1:j] if j - i > 1 else text[i])
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def libm_calls(text):
+    """[(line, name)] of every call of a host maths function in C++ text (comments and strings do not count)."""
+    clean = blank_literals(text)
+    hits = []
+    for m in LIBM_CALL.finditer(clean):
+        name, before = m[1], clean[:m.start()].rstrip()
+        if before.endswith((".", "->")):
+            continue   # a member of something else
+        if before.endswith("::"):
+            chain = re.search(r"((?:[A-Za-z_]\w*\s*::\s*)*)$", before)[1]
+            scopes = [s.strip() for s in chain.split("::") if s.strip()]
+            if scopes and scopes[-1] == "glm":
+                if name not in GLM_NAMES:
+                    continue
+            elif scopes and scopes[-1] != "std":
+                continue   # mc2::sim::math, a logger, any other owner
+            elif name in GLM_ONLY:
+                continue
+        else:
+            word = re.search(r"(\w+)$", before)
+            if word and word[1] not in CALL_KEYWORDS:
+                continue   # `double sin(double x)`: a declaration
+            if name in GLM_ONLY:
+                continue
+        hits.append((clean.count("\n", 0, m.start()) + 1, name))
+    return hits
+
+
+def exempt_rows(src):
+    """[(file, line text, reason)] of cmake/sim_math_exempt.txt: `file | line text | reason`."""
+    path = Path(src, "cmake/sim_math_exempt.txt")
+    rows = []
+    for ln in listed(path) if path.exists() else []:
+        parts = [p.strip() for p in ln.split("|")]
+        if len(parts) != 3 or not all(parts) or parts[2] not in EXEMPT_REASONS:
+            sys.exit(f"sim maths: cmake/sim_math_exempt.txt row `{ln}` is not `file | line text | reason` with one of: "
+                     + "; ".join(f'"{r}"' for r in EXEMPT_REASONS))
+        rows.append(tuple(parts))
+    return rows
+
+
+def sim_math_errors(src, files):
+    """The build's refusals: a host maths call in a simulation file that no exempt row covers, and an exempt row that covers nothing."""
+    rows = exempt_rows(src)
+    used = [set() for _ in rows]
+    errors = []
+    for rel in sorted(files):
+        if SCAN_SKIP.search(rel) or not rel.endswith((".h", ".hpp", ".cpp", ".inl", ".c")):
+            continue
+        lines = read(f"{src}/{rel}").splitlines()
+        for line, name in libm_calls("\n".join(lines)):
+            text = " ".join(lines[line - 1].split())
+            # Identical lines (rotationX/Y/Z) are told apart by up to two lines before: the row then ends at the call's line.
+            window = " ".join(" ".join(lines[max(0, line - 3):line]).split())
+            covered = False
+            for i, (file, want, _) in enumerate(rows):
+                want = " ".join(want.split())
+                if file == rel and (want in text or window.endswith(want)):
+                    used[i].add(line)
+                    covered = True
+            if not covered:
+                errors.append(f"sim maths: {rel}:{line} calls {name}; use mc2::sim::math or add the line to "
+                              "cmake/sim_math_exempt.txt with the reason")
+    for (file, want, _), lines in zip(rows, used):
+        if not lines:
+            errors.append(f"sim maths: cmake/sim_math_exempt.txt row `{file} | {want}` matches no call; remove it")
+        elif len(lines) > 1:
+            errors.append(f"sim maths: cmake/sim_math_exempt.txt row `{file} | {want}` matches lines {sorted(lines)}; make its text one line's")
+    return errors
+
+
+def sim_header(src, files):
     rows = "".join(read(p) + "\n" for p in sorted(Path(src, "Gates").glob("gate_rows_*.inc")))
     manifest, names = platform.system() + "\n", ""
     # The rows stay in the diagnostic source digest. The handshake compares only the switches that differ from their row
@@ -137,7 +261,7 @@ def sim_header(src):
             row = re.compile(r"[^\n]*(?:\n[ \t]+[.][^\n]*)*").match(rows, rows.rfind("\n", 0, at) + 1)[0]
             manifest += row + "\n"
             names += f'"{name}",'
-    for rel, digest in sorted(sim_files(src).items()):
+    for rel, digest in sorted(files.items()):
         manifest += f"{rel}:{digest}\n"
     digest = hashlib.sha256(manifest.encode("utf-8", "surrogateescape")).hexdigest()
     return f'#pragma once\n#define MC2_SIM_CODE_HASH "{digest}"\n#define MC2_SIM_GATE_NAMES {names}\n'
@@ -178,7 +302,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     src, out = args.src, args.out
     generated = os.path.dirname(os.path.abspath(out))
-    text = sim_header(src)
+    files = sim_files(src)
+    errors = sim_math_errors(src, files)
+    if errors:
+        sys.exit("\n".join(errors))
+    text = sim_header(src, files)
     os.makedirs(generated, exist_ok=True)
     if old(f"{generated}/sim_code_identity.h") != text:
         write(f"{generated}/sim_code_identity.h", text)

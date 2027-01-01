@@ -7,7 +7,11 @@
 #include <optional>
 #include <vector>
 
+#include "math/sim_math.h"
+
 namespace mc2::pilot::camera {
+
+namespace sim = mc2::sim::math;
 
 struct Vec3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
 inline Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -25,10 +29,10 @@ constexpr float kCockpitFovDeg = 90.0f;
 // cockpitEye, including walk/jump translation, so only directions need a transform.
 inline Vec3 eyeDirection(Vec3 world, float torsoYaw, float aimPitch) {
     const float y = rad(torsoYaw), p = rad(aimPitch);
-    const float forward = world.x * std::sin(y) - world.y * std::cos(y);
-    return {world.x * std::cos(y) + world.y * std::sin(y),
-            world.z * std::cos(p) - forward * std::sin(p),
-            forward * std::cos(p) + world.z * std::sin(p)};
+    const float forward = world.x * sim::sin(y) - world.y * sim::cos(y);
+    return {world.x * sim::cos(y) + world.y * sim::sin(y),
+            world.z * sim::cos(p) - forward * sim::sin(p),
+            forward * sim::cos(p) + world.z * sim::sin(p)};
 }
 
 constexpr float kChaseBackM = 30.0f;       // eye behind the mech at neutral aim
@@ -78,7 +82,7 @@ struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; floa
 // diameter can put one end behind the near plane, even for a ground unit.
 inline Vec3 screenUp(float pitch, float yaw) {
 	const float p = rad(pitch), y = rad(yaw);
-	return {std::sin(y)*std::sin(p), -std::cos(y)*std::sin(p), std::cos(p)};
+	return {sim::sin(y)*sim::sin(p), -sim::cos(y)*sim::sin(p), sim::cos(p)};
 }
 
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
@@ -86,9 +90,9 @@ inline Vec3 screenUp(float pitch, float yaw) {
 // slot: the point over the mech the view axis is aimed beside; the spring arm runs from it to the nominal eye.
 inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM, float size = 1.0f, float zoom = 1.0f) {
 	const float p = rad(clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg));
-	const float y = rad(yawDeg), cp = std::cos(p);
+	const float y = rad(yawDeg), cp = sim::cos(p);
 	Rig r;
-	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
+	r.forward = Vec3{sim::sin(y) * cp, -sim::cos(y) * cp, -sim::sin(p)};
 	r.pitchDeg = clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg);
 	r.yawDeg = yawDeg;
 	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM * size + liftM};
@@ -98,7 +102,7 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 	// Scaling the lateral offset too would sweep the sight across nearby
 	// contacts by up to 18 m during a wheel sweep on an assault.
 	const float side = shoulderM * clampf(cp * 2.0f, 0.0f, 1.0f);
-	r.anchor = add(r.slot, Vec3{-std::cos(y) * side, -std::sin(y) * side, 0.0f});
+	r.anchor = add(r.slot, Vec3{-sim::cos(y) * side, -sim::sin(y) * side, 0.0f});
 	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM * scale));
 	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
 	return r;
@@ -122,7 +126,7 @@ inline Rig cockpitRig(Vec3 eye, float yaw, float aimPitch) {
 	r.pitchDeg = clampf(-aimPitch, kPitchMinDeg, kCockpitDownDeg);
 	r.yawDeg = yaw;
 	const float p = rad(r.pitchDeg), y = rad(yaw);
-	r.forward = {std::sin(y) * std::cos(p), -std::cos(y) * std::cos(p), -std::sin(p)};
+	r.forward = {sim::sin(y) * sim::cos(p), -sim::cos(y) * sim::cos(p), -sim::sin(p)};
 	r.focus = add(eye, mul(r.forward, kFocusAheadM));
 	return r;
 }
@@ -241,7 +245,7 @@ inline Rig drawnRig(const Rig& last, Vec3 lastFoot, const Rig& now, Vec3 nowFoot
 	r.yawDeg = last.yawDeg + std::remainder(now.yawDeg - last.yawDeg, 360.0f) * t;
 	r.pitchDeg = last.pitchDeg + (now.pitchDeg - last.pitchDeg) * t;
 	const float p = rad(r.pitchDeg), y = rad(r.yawDeg);
-	r.forward = {std::sin(y) * std::cos(p), -std::cos(y) * std::cos(p), -std::sin(p)};
+	r.forward = {sim::sin(y) * sim::cos(p), -sim::cos(y) * sim::cos(p), -sim::sin(p)};
 	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
 	return r;
 }
@@ -274,7 +278,7 @@ Rig displayRig(const Rig& view, Vec3 hit, float maxPitch, Height floor) {
 		}
 	}
 	Vec3 eye = add(view.eye, {0, 0, raise});
-	const float pitch = deg(std::atan2(eye.z - hit.z, std::hypot(delta.x, delta.y)));
+	const float pitch = deg(sim::atan2(eye.z - hit.z, std::sqrt(delta.x * delta.x + delta.y * delta.y)));
 	Rig out = cockpitRig(eye, view.yawDeg, -std::min(maxPitch, pitch));
 	out.slot = view.slot;
 	return out;
@@ -373,7 +377,7 @@ inline float skyDistance(const Rig& view, Vec3 shooter, float reach) {
 // Required elevation at the firing node, independent of the chase arm.
 inline float shotElevation(Vec3 muzzle, Vec3 point) {
 	const auto d = sub(point, muzzle);
-	return deg(std::atan2(d.z, std::hypot(d.x, d.y)));
+	return deg(sim::atan2(d.z, std::sqrt(d.x * d.x + d.y * d.y)));
 }
 
 // MapData interpolates triangles on an XY grid, split along either diagonal.
