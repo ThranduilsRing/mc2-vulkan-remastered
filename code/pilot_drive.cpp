@@ -2178,7 +2178,7 @@ static void queueInterior(BattleMech* mech) {
 
 void drawHud(GameTacMap* radarSource) {
 	if (s_hudLive) validateSessionPresentation();   // without a mech the tick may be in flight (early kick): the session is the tick's
-	if (s_hudLive && s_cockpitBodyMech && s_cockpitBodyMech == g.mech && eye && mc2::options::current().cockpitFrame)
+	if (s_hudLive && g.view == View::Cockpit && s_cockpitBodyMech && s_cockpitBodyMech == g.mech && eye && mc2::options::current().cockpitFrame)
 		queueInterior(g.mech);
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot

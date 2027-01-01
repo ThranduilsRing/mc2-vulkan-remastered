@@ -708,7 +708,7 @@ def main(argv=None):
     for kind, game in games.items():
         game_recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == kind]
         names = bt_names if kind == "bt" else [r["family"] for _, r in game_recipes]
-        if not names:
+        if not names or (args.cockpits_only and kind != "mw5"):   # cockpits exist for MechWarrior 5 only
             continue
         if errors[kind] and kind == "mw5" and os.name != "nt":
             report.append((kind, "(all)", "SKIP", WINDOWS_ONLY))   # one line, not one per mech

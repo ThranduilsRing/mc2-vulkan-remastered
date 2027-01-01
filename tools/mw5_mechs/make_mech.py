@@ -283,11 +283,12 @@ def interior(recipe, work, install, mod_id):
             raise RuntimeError(f"interior extraction {exc}") from None
     out = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
     out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(out.name + ".part")   # a failed rebuild never removes the cockpit already there
     try:
-        manifest = cockpit_interior.write_reader_glb(native, cfg, out)
-    except BaseException:
-        out.unlink(missing_ok=True)
-        raise
+        manifest = cockpit_interior.write_reader_glb(native, cfg, part)
+        os.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)
     print(f"cockpit interior: {len(manifest['slots'])} slots, {out.stat().st_size} bytes -> {out}")
 
 
