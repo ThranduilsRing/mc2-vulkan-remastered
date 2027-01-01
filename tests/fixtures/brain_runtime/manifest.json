@@ -760,6 +760,19 @@
         "expected_count": 0,
         "notes": "the file ends inside the Special: all of it is refused, the valid first Body too."
       }
+    },
+    {
+      "name": "strict-duplicate-key",
+      "file": "mc2_01_techscript_dupkey_strict_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "apply_expectation": {
+        "expected_order_code": "NONE",
+        "expected_count": 0,
+        "notes": "two Specials with one key in a strict file: neither runs; the Special after `Meta { } } TechSpecial {` is still read."
+      }
     }
   ]
 }

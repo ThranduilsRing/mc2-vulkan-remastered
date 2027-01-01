@@ -1,0 +1,15 @@
+FITini
+; TechScript loader truth: a strict file runs neither of two Specials with one key.
+
+TechSpecial {
+    key  = "mission.mc2_01.special.same"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+TechSpecial {
+    key  = "mission.mc2_01.special.same"
+    Meta { x = 1 } } TechSpecial {
+    key  = "mission.mc2_01.special.other"
+}

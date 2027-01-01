@@ -2128,6 +2128,17 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     int currentUnusableCount = 0;
     std::vector<BrainSpecialLine> currentWhere;
     std::vector<std::string> seenKeys;
+    // True when the line has a brace outside quotes and comment (whatever its net count).
+    const auto hasBrace = [](const char* t) {
+        bool inStr = false;
+        for (; *t; ++t) {
+            if (inStr && *t == '\\' && t[1]) { ++t; continue; }
+            if (*t == '"') inStr = !inStr;
+            else if (!inStr && *t == ';') break;
+            else if (!inStr && (*t == '{' || *t == '}')) return true;
+        }
+        return false;
+    };
     const auto brace_delta = [](const char* t) {
         int d = 0;
         bool inStr = false;
@@ -2180,9 +2191,19 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
         if (!currentKey.empty() && !bodyCommittedThisSpecial) {   // a second Body of one Special is not a second Special
             for (const std::string& k : seenKeys) {
                 if (k == currentKey) {
-                    techScriptMessage(fileName, atLine, strict ? "second Special with this key is refused"
+                    techScriptMessage(fileName, atLine, strict ? "a second Special with this key: neither runs"
                                                                : "a second Special with this key; the first one wins", currentKey);
-                    if (strict) return;
+                    if (strict) {
+                        // An ambiguous key must not run either Special.
+                        for (RawBlock& earlier : rawBlocks) {
+                            if (earlier.key == currentKey) {
+                                earlier.verbs.clear();
+                                earlier.where.clear();
+                                earlier.refused = true;
+                            }
+                        }
+                        return;
+                    }
                     break;
                 }
             }
@@ -2345,9 +2366,8 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             }
         } else if (state == IN_SPECIAL) {
             // Look for key=, type=, alias=, "Body {", a nested named block, or closing "}".
-            const int lineDelta = brace_delta(p);
             const bool bodyOpen = std::strncmp(p, "Body", 4) == 0 && (p[4] == ' ' || p[4] == '\t' || p[4] == '{');
-            if (lineDelta != 0 && !bodyOpen && *p != '}') {
+            if (hasBrace(p) && !bodyOpen && *p != '}') {
                 // A nested named block (flags { }, Meta { }, keyframes { }, ...), by its structure and
                 // not by its name: skipped whole with its depth. Its closing brace is not the end of the Special.
                 skipDepth = 0;
