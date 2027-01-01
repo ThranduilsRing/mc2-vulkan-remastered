@@ -1,4 +1,4 @@
-// mission_facts.cpp -- the one reader of a mission (order 2036). Engine-free: text in, mc2::facts::Facts out.
+// mission_facts.cpp -- the one reader of a mission. Engine-free: text in, mc2::facts::Facts out.
 // It repeats the engine's own reading: parts (code/mission_init_parts.cpp), squads, groups (code/mission_init_load.cpp),
 // and goals that name a unit by its place (code/objective.cpp readUnit/moverAt).
 #include "mission_facts.h"
