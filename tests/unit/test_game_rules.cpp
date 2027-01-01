@@ -1646,6 +1646,12 @@ TEST_CASE("1949 the open HIRE PILOTS panel owns the pointer over it: press, drag
     CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, false));  // a drag that began elsewhere (pilot ghost, scroll thumb) crosses it
     CHECK_FALSE(mc2::panelKeepsPointer(false, true, false, true));  // plain hover updates the screen
     CHECK_FALSE(mc2::panelKeepsPointer(true, false, false, false)); // right click off the panel
+    // Click on the panel, then press the scroll thumb quickly: the second press is a double click without a click, and it began off the panel.
+    bool owner = mc2::pressOwner(true, false, true, false);
+    CHECK(owner);
+    CHECK(mc2::pressOwner(false, false, false, owner));   // held or dragged: unchanged
+    owner = mc2::pressOwner(false, true, false, owner);
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, owner));
 }
 #endif
 
