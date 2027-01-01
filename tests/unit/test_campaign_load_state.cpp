@@ -14,6 +14,7 @@
 #include "paths.h"
 #include "package_chassis.h"
 #include "rules_switch.h"
+#include "save_delete_target.h"
 
 #include <cstdio>
 #include <cstring>
@@ -715,4 +716,25 @@ TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are r
     CHECK(all.find("longlongtotal=0") != std::string::npos);   // many units at the top rates overflow a 32-bit sum
     // the pay a contract page shows is the pay endMission credits, on every page
     CHECK(readSource("code/campaign_shell.cpp").find("constintshown=mc2::rules::payoutScaled(o->ResourcePoints(),result?mc2::rules::current().cbillMultiplier:LogisticsData::instance->rules().cbillMultiplier);") != std::string::npos);   // before the mission: the campaign's rules, which its start publishes
+}
+
+TEST_CASE("2280: a save picks the exact name before one that differs in case, and the delete leaves the other file alone") {
+    // Linux and Mac can hold "Day1.fit" and "day1.fit" side by side: a folder here is a list of file names.
+    const std::vector<std::string> saves = {"Day1", "day1"};
+    for (const char* typed : {"Day1", "day1"}) {
+        const auto picked = mc2::save_delete::resolve(typed, saves);
+        REQUIRE(picked.has_value());
+        CHECK(*picked == typed);
+    }
+    CHECK(*mc2::save_delete::resolve("day1", {"Day1", "day1"}) == "day1");   // the stored order does not decide
+    CHECK(*mc2::save_delete::resolve("day1", {"day1", "Day1"}) == "day1");
+    CHECK(*mc2::save_delete::resolve("DAY1", {"Day1", "day1"}) == "Day1");   // no exact name: the first that differs only in case
+
+    std::vector<std::string> folder = {"data/saves/Day1.fit", "data/saves/day1.fit"};
+    const auto removed = mc2::save_delete::resolve("Day1", saves);
+    REQUIRE(removed.has_value());
+    const std::string path = mc2::save_delete::removalPath("data/saves/", *removed);
+    folder.erase(std::remove(folder.begin(), folder.end(), path), folder.end());
+    REQUIRE(folder.size() == 1);
+    CHECK(folder[0] == "data/saves/day1.fit");
 }
