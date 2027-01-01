@@ -954,7 +954,7 @@ std::string environmentSeen() {
 }
 
 std::string missionSeen(const char* mission, const std::initializer_list<const char*>& before) {
-    TempProfile file(R"({"defaults":{"exposure":1.2},"missions":{"a":{"exposure":2.5,"mechSpecularStrength":0.8,"vfxBrightness":1.7,"shadowSoftness":4,"staticPropIblStrength":2,"terrainClassGrassGmRLo":-0.5,"waterRippleGain":0.6,"shoreWetRun":30,"gradeR":1.3,"vignette":0.3},"b":{"exposure":0.9}}})");
+    static TempProfile file(R"({"defaults":{"exposure":1.2},"missions":{"a":{"exposure":2.5,"mechSpecularStrength":0.8,"vfxBrightness":1.7,"shadowSoftness":4,"staticPropIblStrength":2,"terrainClassGrassGmRLo":-0.5,"waterRippleGain":0.6,"shoreWetRun":30,"gradeR":1.3,"vignette":0.3},"b":{"exposure":0.9}}})");
     mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
     mc2::gate::ScopedOverride<"MC2_MECH_SPECULAR_STRENGTH"> specularEnv(nullptr);
     for (const char* earlier : before) {
@@ -965,7 +965,7 @@ std::string missionSeen(const char* mission, const std::initializer_list<const c
         REQUIRE(visualTuning_setLive("waterRippleGain",0.45f));   // a tune mode edit that was never saved
         REQUIRE(visualTuning_setLive("exposure",3.0f));
     }
-    visualTuning_applyProfile(mission);
+    if (mission) visualTuning_applyProfile(mission);   // nullptr: what the earlier missions left, before the next one is applied
     return environmentSeen();
 }
 }
@@ -981,12 +981,8 @@ TEST_CASE("MissionEnvironment/second mission (2281): a mission after another loo
 }
 
 TEST_CASE("MissionEnvironment/second mission (2281): the earlier mission does change what is seen, so the comparison is not empty") {
-    TempProfile file(R"({"missions":{"a":{"exposure":2.5}}})");
-    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
-    visualTuning_applyProfile("a");
-    RenderCore::LegacyMissionLighting night; night.skyNumber=14; night.night=true;
-    visualTuning_setMissionLighting(night);
-    const std::string inA = environmentSeen();
+    const std::string inA = missionSeen(nullptr, {"a"});
     CHECK(inA != missionSeen("b", {}));
     CHECK(inA.find("mission-ambient-night") != std::string::npos);
+    CHECK(inA.find("sun=33.0") != std::string::npos);
 }
