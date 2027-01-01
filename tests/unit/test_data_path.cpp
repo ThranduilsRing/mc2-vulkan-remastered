@@ -315,6 +315,16 @@ std::vector<std::string> fileNamesIn(const std::string& text, bool csv)
     return out;
 }
 
+// False when the file cannot be opened or the read stopped before its end.
+bool readWhole(const fs::path& path, std::string& text)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+    char block[4096];
+    while (in.read(block, sizeof block) || in.gcount() > 0) text.append(block, static_cast<size_t>(in.gcount()));
+    return in.eof() && !in.bad();
+}
+
 std::vector<std::string> trackedFiles(const std::string& root)
 {
     std::vector<std::string> files;
@@ -346,6 +356,9 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
     CHECK(fileNamesIn("a,b.png, \"c.fit\",d\n", true).size() == 2);
+    std::string text;
+    CHECK_FALSE(readWhole(fs::temp_directory_path(), text));   // a folder opens on Linux and fails in the read, on Windows it fails to open
+    CHECK_FALSE(readWhole(fs::temp_directory_path() / "no-such-file-2280", text));
     CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
 }
 
@@ -360,10 +373,8 @@ TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs 
     for (const auto& file : files) {
         const std::string ext = lowered(file.substr(file.rfind('.') + 1));
         if (ext != "fit" && ext != "csv") continue;
-        std::ifstream in(fs::path(root) / file, std::ios::binary);
-        REQUIRE_MESSAGE(in.is_open(), "tracked file cannot be read: ", file);
-        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        REQUIRE_MESSAGE(!in.bad(), "read error in ", file);
+        std::string text;
+        REQUIRE_MESSAGE(readWhole(fs::path(root) / file, text), "tracked file cannot be read completely: ", file);
         const std::string dir = file.substr(0, file.rfind('/'));
         for (const auto& name : fileNamesIn(text, ext == "csv")) {
             ++walked;
