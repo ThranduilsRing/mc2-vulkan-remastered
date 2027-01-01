@@ -183,7 +183,10 @@ inline std::expected<Years, std::string> readYears(std::string_view text) {
         long last = -1;
         for (int k = 0; k < 4; ++k) {
             const auto it = sec.find(stageKeys[k]);
-            if (it == sec.end()) continue;
+            if (it == sec.end()) {
+                if (sec.contains(std::string(stageKeys[k]) + "mark")) return fail(std::string(stageKeys[k]) + "Mark stands without its date");
+                continue;
+            }
             const auto month = parseMonth(it->second);
             if (!month) return fail(std::string(stageKeys[k]) + " must be YYYY-MM");
             if (*month <= last) return fail(std::string(stageKeys[k]) + " is not after the stage before it");

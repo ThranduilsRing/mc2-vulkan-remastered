@@ -85,8 +85,10 @@ TEST_CASE("Career years: the values of the design table, within one point") {
         }
     }
     const Years old = made("mech", stage("Out", 3060));
-    CHECK(std::abs(price(one, old.outDecay("x", dayOf(3062, 1))) - 800) <= 10);
-    CHECK(std::abs(price(one, old.outDecay("x", dayOf(3067, 1))) - 640) <= 10);
+    for (const auto& [year, expected] : {std::pair{3062L, 1071L}, {3067L, 1350L}}) {   // the exported stages.js price at the decayed supply
+        const long day = dayOf(year, 1);
+        CHECK(std::abs(price(old.supply("x", day), old.outDecay("x", day)) - expected) <= 10);
+    }
     CHECK(price(240, 0) == 1866);
     CHECK(carried(100, Rank::Elite) == 271);
     CHECK(carried(100, Rank::Green) == 10);
@@ -117,6 +119,9 @@ TEST_CASE("Career years: a file with a bad row is refused with the row named") {
     CHECK(bad.error().find("[item1] x") != std::string::npos);
     CHECK(readYears(head() + "[Item1]\nst Id = \"x\"\nst Class = \"weapon\"\nst Limited = \"3058-01\"\n").error().find("mark") != std::string::npos);
     CHECK(readYears("FITini\n").error().find("Constants") != std::string::npos);
+}
+
+TEST_CASE("Career years: stock chassis match the verified roster") {
     const auto years = readYears(shipped());
     REQUIRE(years.has_value());
     std::istringstream stock(repoFile("tools/unit_converter/tests/fixtures/stock/objects/compbas.csv"));
@@ -132,4 +137,16 @@ TEST_CASE("Career years: a file with a bad row is refused with the row named") {
         CHECK(years->find("comp-" + line.substr(0, a)) != nullptr);
     }
     CHECK(live > 0);
+    // The chassis are the Mechlopedia's mech groups, and no vehicle of it.
+    const auto names = [](const char* path, const char* type) {
+        std::vector<std::string> out;
+        const std::string text = repoFile(path), key = std::string("type = \"") + type + "\"";
+        for (auto at = text.find(key); at != std::string::npos; at = text.find(key, at + 1)) {
+            const auto from = text.find("groupKey = \"", at) + 12;
+            out.push_back(text.substr(from, text.find('"', from) - from));
+        }
+        return out;
+    };
+    for (const auto& group : names("data/defs/text/en_us/Mechlopedia/mechs.fit", "mech")) CHECK((group.ends_with("_duplicate") || years->find("mech-" + group) != nullptr));
+    for (const auto& group : names("data/defs/text/en_us/Mechlopedia/vehicles.fit", "vehicle")) CHECK(years->find("mech-" + group) == nullptr);
 }

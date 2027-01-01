@@ -408,23 +408,15 @@ st Id = "comp-235"
 st Class = "ammo"
 
 [Item81]
-st Id = "mech-assassin"
+st Id = "mech-anubis"
 st Class = "mech"
 
 [Item82]
-st Id = "mech-avatar"
+st Id = "mech-atlas"
 st Class = "mech"
 
 [Item83]
-st Id = "mech-awesome"
-st Class = "mech"
-
-[Item84]
-st Id = "mech-battlemaster"
-st Class = "mech"
-
-[Item85]
-st Id = "mech-bloodasp2"
+st Id = "mech-blood_asp"
 st Class = "mech"
 st Maker = "clan"
 st Experimental = "3060-01"
@@ -434,170 +426,110 @@ st LimitedMark = "unsure"
 st Full = "3067-01"
 st FullMark = "rule"
 
+[Item84]
+st Id = "mech-bushwacker"
+st Class = "mech"
+
+[Item85]
+st Id = "mech-catapult"
+st Class = "mech"
+
 [Item86]
-st Id = "mech-cauldron"
+st Id = "mech-cougar"
 st Class = "mech"
 
 [Item87]
-st Id = "mech-centurion"
+st Id = "mech-cougar_legacy_uller2"
 st Class = "mech"
 
 [Item88]
-st Id = "mech-chimera"
+st Id = "mech-cyclops"
 st Class = "mech"
 
 [Item89]
-st Id = "mech-dragon"
+st Id = "mech-enfield"
 st Class = "mech"
 
 [Item90]
-st Id = "mech-enforcer"
+st Id = "mech-fire_ant"
 st Class = "mech"
 
 [Item91]
-st Id = "mech-executioner"
+st Id = "mech-highlander"
 st Class = "mech"
 
 [Item92]
-st Id = "mech-firemoth"
+st Id = "mech-hollander"
 st Class = "mech"
 
 [Item93]
-st Id = "mech-firestarter"
+st Id = "mech-hunchback"
 st Class = "mech"
 
 [Item94]
-st Id = "mech-flashman"
+st Id = "mech-jagermech"
 st Class = "mech"
 
 [Item95]
-st Id = "mech-gargoyle"
+st Id = "mech-lao_hu"
 st Class = "mech"
 
 [Item96]
-st Id = "mech-hellcat"
+st Id = "mech-mad_cat"
 st Class = "mech"
 
 [Item97]
-st Id = "mech-hellhound"
+st Id = "mech-men_shen"
 st Class = "mech"
 
 [Item98]
-st Id = "mech-hellspawn"
+st Id = "mech-raven"
 st Class = "mech"
 
 [Item99]
-st Id = "mech-highlander2c"
+st Id = "mech-razorback"
 st Class = "mech"
 
 [Item100]
-st Id = "mech-hunchbackiic"
+st Id = "mech-ryoken"
 st Class = "mech"
 
 [Item101]
-st Id = "mech-hunter"
+st Id = "mech-sha_yu"
 st Class = "mech"
 
 [Item102]
-st Id = "mech-jaegermech3"
+st Id = "mech-shadow_cat"
 st Class = "mech"
 
 [Item103]
-st Id = "mech-jenner"
+st Id = "mech-shootist"
 st Class = "mech"
 
 [Item104]
-st Id = "mech-jenner2c"
+st Id = "mech-starslayer"
 st Class = "mech"
 
 [Item105]
-st Id = "mech-kodiak"
+st Id = "mech-thor"
 st Class = "mech"
 
 [Item106]
-st Id = "mech-lightning"
+st Id = "mech-uller"
 st Class = "mech"
 
 [Item107]
-st Id = "mech-locust"
+st Id = "mech-urbanmech"
 st Class = "mech"
 
 [Item108]
-st Id = "mech-loki"
+st Id = "mech-vulture"
 st Class = "mech"
 
 [Item109]
-st Id = "mech-longbow"
+st Id = "mech-wolfhound"
 st Class = "mech"
 
 [Item110]
-st Id = "mech-marauder"
-st Class = "mech"
-
-[Item111]
-st Id = "mech-marauder2c"
-st Class = "mech"
-
-[Item112]
-st Id = "mech-orion"
-st Class = "mech"
-
-[Item113]
-st Id = "mech-orion2c"
-st Class = "mech"
-
-[Item114]
-st Id = "mech-pegasus"
-st Class = "mech"
-
-[Item115]
-st Id = "mech-puma"
-st Class = "mech"
-
-[Item116]
-st Id = "mech-rifleman"
-st Class = "mech"
-
-[Item117]
-st Id = "mech-shockmaster"
-st Class = "mech"
-
-[Item118]
-st Id = "mech-slayer1"
-st Class = "mech"
-
-[Item119]
-st Id = "mech-slayerhawk"
-st Class = "mech"
-
-[Item120]
-st Id = "mech-storm"
-st Class = "mech"
-
-[Item121]
-st Id = "mech-tantal"
-st Class = "mech"
-
-[Item122]
-st Id = "mech-thunderstorm"
-st Class = "mech"
-
-[Item123]
-st Id = "mech-undertaker"
-st Class = "mech"
-
-[Item124]
-st Id = "mech-victor"
-st Class = "mech"
-
-[Item125]
-st Id = "mech-vulcan"
-st Class = "mech"
-
-[Item126]
-st Id = "mech-warhawk"
-st Class = "mech"
-
-[Item127]
-st Id = "mech-wolfhound2c"
+st Id = "mech-zeus"
 st Class = "mech"
