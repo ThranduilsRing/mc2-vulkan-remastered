@@ -698,7 +698,7 @@ void getWord (void) {
 		TokenCodeType endToken = TKN_END_MODULE;
 		if (CurLibrary)
 			endToken = TKN_END_LIBRARY;
-		else if (CurModuleIdPtr->defn.info.routine.flags & ROUTINE_FLAG_FSM)
+		else if (CurModuleIdPtr && CurModuleIdPtr->defn.info.routine.flags & ROUTINE_FLAG_FSM)
 			endToken = TKN_END_FSM;
 		//-------------------------------------------------------------------
 		// If we have an "endmodule" string, stop. Otherwise, keep reading...

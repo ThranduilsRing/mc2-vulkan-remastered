@@ -165,6 +165,13 @@ TEST_CASE("ABLCompile/a type that names itself is a compile error, not a null de
 	CHECK_FALSE(compile(fixture, "selftype.abl", false).empty());
 }
 
+TEST_CASE("ABLCompile/a word followed by a dot before any module header is refused, not dereferenced") {
+	Sources sources;
+	sources["nomodule.abl"] = "abc.\n";
+	Fixture fixture(sources);
+	CHECK_FALSE(compile(fixture, "nomodule.abl", false).empty());
+}
+
 TEST_CASE("ABLCompile/MC2X calls coexist with the original statement signatures") {
 	Sources sources;
 	sources["calls.abl"] = R"(module calls;
