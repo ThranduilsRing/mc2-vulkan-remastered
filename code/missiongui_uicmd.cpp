@@ -13,6 +13,8 @@
 #include "command_replay.h"
 #include "pilot_drive.h"
 #include "net/runtime.h"
+#include "cursor_selection_policy.h"
+#include "objective_script_bridge.h"
 
 // `drag <fx0> <fy0> <fx1> <fy1>` (fractions of the drawable): a scripted left-button drag fed through the real
 // doDrag path (synthetic raw mouse + button status), one step per frame. Dev/test channel only.
@@ -720,6 +722,40 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			}
 		}
 	}
+	else if (line.compare(0, 14, "order capture ") == 0) {
+		// order capture <partId>: the selected player units take that building or vehicle, through the same issueAttack a click on it uses.
+		char* end = nullptr;
+		const long tid = strtol(line.c_str() + 14, &end, 10);
+		GameObjectPtr tobj = end != line.c_str() + 14 && *end == '\0' ? ObjectManager->findByPartId(tid) : nullptr;
+		Team* pTeam = Team::home;
+		const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+		result = "blocked";
+		if (!tobj) note = "capture refused: no such target";
+		else if (!pTeam || !tobj->isCaptureable(pTeam->getId())) note = "capture refused: target cannot be captured by this team";
+		else {
+			std::vector<Mover*> recipients;
+			bool groundOnly = true, guarded = false;
+			for (long i = 0; i < pTeam->getRosterSize(); i++) {
+				Mover* m = static_cast<Mover*>(pTeam->getMover(i));
+				if (!(m && m->isSelected() && commanderIdIs(m->getCommander(), homeCmdr)))
+					continue;
+				if (!mc2cursor::isGroundCapturer(m->getObjectClass(), m->getMoveType(), objective_script_bridge::missionIsScriptHeld()))
+					groundOnly = false;
+				else if (tobj->getCaptureBlocker(m))
+					guarded = true;
+				recipients.push_back(m);
+			}
+			// A click refuses the whole order when any selected unit cannot capture or the target is guarded.
+			if (recipients.empty()) note = "capture refused: no player unit selected";
+			else if (!groundOnly) note = "capture refused: a selected unit cannot capture";
+			else if (guarded) note = "capture refused: the target is guarded";
+			else {
+				issueAttack(*tobj, recipients, -1);
+				result = "ok";
+				char b[64]; mc2::fmt::to_buf(b, "capture ordered: {:d} unit(s) -> {:d}", mc2::fmt::as_i32(static_cast<long>(recipients.size())), mc2::fmt::as_i32(tid)); note = b;
+			}
+		}
+	}
 	// GAMEPLAY-DRIVER-2: the no-argument TacticalOrder codes. Without at
 	// least a stop an agent can start a move but never cancel it.
 	// (There is no FREE_FIRE counterpart to HOLD_FIRE in the enum --
@@ -1094,6 +1130,13 @@ bool MissionInterfaceManager::uiCmdReadback(UiCmdCtx& c)
 		if (Team::home) {
 			mc2::fmt::to_buf(b, "  objectives: status={:d}\n", mc2::fmt::as_i32(static_cast<int>(Team::home->objectives.Status())));
 			extra += b;
+			// One line per goal in file order: done, failed, open, or inactive (not yet active).
+			int goalNo = 0;
+			for (auto* goal : Team::home->objectives) {
+				const auto state = goal->ReportedStatus();
+				mc2::fmt::to_buf(b, "  goal {:d}: {}\n", mc2::fmt::as_i32(goalNo++), mc2::fmt::safe(state == OS_SUCCESSFUL ? "done" : state == OS_FAILED ? "failed" : goal->IsActive() ? "open" : "inactive"));
+				extra += b;
+			}
 		}
 		result = "ok";
 	}
