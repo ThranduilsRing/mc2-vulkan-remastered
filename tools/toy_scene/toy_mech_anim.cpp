@@ -392,17 +392,23 @@ bool submit() {
 }
 
 bool capture(int index, const std::string& ppm, Encoder encode) {
+    // The present rewrites the dump every frame: wait for a new write that has stopped growing.
+    static fs::file_time_type written;
+    std::error_code waitEc;
+    uintmax_t seen = 0;
+    for (int tries = 0; tries < 1000; ++tries) {
+        const bool here = fs::exists(ppm, waitEc);
+        const auto stamp = here ? fs::last_write_time(ppm, waitEc) : written;
+        const auto now = here ? fs::file_size(ppm, waitEc) : 0;
+        if (stamp != written && now && now == seen) {
+            written = stamp;
+            break;
+        }
+        seen = now;
+        SDL_Delay(10);
+    }
     auto save = [&]() -> bool {
         if (index < 0) return true;
-        // The present writes the dump as it goes: wait until the file exists and stops growing.
-        std::error_code sizeEc;
-        uintmax_t seen = 0;
-        for (int tries = 0; tries < 500; ++tries) {
-            const auto now = fs::exists(ppm, sizeEc) ? fs::file_size(ppm, sizeEc) : 0;
-            if (now && now == seen) break;
-            seen = now;
-            SDL_Delay(10);
-        }
         if (opt.film) {
             char suffix[24];
             std::snprintf(suffix, sizeof(suffix), "-%04d.png", index);
@@ -435,7 +441,7 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
     };
     bool saved = save();
     std::error_code ec;
-    fs::remove(ppm, ec);
+    if (!saved || index + 1 >= count()) fs::remove(ppm, ec);
     return (saved && !ec) || fail("capture failed");
 }
 
