@@ -6,6 +6,8 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include "Platform/Process.hpp"
 #include "platform_str.h"
 #include <string>
@@ -123,6 +125,35 @@ inline std::string finalFitName(std::string pak)
     if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
         return pak + ".fit";
     return pak.substr(0, dot) + ".fit";
+}
+
+// Export of a save: copies `from` byte for byte beside `to` under a temporary name, compares the size and renames it over `to`.
+// `from` is only read. Returns "" on success, else one line saying why; no temporary file stays.
+inline std::string exportSaveCopy(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (fs::equivalent(from, to, ec) || fs::absolute(from, ec).lexically_normal() == fs::absolute(to, ec).lexically_normal())
+        return "The target is the save itself";
+    const auto size = fs::file_size(from, ec);
+    if (ec) return "The save cannot be read";
+    fs::path temp = to;
+    temp += ".mc2-export.tmp";
+    const auto fail = [&](const char* why) { std::error_code ignore; fs::remove(temp, ignore); return std::string(why); };
+    {
+        std::ifstream in(from, std::ios::binary);	// path-audit: loose-only
+        if (!in) return "The save cannot be read";
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);	// path-audit: loose-only
+        if (!out) return "The target cannot be written";
+        if (size) out << in.rdbuf();
+        out.flush();
+        if (!out) return fail("The target cannot be written (disk full?)");
+    }
+    const auto written = fs::file_size(temp, ec);
+    if (ec || written != size) return fail("The copy is incomplete");
+    fs::rename(temp, to, ec);
+    if (ec) return fail("The target cannot be replaced");
+    return {};
 }
 
 } // namespace mc2

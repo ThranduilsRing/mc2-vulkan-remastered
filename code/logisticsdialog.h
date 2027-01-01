@@ -226,7 +226,12 @@ class LogisticsSaveDialog : public LogisticsDialog
 		std::string	externalPath;
 		std::string	loadFileError;
 		struct ButtonRect { float x, y, w, h; };
-		std::optional<ButtonRect>	loadFileButtonRect();
+		std::string	exportSource;	// the save the EXPORT click started for; the system dialog answers later
+		bool		loadFileNoticeOk = false;	// loadFileError holds the "Exported to" line
+		// 0 LOAD FROM FILE, 1 SAVES FOLDER, 2 EXPORT: one line each, the last two share the second line.
+		std::optional<ButtonRect>	loadFileButtonRect( int which = 0 );
+		void	clickSavesFolder();
+		void	clickExport();
 		void	updateLoadFromFile();
 		void	renderLoadFromFile();
 

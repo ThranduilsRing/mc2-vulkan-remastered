@@ -621,3 +621,23 @@ TEST_CASE("the .fit follows the file name's last extension, never a .pak inside 
     CHECK(mc2::finalFitName("maps.pak\\raid.pak") == "maps.pak\\raid.fit");
     CHECK(mc2::finalFitName("maps.pak\\raid") == "maps.pak\\raid.fit");
 }
+
+TEST_CASE("save export/copy is byte for byte, replaces a target whole, refuses the save itself and leaves no scratch on failure") {
+    Fixture f;
+    const fs::path src = f.dir / "campaign.fit";
+    const std::string bytes("FITini\r\n\0binary\xff\x01", 17);
+    { std::ofstream(src, std::ios::binary) << bytes; }
+    const fs::path dst = f.dir / "stick.fit";
+    { std::ofstream(dst, std::ios::binary) << "an older and much longer export that must go whole"; }
+    CHECK(mc2::exportSaveCopy(src, dst).empty());
+    CHECK(slurp(dst) == bytes);
+    CHECK(slurp(src) == bytes);
+    CHECK_FALSE(mc2::exportSaveCopy(src, src).empty());
+    CHECK_FALSE(mc2::exportSaveCopy(src, f.dir / "." / "campaign.fit").empty());
+    CHECK(slurp(src) == bytes);
+    CHECK_FALSE(mc2::exportSaveCopy(src, f.dir / "missing" / "x.fit").empty());
+    CHECK_FALSE(fs::exists(f.dir / "missing"));
+    size_t files = 0;
+    for (const auto& e : fs::directory_iterator(f.dir)) { (void)e; ++files; }
+    CHECK(files == 3);   // auto.fit, campaign.fit, stick.fit: no .tmp
+}

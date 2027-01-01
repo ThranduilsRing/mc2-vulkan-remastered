@@ -126,6 +126,23 @@ void PickSaveFile(const char* startDirectory, void (*picked)(const char* path))
         new Callback(picked), nullptr, filters, 2, startDirectory, false);
 }
 
+void PickSaveTarget(const char* startDirectory, const char* suggestedName, void (*picked)(const char* path))
+{
+    using Callback = void (*)(const char*);
+    static const SDL_DialogFileFilter filters[] = {
+        {"MechCommander 2 saves", "fit"}, {"All files", "*"},
+    };
+    std::string location = startDirectory ? startDirectory : "";
+    if (!location.empty() && location.back() != '/' && location.back() != '\\') location += '/';
+    location += suggestedName ? suggestedName : "";
+    SDL_ShowSaveFileDialog(
+        [](void* userdata, const char* const* files, int) {
+            std::unique_ptr<Callback> callback(static_cast<Callback*>(userdata));
+            (*callback)(files ? files[0] : nullptr);
+        },
+        new Callback(picked), nullptr, filters, 2, location.empty() ? nullptr : location.c_str());
+}
+
 void PickFolder(const char* startDirectory, void (*picked)(const char* path))
 {
     using Callback = void (*)(const char*);

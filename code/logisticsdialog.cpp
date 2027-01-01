@@ -3,6 +3,7 @@
 #include "logistics_save_version.h"
 #include "campaign_shell.h"
 #include "save_delete_target.h"
+#include "save_staged.h"
 #include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
@@ -55,6 +56,8 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 
 // "Load from file": the native open dialog answers on its own thread; the Load menu arms it on open and disarms it on close.
 static mc2::ui::FilePickState g_filePick;
+// "Export": the native save-as dialog, the same way.
+static mc2::ui::FilePickState g_exportPick;
 // The money in a save's line reads with separators like everywhere else: the number the message just printed is replaced by its grouped form.
 static std::string withSeparators( std::string line, long value )
 {
@@ -567,6 +570,7 @@ int LogisticsSaveDialog::init( FitIniFile& file )
 void LogisticsSaveDialog::begin()
 {
 	g_filePick.arm();
+	g_exportPick.arm();
 	beginFadeIn( 0 ); // turn off any fades...
 	if ( hasDefsEditBox() )
 		requestDefsEditFocus( kSvEditKey );
@@ -629,6 +633,7 @@ void LogisticsSaveDialog::begin()
 void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 {
 	g_filePick.arm();
+	g_exportPick.arm();
 	beginFadeIn( 0 );
 	// Don't focus the filename on open -- an active ImGui InputText keeps
 	// its own buffer (ignoring external setEditText) and renders below the page's
@@ -921,16 +926,27 @@ void onFilePicked( const char* path )
 	g_filePick.finish( path );
 }
 
-void openFilePicker()
+void onExportPicked( const char* path )
 {
-	if ( !g_filePick.start() )
-		return;
+	g_exportPick.finish( path );
+}
+
+std::string lastLoadDir()
+{
 	std::string startDir;
 	if ( const auto file = lastLoadDirFile(); !file.empty() )
 	{
 		std::ifstream in( file );	// path-audit: loose-only
 		std::getline( in, startDir );
 	}
+	return startDir;
+}
+
+void openFilePicker()
+{
+	if ( !g_filePick.start() )
+		return;
+	const std::string startDir = lastLoadDir();
 	mc2::platform::PickSaveFile( startDir.empty() ? nullptr : startDir.c_str(), onFilePicked );
 }
 
@@ -952,7 +968,7 @@ void rememberLoadDir( const std::filesystem::path& chosen )
 
 // The Load menu's button row has a gap between CANCEL and LOAD: the button sits there, drawn like the other
 // buttons (red text, white on hover) in the page's own scale.
-std::optional<LogisticsSaveDialog::ButtonRect> LogisticsSaveDialog::loadFileButtonRect()
+std::optional<LogisticsSaveDialog::ButtonRect> LogisticsSaveDialog::loadFileButtonRect( int which )
 {
 	float cx, cy, cw, ch, sx, sy, sw, sh;
 	if ( !getDefsElementScreenRect( "game.mcl_sm.button.cancel_button", cx, cy, cw, ch ) ||
@@ -960,7 +976,52 @@ std::optional<LogisticsSaveDialog::ButtonRect> LogisticsSaveDialog::loadFileButt
 		return std::nullopt;
 	const float gap = ch * 0.12f;
 	const ButtonRect rect{ cx + cw + gap, cy + ch * 0.1f, sx - gap - ( cx + cw + gap ), ch * 0.5f };
-	return rect.w > 0 ? std::optional<ButtonRect>( rect ) : std::nullopt;
+	if ( rect.w <= 0 )
+		return std::nullopt;
+	if ( which == 0 )
+		return rect;
+	// Second line, same height, split in two.
+	const float half = ( rect.w - gap ) * 0.5f;
+	const float y2 = rect.y + rect.h + gap;
+	return which == 1 ? ButtonRect{ rect.x, y2, half, rect.h } : ButtonRect{ rect.x + half + gap, y2, half, rect.h };
+}
+
+static bool mouseInRect( const auto& r )
+{
+	const ImVec2 mouse = ImGui::GetIO().MousePos;
+	return mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h;
+}
+
+// One of the three buttons: dark plate, red text (white on hover), dimmed when it cannot act.
+static void drawFileButton( ImDrawList* draw, const auto& r, const char* label, bool enabled )
+{
+	const bool hot = enabled && mouseInRect( r );
+	const ImU32 ink = !enabled ? IM_COL32( 198, 102, 0, 90 ) : hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 198, 102, 0, 255 );
+	draw->AddRectFilled( ImVec2( r.x, r.y ), ImVec2( r.x + r.w, r.y + r.h ), IM_COL32( 0, 0, 0, 150 ) );
+	draw->AddRect( ImVec2( r.x, r.y ), ImVec2( r.x + r.w, r.y + r.h ), ink );
+	const float size = r.h * 0.55f;
+	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
+	draw->AddText( ImGui::GetFont(), size, ImVec2( r.x + ( r.w - text.x ) * 0.5f, r.y + ( r.h - text.y ) * 0.5f ), ink, label );
+}
+
+void LogisticsSaveDialog::clickSavesFolder()
+{
+	const std::filesystem::path dir( std::filesystem::u8path( savePath ) );
+	std::error_code ec;
+	if ( !std::filesystem::exists( dir, ec ) )
+		mc2::platform::CreateSaveDirectory( savePath );
+	const auto absolute = std::filesystem::absolute( dir, ec );
+	mc2::platform::OpenFolder( ( ec ? dir : absolute ).wstring().c_str() );
+}
+
+void LogisticsSaveDialog::clickExport()
+{
+	if ( selectedName.empty() || !g_exportPick.start() )
+		return;
+	exportSource = savePathFor( selectedName );
+	const std::string startDir = lastLoadDir();
+	const std::string leaf = pathUtf8( std::filesystem::u8path( exportSource ).filename() );
+	mc2::platform::PickSaveTarget( startDir.empty() ? nullptr : startDir.c_str(), leaf.c_str(), onExportPicked );
 }
 
 void LogisticsSaveDialog::updateLoadFromFile()
@@ -968,15 +1029,24 @@ void LogisticsSaveDialog::updateLoadFromFile()
 	if ( !bLoad || bCampaign || bPromptOverwrite || bDeletePrompt || !enterAnim.isDone() || exitAnim.isAnimating() )
 		return;
 	if ( ImGui::GetCurrentContext() && ImGui::IsMouseReleased( 0 ) )
-		if ( const auto rect = loadFileButtonRect() )
-		{
-			const ImVec2 mouse = ImGui::GetIO().MousePos;
-			if ( mouse.x >= rect->x && mouse.x <= rect->x + rect->w && mouse.y >= rect->y && mouse.y <= rect->y + rect->h )
+		for ( int which = 0; which < 3; ++which )
+			if ( const auto rect = loadFileButtonRect( which ); rect && mouseInRect( *rect ) )
 			{
 				loadFileError.clear();
-				openFilePicker();
+				loadFileNoticeOk = false;
+				if ( which == 0 ) openFilePicker();
+				else if ( which == 1 ) clickSavesFolder();
+				else clickExport();
 			}
-		}
+	if ( const auto target = g_exportPick.take() )
+	{
+		auto dest = std::filesystem::u8path( *target );
+		if ( !dest.has_extension() )
+			dest += ".fit";
+		const std::string why = mc2::exportSaveCopy( std::filesystem::u8path( exportSource ), dest );
+		loadFileNoticeOk = why.empty();
+		loadFileError = why.empty() ? "Exported to " + pathUtf8( dest ) : "Export failed: " + why;
+	}
 	const auto picked = g_filePick.take();
 	if ( !picked )
 		return;
@@ -1004,23 +1074,19 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	if ( !rect )
 		return;
 	const auto [x, y, w, h] = *rect;
-	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	const bool hot = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
 	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
 	ImGui::SetNextWindowPos( ImVec2( x - w * 0.2f, y ) );
-	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 2.6f ) );
+	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 4.4f ) );
 	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0, 0 ) );
 	ImGui::Begin( "##load_from_file", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs );
 	ImDrawList* draw = ImGui::GetWindowDrawList();
-	const ImU32 ink = hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 198, 102, 0, 255 );
-	draw->AddRectFilled( ImVec2( x, y ), ImVec2( x + w, y + h ), IM_COL32( 0, 0, 0, 150 ) );
-	draw->AddRect( ImVec2( x, y ), ImVec2( x + w, y + h ), ink );
-	const float size = h * 0.55f;
-	const char* label = "LOAD FROM FILE";
-	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
-	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
+	drawFileButton( draw, *rect, "LOAD FROM FILE", true );
+	if ( const auto folder = loadFileButtonRect( 1 ) )
+		drawFileButton( draw, *folder, "SAVES FOLDER", true );
+	if ( const auto exportRect = loadFileButtonRect( 2 ) )
+		drawFileButton( draw, *exportRect, "EXPORT", !selectedName.empty() );
 	if ( !loadFileError.empty() )
-		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
+		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 2.35f ), loadFileNoticeOk ? IM_COL32( 120, 255, 120, 255 ) : IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
@@ -1061,6 +1127,7 @@ void LogisticsSaveDialog::readCampaignNameFromFile( mc2::czstring fileName, std:
 void LogisticsSaveDialog::end()
 {
 	g_filePick.disarm();
+	g_exportPick.disarm();
 	setDefsElementTextureNode( kSvMapKey, 0 );
 	statics[MAP_STATIC].setTexture( static_cast<unsigned long>(0) );
 	bCampaign = 0;

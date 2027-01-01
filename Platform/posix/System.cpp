@@ -138,7 +138,27 @@ ProcessMemory QueryProcessMemory() {
 CpuSample SampleCpu() { return {}; } // Host-load diagnostic remains unknown off Windows.
 std::optional<int> OtherGameProcesses() { return std::nullopt; }
 [[noreturn]] void ExitImmediately(std::uint32_t code) { std::_Exit(static_cast<int>(code)); }
-void OpenFolder(const wchar_t*) {} // No native crash dialog on POSIX.
+// The folder opens through the desktop's file manager: a file:// address from the UTF-8 path, every byte outside the unreserved set escaped.
+void OpenFolder(const wchar_t* path) {
+    if (!path || !*path) return;
+    std::string url = "file://";
+    for (const wchar_t* p = path; *p; ++p) {
+        unsigned long c = static_cast<unsigned long>(*p);
+        unsigned char bytes[4];
+        int n = 0;
+        if (c < 0x80) bytes[n++] = static_cast<unsigned char>(c);
+        else if (c < 0x800) { bytes[n++] = 0xC0 | (c >> 6); bytes[n++] = 0x80 | (c & 0x3F); }
+        else if (c < 0x10000) { bytes[n++] = 0xE0 | (c >> 12); bytes[n++] = 0x80 | ((c >> 6) & 0x3F); bytes[n++] = 0x80 | (c & 0x3F); }
+        else { bytes[n++] = 0xF0 | (c >> 18); bytes[n++] = 0x80 | ((c >> 12) & 0x3F); bytes[n++] = 0x80 | ((c >> 6) & 0x3F); bytes[n++] = 0x80 | (c & 0x3F); }
+        for (int i = 0; i < n; ++i) {
+            const unsigned char b = bytes[i];
+            const bool plain = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~';
+            if (plain) url += static_cast<char>(b);
+            else { static const char hex[] = "0123456789ABCDEF"; url += '%'; url += hex[b >> 4]; url += hex[b & 15]; }
+        }
+    }
+    OpenUrl(url.c_str());
+}
 }
 
 namespace mc2::platform { [[noreturn]] void RaiseFatalVerification() { std::abort(); } }
