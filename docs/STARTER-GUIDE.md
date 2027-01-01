@@ -7,17 +7,31 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ---
 
-## 1. Get the build
+## 1. Get the game
 
-- Download `mc2-base-pt1.zip`, `mc2-base-pt2.zip`, the optional `mc2-campaigns-pt1.zip` and
-  `mc2-campaigns-pt2.zip`, and the update `mc2-update-0.2.5.zip` last, all from the
-  [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest).
-  Extract them in that order into one empty folder. The result contains `mc2.exe`, `data/`,
-  `mods/`, and `shaders/`.
-- Windows 64-bit; experimental packages for Linux and Apple Silicon Macs are on the release page. A GPU and current driver supporting **Vulkan 1.2** with the required
-  features (see the Requirements section of RELEASE_README.md) are needed; there is no
-  OpenGL fallback.
-- Unzip somewhere with a real path (avoid OneDrive/temp). The folder is self-contained.
+**What you need:** Windows 10 or 11 (64-bit) and a graphics card with a current Vulkan 1.2 driver. 6 GB of video
+memory is advised; with 4 GB use High up to 1440p, with 2 to 3 GB use Low at 1080p, with integrated graphics use Low and
+have 16 GB of RAM. About 18 GB of free disk space while unpacking. Linux and Apple Silicon Macs: experimental packages
+on the same page.
+
+**Which files**, all from the [latest release](https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/latest),
+extracted in this order into ONE new, empty folder (not Program Files, not OneDrive):
+
+| Order | File | |
+|---|---|---|
+| 1 | `mc2-base-pt1.zip` | needed |
+| 2 | `mc2-base-pt2.zip` | needed |
+| 3 | `mc2-campaigns-pt1.zip`, `mc2-campaigns-pt2.zip` | 33 community campaigns, optional |
+| 4 | `mc2-update-0.2.5.zip` | needed, always last; replace files when asked |
+
+Later updates: **UPDATE** in the main menu.
+
+**Windows may say "Windows protected your PC".** The program is not signed yet. Choose **More info**, then **Run anyway**,
+but only for a file from the page above; `SHA256SUMS.txt` there lets you check it.
+
+**Where your saves are:** in your user folder, `.mechcommander2\savegame` (type `%USERPROFILE%\.mechcommander2\savegame`
+into the Explorer). Options and mods are in the game folder. **To remove the game**, delete the game folder; delete
+`.mechcommander2` too only if you no longer want your saves.
 
 > You only need the base build to play **stock** MC2. Community campaigns are added with the
 > portable **Import CLI** (section 4).
@@ -26,7 +40,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 2. Launch
 
-- Run **`mc2.exe`**; it opens the main menu. **New Campaign** lists the stock and
+- Run **`mc2.exe`**. The first start prepares the shaders and takes longer than later ones. Then the main menu opens. **New Campaign** lists the stock and
   installed campaigns; its Game Rules screen picks add-ons and cheats. Starting a
   campaign from another mod switches to it without a restart.
 - Open **Options** for graphics and display settings.
