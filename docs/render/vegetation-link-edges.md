@@ -67,7 +67,5 @@ zone macros); `mc2tex::decodeFile`, `mc2tex::boxDownsampleRgba8`; `RenderCore::k
 ## Callers of the library
 
 Four files outside the library call `GosVegetation`: `GameAdapters/GroundScatter.cpp`, `GameAdapters/VegetationAdapter.cpp`,
-`GameOS/gameos/vulkan_terrain_island_run.cpp`, `GameOS/gameos/vulkan_vfx_island.cpp`. `cmake/CheckVegetationCallers.cmake` runs
-with every build (beside the simulation rules check) and fails when any file outside its list names `GosVegetation`. It is a
-text search, so a comment, a string or an alias counts too; the library's own files and tests do not. The list also holds three
-files that only name it (two headers and a gate row file) and the header that uses its `Instance` type.
+`GameOS/gameos/vulkan_terrain_island_run.cpp`, `GameOS/gameos/vulkan_vfx_island.cpp`. The library boundary is
+the protection: a caller without the link line to `mc2_vegetation` does not link.
