@@ -394,6 +394,15 @@ bool submit() {
 bool capture(int index, const std::string& ppm, Encoder encode) {
     auto save = [&]() -> bool {
         if (index < 0) return true;
+        // The present writes the dump as it goes: wait until the file exists and stops growing.
+        std::error_code sizeEc;
+        uintmax_t seen = 0;
+        for (int tries = 0; tries < 500; ++tries) {
+            const auto now = fs::exists(ppm, sizeEc) ? fs::file_size(ppm, sizeEc) : 0;
+            if (now && now == seen) break;
+            seen = now;
+            SDL_Delay(10);
+        }
         if (opt.film) {
             char suffix[24];
             std::snprintf(suffix, sizeof(suffix), "-%04d.png", index);
