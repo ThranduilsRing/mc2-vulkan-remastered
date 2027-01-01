@@ -65,8 +65,10 @@ public:
         return high_;
     }
 
-    // The draw takes the value it is about to show; only a present that really followed makes it the presented one.
-    double draw(std::uint64_t nowMs) { return pending_ = fraction(nowMs); }
+    // The draw reports the value it really put on the frame (a layout that had no room for the bar reports nothing); only a present that
+    // then really reached the swapchain makes it the presented one, so skipped frames add their time to the next stall and jump.
+    void drawn(double f) { pending_ = f; }
+    void undrawn() { pending_ = -1; }
     void presented(std::uint64_t nowMs) {
         if (!active_ || pending_ < 0) return;
         ++stats_.presents;

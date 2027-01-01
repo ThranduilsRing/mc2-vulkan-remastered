@@ -9,7 +9,6 @@
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "load_status.h"
-#include "load_plan.h"
 #include "../../mclib/prewarm.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
@@ -203,7 +202,6 @@ void note_loading_present()
     mc2::load::g_gapCulprit = {};
     mc2::load::g_lastPresentNs = mc2::load::clockNs();
     s_loadPresents.presented(now, s_loadPumps.phase);
-    mc2::load::g_bar.presented(now);
 }
 
 void loading_live_tick()

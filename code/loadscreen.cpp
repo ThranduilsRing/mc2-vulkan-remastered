@@ -228,6 +228,7 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 		const std::uint32_t fill = ( color & 0x00ffffffu ) | 0xff000000u, track = ( color & 0x00ffffffu ) | 0x40000000u;
 		GuiRuntime::DrawUiRect( x, y + h + barGap, w, barHeight, track, true );
 		GuiRuntime::DrawUiRect( x, y + h + barGap, w * std::clamp( barFraction, 0.f, 1.f ), barHeight, fill, true );
+		mc2::load::g_bar.drawn( barFraction );
 	}
 	const float detailY = y + h + ( drawBar ? 2.f * barGap + barHeight : 0.f );
 	const std::size_t fit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / line ) : 0;
@@ -944,7 +945,7 @@ void LoadScreen::render( int x, int y )
 	if (!phase.empty() && mc2::load::g_bar.active()) {
 		const mc2::load::StatusSnapshot shaders = mc2::load::status();
 		if (shaders.step == mc2::load::Step::Shaders) mc2::load::g_bar.shaders(shaders.done, shaders.total);
-		barFraction = static_cast<float>(mc2::load::g_bar.draw(mc2::platform::TicksMilliseconds()));
+		barFraction = static_cast<float>(mc2::load::g_bar.fraction(mc2::platform::TicksMilliseconds()));
 	}
 	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, detail, goalLines, missionName, panelBottomPx, barFraction)) {
 		text.font.render(label.c_str(), boxX, boxY, boxWidth, lineHeight, text.getColor(), false, text.alignment);
@@ -952,11 +953,12 @@ void LoadScreen::render( int x, int y )
 			const auto stage = graphics::loading_label(phase);
 			text.font.render(stage.data(), boxX, boxY + lineHeight, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		}
-		// Below the stage line, in canvas units: the reservation is the two text lines above it.
+		// Below the stage line, all in canvas units (panelBottomPx is scaled, so the panel's own canvas bottom is used).
 		const int barTop = boxY + (showDetail ? 2 : 1) * lineHeight + 2, barHeight = std::max(3, lineHeight / 4);
-		if (barFraction >= 0.f && barTop + barHeight <= static_cast<int>(panelBottomPx)) {
+		if (barFraction >= 0.f && barTop + barHeight <= static_cast<int>(boxY + text.height() * 3.3f)) {
 			drawRect({boxX, barTop, boxX + boxWidth, barTop + barHeight}, (text.getColor() & 0x00ffffffu) | 0x40000000u);
 			drawRect({boxX, barTop, boxX + static_cast<int>(boxWidth * std::clamp(barFraction, 0.f, 1.f)), barTop + barHeight}, text.getColor() | 0xff000000u);
+			mc2::load::g_bar.drawn(barFraction);
 		}
 	}
 	captureLoadingFrame( phase );
