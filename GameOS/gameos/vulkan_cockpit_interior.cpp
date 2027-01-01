@@ -3,6 +3,7 @@
 #include "engine_present_vk_internal.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdio>
 
@@ -26,17 +27,19 @@ struct Push {
 };
 static_assert(sizeof(Push) == 96);
 
+// One cockpit picture with its full mip chain: without it the bolts, grilles and stencils shimmer.
+struct Paint {
+    OwnedImage image;
+    OwnedImageView view;
+    uint32_t w = 1, h = 1, mips = 1;
+};
+
 struct Geometry {
     std::shared_ptr<const Model> model;
     OwnedBuffer vertices, indices;
-    std::vector<VkImageResource> images;
+    std::vector<Paint> images;
     OwnedDescriptorPool pool;
     std::vector<VkDescriptorSet> sets;
-
-    ~Geometry() {
-        pool.reset();
-        for (auto& image : images) vkImageResourceDestroy(&image, image.device);
-    }
 };
 } // namespace
 
@@ -112,6 +115,12 @@ bool CockpitPass::init(Present& s) {
 
     VkSamplerCreateInfo sm{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sm.magFilter = sm.minFilter = VK_FILTER_LINEAR;
+    sm.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    sm.maxLod = VK_LOD_CLAMP_NONE;
+    if (s.ctx->featureEnabled("samplerAnisotropy")) {   // the panels are seen at a flat angle
+        sm.anisotropyEnable = VK_TRUE;
+        sm.maxAnisotropy = 8.0f;
+    }
     if (!create(sampler, dev, [&](auto* h) { return vkCreateSampler(dev, &sm, nullptr, h); })) return false;
     VkDescriptorSetLayoutBinding slots[2]{};
     for (uint32_t i = 0; i < 2; ++i)
@@ -197,8 +206,15 @@ bool CockpitPass::upload(Present& s, Geometry& geo) {
     for (size_t i = 0; i < geo.images.size(); ++i) {
         const auto* im = i < m.images.size() ? &m.images[i] : nullptr;
         if (im && (im->w <= 0 || im->h <= 0 || im->rgba.size() != size_t(im->w) * im->h * 4)) return false;
-        if (!vkImageResourceCreate(&geo.images[i], dev, s.phys, im ? im->w : 1, im ? im->h : 1, VK_FORMAT_R8G8B8A8_SRGB,
-                                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, "cockpit.paint") ||
+        auto& paint = geo.images[i];
+        if (im) { paint.w = uint32_t(im->w); paint.h = uint32_t(im->h); }
+        paint.mips = std::bit_width(std::max(paint.w, paint.h));
+        if (!paint.image.createSampled2D(alloc, dev, VK_FORMAT_R8G8B8A8_SRGB, paint.w, paint.h, paint.mips,
+                                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "cockpit.paint")) return false;
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = paint.image.get(); view.viewType = VK_IMAGE_VIEW_TYPE_2D; view.format = VK_FORMAT_R8G8B8A8_SRGB;
+        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, paint.mips, 0, 1};
+        if (!create(paint.view, dev, [&](auto* h) { return vkCreateImageView(dev, &view, nullptr, h); }) ||
             !copies[i].createFilled(alloc, dev, im ? static_cast<const void*>(im->rgba.data()) : &white,
                                     im ? im->rgba.size() : sizeof(white), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "cockpit.upload"))
             return false;
@@ -232,7 +248,7 @@ bool CockpitPass::upload(Present& s, Geometry& geo) {
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.image = image.image.get();
-        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, image.mips, 0, 1};
         b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
@@ -241,10 +257,27 @@ bool CockpitPass::upload(Present& s, Geometry& geo) {
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageExtent = {image.w, image.h, 1};
         vkCmdCopyBufferToImage(cb, copies[i].get(), b.image, b.newLayout, 1, &region);
-        b.oldLayout = b.newLayout; b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        b.srcAccessMask = b.dstAccessMask; b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-                             0, nullptr, 0, nullptr, 1, &b);
+        // Each level is the linear-light mean of the one above (the format is sRGB); a finished level goes to the shader.
+        const auto turn = [&](uint32_t level, VkImageLayout from, VkImageLayout to, VkAccessFlags src, VkAccessFlags dst,
+                              VkPipelineStageFlags stage) {
+            b.subresourceRange.baseMipLevel = level; b.subresourceRange.levelCount = 1;
+            b.oldLayout = from; b.newLayout = to; b.srcAccessMask = src; b.dstAccessMask = dst;
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, stage, 0, 0, nullptr, 0, nullptr, 1, &b);
+        };
+        constexpr auto DST = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, SRC = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        constexpr auto READ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        const auto side = [](uint32_t v, uint32_t level) { return int32_t(std::max(1u, v >> level)); };
+        for (uint32_t l = 1; l < image.mips; ++l) {
+            turn(l - 1, DST, SRC, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkImageBlit blit{};
+            blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1};
+            blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
+            blit.srcOffsets[1] = {side(image.w, l - 1), side(image.h, l - 1), 1};
+            blit.dstOffsets[1] = {side(image.w, l), side(image.h, l), 1};
+            vkCmdBlitImage(cb, b.image, SRC, b.image, DST, 1, &blit, VK_FILTER_LINEAR);
+            turn(l - 1, SRC, READ, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        }
+        turn(image.mips - 1, DST, READ, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
     return true;
 }
