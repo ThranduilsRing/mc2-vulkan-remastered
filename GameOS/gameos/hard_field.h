@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -19,7 +20,7 @@ constexpr float kSampleWu = 4.0f;
 constexpr float kTileWu = kTile * kSampleWu;
 constexpr int kBlockSide = kTile + 2;        // the tile plus a rim of one sample
 constexpr int kBlockBytes = kBlockSide * kBlockSide;
-constexpr int kSearch = 9;                   // nearest sample of the other sign, in samples
+constexpr int kSearch = 9;                   // how far a block sample looks, in samples
 constexpr int kBand = 8;                     // saturation: 32 wu
 constexpr int kWin = kTile + 2 * kSearch + 2; // 52: every sample a rim sample can see
 constexpr int kWinOrigin = kSearch + 1;      // tile sample 0 sits here in the window
@@ -43,15 +44,15 @@ inline float decode(uint8_t b) { return (b - 128) * 0.25f; }
 struct Workspace {
     uint8_t lv[kWin * kWin];
     uint8_t mixed[(kWin - 1) * (kWin - 1)];  // cell whose four corners are not all one sign
-    int32_t toIn[kWin * kWin];               // squared samples to the nearest level >= 128
-    int32_t toOut[kWin * kWin];
+    uint8_t corner[kWin * kWin];             // sample that is a corner of a mixed cell
+    int32_t toCorner[kWin * kWin];           // squared samples to the nearest such corner
     float dist[kBlockBytes];
-    bool anyMixed = false;
+    bool anyMixed = false;                   // the window holds both signs
 };
 
 namespace detail {
 
-constexpr int kFar = 1023;  // a column with no source: squared, still far past the search
+constexpr int kFar = 1023;  // a column with no source: squared, still far past the band
 
 // Felzenszwalb and Huttenlocher lower envelope of parabolas over one line.
 inline void edt1d(const int* f, int n, int* out) {
@@ -79,19 +80,19 @@ inline void edt1d(const int* f, int n, int* out) {
     }
 }
 
-// Squared distance from every window sample to the nearest sample with (level >= 128) == wantInside.
-// The column pass is two sweeps, the row pass the envelope.
-inline void edt2d(const uint8_t* lv, bool wantInside, int32_t* out) {
+// Squared distance from every window sample to the nearest source. The column pass is two sweeps, the row pass
+// the envelope.
+inline void edt2d(const uint8_t* src, int32_t* out) {
     int f[kWin], d[kWin];
     for (int x = 0; x < kWin; ++x) {
         int run = kFar;
         for (int y = 0; y < kWin; ++y) {
-            run = ((lv[y * kWin + x] >= 128) == wantInside) ? 0 : std::min(run + 1, kFar);
+            run = src[y * kWin + x] ? 0 : std::min(run + 1, kFar);
             out[y * kWin + x] = run;
         }
         run = kFar;
         for (int y = kWin - 1; y >= 0; --y) {
-            run = ((lv[y * kWin + x] >= 128) == wantInside) ? 0 : std::min(run + 1, kFar);
+            run = src[y * kWin + x] ? 0 : std::min(run + 1, kFar);
             const int m = std::min(out[y * kWin + x], run);
             out[y * kWin + x] = m * m;
         }
@@ -157,45 +158,74 @@ template <class Level>
 void fillWindow(Workspace& ws, int side, Level&& level, int plane, int tx, int ty) {
     const int n = side * kTile;
     const int x0 = tx * kTile - kWinOrigin, y0 = ty * kTile - kWinOrigin;
-    for (int y = 0; y < kWin; ++y)
-        for (int x = 0; x < kWin; ++x) {
-            const int sx = x0 + x, sy = y0 + y;
-            ws.lv[y * kWin + x] = (sx < 0 || sy < 0 || sx >= n || sy >= n) ? 0 : level(plane, sx, sy);
-        }
+    const int xa = std::max(0, -x0), xb = std::min(kWin, n - x0);   // columns inside the map
+    for (int y = 0; y < kWin; ++y) {
+        uint8_t* row = ws.lv + y * kWin;
+        const int sy = y0 + y;
+        if (sy < 0 || sy >= n || xa >= xb) { std::memset(row, 0, kWin); continue; }
+        if (xa > 0) std::memset(row, 0, xa);
+        for (int x = xa; x < xb; ++x) row[x] = level(plane, x0 + x, sy);
+        if (xb < kWin) std::memset(row + xb, 0, kWin - xb);
+    }
     bool hasIn = false, hasOut = false;
     for (int i = 0; i < kWin * kWin; ++i) (ws.lv[i] >= 128 ? hasIn : hasOut) = true;
     ws.anyMixed = hasIn && hasOut;
     if (!ws.anyMixed) return;
+    std::memset(ws.corner, 0, sizeof ws.corner);
     for (int y = 0; y < kWin - 1; ++y)
         for (int x = 0; x < kWin - 1; ++x) {
-            const bool a = ws.lv[y * kWin + x] >= 128, b = ws.lv[y * kWin + x + 1] >= 128;
-            const bool c = ws.lv[(y + 1) * kWin + x] >= 128, d = ws.lv[(y + 1) * kWin + x + 1] >= 128;
-            ws.mixed[y * (kWin - 1) + x] = !(a == b && b == c && c == d);
+            const int i = y * kWin + x;
+            const bool a = ws.lv[i] >= 128, b = ws.lv[i + 1] >= 128;
+            const bool c = ws.lv[i + kWin] >= 128, d = ws.lv[i + kWin + 1] >= 128;
+            const bool m = !(a == b && b == c && c == d);
+            ws.mixed[y * (kWin - 1) + x] = m;
+            if (m) ws.corner[i] = ws.corner[i + 1] = ws.corner[i + kWin] = ws.corner[i + kWin + 1] = 1;
         }
 }
 
-// Signed wu distance of window sample (wx, wy), + inside, saturated at 32. Never more than the nearest
-// sample of the other sign: the contour lies between the two.
-inline float sampleDistance(const Workspace& ws, int wx, int wy) {
-    const bool inside = ws.lv[wy * kWin + wx] >= 128;
-    const int d2 = inside ? ws.toOut[wy * kWin + wx] : ws.toIn[wy * kWin + wx];
-    if (d2 > kSearch * kSearch) return inside ? 32.0f : -32.0f;
-    float best = float(std::min(kBand * kBand, d2));
-    // Cells nearest first, so the bound shrinks early and the far ones are never looked at.
-    for (int k = 0; float(k * k) < best; ++k)
-        for (int rowSide = 0; rowSide < 2; ++rowSide) {
-            const int cj = rowSide ? wy + k : wy - 1 - k;
-            for (int m = 0; float(k * k + m * m) < best; ++m)
-                for (int colSide = 0; colSide < 2; ++colSide) {
-                    const int ci = colSide ? wx + m : wx - 1 - m;
-                    if (ws.mixed[cj * (kWin - 1) + ci]) best = cellSegments2(ws, ci, cj, float(wx), float(wy), best);
-                }
+// Cells within the band of a sample, nearest first. A cell is a unit square between four samples, so its
+// distance to a sample is the distance to its nearest corner sample: an integer squared.
+struct Probe { int8_t di, dj; uint8_t d2; };
+struct ProbeTable {
+    Probe p[256];
+    int n = 0;
+    int first[kBand * kBand + 1];   // first entry with d2 >= the index
+    ProbeTable() {
+        for (int b = -kBand; b <= kBand; ++b)
+            for (int a = -kBand; a <= kBand; ++a) {
+                const int dx = a > 0 ? a : (a < -1 ? -a - 1 : 0), dy = b > 0 ? b : (b < -1 ? -b - 1 : 0);
+                if (dx * dx + dy * dy < kBand * kBand) p[n++] = {int8_t(a), int8_t(b), uint8_t(dx * dx + dy * dy)};
+            }
+        std::stable_sort(p, p + n, [](const Probe& l, const Probe& r) { return l.d2 < r.d2; });
+        for (int v = 0, i = 0; v <= kBand * kBand; ++v) {
+            while (i < n && p[i].d2 < v) ++i;
+            first[v] = i;
         }
+    }
+};
+
+// Signed wu distance of window sample (wx, wy), + inside, saturated at 32: the smallest distance to every
+// contour segment of a cell within the band, nearest cells first, stopping when no farther cell can improve.
+inline float sampleDistance(const Workspace& ws, int wx, int wy) {
+    static const ProbeTable table;
+    const bool inside = ws.lv[wy * kWin + wx] >= 128;
+    const int near2 = ws.toCorner[wy * kWin + wx];
+    if (near2 >= kBand * kBand) return inside ? 32.0f : -32.0f;
+    float best = float(kBand * kBand);
+    for (int i = table.first[near2]; i < table.n && float(table.p[i].d2) < best; ++i) {
+        const int ci = wx + table.p[i].di, cj = wy + table.p[i].dj;
+        if (ws.mixed[cj * (kWin - 1) + ci]) best = cellSegments2(ws, ci, cj, float(wx), float(wy), best);
+    }
     const float wu = std::sqrt(best) * kSampleWu;
     return inside ? wu : -wu;
 }
 
-struct Seen { uint16_t in = 0, out = 0; };
+// Fills the corner distances; false when the window holds one sign only and the block is uniform.
+inline bool prepare(Workspace& ws) {
+    if (!ws.anyMixed) return false;
+    edt2d(ws.corner, ws.toCorner);
+    return true;
+}
 
 // A contour cell whose centre is within 4 samples of the block puts an opposite sample within 6 of a block
 // sample, so the block surely holds an edge byte, without the distance transform.
@@ -207,34 +237,6 @@ inline bool certainEdge(const Workspace& ws) {
     return false;
 }
 
-// Does the block hold a byte other than 0 or 255? A sample within 7 samples of the other sign surely does;
-// only the ring from 7 to 9 samples needs the refined distance.
-inline bool hasEdgeByte(const Workspace& ws) {
-    bool ring = false;
-    for (int by = 0; by < kBlockSide; ++by)
-        for (int bx = 0; bx < kBlockSide; ++bx) {
-            const int i = (by + kWinOrigin - 1) * kWin + bx + kWinOrigin - 1;
-            const int d2 = ws.lv[i] >= 128 ? ws.toOut[i] : ws.toIn[i];
-            if (d2 <= 49) return true;
-            ring |= d2 <= kSearch * kSearch;
-        }
-    if (!ring) return false;
-    for (int by = 0; by < kBlockSide; ++by)
-        for (int bx = 0; bx < kBlockSide; ++bx) {
-            const uint8_t b = quantise(sampleDistance(ws, bx + kWinOrigin - 1, by + kWinOrigin - 1));
-            if (b != 0 && b != 255) return true;
-        }
-    return false;
-}
-
-// Fills toIn / toOut; false when the window holds one sign only and the block is uniform.
-inline bool prepare(Workspace& ws) {
-    if (!ws.anyMixed) return false;
-    edt2d(ws.lv, true, ws.toIn);
-    edt2d(ws.lv, false, ws.toOut);
-    return true;
-}
-
 // All 34 x 34 signed distances of one tile. false: the window holds one sign only and the block is uniform.
 inline bool blockDistances(Workspace& ws, float* out) {
     if (!prepare(ws)) return false;
@@ -243,6 +245,18 @@ inline bool blockDistances(Workspace& ws, float* out) {
             out[by * kBlockSide + bx] = sampleDistance(ws, bx + kWinOrigin - 1, by + kWinOrigin - 1);
     return true;
 }
+
+// Does the block hold a byte other than 0 or 255?
+inline bool hasEdgeByte(Workspace& ws) {
+    if (!blockDistances(ws, ws.dist)) return false;
+    for (float d : ws.dist) {
+        const uint8_t b = quantise(d);
+        if (b != 0 && b != 255) return true;
+    }
+    return false;
+}
+
+struct Seen { uint16_t in = 0, out = 0; };
 
 inline void putLE(std::vector<uint8_t>& v, uint64_t x, int bytes) {
     for (int i = 0; i < bytes; ++i) v.push_back(static_cast<uint8_t>(x >> (8 * i)));
@@ -271,28 +285,35 @@ Field build(int side, Level&& level, Info&& info) {
     // Per tile and plane, 4 bytes far below the records: which of the nine places a neighbour's window takes from
     // this tile (the tile, and the 10-sample strips and corners facing each neighbour) hold an inside / an outside
     // sample. A uniform tile whose neighbours show it nothing of the other sign has a uniform window and is never
-    // read again.
+    // read again. The tile is read in 3 x 3 groups that share one answer.
     const size_t tiles = size_t(side) * side;
     std::vector<detail::Seen> seen(2 * tiles);
-    uint16_t colBits[kTile], rowBits[kTile];
-    for (int i = 0; i < kTile; ++i) {
-        colBits[i] = rowBits[i] = 0;
-        for (int a = -1; a <= 1; ++a) {
-            const bool ok = a < 0 ? i >= kTile - kSearch - 1 : a > 0 ? i <= kSearch : true;
-            for (int b = -1; b <= 1; ++b) if (ok) {
-                colBits[i] |= 1 << ((b + 1) * 3 + a + 1);
-                rowBits[i] |= 1 << ((a + 1) * 3 + b + 1);
-            }
+    constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
+    uint16_t groupBits[3][3];
+    for (int gy = 0; gy < 3; ++gy)
+        for (int gx = 0; gx < 3; ++gx) {
+            groupBits[gy][gx] = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    auto ok = [&](int d, int g) { return d < 0 ? g == 2 : d > 0 ? g == 0 : true; };
+                    if (ok(dx, gx) && ok(dy, gy)) groupBits[gy][gx] |= 1 << ((dy + 1) * 3 + dx + 1);
+                }
         }
-    }
     for (int ty = 0; ty < side; ++ty)
         for (int tx = 0; tx < side; ++tx)
             for (int plane = 0; plane < 2; ++plane) {
                 detail::Seen& s = seen[2 * (size_t(ty) * side + tx) + plane];
-                for (int y = 0; y < kTile; ++y)
-                    for (int x = 0; x < kTile; ++x) {
-                        const uint16_t bits = colBits[x] & rowBits[y];
-                        (level(plane, tx * kTile + x, ty * kTile + y) >= 128 ? s.in : s.out) |= bits;
+                for (int gy = 0; gy < 3; ++gy)
+                    for (int gx = 0; gx < 3; ++gx) {
+                        uint8_t mn = 255, mx = 0;
+                        for (int y = kEdge[gy]; y < kEdge[gy + 1]; ++y)
+                            for (int x = kEdge[gx]; x < kEdge[gx + 1]; ++x) {
+                                const uint8_t v = level(plane, tx * kTile + x, ty * kTile + y);
+                                mn = std::min(mn, v);
+                                mx = std::max(mx, v);
+                            }
+                        if (mx >= 128) s.in |= groupBits[gy][gx];
+                        if (mn < 128) s.out |= groupBits[gy][gx];
                     }
             }
     auto clsAt = [&](int tx, int ty, int plane) -> int {   // 0 all outside, 1 all inside, 2 mixed
@@ -327,7 +348,7 @@ Field build(int side, Level&& level, Info&& info) {
                 for (int plane = 0; plane < 2; ++plane) {
                     if (!needsWindow(tx, ty, plane)) continue;
                     detail::fillWindow(*ws, side, level, plane, tx, ty);
-                    if (detail::certainEdge(*ws) || (detail::prepare(*ws) && detail::hasEdgeByte(*ws))) ++count;
+                    if (detail::certainEdge(*ws) || detail::hasEdgeByte(*ws)) ++count;
                 }
         if (count > kMaxBlocks) { f.overflow = true; return f; }
     }
