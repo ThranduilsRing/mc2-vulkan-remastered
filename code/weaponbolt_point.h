@@ -1,6 +1,7 @@
 #pragma once
 // The point a bolt flies to, and the rules that keep a missing target or point from being read as an address.
 // Pure: no game objects, so the rows in tests/unit/test_weaponbolt.cpp run on plain values.
+#include "math/glm_config.h"
 #include <glm/glm.hpp>
 
 namespace mc2::bolt_point {

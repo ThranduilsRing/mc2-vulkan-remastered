@@ -1,5 +1,5 @@
-#include "weaponbolt_point.h"
 #include "tick_commit.h"
+#include "weaponbolt_point.h"
 //---------------------------------------------------------------------------
 //
 // weaponbolt.cpp -- File contains the WeaponBolt Object code
