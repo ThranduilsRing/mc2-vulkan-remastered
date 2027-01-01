@@ -48,24 +48,26 @@ Source sourceOf(std::string_view chassisId) {
     return Source::Other;
 }
 
-// A stock or compat chassis csv: "MechName,<name>,,Tonnage,<n>" and "HouseID,<id>"; vehicles carry HouseID -1.
-bool mechCsv(const std::string& text, int& tons) {
-    int house = -1;
+// "HouseID,<id>" (vehicles carry -1) and "MechName,<name>,,Tonnage,<n>" of a chassis csv; houseSeen is false for a csv that only overlays variants.
+bool chassisCsv(const std::string& text, int& house, float& tons) {
+    bool houseSeen = false;
+    house = -1;
     tons = 0;
     size_t pos = 0;
     while (pos < text.size()) {
-        size_t end = text.find('\n', pos);
+        size_t end = text.find('
+', pos);
         if (end == std::string::npos) end = text.size();
         const std::string line = text.substr(pos, end - pos);
         pos = end + 1;
-        if (line.starts_with("HouseID,")) house = std::atoi(line.c_str() + 8);
+        if (line.starts_with("HouseID,")) { house = std::atoi(line.c_str() + 8); houseSeen = true; }
         if (line.starts_with("MechName,")) {
             const size_t t = line.find("Tonnage,");
-            if (t != std::string::npos) tons = std::atoi(line.c_str() + t + 8);
+            if (t != std::string::npos) tons = static_cast<float>(std::atof(line.c_str() + t + 8));
         }
         if (line.starts_with("DescIndex")) break;
     }
-    return house >= 0;
+    return houseSeen;
 }
 
 void build() {
@@ -87,22 +89,29 @@ void build() {
         const std::string id = mc2id::canonicalizeQualifiedId(readStr(f, "ChassisId"));
         const std::string stem = readStr(f, "Stem");
         if (id.empty() || stem.empty()) continue;
-        bool vehicle = false;
-        if (f.readIdBoolean("Vehicle", vehicle) != NO_ERR) vehicle = false;
-        long tons = 0;
-        f.readIdLong("Tonnage", tons);
-        if (vehicle || have(g_table, stem)) continue;
-        g_table.push_back({sourceOf(id), stem, canonOf(names, id), static_cast<int>(tons)});
+        long objectType = 2;
+        if (f.seekBlock("ObjectClass") == NO_ERR) f.readIdLong("ObjectTypeNum", objectType);
+        f.seekBlock("Chassis");
+        bool flag = false;
+        const auto vehicle = packageVehicle(objectType, f.readIdBoolean("Vehicle", flag) == NO_ERR ? std::optional<bool>(flag) : std::nullopt);
+        float tons = 0;
+        f.readIdFloat("Tonnage", tons);
+        if (!vehicle || *vehicle || have(g_table, stem)) continue;
+        g_table.push_back({sourceOf(id), stem, canonOf(names, id), tons});
     }
 
     for (const auto& entry : mc2::vfs::enumerate("data/objects/", ".csv")) {
-        const bool stock = entry.mountName.starts_with("fst:") || entry.mountName == "loose";
-        if (!stock && !mc2::mods::stockCompatModels(true, entry.mountName)) continue;
         std::string stem = entry.key.substr(entry.key.find_last_of('/') + 1);
         stem.resize(stem.size() - 4);
-        int tons = 0;
-        if (have(g_table, stem) || !mechCsv(readText(entry.key), tons)) continue;
-        g_table.push_back({stock ? Source::Original : Source::Community, stem, canonOf(names, stem), tons});
+        bool stockUnder = false;
+        for (const auto& c : mc2::vfs::candidates(entry.key))
+            stockUnder = stockUnder || c.mountName.starts_with("fst:") || c.mountName == "loose";
+        int house = -1;
+        float tons = 0;
+        const bool houseSeen = chassisCsv(readText(entry.key), house, tons);
+        const auto source = csvSource(houseSeen, house, stockUnder, mc2::mods::stockCompatModels(true, entry.mountName));
+        if (!source || have(g_table, stem)) continue;
+        g_table.push_back({*source, stem, canonOf(names, stem), tons});
     }
 
     const auto count = [](Source s) { return mc2::fmt::as_i32(static_cast<int>(std::count_if(g_table.begin(), g_table.end(), [&](const Body& b) { return b.source == s; }))); };

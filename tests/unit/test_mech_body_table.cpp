@@ -89,3 +89,18 @@ TEST_CASE("bodies: at most eight distinct types, failed loads do not count") {
     for (auto& w : admit(twelve, [](const Body&) { return true; })) dressed += w.body != nullptr;
     CHECK(dressed == 12);
 }
+
+TEST_CASE("bodies: stock mechs survive an overlay or a stock pack, vehicles and float tons are read right") {
+    CHECK(csvSource(true, 105, true, false) == Source::Original);
+    CHECK(csvSource(false, -1, true, false) == Source::Original);   // a csv that only overlays variants over a stock chassis
+    CHECK(csvSource(true, -1, true, false) == std::nullopt);        // stock vehicle
+    CHECK(csvSource(true, 105, false, true) == Source::Community);
+    CHECK(csvSource(true, 105, false, false) == std::nullopt);
+    CHECK(packageVehicle(3, std::nullopt) == true);
+    CHECK(packageVehicle(2, std::nullopt) == false);
+    CHECK(packageVehicle(2, true) == true);
+    CHECK(packageVehicle(7, false) == std::nullopt);
+    const auto n = realNames();
+    const std::vector<Body> t{{Source::MW1, "mw1_x", "x", 27.5f}};
+    CHECK(choose(t, {"y", "y", 20}, {WishKind::OneGame, Source::MW1}, "", "m", 1) != nullptr);   // 7.5 t apart, within 10
+}

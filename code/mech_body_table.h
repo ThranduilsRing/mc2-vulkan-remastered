@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -20,7 +22,7 @@ struct Body {
     Source source = Source::Other;
     std::string stem;
     std::string canon;   // the name every spelling of one mech shares (names.fit)
-    int tons = 0;
+    float tons = 0;
 };
 
 enum class WishKind { AsTheyAre, Original, Newest, Surprise, OneGame };
@@ -33,7 +35,7 @@ struct Wish {
 struct Mech {
     std::string stem;
     std::string canon;
-    int tons = 0;
+    float tons = 0;
 };
 
 inline char lowerAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
@@ -150,10 +152,10 @@ inline const Body* choose(const std::vector<Body>& table, const Mech& mech, Wish
             case WishKind::OneGame:
                 if (wish.game == Source::MW1) {
                     // MW1 shares no mech with the original game: the nearest weight within 10 t stands in.
-                    int best = 11;
+                    float best = 10.01f;
                     for (const Body* b : sorted) {
                         if (b->source != Source::MW1) continue;
-                        const int d = std::abs(b->tons - mech.tons);
+                        const float d = std::fabs(b->tons - mech.tons);
                         if (d < best) { best = d; result = b; }
                     }
                 } else {
@@ -165,6 +167,23 @@ inline const Body* choose(const std::vector<Body>& table, const Mech& mech, Wish
     }
     if (result && sameText(result->stem, mech.stem)) return nullptr;
     return result;
+}
+
+// A package chassis is a vehicle when it says so, else when its object class is the vehicle class (the same rule
+// package_chassis_registry.cpp parses by); classes other than mech and vehicle are no body at all.
+inline std::optional<bool> packageVehicle(long objectType, std::optional<bool> flag) {
+    if (objectType != 2 && objectType != 3) return std::nullopt;
+    return flag ? *flag : objectType == 3;
+}
+
+// What a data/objects csv is, from the winner's header and whether a stock file lies under it: a mod that only
+// overlays variants (no HouseID) or replaces a stock chassis still leaves the stock mech; a csv no stock file backs
+// counts only from the compat packs. nullopt = not a body.
+inline std::optional<Source> csvSource(bool houseSeen, int house, bool stockUnder, bool compatMount) {
+    if (!(houseSeen ? house >= 0 : stockUnder)) return std::nullopt;
+    if (stockUnder) return Source::Original;
+    if (compatMount) return Source::Community;
+    return std::nullopt;
 }
 
 struct Want {
