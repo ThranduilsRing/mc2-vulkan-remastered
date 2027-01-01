@@ -818,6 +818,24 @@ TEST_CASE("updater: --undo refuses when the old files are gone or the update is 
     fs::remove_all(game);
 }
 
+TEST_CASE("updater: --undo with one kept copy gone is refused by name and moves nothing; a resumed one still completes") {
+    const auto game = scratch("undo_lost_copy");
+    const auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto old = workFolder(game, "0.2.2") / "old";
+    REQUIRE(fs::exists(old / "data/a.txt"));
+    fs::rename(old / "data/a.txt", game / "lost-a.bak");
+    const auto after = snapshot(game);
+    const auto refused = undoCommitted(o);
+    CHECK(refused.result == Result::Failed);
+    CHECK(refused.reason.find("data/a.txt") != std::string::npos);
+    CHECK(snapshot(game) == after);   // no other file went back, and "undoing" was not written
+    CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoing);
+    fs::rename(game / "lost-a.bak", old / "data/a.txt");
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    fs::remove_all(game);
+}
+
 TEST_CASE("updater: the game puts an older helper's .new settings in place once, only over a shipped copy, never over an edit") {
     const std::string shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
     const auto game = scratch("repair_settings");

@@ -711,6 +711,23 @@ inline bool giveRecordsBack(const Options& o, const Journal& j) {
     return true;
 }
 
+// The first file that had an old copy, lies in the game as the new file, and has lost its kept copy (empty when none): such an undo would
+// give new exe with old data, so it is refused before anything moves. Placed is judged as in undo().
+inline std::string undoMissingCopy(const Options& o, const Journal& j) {
+    const fs::path work = workFolder(o.game, j.version);
+    std::error_code ec;
+    const auto written = readJournal(work);
+    for (const auto& s : j.plan) {
+        if (!s.hadOld) continue;
+        const auto game = o.game / fromUtf8(s.target), fresh = work / "new" / fromUtf8(s.source), old = work / "old" / fromUtf8(s.target);
+        if (fs::exists(old, ec) || fs::exists(fresh, ec) || !fs::exists(game, ec)) continue;
+        const bool placedLogged = written && (written->began("replace " + s.target) || written->began("new " + s.target));
+        const bool placed = s.hasSum ? planState(game, s) == 0 : placedLogged;
+        if (placed) return s.target;
+    }
+    return {};
+}
+
 // `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
 // undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The journal says
 // "undoing" before anything moves and "records" at the very end: until then the helper is resumed (state stays applying), never ended as failed.
@@ -728,6 +745,10 @@ inline Outcome undoCommitted(const Options& o) {
     if (j->undone) return j->undoing && !j->records ? recordsDone() : Outcome{Result::RolledBack, "the update of " + o.version + " was already undone"};
     if (!j->committed) return {Result::Failed, "the update of " + o.version + " is not finished: start the game, it finishes or undoes it"};
     if (!fs::is_directory(work / "old", ec)) return {Result::Failed, "the old files are gone: the new version reached its main menu"};
+    if (!j->undoing) {
+        const auto lost = undoMissingCopy(o, *j);
+        if (!lost.empty()) return {Result::Failed, "the old copy of " + lost + " is gone: the update cannot be undone, nothing was changed"};
+    }
     if (!j->undoing && !durableAppend(work / "journal.txt", "undoing")) return {Result::Failed, "the working folder cannot be written"};
     if (!undo(o, *j)) return {Result::Failed, "could not undo the update; the next start tries again"};
     return recordsDone();
