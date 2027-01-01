@@ -1,5 +1,6 @@
 FITini
 ; TechScript loader truth: nested named blocks are skipped by structure, whatever their name.
+; The entry Special (scenario_main) comes after a block that closes with its Special and opens the next one on one line.
 
 TechSpecial {
     key  = "mission.mc2_01.special.nested"
@@ -11,6 +12,15 @@ TechSpecial {
             z = 1
         }
     }
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+TechSpecial {
+    key  = "mission.mc2_01.special.joined"
+    Meta { x = 1 } } TechSpecial {
+    key  = "mission.mc2_01.scenario_main"
     Body {
         DO Brain.CorePower false
     }
