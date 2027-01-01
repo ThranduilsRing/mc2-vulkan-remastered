@@ -67,6 +67,8 @@ extern float scenarioTime;   // mclib/timing.h; CAPTURE-LIVE-CLOCK reads it to t
 #include <optional>
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include "player_screenshot.h"   // pathFromUtf8
 #include <zlib.h>
 #include <system_error>
 #include <thread>
@@ -288,9 +290,16 @@ bool write_png_rgb(mc2::czstring path, int w, int h,
     write_chunk(out, "IDAT", idat.data(), idat.size());
     write_chunk(out, "IEND", nullptr, 0);
 
+#ifdef _WIN32
+    // A player's picture: the UTF-8 path opened through the wide API, so a non-ASCII user folder works under any code page.
+    FILE* f = exclusive ? _wfopen(mc2::player_screenshot::pathFromUtf8(path).c_str(), L"wbx") : fopen(path, "wb");
+#else
     FILE* f = fopen(path, exclusive ? "wbx" : "wb");   // "x": fails when the name exists, so a player's picture never replaces a file
+#endif
     if (!f) {
+        const int openError = errno;   // EEXIST tells the caller the name was taken
         mc2::fmt::print_err("[VISUAL_CAPTURE v1] ERROR fopen {}\n", mc2::fmt::safe(path));
+        errno = openError;
         return false;
     }
     const bool written = fwrite(out.data(), 1, out.size(), f) == out.size();

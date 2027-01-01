@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <atomic>
+#include <cerrno>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -72,15 +73,16 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
             std::thread([req, w, h, copy = std::move(copy)] {
                 // Exclusive create: a name that exists (a clock set back, a second copy of the game) is skipped for the next counter,
                 // and a file is never replaced. A failed write leaves what it made: it could also be another copy's file.
-                bool written = false;
-                std::string finalPath = req.path;
-                for (unsigned n = 1; n <= 20 && !written; ++n) {
-                    finalPath = mc2::player_screenshot::nthName(req.path, n);
+                using mc2::player_screenshot::Claim;
+                const std::string claimed = mc2::player_screenshot::claimName(req.path, [&](const std::string& name) {
                     std::error_code ec;
-                    if (std::filesystem::exists(finalPath, ec)) continue;
-                    written = visual_capture::writePngBottomUpRgba(finalPath.c_str(), w, h, copy.data(), true);
-                    if (!written) break;
-                }
+                    if (std::filesystem::exists(mc2::player_screenshot::pathFromUtf8(name), ec)) return Claim::exists;
+                    errno = 0;
+                    if (visual_capture::writePngBottomUpRgba(name.c_str(), w, h, copy.data(), true)) return Claim::created;
+                    return errno == EEXIST ? Claim::exists : Claim::failed;   // the name was taken after the check: next name
+                });
+                const bool written = !claimed.empty();
+                const std::string finalPath = written ? claimed : req.path;
                 if (written)
                     mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, png)\n", mc2::fmt::safe(finalPath.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
                 if (req.done) req.done(finalPath.c_str(), written, static_cast<int>(w), static_cast<int>(h));

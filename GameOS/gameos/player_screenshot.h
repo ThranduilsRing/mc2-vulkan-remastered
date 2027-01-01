@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace mc2::player_screenshot {
@@ -28,6 +29,31 @@ inline std::string fileName(const Stamp& t, unsigned sameSecond = 1) {
 inline std::string nthName(const std::string& path, unsigned n) {
     if (n <= 1 || path.size() < 4) return path;
     return path.substr(0, path.size() - 4) + "-" + std::to_string(n) + path.substr(path.size() - 4);
+}
+
+// The game's paths are UTF-8 text; std::filesystem and the file opens must read them as UTF-8, not as the legacy code page of Windows.
+inline std::filesystem::path pathFromUtf8(const std::string& text) {
+    const auto* first = reinterpret_cast<const char8_t*>(text.data());
+    return std::filesystem::path(std::u8string(first, first + text.size()));
+}
+inline std::string utf8Of(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+}
+
+enum class Claim { created, exists, failed };
+
+// Tries the names path, -2, -3 ... until `create` makes one: a name that exists (also one taken between a check and the create) moves on to
+// the next; a real failure (disk, rights) stops. Returns the name made, empty when none.
+template <class Create>
+std::string claimName(const std::string& path, Create&& create) {
+    for (unsigned n = 1; n <= 20; ++n) {
+        const std::string candidate = nthName(path, n);
+        const Claim result = create(candidate);
+        if (result == Claim::created) return candidate;
+        if (result == Claim::failed) return {};
+    }
+    return {};
 }
 
 // Hands out the names in order and counts the pictures of one second.

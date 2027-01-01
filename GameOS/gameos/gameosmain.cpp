@@ -185,7 +185,7 @@ static void save_player_picture()
     };
     std::array<char, 1024> userDir{};
     if (!gos_GetUserDataDirectory(userDir)) return fail("no folder for your files");
-    const std::filesystem::path dir = std::filesystem::path(userDir.data()) / "screenshots";
+    const std::filesystem::path dir = mc2::player_screenshot::pathFromUtf8(userDir.data()) / "screenshots";   // UTF-8, whatever the code page
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) return fail("the screenshots folder cannot be made");
@@ -199,7 +199,7 @@ static void save_player_picture()
 #endif
     const std::string file = namer.next({local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec},
         [&](const std::string& name) { std::error_code exists; return std::filesystem::exists(dir / name, exists); });
-    if (!gos::screenshot::requestPlayerPng((dir / file).string().c_str(), player_shot_done)) return fail("a picture is already being taken");
+    if (!gos::screenshot::requestPlayerPng(mc2::player_screenshot::utf8Of(dir / file).c_str(), player_shot_done)) return fail("a picture is already being taken");
 }
 
 // RAlt+<key> developer toggles. Each reports its new state on the diagnostic stream.
