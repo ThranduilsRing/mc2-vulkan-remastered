@@ -486,8 +486,8 @@ TEST_CASE("mission runner: the cases of its review") {
     SUBCASE("unit events follow source alarm order") {
         Pilot pilot;
         Seated seat(pilot, 4);
-        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE), 2);
-        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_TARGET_OF_WEAPONFIRE), 1);
+        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE), 2, PILOT_ALARM_HIT_BY_WEAPONFIRE);
+        brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_TARGET_OF_WEAPONFIRE), 1, PILOT_ALARM_TARGET_OF_WEAPONFIRE);
         trace = captureStderr([&] { techscript::deliverUnitEvents(&pilot, &pilot.runtime, 2); });
         const size_t contact = trace.find("event=OnContact"), damaged = trace.find("event=OnUnitDamaged");
         REQUIRE(contact != std::string::npos);
