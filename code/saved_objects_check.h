@@ -117,15 +117,25 @@ bool checkWarriors(File& file, long firstPacket, long teamPacket, bool staticVal
         if (file.seekPacket(packet) != 0) return false;
         const auto pilotSize = file.getPacketSize();
         if (pilotSize <= 0 || pilotSize > sizeof(MechWarriorData) + 16 * 1024) return false;
-        if (!values) {
-            if (pilotSize < sizeof(MechWarriorData)) return false;
-            continue;
-        }
         mc2::save::Bytes pilot(pilotSize);
         // Decoded into a scratch record that is dropped unread; its destructor is never run (MovePath::destroy is the engine's).
         union Scratch { Scratch() { std::memset(static_cast<void*>(this), 0, sizeof(*this)); } ~Scratch() {} MechWarriorData data; } scratch;
         SavedQueueTargets targets;
-        if (file.readPacket(packet, pilot.data()) != pilotSize || !mc2::save::decodeWarriorRecord(pilot, scratch.data, targets)) return false;
+        if (file.readPacket(packet, pilot.data()) != pilotSize) return false;
+        // The rules of MechWarrior::load: the value record, or the legacy image plus its queue targets when the packet is wider.
+        if (values) {
+            if (!mc2::save::decodeWarriorRecord(pilot, scratch.data, targets)) return false;
+        } else {
+            if (pilotSize < sizeof(MechWarriorData)) return false;
+            std::memcpy(static_cast<void*>(&scratch.data), pilot.data(), sizeof(MechWarriorData));
+            if (pilotSize > sizeof(MechWarriorData) &&
+                (!mc2::save::decodeRecord(std::span(pilot).subspan(sizeof(MechWarriorData)), targets) ||
+                 targets.targets.size() != static_cast<size_t>(scratch.data.numTacOrdersQueued))) return false;
+        }
+        const auto& w = scratch.data;
+        if (w.numTacOrdersQueued < 0 || w.numTacOrdersQueued > MAX_QUEUED_TACORDERS_PER_WARRIOR ||
+            w.tacOrderQueueIndex < 0 || (w.numTacOrdersQueued && w.tacOrderQueueIndex >= w.numTacOrdersQueued) ||
+            !mc2::save::warriorCountsInRange(w)) return false;
     }
     return true;
 }

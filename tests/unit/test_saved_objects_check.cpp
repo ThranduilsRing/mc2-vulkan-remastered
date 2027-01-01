@@ -420,5 +420,14 @@ TEST_CASE("saved objects: the warrior packets end at the team packet and are che
             file.data[0][0] ^= 0xff;                           // wrong tag
             CHECK_FALSE(valid());
         }
+        // A legacy pilot the loader refuses after teardown: a queue cursor past its queue, or a wider packet with no valid targets.
+        fixture();
+        file.data[2][offsetof(MechWarriorData, numTacOrdersQueued)] = 1;
+        const int32_t cursor = 5;
+        std::memcpy(file.data[2].data() + offsetof(MechWarriorData, tacOrderQueueIndex), &cursor, sizeof(cursor));
+        CHECK_FALSE(valid());
+        fixture();
+        file.data[1].insert(file.data[1].end(), {1, 2, 3});
+        CHECK_FALSE(valid());
     }
 }

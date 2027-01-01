@@ -136,10 +136,10 @@ void pollClean(size_t i) {
     auto& r = state[i];
     if (!r.cleaning) return;
     const auto result = im::sweepWork("mods", im::games()[i].key);
-    if (result == im::Sweep::Busy && ImGui::GetTime() <= r.cleanUntil) return;
-    r.cleaning = false;
-    loaded = false;
-    {   // the killed import never reached its own cleanup: remove its mc2-import-mechs-* folder, only directly inside the temp folder and never a link
+    // the killed import never reached its own cleanup: remove its mc2-import-mechs-* folder, only directly inside the temp folder and never a link;
+    // a handle of the dying child can make this fail, so it is retried with the sweep until cleanUntil
+    std::string tempLeft;
+    {
         std::ifstream in(logOf(im::games()[i].key, "run"));
         for (std::string l; std::getline(in, l);) {
             const auto at = l.find("Work/logs: ");
@@ -150,11 +150,17 @@ void pollClean(size_t i) {
             const auto tmp = std::filesystem::temp_directory_path(ec);
             if (ec || w.filename().string().rfind("mc2-import-mechs-", 0) != 0) continue;
             if (!std::filesystem::equivalent(w.parent_path(), tmp, ec) || ec) continue;
-            if (std::filesystem::is_symlink(std::filesystem::symlink_status(w, ec)) || ec) continue;
-            if (std::filesystem::is_directory(std::filesystem::symlink_status(w, ec)) && !ec) std::filesystem::remove_all(w, ec);
+            const auto status = std::filesystem::symlink_status(w, ec);
+            if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) continue;
+            std::filesystem::remove_all(w, ec);
+            if (std::filesystem::exists(std::filesystem::symlink_status(w, ec))) tempLeft = w.u8string();
         }
     }
-    if (result == im::Sweep::Gone) r.last = "Cancelled. The unfinished work was removed.";
+    if ((result == im::Sweep::Busy || !tempLeft.empty()) && ImGui::GetTime() <= r.cleanUntil) return;
+    r.cleaning = false;
+    loaded = false;
+    if (!tempLeft.empty()) r.last = "Cancelled, but " + tempLeft + " is still there. Delete that folder by hand.";
+    else if (result == im::Sweep::Gone) r.last = "Cancelled. The unfinished work was removed.";
     else if (result == im::Sweep::NotOurs) r.last = "Cancelled.";
     else r.last = std::string("Cancelled, but mods\\_converting_") + im::games()[i].key + " is still there. Delete that folder by hand.";
 }
