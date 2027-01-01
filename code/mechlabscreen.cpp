@@ -3314,9 +3314,9 @@ void MechLabScreen::updateLocationInput()
 				soundSystem->playDigitalSample( LOG_SELECT );
 				componentListBox.SelectItem( -1 );
 			}
-			else if ( !arrowClicked && -1 != componentListBox.GetSelectedItem() && componentListBox.getComponent() )
+			else if ( !arrowClicked && cand )
 			{
-				LogisticsComponent* component = componentListBox.getComponent();
+				LogisticsComponent* component = cand;   // the part the header and the verdicts show
 				if ( const auto placed = placeInPanel( component, s_locHover ) )
 				{
 					selI = placed->x; selJ = placed->y;
