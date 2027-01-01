@@ -172,6 +172,12 @@ int work(const Args& a) {
             up::writeLog(a.game, "unfinished: " + r.reason);
             say(L"The update stopped half way. Start the game again to finish it.");
             code = 1;
+        } else if (a.undo && j && up::undoRefusedBeforeUndoing(*j)) {   // nothing was changed: the update stays "done", the undo can be tried again
+            up::writeState(a.game, "done", "updated to " + a.version);
+            up::clearResumeTries(a.game);
+            up::writeLog(a.game, "undo refused: " + r.reason);
+            say(L"The update could not be undone. The game is as before.");
+            code = 1;
         } else {
             code = end("failed", r.reason, L"The update failed. The game is as before.");
         }
@@ -244,7 +250,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SetTimer(window, 1, 100, nullptr);
     int code = 1;
     std::thread worker([&] {
-        code = work(a);
+        // What still gets through is logged and the state stays as it is (applying): the next start of the game resumes the helper.
+        try {
+            code = work(a);
+        } catch (const std::exception& e) {
+            up::writeLog(a.game, std::string("stopped by an error: ") + e.what() + "; the state stays, the next start tries again");
+            code = 1;
+        } catch (...) {
+            up::writeLog(a.game, "stopped by an unknown error; the state stays, the next start tries again");
+            code = 1;
+        }
         Sleep(1200);   // the last line stays readable for a moment
         PostMessageW(window, WM_APP, 0, 0);
     });

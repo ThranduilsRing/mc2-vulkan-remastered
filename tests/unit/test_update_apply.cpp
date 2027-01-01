@@ -922,3 +922,57 @@ TEST_CASE("updater: a new file that is gone before the commit is rolled back, ne
     CHECK(read(game / "data/a.txt") == "a old");
     fs::remove_all(game);
 }
+
+#ifdef _WIN32
+TEST_CASE("updater: finish() with a record folder that cannot be asked about does not throw, is not finished, and is tried again") {
+    const auto game = scratch("finish_denied");
+    const auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto work = workFolder(game, "0.2.2");
+    auto j = *readJournal(work);
+    j.finished = false;
+    fs::remove_all(work / "records-before");
+    const std::string dir = (game / ".mc2-factory").string();
+    REQUIRE(std::system(("icacls \"" + dir + "\" /deny *S-1-1-0:(OI)(CI)(F) /T >nul 2>&1").c_str()) == 0);
+    bool threw = false, ended = true;
+    try { ended = finish(o, j); } catch (const std::exception&) { threw = true; }
+    std::system(("icacls \"" + dir + "\" /remove:d *S-1-1-0 /T >nul 2>&1").c_str());
+    CHECK_FALSE(threw);
+    CHECK_FALSE(ended);
+    fs::remove_all(game);
+}
+#endif
+
+TEST_CASE("updater: a refused --undo before anything moved keeps the update's state, so the undo can be tried again") {
+    const auto game = scratch("undo_refused_state");
+    const auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto work = workFolder(game, "0.2.2");
+    fs::rename(work / "old/data/a.txt", game / "lost-a.bak");
+    CHECK(undoCommitted(o).result == Result::Failed);
+    const auto j = readJournal(work);
+    REQUIRE(j);
+    CHECK(undoRefusedBeforeUndoing(*j));   // "undoing" was never written: main.cpp writes done, not failed
+    fs::rename(game / "lost-a.bak", work / "old/data/a.txt");
+    CHECK(undoCommitted(o).result == Result::RolledBack);   // the second try works
+    CHECK_FALSE(undoRefusedBeforeUndoing(*readJournal(work)));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the game repairs a missing tree file from its record, leaves a missing settings file, and replaces a read-only target") {
+    const std::string tree = "mods/remastered-trees/data/palm.glb", ro = "mods/remastered-trees/data/fir.glb", mod = "mods/magic-x/a.csv";
+    const auto game = scratch("repair_missing");
+    write(game / (tree + ".new"), "ours");   write(game / ".mc2-factory" / tree, "ours");   // the target is missing
+    write(game / ro, "old");                 write(game / (ro + ".new"), "ours");   write(game / ".mc2-factory" / ro, "ours");
+    fs::permissions(game / ro, fs::perms::owner_write, fs::perm_options::remove);
+    write(game / (mod + ".new"), "ours");    write(game / ".mc2-factory" / mod, "ours");
+    mc2::update::repairOwnPackLeftovers(game);
+    CHECK(read(game / tree) == "ours");
+    CHECK(read(game / ro) == "ours");
+    CHECK_FALSE(fs::exists(game / (ro + ".new")));
+    const auto log = mc2::update::repairSettingsLeftovers(game);
+    CHECK_FALSE(fs::exists(game / mod));   // a missing settings file is not put back
+    CHECK(fs::exists(game / (mod + ".new")));
+    CHECK_FALSE(log.empty());
+    fs::remove_all(game);
+}

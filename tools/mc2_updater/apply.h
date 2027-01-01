@@ -593,16 +593,33 @@ inline bool finish(const Options& o, const Journal& j) {
         const auto record = o.game / ".mc2-factory" / fromUtf8(s.source);
         // The record this one replaces is kept (or "none"), once, for --undo: it gives back exactly that, never a guess from the game folder.
         const auto kept = work / "records-before" / fromUtf8(s.source), none = work / "records-before" / fromUtf8(s.source + ".none");
-        if (!fs::exists(kept, ec) && !fs::exists(none, ec)) {
+        // Every question about a file has its own error code: a file that cannot be asked about (locked, forbidden) means "the next start tries again".
+        std::error_code ke, ne;
+        const bool haveKept = fs::exists(kept, ke), haveNone = fs::exists(none, ne);
+        if (ke || ne) {
+            writeLog(o.game, "the factory record of " + s.source + " waits: the kept copy could not be asked about; the next start tries again");
+            return false;
+        }
+        if (!haveKept && !haveNone) {
             ec.clear();
             fs::create_directories(kept.parent_path(), ec);
-            if (!ec && fs::exists(record)) fs::copy_file(record, kept, fs::copy_options::overwrite_existing, ec);
+            std::error_code qe;
+            const bool haveRecord = !ec && fs::exists(record, qe);
+            if (qe) ec = qe;
+            if (!ec && haveRecord) fs::copy_file(record, kept, fs::copy_options::overwrite_existing, ec);
             else if (!ec) std::ofstream(none, std::ios::binary) << "none\n";
-            if (!ec && fs::exists(kept)) setReadOnly(kept, false);   // the kept copy of a read-only record is only ours, and is flushed below
-            if (!ec && !syncFile(fs::exists(kept) ? kept : none)) ec = std::make_error_code(std::errc::io_error);   // flushed: a cut must not leave it empty
-            if (ec || (!fs::exists(kept) && !fs::exists(none))) {
-                fs::remove(kept, ec);
-                fs::remove(none, ec);
+            bool nowKept = false;
+            if (!ec) { nowKept = fs::exists(kept, qe); if (qe) ec = qe; }
+            if (!ec && nowKept) setReadOnly(kept, false);   // the kept copy of a read-only record is only ours, and is flushed below
+            if (!ec && !syncFile(nowKept ? kept : none)) ec = std::make_error_code(std::errc::io_error);   // flushed: a cut must not leave it empty
+            if (!ec) {
+                const bool k = fs::exists(kept, qe), n = fs::exists(none, ec);
+                if (qe) ec = qe;
+                else if (!ec && !k && !n) ec = std::make_error_code(std::errc::io_error);
+            }
+            if (ec) {
+                fs::remove(kept, qe);
+                fs::remove(none, qe);
                 writeLog(o.game, "the factory record of " + s.source + " could not be kept for the undo; the next start tries again");
                 return false;
             }
@@ -744,6 +761,9 @@ inline std::string undoMissingCopy(const Options& o, const Journal& j) {
     }
     return {};
 }
+
+// An --undo that was refused before "undoing" changed nothing: the update keeps the state it had (done), so the undo can be tried again.
+inline bool undoRefusedBeforeUndoing(const Journal& j) { return j.committed && j.finished && !j.undoing && !j.undone; }
 
 // `--undo`: puts the old files back after a finished update, while <work>/old is there (the game removes it at the next main menu).
 // undo() works by what is on disk, so a second call after a cut goes on and a second call after the end changes nothing. The journal says
