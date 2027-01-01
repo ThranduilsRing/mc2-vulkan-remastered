@@ -127,7 +127,7 @@ void poll(size_t i) {
     if (exited) {
         r.running = false;
         if (*exited != 0 && r.last.rfind("Import failed", 0) != 0) r.last = "Import failed: " + r.last;
-        else if (*exited == 0) r.last = "Done in " + std::to_string(std::max(1, static_cast<int>((now - r.startedAt) / 60))) + " minutes. Open New Campaign and choose the new campaign. These folders are for you alone.";
+        else if (*exited == 0) r.last = im::finishText(g.key, static_cast<int>((now - r.startedAt) / 60), r.last);
         loaded = false;   // the new mods show in the list above
     }
 }
@@ -200,7 +200,7 @@ void draw(float uiScale) {
     bool dialogOpen;   // one folder dialog at a time: its answer must reach the row that asked
     {
         std::lock_guard<std::mutex> lock(pickMutex);
-        if (pickedFor >= 0 && !pickedFolder.empty()) { state[pickedFor].folder = pickedFolder; pickedFolder.clear(); pickedFor = -1; }
+        if (pickedFor >= 0 && !pickedFolder.empty()) { im::chooseFolder(state[pickedFor].folder, state[pickedFor].checkedFolder, pickedFolder); pickedFolder.clear(); pickedFor = -1; }
         dialogOpen = pickedFor >= 0;
     }
     const bool anyRunning = std::any_of(state.begin(), state.end(), [](const Row& r) { return r.running || r.cleaning; });
@@ -211,7 +211,7 @@ void draw(float uiScale) {
         if (!r.asked) { r.asked = true; start(i, true); }   // look in the usual places once, in the background
         pollClean(i);
         poll(i);
-        if (!r.running && !r.cleaning && !r.finding && !r.folder.empty() && r.folder != r.checkedFolder) startCheck(i);
+        if (!r.running && !r.cleaning && !r.finding && im::checkDue(r.folder, r.checkedFolder)) startCheck(i);
         ImGui::PushID(static_cast<int>(i));
         ImGui::Text("%s", g.title);
         ImGui::Indent();

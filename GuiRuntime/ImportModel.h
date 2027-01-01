@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace PlayerFrontEnd::importmodel {
@@ -29,6 +30,17 @@ inline std::vector<std::string> command(const std::vector<std::string>& python, 
     if (find) args.emplace_back("--find");
     else { args.emplace_back("--from"); args.push_back(from); args.emplace_back("--install"); args.push_back(install); }
     return args;
+}
+// A folder chosen in the window is checked again, also the same path as before (the player may have repaired it since).
+inline void chooseFolder(std::string& folder, std::string& checked, std::string picked) { folder = std::move(picked); checked.clear(); }
+inline bool checkDue(std::string_view folder, std::string_view checked) { return !folder.empty() && folder != checked; }
+// The window's last line after a finished run: the importer's own result (a partial run says what was not made), the time, what to do next.
+inline std::string finishText(std::string_view key, int minutes, std::string_view result) {
+    std::string text(result);
+    if (!text.empty()) text += ' ';
+    text += "Took " + std::to_string(std::max(1, minutes)) + " minutes. ";
+    text += key == "mc1" || key == "mw4" ? "Open New Campaign and choose the new campaign. " : "Switch the new mechs on in the list below. ";
+    return text + "These folders are for you alone.";
 }
 struct Line { int percent = -1; std::string text; bool done = false, error = false; };
 // "42% the 43 missions" -> {42, text}; "DONE x" / "ERROR x" -> the flags; anything else -> text only (percent -1).
