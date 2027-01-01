@@ -117,6 +117,9 @@ def logistics(recipe, inst, out, loadout=None):
     donor = host if host in stock else DONORS[host]
     rows = [r[:] for r in stock[donor]]
     rows = rows[:116]  # One donor loadout, with the imported chassis' own identity.
+    donor_tons = float(rows[2][4])
+    if tons and host not in stock:
+        rows[2][4] = f'{tons:g}'  # the pack's own csv carries the chassis' tonnage; the stock donor file stays as it is
     name = {'madcat': 'Timber Wolf', 'uller': 'Kit Fox', 'ryoken': 'Stormcrow',
                      'thor': 'Summoner', 'vulture': 'Mad Dog', 'puma': 'Adder',
                      'jaegermech': 'JagerMech', 'direwolf': 'Dire Wolf',
@@ -219,7 +222,7 @@ def logistics(recipe, inst, out, loadout=None):
     report = out / 'content' / (stem + '.json')
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(dict(chassis=recipe['chassis_id'], donor=donor, tonnage=tons,
-                                     donor_tonnage=float(rows[2][4]), stats='stock' if host in stock else 'nearest-tonnage donor',
+                                     donor_tonnage=donor_tons, stats='stock' if host in stock else 'nearest-tonnage donor',
                                      variants=[name],
                                      fire_points=sources, layout='MC2 donor grid'), indent=2) + '\n')
     render_icons.build_icons(tgl / (stem + '.glb'), stem, out / 'data/art')
