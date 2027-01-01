@@ -34,21 +34,24 @@ struct SourceFeet {
     std::string error;
 };
 
-// The ground is where the feet stand: the height most pictures of the loop share (a planted foot holds one height for many
-// pictures, a swinging foot passes each height once). Taken from the samples and not from their minimum, so a foot that swings
-// under the ground stays under it.
-inline float plateauHeight(const std::vector<FootSample> feet[2], float band) {
-    float best = 0;
-    size_t bestCount = 0;
-    for (int side = 0; side < 2; ++side)
-        for (const auto& c : feet[side]) {
-            size_t count = 0;
-            float sum = 0;
-            for (int s = 0; s < 2; ++s)
-                for (const auto& f : feet[s]) if (std::abs(f.h - c.h) <= band) { ++count; sum += f.h; }
-            const float mean = sum / static_cast<float>(count);
-            if (count > bestCount || (count == bestCount && mean < best)) { bestCount = count; best = mean; }
-        }
+// The ground is where the feet stand: the height most pictures of a direction of travel share (a planted foot holds one height
+// for many pictures). A foot stands moving back against the body and swings moving forward, so the pictures are split by the
+// sign of that speed and each side gets its own plateau. Taken from the samples and not from their minimum, so a foot that
+// swings under the ground stays under it; when the two plateaus are about as big, support cannot be told from a swinging foot
+// that dwells under the ground and that is an error, not a guess.
+struct Plateau {
+    float height = 0;
+    size_t count = 0;
+};
+inline Plateau plateauOf(const std::vector<float>& heights, float band) {
+    Plateau best;
+    for (float c : heights) {
+        size_t count = 0;
+        float sum = 0;
+        for (float h : heights) if (std::abs(h - c) <= band) { ++count; sum += h; }
+        const float mean = sum / static_cast<float>(count);
+        if (count > best.count || (count == best.count && mean < best.height)) best = {mean, count};
+    }
     return best;
 }
 
@@ -56,14 +59,25 @@ inline SourceFeet measureSourceFeet(const std::vector<FootSample> feet[2], float
     SourceFeet r;
     if (feet[0].size() < 3 || feet[0].size() != feet[1].size() || !(dt > 0)) { r.error = "no feet samples"; return r; }
     const size_t n = feet[0].size();
-    r.ground = plateauHeight(feet, flat / 6);
-    const auto height = [&](int side, size_t i) { return feet[side][i].h - r.ground; };
     const auto back = [&](int side, size_t i) { return -(feet[side][(i + 1) % n].z - feet[side][i].z) / dt; };
+    std::vector<float> heights[2];   // [0] moving forward (back < 0), [1] moving back
+    for (int side = 0; side < 2; ++side)
+        for (size_t i = 0; i < n; ++i) {
+            const float v = back(side, i);
+            if (v != 0) heights[v > 0].push_back(feet[side][i].h);
+        }
+    const Plateau forward = plateauOf(heights[0], flat / 6), backward = plateauOf(heights[1], flat / 6);
+    const size_t more = std::max(forward.count, backward.count), fewer = std::min(forward.count, backward.count);
+    if (more == 0 || 2 * more < 3 * fewer) { r.error = "support cannot be told from a swinging foot"; return r; }
+    const bool supportBack = backward.count > forward.count;
+    r.ground = supportBack ? backward.height : forward.height;
+    const auto height = [&](int side, size_t i) { return feet[side][i].h - r.ground; };
     const auto onGround = [&](int side, size_t i) { return std::abs(height(side, i)) <= flat; };
     std::vector<float> speeds;
     for (int side = 0; side < 2; ++side)
         for (size_t i = 0; i < n; ++i)
-            if (onGround(side, i) && onGround(side, (i + 1) % n)) speeds.push_back(back(side, i));
+            if (onGround(side, i) && onGround(side, (i + 1) % n) && (back(side, i) > 0) == supportBack && back(side, i) != 0)
+                speeds.push_back(back(side, i));
     if (speeds.size() < 3) { r.error = "no flat foot in the clip"; return r; }
     r.own = percentile(speeds, 0.5f);
     // A swinging picture is one that does not move back with the ground: judged by its speed, whatever its height.

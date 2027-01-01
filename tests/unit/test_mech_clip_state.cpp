@@ -2070,13 +2070,14 @@ TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is
 #include "../../tools/toy_scene/mech_check_measure.h"
 namespace {
 // Two feet walking at 60 units/s for 60 pictures: each stands (h 0, moving back) for 30 and swings (z forward, height amp * arc) for 30.
-void walkingFeet(std::vector<mc2check::FootSample> feet[2], float amp) {
+void walkingFeet(std::vector<mc2check::FootSample> feet[2], float amp, int dwellFrom = 0, int dwellTo = 0) {
     for (int side = 0; side < 2; ++side) {
         feet[side].clear();
         for (int i = 0; i < 60; ++i) {
             const int k = (i + 30 * side) % 60;
             feet[side].push_back(k < 30 ? mc2check::FootSample{-float(k), 0.f}
-                                        : mc2check::FootSample{-30.f + float(k - 30), amp * std::sin(3.14159265f * float(k - 30) / 30)});
+                                        : mc2check::FootSample{-30.f + float(k - 30), k - 30 >= dwellFrom && k - 30 < dwellTo ? amp
+                                                                                       : amp * std::sin(3.14159265f * float(k - 30) / 30)});
         }
     }
 }
@@ -2104,6 +2105,12 @@ TEST_CASE("mech check: swing penetration retains signed height")
     CHECK(under.error.empty());
     CHECK(under.swingLow < -10.f);
     CHECK(under.own == doctest::Approx(60.f));
+    walkingFeet(feet, -20.f, 6, 16);   // a short dwell under the ground is still swing
+    const auto dwell = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
+    CHECK(dwell.error.empty());
+    CHECK(dwell.swingLow < -10.f);
+    walkingFeet(feet, -20.f, 3, 28);   // a dwell as long as the stance: support cannot be told, an error
+    CHECK_FALSE(mc2check::measureSourceFeet(feet, 1.f / 60, 6.f).error.empty());
     walkingFeet(feet, 20.f);   // a valid swing above the ground
     const auto above = mc2check::measureSourceFeet(feet, 1.f / 60, 6.f);
     CHECK(above.error.empty());
