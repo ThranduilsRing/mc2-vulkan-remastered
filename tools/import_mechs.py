@@ -39,11 +39,12 @@ COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/co
 PERSONAL_USE = "Personal use, do not share."
 # The DLCs as the shop writes them; the pak holds each as /Game/DLC<n>. Whether a player owns one is not in any file: the importer only
 # sees whether its files are there.
-MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Heavy Metal", 4: "Rise of Rasalhague",
-                 5: "Tactical Ops", 6: "Attack of the Clones", 7: "Shadow of Kerensky"}
+MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Call to Arms", 4: "Rise of Rasalhague",
+                 5: "The Dragon's Gambit", 6: "Solaris Showdown", 7: "Shadow of Kerensky"}
 # Chassis of the MW5 pak with a body mesh and no recipe of ours (the 31 of the 17b report).
 MW5_NO_RECIPE = ("charger", "bullshark")
-# BattleTech roster mechs whose bundles only a DLC carries.
+# BattleTech roster mechs only a DLC carries: as bundles of their own, or inside one of the three DLC bundles (convert_bundle looks there).
+BT_DLC_BUNDLES = ("flashpoint", "heavymetal", "urbanwarfare")
 BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
                "raven", "rifleman", "vulcan")
 WINDOWS_ONLY = "MechWarrior 5: Windows only"   # its extractor and UE Viewer are Windows programs
@@ -587,7 +588,8 @@ def battletech(game, install, work, env, names, report):
     conv.mkdir()
     tex.mkdir()
     rows = []
-    gone = [n for n in names if n in BT_DLC_ONLY and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
+    no_dlc = not any((bundles / d).is_file() for d in BT_DLC_BUNDLES)
+    gone = [n for n in names if n in BT_DLC_ONLY and no_dlc and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
     report += [("bt", n, LEFT, BT_LEFT_OUT) for n in gone]
     names = [n for n in names if n not in gone]
     if not names:
@@ -600,8 +602,12 @@ def battletech(game, install, work, env, names, report):
             row = convert_bundle(bundle, name, conv, dump)
             if name in names:
                 rows.append(row)
+        except FileNotFoundError as exc:   # the player has another DLC than the one with this mech
+            report.append(("bt", name, LEFT, BT_LEFT_OUT) if name in BT_DLC_ONLY else ("bt", name, "FAIL", str(exc)))
         except Exception as exc:
             report.append(("bt", name, "FAIL", str(exc)))
+    if all(("bt", n, LEFT, BT_LEFT_OUT) in report for n in names):
+        return
     if not rows or not (conv / "atlas.glb").is_file():
         raise RuntimeError("No BT models converted, or Atlas reference missing")
     # All converted mechs build as one pack; if that fails, each is built alone, so one broken mech never stops the others.
