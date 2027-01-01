@@ -523,6 +523,17 @@ TEST_CASE("mission runner: the second round of its review") {
         CHECK(body.verbs[0].find("r2_entry") != std::string::npos);   // not r2.bad_handler, whose Trigger has a typo
     }
 
+    SUBCASE("a Trigger without run makes no handler") {
+        const std::string norun = runnerFixture("mc2_01_techscript_runner_norun_specials.fit");
+        techScriptMarkStrict(norun);
+        BrainSpecialBody body;
+        SpecialIndex index;
+        captureStderr([&] { parseBrainSpecialBodyFromPath(norun.c_str(), body, &index); });
+        REQUIRE(body.loaded);
+        REQUIRE_FALSE(body.verbs.empty());
+        CHECK(body.verbs[0].find("nr_alias_body") != std::string::npos);   // the alias-only Special is still the units' body
+    }
+
     SUBCASE("two area triggers on one area both fire") {
         captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
         REQUIRE(techscript::missionRunnerActive());

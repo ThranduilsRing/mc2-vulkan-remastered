@@ -412,6 +412,41 @@ TEST_CASE("BrainSavePolicy/runner execution survives round trip") {
         techscript::missionRunnerStep();
         CHECK(techscript::triggerStarts(start) == 1);   // OnMissionStart is not delivered a second time
     }
+
+    SUBCASE("a suspended instance and a recorded kill come back") {
+        resetMissionVarStore();
+        cacheMissionSpecialBodyFromPath(path.c_str());
+        REQUIRE(techscript::missionRunnerActive());
+        techscript::missionRunnerStep();   // OnMissionStart starts rv.mission_wait, which stops at its WAIT
+        CHECK(std::string(g_missionVarStore.get("rv_wait_begun")) == "1");
+        CHECK(std::string(g_missionVarStore.get("rv_wait_done")) != "1");
+        techscript::unitKilledNote(3, 77);   // a death no step has delivered yet
+        techscript::RunnerImage saved;
+        REQUIRE(techscript::missionRunnerExport(saved));
+        REQUIRE(saved.instances.size() == 1);   // the instance stopped at the WAIT, with its flow runtime
+        REQUIRE(saved.instances[0].flow != nullptr);
+        CHECK(saved.instances[0].flow->waitStateCount >= 1);
+        CHECK(saved.killed.size() == 1);
+        const auto bytes = mc2::save::saveBrainSection();
+        REQUIRE_FALSE(bytes.empty());
+
+        cacheMissionSpecialBodyFromPath(path.c_str());   // the load rebuilds the mission: the runner starts over
+        techscript::RunnerImage fresh;
+        REQUIRE(techscript::missionRunnerExport(fresh));
+        CHECK(fresh.instances.empty());
+        CHECK(fresh.killed.empty());
+
+        REQUIRE(mc2::save::restoreBrainSection(bytes));
+        techscript::RunnerImage loaded;
+        REQUIRE(techscript::missionRunnerExport(loaded));
+        REQUIRE(loaded.instances.size() == 1);
+        REQUIRE(loaded.instances[0].flow != nullptr);
+        CHECK(loaded.instances[0].entry == saved.instances[0].entry);
+        CHECK(loaded.instances[0].flow->waitStateCount == saved.instances[0].flow->waitStateCount);
+        CHECK(loaded.killed.size() == 1);
+        CHECK(loaded.killed[0].warrior == 3);
+        CHECK(loaded.killed[0].killer == 77);
+    }
 }
 
 TEST_CASE("HUNT-022-01: target-priority slots outside [0, 20) are rejected before intent and setter") {
