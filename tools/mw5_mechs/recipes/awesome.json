@@ -33,10 +33,10 @@
       "hull": "/Game/Objects/Mechs/Awesome/Model/Body/AWS_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_AWS_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_AWS_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Head_EH1_Laser_SKM",
       "Weapon_Mech_AWS_Torso_Left_EH1_PPC_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Torso_Left_EH1_PPC_SKM",
       "Weapon_Mech_AWS_Torso_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Torso_Right_EH1_PPC_SKM",
-      "Weapon_Mech_AWS_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Head_EH1_Laser_SKM"
+      "Weapon_Mech_AWS_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Awesome/Model/Weapons/Weapon_Mech_AWS_Forearm_Right_EH1_PPC_SKM"
     }
   },
   "clips": {
@@ -179,6 +179,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "AWS-8Q",
+  "variant_weapons": ["Forearm_Right_EH1_PPC", "Head_EH1_Laser", "Torso_Left_EH1_PPC", "Torso_Right_EH1_PPC"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",

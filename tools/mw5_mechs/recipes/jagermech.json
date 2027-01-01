@@ -34,10 +34,12 @@
       "glass": "/Game/Objects/Mechs/Jagermech/Model/Cockpit/Jagermech_CockpitGlass_STM"
     },
     "weapons": {
-      "Weapon_Mech_JM6_Forearm_Right_BH1_AC5_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Right_BH1_AC5_SKM",
-      "Weapon_Mech_JM6_Forearm_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Left_BH1_AC5_SKM",
       "Weapon_Mech_JM6_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Torso_Left_EH1_Laser_SKM",
-      "Weapon_Mech_JM6_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Torso_Right_EH1_Laser_SKM"
+      "Weapon_Mech_JM6_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_JM6_Forearm_Right_BH1_AC5_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Right_BH1_AC5_SKM",
+      "Weapon_Mech_JM6_Forearm_Right_BH2_AC2_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Right_BH2_AC2_SKM",
+      "Weapon_Mech_JM6_Forearm_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Left_BH1_AC5_SKM",
+      "Weapon_Mech_JM6_Forearm_Left_BH2_AC2_SKM": "/Game/Objects/Mechs/Jagermech/Model/Weapons/Weapon_Mech_JM6_Forearm_Left_BH2_AC2_SKM"
     }
   },
   "clips": {
@@ -179,6 +181,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "JM6-S",
+  "variant_weapons": ["Forearm_Left_BH1_AC5", "Forearm_Left_BH2_AC2", "Forearm_Right_BH1_AC5", "Forearm_Right_BH2_AC2", "Torso_Left_EH1_Laser", "Torso_Right_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -212,6 +217,24 @@
       "mesh": "Weapon_Mech_JM6_Torso_Right_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_JM6_Forearm_Right_BH2_AC2_SKM",
+      "bone": "Forearm_Right",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_JM6_Forearm_Left_BH2_AC2_SKM",
+      "bone": "Forearm_Left",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

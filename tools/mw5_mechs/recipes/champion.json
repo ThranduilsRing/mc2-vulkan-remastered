@@ -33,10 +33,13 @@
       "hull": "/Game/DLC1/Objects/Mechs/Champion/Model/Body/CHP_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_CHP_Forearm_Right_MH1_Missile10_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Forearm_Right_MH1_Missile10_SKM",
-      "Weapon_Mech_CHP_Forearm_Left_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_CHP_Torso_Left_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_CHP_Torso_Left_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Left_EH2_Laser_SKM",
+      "Weapon_Mech_CHP_Torso_Left_MH1_Missile6_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Left_MH1_Missile6_SKM",
       "Weapon_Mech_CHP_Torso_Center_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Center_EH1_Laser_SKM",
-      "Weapon_Mech_CHP_Torso_Left_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Left_EH1_Laser_SKM"
+      "Weapon_Mech_CHP_Torso_Center_EH2_Laser_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Center_EH2_Laser_SKM",
+      "Weapon_Mech_CHP_Torso_Right_BH1_LBX10_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Torso_Right_BH1_LBX10_SKM",
+      "Weapon_Mech_CHP_Forearm_Right_MH1_Missile10_SKM": "/Game/DLC1/Objects/Mechs/Champion/Model/Weapons/Weapon_Mech_CHP_Forearm_Right_MH1_Missile10_SKM"
     }
   },
   "clips": {
@@ -179,21 +182,15 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "CHP-1N2",
+  "variant_weapons": ["Torso_Center_EH1_Laser", "Torso_Center_EH2_Laser", "Torso_Left_EH1_Laser", "Torso_Left_EH2_Laser", "Torso_Left_MH1_Missile6", "Torso_Right_BH1_LBX10"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
       "mesh": "Weapon_Mech_CHP_Forearm_Right_MH1_Missile10_SKM",
       "bone": "Forearm_Right",
       "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_1",
-      "mesh": "Weapon_Mech_CHP_Forearm_Left_EH1_Laser_SKM",
-      "bone": "Forearm_Left",
-      "type": 5,
       "fires": [
         "Fire00"
       ]
@@ -212,6 +209,42 @@
       "mesh": "Weapon_Mech_CHP_Torso_Left_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_CHP_Torso_Left_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_CHP_Torso_Left_MH1_Missile6_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_CHP_Torso_Center_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_CHP_Torso_Right_BH1_LBX10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

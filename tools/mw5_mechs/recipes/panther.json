@@ -33,8 +33,8 @@
       "hull": "/Game/Objects/Mechs/Panther/Model/Body/PNT_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_PNT_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Panther/Model/Weapons/Weapon_Mech_PNT_Forearm_Right_EH1_PPC_SKM",
-      "Weapon_Mech_PNT_Torso_Center_MH1_Missile4_SKM": "/Game/Objects/Mechs/Panther/Model/Weapons/Weapon_Mech_PNT_Torso_Center_MH1_Missile4_SKM"
+      "Weapon_Mech_PNT_Torso_Center_MH1_Missile4_SKM": "/Game/Objects/Mechs/Panther/Model/Weapons/Weapon_Mech_PNT_Torso_Center_MH1_Missile4_SKM",
+      "Weapon_Mech_PNT_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Panther/Model/Weapons/Weapon_Mech_PNT_Forearm_Right_EH1_PPC_SKM"
     }
   },
   "clips": {
@@ -177,6 +177,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "PNT-9R",
+  "variant_weapons": ["Forearm_Right_EH1_PPC", "Torso_Center_MH1_Missile4"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",

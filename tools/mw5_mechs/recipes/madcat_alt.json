@@ -36,13 +36,14 @@
       "hull": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Body/TBR_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_TBR_Shoulder_Left_MH1_Missile15_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Shoulder_Left_MH1_Missile15_SKM",
       "Weapon_Mech_TBR_Shoulder_Right_MH1_Missile15_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Shoulder_Right_MH1_Missile15_SKM",
-      "Weapon_Mech_TBR_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Left_EH1_Laser_SKM",
-      "Weapon_Mech_TBR_Torso_Center_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Center_EH1_Laser_SKM",
-      "Weapon_Mech_TBR_Torso_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Right_EH1_Laser_SKM",
       "Weapon_Mech_TBR_Forearm_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Forearm_Left_EH1_Laser_SKM",
-      "Weapon_Mech_TBR_Forearm_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Forearm_Right_EH1_Laser_SKM"
+      "Weapon_Mech_TBR_Torso_Center_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Center_EH1_Laser_SKM",
+      "Weapon_Mech_TBR_Shoulder_Left_MH1_Missile15_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Shoulder_Left_MH1_Missile15_SKM",
+      "Weapon_Mech_TBR_Forearm_Right_BH1_UAC5_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Forearm_Right_BH1_UAC5_SKM",
+      "Weapon_Mech_TBR_Forearm_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_TBR_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_TBR_Torso_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/TimberWolf/Model/Weapons/Weapon_Mech_TBR_Torso_Right_EH1_Laser_SKM"
     }
   },
   "clips": {
@@ -185,6 +186,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "TBR-C",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_EH2_Laser", "Forearm_Right_BH1_UAC5", "Shoulder_Left_MH1_Missile15", "Shoulder_Right_MH1_Missile15", "Torso_Center_EH1_Laser", "Torso_Left_AH1_C-AntiMissileSystem"],
+  "left_out": {"Torso_Left_AH1_C-AntiMissileSystem": "anti-missile system: the game has no part for it"},
   "loadout": [
     {
       "node": "weapon_0",
@@ -241,22 +245,26 @@
       ]
     },
     {
-      "node": "weapon_6",
-      "copy_of": "weapon_5",
-      "type": 5
-    },
-    {
-      "node": "weapon_7",
-      "mesh": "Weapon_Mech_TBR_Forearm_Right_EH1_Laser_SKM",
+      "node": "weapon_9",
+      "mesh": "Weapon_Mech_TBR_Forearm_Right_BH1_UAC5_SKM",
       "bone": "Forearm_Right",
-      "type": 5,
+      "type": 2,
       "fires": [
         "Fire00"
       ]
     },
     {
-      "node": "weapon_8",
-      "copy_of": "weapon_7",
+      "node": "weapon_10",
+      "mesh": "Weapon_Mech_TBR_Forearm_Left_EH2_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "copy_of": "weapon_5",
       "type": 5
     }
   ]

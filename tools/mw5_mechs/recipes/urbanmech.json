@@ -37,8 +37,7 @@
     "weapons": {
       "Weapon_Mech_UM_Forearm_Right_BH1_AC10_SKM": "/Game/Objects/Mechs/Urbanmech/Model/Weapons/Weapon_Mech_UM_Forearm_Right_BH1_AC10_SKM",
       "Weapon_Mech_UM_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Urbanmech/Model/Weapons/Weapon_Mech_UM_Forearm_Left_EH1_Laser_SKM",
-      "Weapon_Mech_UM_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Urbanmech/Model/Weapons/Weapon_Mech_UM_Torso_Center_EH1_Laser_SKM",
-      "Weapon_Mech_UM_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Urbanmech/Model/Weapons/Weapon_Mech_UM_Torso_Left_EH1_Laser_SKM"
+      "Weapon_Mech_UM_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Urbanmech/Model/Weapons/Weapon_Mech_UM_Torso_Center_EH1_Laser_SKM"
     }
   },
   "clips": {
@@ -190,6 +189,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "UM-R60",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_BH1_AC10"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -214,15 +216,6 @@
       "mesh": "Weapon_Mech_UM_Torso_Center_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 4,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_3",
-      "mesh": "Weapon_Mech_UM_Torso_Left_EH1_Laser_SKM",
-      "bone": "Torso_Pitch",
-      "type": 5,
       "fires": [
         "Fire00"
       ]

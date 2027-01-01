@@ -38,10 +38,11 @@
     },
     "weapons": {
       "Weapon_Mech_KFX_Forearm_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_KFX_Forearm_Right_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Right_EH2_Laser_SKM",
       "Weapon_Mech_KFX_Forearm_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Left_EH1_Laser_SKM",
-      "Weapon_Mech_KFX_Forearm_Right_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Right_MH1_Missile10_SKM",
+      "Weapon_Mech_KFX_Forearm_Left_MH1_Missile4_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Left_MH1_Missile4_SKM",
       "Weapon_Mech_KFX_Torso_Right_BH1_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Torso_Right_BH1_MG_SKM",
-      "Weapon_Mech_KFX_Forearm_Left_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Forearm_Left_MH1_Missile10_SKM"
+      "Weapon_Mech_KFX_Torso_Left_BH1_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Weapons/Weapon_Mech_KFX_Torso_Left_BH1_MG_SKM"
     }
   },
   "clips": {
@@ -184,6 +185,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "KFX-S",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_MH1_Missile4", "Forearm_Right_EH1_Laser", "Forearm_Right_EH2_Laser", "Torso_Left_BH1_MG", "Torso_Right_BH1_MG"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -204,15 +208,6 @@
       ]
     },
     {
-      "node": "weapon_2",
-      "mesh": "Weapon_Mech_KFX_Forearm_Right_MH1_Missile10_SKM",
-      "bone": "Forearm_Right",
-      "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
       "node": "weapon_3",
       "mesh": "Weapon_Mech_KFX_Torso_Right_BH1_MG_SKM",
       "bone": "Torso_Pitch",
@@ -222,10 +217,28 @@
       ]
     },
     {
-      "node": "weapon_4",
-      "mesh": "Weapon_Mech_KFX_Forearm_Left_MH1_Missile10_SKM",
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_KFX_Forearm_Right_EH2_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_KFX_Forearm_Left_MH1_Missile4_SKM",
       "bone": "Forearm_Left",
       "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_KFX_Torso_Left_BH1_MG_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

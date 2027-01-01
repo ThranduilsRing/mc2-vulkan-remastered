@@ -33,10 +33,9 @@
       "hull": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Body/V_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_V_Forearm_Left_BH1_AC2_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Forearm_Left_BH1_AC2_SKM",
-      "Weapon_Mech_V_Forearm_Right_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_V_Torso_Left_EH1_Laser_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Torso_Left_EH1_Laser_SKM",
-      "Weapon_Mech_V_Head_MH1_Missile2_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Head_MH1_Missile2_SKM"
+      "Weapon_Mech_V_Forearm_Right_EH1_Flamer_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Forearm_Right_EH1_Flamer_SKM",
+      "Weapon_Mech_V_Forearm_Left_BH1_MG_SKM": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Weapons/Weapon_Mech_V_Forearm_Left_BH1_MG_SKM"
     }
   },
   "clips": {
@@ -179,25 +178,10 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "VL-2P",
+  "variant_weapons": ["Forearm_Left_BH1_MG", "Forearm_Right_EH1_Flamer", "Torso_Left_EH1_Laser"],
+  "left_out": {},
   "loadout": [
-    {
-      "node": "weapon_0",
-      "mesh": "Weapon_Mech_V_Forearm_Left_BH1_AC2_SKM",
-      "bone": "Forearm_Left",
-      "type": 2,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_1",
-      "mesh": "Weapon_Mech_V_Forearm_Right_EH1_Laser_SKM",
-      "bone": "Forearm_Right",
-      "type": 5,
-      "fires": [
-        "Fire00"
-      ]
-    },
     {
       "node": "weapon_2",
       "mesh": "Weapon_Mech_V_Torso_Left_EH1_Laser_SKM",
@@ -208,10 +192,19 @@
       ]
     },
     {
-      "node": "weapon_3",
-      "mesh": "Weapon_Mech_V_Head_MH1_Missile2_SKM",
-      "bone": "Torso_Pitch",
-      "type": 1,
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_V_Forearm_Right_EH1_Flamer_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_V_Forearm_Left_BH1_MG_SKM",
+      "bone": "Forearm_Left",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

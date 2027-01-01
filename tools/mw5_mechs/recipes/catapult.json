@@ -35,12 +35,13 @@
       "glass": "/Game/Objects/Mechs/Catapult/Model/Cockpit/Catapult_CockpitGlass_STM"
     },
     "weapons": {
-      "Weapon_Mech_CPLT_Upperarm_Right_MH1_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Right_MH1_Missile20_SKM",
-      "Weapon_Mech_CPLT_Upperarm_Left_MH1_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Left_MH1_Missile20_SKM",
-      "Weapon_Mech_CPLT_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Right_EH1_Laser_SKM",
-      "Weapon_Mech_CPLT_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Center_EH1_Laser_SKM",
       "Weapon_Mech_CPLT_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_CPLT_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Center_EH1_Laser_SKM",
+      "Weapon_Mech_CPLT_Torso_Center_EH2_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Center_EH2_Laser_SKM",
+      "Weapon_Mech_CPLT_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_CPLT_Upperarm_Right_MH1_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Right_MH1_Missile20_SKM",
       "Weapon_Mech_CPLT_Upperarm_Right_MH2_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Right_MH2_Missile20_SKM",
+      "Weapon_Mech_CPLT_Upperarm_Left_MH1_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Left_MH1_Missile20_SKM",
       "Weapon_Mech_CPLT_Upperarm_Left_MH2_Missile20_SKM": "/Game/Objects/Mechs/Catapult/Model/Weapons/Weapon_Mech_CPLT_Upperarm_Left_MH2_Missile20_SKM"
     }
   },
@@ -184,6 +185,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "CPLT-BB",
+  "variant_weapons": ["Torso_Center_EH1_Laser", "Torso_Center_EH2_Laser", "Torso_Left_EH1_Laser", "Torso_Right_EH1_Laser", "Upperarm_Left_MH1_Missile20", "Upperarm_Left_MH2_Missile20", "Upperarm_Right_MH1_Missile20", "Upperarm_Right_MH2_Missile20"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -244,6 +248,15 @@
       "mesh": "Weapon_Mech_CPLT_Upperarm_Left_MH2_Missile20_SKM",
       "bone": "Upperarm_Left",
       "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_9",
+      "mesh": "Weapon_Mech_CPLT_Torso_Center_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

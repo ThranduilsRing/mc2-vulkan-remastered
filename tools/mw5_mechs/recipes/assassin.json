@@ -33,9 +33,10 @@
       "hull": "/Game/Objects/Mechs/Assassin/Model/Body/ASN_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_ASN_Torso_Right_MH1_Missile4_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Torso_Right_MH1_Missile4_SKM",
-      "Weapon_Mech_ASN_Torso_Left_MH1_Missile5_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Torso_Left_MH1_Missile5_SKM",
-      "Weapon_Mech_ASN_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Head_EH1_Laser_SKM"
+      "Weapon_Mech_ASN_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Head_EH1_Laser_SKM",
+      "Weapon_Mech_ASN_Torso_Left_MH1_Missile2_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Torso_Left_MH1_Missile2_SKM",
+      "Weapon_Mech_ASN_Torso_Right_MH1_Missile2_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Torso_Right_MH1_Missile2_SKM",
+      "Weapon_Mech_ASN_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Assassin/Model/Weapons/Weapon_Mech_ASN_Forearm_Right_EH1_PPC_SKM"
     }
   },
   "clips": {
@@ -178,29 +179,41 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "ASN-27",
+  "variant_weapons": ["Forearm_Right_EH1_PPC", "Head_EH1_Laser", "Torso_Left_MH1_Missile2", "Torso_Right_MH1_Missile2"],
+  "left_out": {},
   "loadout": [
-    {
-      "node": "weapon_0",
-      "mesh": "Weapon_Mech_ASN_Torso_Right_MH1_Missile4_SKM",
-      "bone": "Torso_Pitch",
-      "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_1",
-      "mesh": "Weapon_Mech_ASN_Torso_Left_MH1_Missile5_SKM",
-      "bone": "Torso_Pitch",
-      "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
     {
       "node": "weapon_2",
       "mesh": "Weapon_Mech_ASN_Head_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_ASN_Torso_Left_MH1_Missile2_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_ASN_Torso_Right_MH1_Missile2_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_ASN_Forearm_Right_EH1_PPC_SKM",
+      "bone": "Forearm_Right",
       "type": 5,
       "fires": [
         "Fire00"

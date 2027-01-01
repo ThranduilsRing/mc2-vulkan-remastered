@@ -36,8 +36,8 @@
     },
     "weapons": {
       "Weapon_Mech_WLF_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolfhound/Model/Weapons/Weapon_Mech_WLF_Torso_Left_EH1_Laser_SKM",
-      "Weapon_Mech_WLF_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolfhound/Model/Weapons/Weapon_Mech_WLF_Torso_Right_EH1_Laser_SKM",
       "Weapon_Mech_WLF_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolfhound/Model/Weapons/Weapon_Mech_WLF_Torso_Center_EH1_Laser_SKM",
+      "Weapon_Mech_WLF_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolfhound/Model/Weapons/Weapon_Mech_WLF_Torso_Right_EH1_Laser_SKM",
       "Weapon_Mech_WLF_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolfhound/Model/Weapons/Weapon_Mech_WLF_Forearm_Right_EH1_Laser_SKM"
     }
   },
@@ -181,6 +181,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "WLF-1A",
+  "variant_weapons": ["Forearm_Right_EH1_Laser", "Torso_Center_EH1_Laser", "Torso_Left_EH1_Laser", "Torso_Right_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",

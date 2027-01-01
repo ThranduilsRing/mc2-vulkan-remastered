@@ -34,10 +34,10 @@
       "glass": "/Game/Objects/Mechs/Raven/Model/Cockpit/Raven_CockpitGlass_STM"
     },
     "weapons": {
-      "Weapon_Mech_RVN_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Torso_Left_MH1_Missile6_SKM",
       "Weapon_Mech_RVN_Torso_Right_MH1_Missile6_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Torso_Right_MH1_Missile6_SKM",
       "Weapon_Mech_RVN_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Forearm_Right_EH1_Laser_SKM",
-      "Weapon_Mech_RVN_Forearm_Left_BH1_LMG_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Forearm_Left_BH1_LMG_SKM"
+      "Weapon_Mech_RVN_Forearm_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Forearm_Right_EH2_Laser_SKM",
+      "Weapon_Mech_RVN_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Raven/Model/Weapons/Weapon_Mech_RVN_Torso_Left_MH1_Missile6_SKM"
     }
   },
   "clips": {
@@ -179,6 +179,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "RVN-1X",
+  "variant_weapons": ["Forearm_Right_EH1_Laser", "Forearm_Right_EH2_Laser", "Torso_Right_MH1_Missile6"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -208,10 +211,10 @@
       ]
     },
     {
-      "node": "weapon_3",
-      "mesh": "Weapon_Mech_RVN_Forearm_Left_BH1_LMG_SKM",
-      "bone": "Forearm_Left",
-      "type": 2,
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_RVN_Forearm_Right_EH2_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

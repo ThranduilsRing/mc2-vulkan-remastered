@@ -33,10 +33,14 @@
       "hull": "/Game/DLC4/Objects/Mechs/Crusader/Model/Body/CRD_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_CRD_Clavicle_Left_MH2_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Clavicle_Left_MH2_Missile15_SKM",
-      "Weapon_Mech_CRD_Clavicle_Right_MH2_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Clavicle_Right_MH2_Missile15_SKM",
+      "Weapon_Mech_CRD_Torso_Left_MH1_Missile4_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Torso_Left_MH1_Missile4_SKM",
+      "Weapon_Mech_CRD_Torso_Right_MH1_Missile4_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Torso_Right_MH1_Missile4_SKM",
+      "Weapon_Mech_CRD_Forearm_Right_EH1_Laser_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_CRD_Forearm_Right_MH1_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Forearm_Right_MH1_Missile15_SKM",
       "Weapon_Mech_CRD_Forearm_Left_EH1_Laser_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Forearm_Left_EH1_Laser_SKM",
-      "Weapon_Mech_CRD_Forearm_Right_EH1_Laser_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Forearm_Right_EH1_Laser_SKM"
+      "Weapon_Mech_CRD_Forearm_Left_MH1_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Forearm_Left_MH1_Missile15_SKM",
+      "Weapon_Mech_CRD_Clavicle_Left_MH2_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Clavicle_Left_MH2_Missile15_SKM",
+      "Weapon_Mech_CRD_Clavicle_Right_MH2_Missile15_SKM": "/Game/DLC4/Objects/Mechs/Crusader/Model/Weapons/Weapon_Mech_CRD_Clavicle_Right_MH2_Missile15_SKM"
     }
   },
   "clips": {
@@ -179,6 +183,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "CRD-3D",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_MH1_Missile15", "Forearm_Right_EH1_Laser", "Forearm_Right_MH1_Missile15", "Torso_Left_MH1_Missile4", "Torso_Right_MH1_Missile4"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -212,6 +219,42 @@
       "mesh": "Weapon_Mech_CRD_Forearm_Right_EH1_Laser_SKM",
       "bone": "Forearm_Right",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_CRD_Torso_Left_MH1_Missile4_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_CRD_Torso_Right_MH1_Missile4_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_CRD_Forearm_Right_MH1_Missile15_SKM",
+      "bone": "Forearm_Right",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_CRD_Forearm_Left_MH1_Missile15_SKM",
+      "bone": "Forearm_Left",
+      "type": 1,
       "fires": [
         "Fire00"
       ]
