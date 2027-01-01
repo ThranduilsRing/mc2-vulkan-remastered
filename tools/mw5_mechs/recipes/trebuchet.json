@@ -38,7 +38,8 @@
       "Weapon_Mech_TBT_Torso_Right_MH1_Missile15_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Torso_Right_MH1_Missile15_SKM",
       "Weapon_Mech_TBT_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_TBT_Forearm_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Forearm_Right_EH2_Laser_SKM",
-      "Weapon_Mech_TBT_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Forearm_Left_EH1_Laser_SKM"
+      "Weapon_Mech_TBT_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_TBT_Forearm_Right_EH2_Blank_SKM": "/Game/Objects/Mechs/Trebuchet/Model/Weapons/Weapon_Mech_TBT_Forearm_Right_EH2_Blank_SKM"
     }
   },
   "clips": {
@@ -213,6 +214,13 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_TBT_Forearm_Right_EH2_Blank_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
     }
   ]
 }

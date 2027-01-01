@@ -48,7 +48,9 @@
       "Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM",
       "Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM",
       "Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM",
-      "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM"
+      "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM"
     }
   },
   "clips": {
@@ -297,6 +299,20 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_BH1_Hand_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_BH1_Hand_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
     }
   ]
 }

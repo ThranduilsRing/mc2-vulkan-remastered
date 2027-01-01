@@ -38,7 +38,10 @@
       "Weapon_Mech_HTM_Torso_Left_MH1_Missile6_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Torso_Left_MH1_Missile6_SKM",
       "Weapon_Mech_HTM_Torso_Right_MH1_Missile6_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Torso_Right_MH1_Missile6_SKM",
       "Weapon_Mech_HTM_Forearm_Right_EH1_PPC_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Forearm_Right_EH1_PPC_SKM",
-      "Weapon_Mech_HTM_Forearm_Left_EH1_PPC_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Forearm_Left_EH1_PPC_SKM"
+      "Weapon_Mech_HTM_Forearm_Left_EH1_PPC_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Forearm_Left_EH1_PPC_SKM",
+      "Weapon_Mech_HTM_Forearm_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Forearm_Left_GB1_Blank_SKM",
+      "Weapon_Mech_HTM_Torso_Right_BB2_Blank_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Torso_Right_BB2_Blank_SKM",
+      "Weapon_Mech_HTM_Torso_Left_GB1_Blank_SKM": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Weapons/Weapon_Mech_HTM_Torso_Left_GB1_Blank_SKM"
     }
   },
   "clips": {
@@ -213,6 +216,27 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_HTM_Forearm_Left_GB1_Blank_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_HTM_Torso_Right_BB2_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_HTM_Torso_Left_GB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }

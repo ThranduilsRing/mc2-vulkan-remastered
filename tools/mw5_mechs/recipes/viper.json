@@ -41,7 +41,11 @@
       "Weapon_Mech_VPR_Forearm_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_VPR_Forearm_Right_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Right_EH2_Laser_SKM",
       "Weapon_Mech_VPR_Torso_Right_BH1_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Torso_Right_BH1_MG_SKM",
-      "Weapon_Mech_VPR_Torso_Right_BH2_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Torso_Right_BH2_MG_SKM"
+      "Weapon_Mech_VPR_Torso_Right_BH2_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Torso_Right_BH2_MG_SKM",
+      "Weapon_Mech_VPR_Forearm_Right_Blank_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Right_Blank_SKM",
+      "Weapon_Mech_VPR_Forearm_Left_Blank_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Left_Blank_SKM",
+      "Weapon_Mech_VPR_Forearm_Right_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Right_Hand_SKM",
+      "Weapon_Mech_VPR_Forearm_Left_Hand_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Weapons/Weapon_Mech_VPR_Forearm_Left_Hand_SKM"
     }
   },
   "clips": {
@@ -225,6 +229,34 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_VPR_Forearm_Right_Blank_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_VPR_Forearm_Left_Blank_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_VPR_Forearm_Right_Hand_SKM",
+      "bone": "Forearm_Right",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_VPR_Forearm_Left_Hand_SKM",
+      "bone": "Forearm_Left",
+      "type": 0,
+      "fires": []
     }
   ]
 }

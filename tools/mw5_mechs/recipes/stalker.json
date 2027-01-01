@@ -44,7 +44,11 @@
       "Weapon_Mech_STK_Forearm_Right_MH1_Missile10_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Forearm_Right_MH1_Missile10_SKM",
       "Weapon_Mech_STK_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Forearm_Left_EH1_Laser_SKM",
       "Weapon_Mech_STK_Forearm_Left_EH2_Laser_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Forearm_Left_EH2_Laser_SKM",
-      "Weapon_Mech_STK_Forearm_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Forearm_Left_MH1_Missile10_SKM"
+      "Weapon_Mech_STK_Forearm_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Forearm_Left_MH1_Missile10_SKM",
+      "Weapon_Mech_STK_Torso_Left_MB1_Blank_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Torso_Left_MB1_Blank_SKM",
+      "Weapon_Mech_STK_Torso_Right_MB1_Blank_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Torso_Right_MB1_Blank_SKM",
+      "Weapon_Mech_STK_Torso_Left_EB1_Blank_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Torso_Left_EB1_Blank_SKM",
+      "Weapon_Mech_STK_Torso_Right_EB1_Blank_SKM": "/Game/Objects/Mechs/Stalker/Model/Weapons/Weapon_Mech_STK_Torso_Right_EB1_Blank_SKM"
     }
   },
   "clips": {
@@ -273,6 +277,34 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_STK_Torso_Left_MB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_STK_Torso_Right_MB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_STK_Torso_Left_EB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_STK_Torso_Right_EB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }

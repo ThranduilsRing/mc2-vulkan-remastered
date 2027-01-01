@@ -42,7 +42,8 @@
       "Weapon_Mech_TDR_Torso_Right_MH2_Missile2_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Torso_Right_MH2_Missile2_SKM",
       "Weapon_Mech_TDR_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_TDR_Forearm_Left_BH1_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH1_MG_SKM",
-      "Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM"
+      "Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Forearm_Left_BH2_MG_SKM",
+      "Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM": "/Game/Objects/Mechs/Thunderbolt/Model/Weapons/Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM"
     }
   },
   "clips": {
@@ -253,6 +254,13 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_TDR_Missile_Right_MB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }

@@ -44,7 +44,8 @@
       "Weapon_Mech_HBR_Torso_Left_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Left_EH3_Laser_SKM",
       "Weapon_Mech_HBR_Torso_Right_MH1_Missile6_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_MH1_Missile6_SKM",
       "Weapon_Mech_HBR_Torso_Right_BH1_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BH1_MG_SKM",
-      "Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM"
+      "Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM",
+      "Weapon_Mech_HBR_Torso_Right_BB1_Blank_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BB1_Blank_SKM"
     }
   },
   "clips": {
@@ -255,6 +256,13 @@
       "fires": [
         "Fire00"
       ]
+    },
+    {
+      "node": null,
+      "mesh": "Weapon_Mech_HBR_Torso_Right_BB1_Blank_SKM",
+      "bone": "Torso_Pitch",
+      "type": 0,
+      "fires": []
     }
   ]
 }
