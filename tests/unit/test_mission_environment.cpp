@@ -941,3 +941,52 @@ TEST_CASE("MODDING-12.5/compat chassis probe: stock chassis CSV only in a .mc2pa
         packedStockWins();
     }
 }
+
+// 2281: a second mission looks like the first. Mission A is authored (and night, and edited live in tune mode); mission B is not. What the
+// system's own JSON writer says of the environment, and what reached the renderer, must be the same for B after A as for B alone.
+// Not covered here (needs the game): weather particles and the camera's light state (publishWeather, publishFrameLightState).
+namespace {
+std::string environmentSeen() {
+    return visualTuning_environmentJson() + "|" + std::to_string(exposure) + "," + std::to_string(specular) + "," + std::to_string(softness) + "," +
+           std::to_string(waterRipple) + "," + std::to_string(brightness) + "," + std::to_string(lit) + "," + std::to_string(g_iblShStrength) + "," +
+           std::to_string(grass[0]) + "," + std::to_string(dirt[0]) + "," + std::to_string(g_shoreWetRun) +
+           "|sun=" + std::to_string(visualTuning_value("sunPitch").value_or(-999.f)) + "," + std::to_string(visualTuning_defaultValue("sunPitch").value_or(-999.f));
+}
+
+std::string missionSeen(const char* mission, const std::initializer_list<const char*>& before) {
+    TempProfile file(R"({"defaults":{"exposure":1.2},"missions":{"a":{"exposure":2.5,"mechSpecularStrength":0.8,"vfxBrightness":1.7,"shadowSoftness":4,"staticPropIblStrength":2,"terrainClassGrassGmRLo":-0.5,"waterRippleGain":0.6,"shoreWetRun":30,"gradeR":1.3,"vignette":0.3},"b":{"exposure":0.9}}})");
+    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
+    mc2::gate::ScopedOverride<"MC2_MECH_SPECULAR_STRENGTH"> specularEnv(nullptr);
+    for (const char* earlier : before) {
+        visualTuning_applyProfile(earlier);
+        RenderCore::LegacyMissionLighting lighting; lighting.skyNumber=14; lighting.night=true;
+        visualTuning_setMissionLighting(lighting);
+        visualTuning_setSunBaseline({33.f,44.f,0.5f,0.6f,0.7f,0.8f});   // the mission camera's own sun, read at its start
+        REQUIRE(visualTuning_setLive("waterRippleGain",0.45f));   // a tune mode edit that was never saved
+        REQUIRE(visualTuning_setLive("exposure",3.0f));
+    }
+    visualTuning_applyProfile(mission);
+    return environmentSeen();
+}
+}
+
+TEST_CASE("MissionEnvironment/second mission (2281): a mission after another looks like the same mission alone, both orders and A, A") {
+    const std::string aloneA = missionSeen("a", {});
+    const std::string aloneB = missionSeen("b", {});
+    REQUIRE(aloneA != aloneB);
+    CHECK(missionSeen("b", {"a"}) == aloneB);
+    CHECK(missionSeen("a", {"b"}) == aloneA);
+    CHECK(missionSeen("a", {"a"}) == aloneA);
+    CHECK(missionSeen("b", {"a", "b"}) == aloneB);
+}
+
+TEST_CASE("MissionEnvironment/second mission (2281): the earlier mission does change what is seen, so the comparison is not empty") {
+    TempProfile file(R"({"missions":{"a":{"exposure":2.5}}})");
+    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
+    visualTuning_applyProfile("a");
+    RenderCore::LegacyMissionLighting night; night.skyNumber=14; night.night=true;
+    visualTuning_setMissionLighting(night);
+    const std::string inA = environmentSeen();
+    CHECK(inA != missionSeen("b", {}));
+    CHECK(inA.find("mission-ambient-night") != std::string::npos);
+}
