@@ -17,6 +17,12 @@ inline constexpr sim::Tick hashWindow = 30;
 inline constexpr std::size_t historyBatches = 64, replayWindow = 128 * 1024;
 inline constexpr std::uint32_t peerSourceBase = 100;
 using StateHash = std::array<std::uint64_t, 5>;
+// Every record this class sends is written field by field with these widths (save::Archive), never as a struct. A `long` or a size_t put into
+// one would give another byte size on another system, so each type that reaches the wire is pinned here and the build stops on the first change.
+static_assert(sizeof(sim::Tick) == 8 && sizeof(StateHash) == 40 && sizeof(StateHash::value_type) == 8, "net record: tick and state hash widths");
+static_assert(sizeof(Outcome) == 4 && sizeof(sim::QueueMode) == 4, "net record: enum widths");
+static_assert(sizeof(sim::OrderEnvelope::applyTick) == 8 && sizeof(sim::OrderEnvelope::sourceId) == 4 && sizeof(sim::OrderEnvelope::sequence) == 8,
+    "net record: order envelope field widths");
 struct Divergence {
     sim::Tick tick = 0;
     StateHash local{}, remote{};
