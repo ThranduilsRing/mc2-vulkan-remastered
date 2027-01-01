@@ -154,7 +154,7 @@ void runnerBlock(Archive& a, techscript::RunnerImage& img) {
     auto ns = static_cast<std::uint32_t>(img.stored.size());
     sized(ns);
     if (a.reading() && a.good()) img.stored.assign(ns, {});
-    for (auto& s : img.stored) a(s.warrior, s.ids);
+    for (auto& s : img.stored) a(s.warrior, s.ids, s.alarms);
     auto nk = static_cast<std::uint32_t>(img.killed.size());
     sized(nk);
     if (a.reading() && a.good()) img.killed.assign(nk, {});

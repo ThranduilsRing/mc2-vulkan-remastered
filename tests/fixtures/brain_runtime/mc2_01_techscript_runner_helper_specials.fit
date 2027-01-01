@@ -1,0 +1,33 @@
+FITini
+
+; Mission runner fixture (strict): a helper first in the file that only an event handler calls, the handler, and the units' own entry Special.
+
+TechSpecial {
+    key = "hp.helper"
+    Body {
+        DO Var.Set "hp_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "hp.on_hit"
+    Body {
+        DO TechSpecial.Call "hp.helper"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "hp.entry"
+    Body {
+        DO Var.Set "hp_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "hp.on_hit"
+    unit = "Warrior4"
+}

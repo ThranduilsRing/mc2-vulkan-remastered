@@ -60,6 +60,7 @@
 
 #include "Platform/DataPath.hpp"
 #include <optional>
+#include <set>
 #include "brain_execution_policy.h"
 #include "brain_special_internal.h"
 #include "brain_special_frame.h"
@@ -3096,6 +3097,30 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
     // The one place where orders leave the reader: one index entry per Body, none of them with orders when the
     // Special was refused. The entry Special is the first of the highest rank: a key with "scenario_main", else
     // type "MissionSpecial", else the first one. A refused entry Special is not replaced by another: nothing runs.
+    // The Specials the mission runner owns: the ones a Trigger block names (also a refused Trigger), a strict file's MissionSpecials, and every
+    // helper they reach through TechSpecial.Call. None of them is a unit's own body.
+    std::set<const RawSpecial*> eventOwned;
+    if (strict) {
+        for (const RawSpecial& sp : specials)
+            if (sp.type == "MissionSpecial" || std::any_of(triggers.begin(), triggers.end(),
+                    [&sp](const RawTrigger& t) { return !t.decl.run.empty() && t.decl.run == sp.key; }))
+                eventOwned.insert(&sp);
+        for (bool grew = true; grew;) {
+            grew = false;
+            for (const RawSpecial& sp : specials) {
+                if (!eventOwned.count(&sp)) continue;
+                for (const BrainSpecialBody& b : sp.bodies)
+                    for (const std::string& verb : b.verbs) {
+                        char callee[128];
+                        const char* v = verb.c_str();
+                        while (*v == ' ' || *v == '\t') ++v;
+                        if (!parseCallVerbKey(v, callee)) continue;
+                        for (const RawSpecial& other : specials)
+                            if ((other.key == callee || (!other.alias.empty() && other.alias == callee)) && eventOwned.insert(&other).second) grew = true;
+                    }
+            }
+        }
+    }
     SpecialIndex blocks;
     size_t chosen = 0;
     int chosenRank = -1;
@@ -3109,9 +3134,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
                 merged.back().where.insert(merged.back().where.end(), b.where.begin(), b.where.end());
             }
         }
-        // A Special a Trigger block names is an event handler, also when that Trigger was refused: it never becomes a unit's own body.
-        const bool handler = strict && std::any_of(triggers.begin(), triggers.end(),
-            [&sp](const RawTrigger& t) { return !t.decl.run.empty() && t.decl.run == sp.key; });
+        const bool handler = eventOwned.count(&sp) != 0;
         for (const BrainSpecialBody& body : merged.empty() ? sp.bodies : merged) {
             SpecialIndexEntry entry;
             entry.special   = static_cast<int>(&sp - specials.data());
@@ -3123,7 +3146,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             if (!entry.refused) entry.body = body;
             entry.body.loaded = !entry.body.verbs.empty();
             // A strict file's MissionSpecial belongs to the mission runner, never to a unit as its own body.
-            const bool missionOwned = (strict && sp.type == "MissionSpecial") || handler;
+            const bool missionOwned = handler;
             const int rank = sp.key.find("scenario_main") != std::string::npos ? 2 : sp.type == "MissionSpecial" ? 1 : 0;
             if (!missionOwned && rank > chosenRank) {
                 chosen = blocks.size();

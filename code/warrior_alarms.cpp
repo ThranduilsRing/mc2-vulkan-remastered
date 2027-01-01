@@ -261,7 +261,7 @@ long MechWarrior::triggerAlarm (long alarmCode, unsigned long triggerId) {
 	if (alarmCode == PILOT_ALARM_VEHICLE_DESTROYED)
 		techscript::unitKilledNote(static_cast<int>(index), static_cast<int32_t>(triggerId));
 	else
-		brainStoreEvent(brainRuntime, techscript::alarmEventBit(alarmCode),static_cast<int32_t>(triggerId));
+		brainStoreEvent(brainRuntime, techscript::alarmEventBit(alarmCode), static_cast<int32_t>(triggerId), static_cast<int32_t>(alarmCode));
 	alarm[alarmCode].trigger[alarm[alarmCode].numTriggers++] = triggerId;
 	alarmHistory[alarmCode].trigger[alarmHistory[alarmCode].numTriggers++] = triggerId;
 	return(NO_ERR);
