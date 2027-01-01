@@ -4,9 +4,9 @@
 #pragma once
 
 #include "Gates/render_options_cfg.h"
+#include "../mclib/inifile.h"
 #include "wasd_layout.h"
 
-#include <charconv>
 #include <string>
 #include <string_view>
 
@@ -18,48 +18,24 @@ struct KeyBlock {
 	bool leftRight = false;
 };
 
+// Read with the engine's own FitIniFile, so an old file means exactly what it always did (hex, duplicates, comments, missing rows).
 inline KeyBlock parseKeyBlock(std::string_view text, const wasdkeys::KeyTable& defaults, bool leftRightDefault = false) {
-	namespace cfg = mc2::options::cfg;
 	KeyBlock out;
 	out.table = defaults;
 	out.leftRight = leftRightDefault;
-	bool inBlock = false, sawBlock = false;
+	std::string copy(text);
+	FitIniFile file;
+	if (copy.empty() || file.open(copy.data(), static_cast<int>(copy.size())) != NO_ERR) return out;
 	long version = -1;
-	for (std::size_t pos = 0; pos < text.size();) {
-		const auto l = cfg::detail::lineAt(text, pos);
-		pos = l.next;
-		const auto line = mc2::options::detail::trim(text.substr(l.begin, l.end - l.begin));
-		if (mc2::options::detail::equalsNoCase(line, "FITend")) { inBlock = false; continue; }
-		if (!line.empty() && line[0] == '[') {
-			inBlock = mc2::options::detail::equalsNoCase(line, "[Keyboard]");
-			if (inBlock) sawBlock = true;
-			continue;
-		}
-		char type = 0;
-		std::string_view key, value;
-		if (!inBlock || !cfg::detail::parseLine(line, type, key, value)) continue;
-		long v = 0;
-		const bool number = std::from_chars(value.data(), value.data() + value.size(), v).ec == std::errc{};
-		if (mc2::options::detail::equalsNoCase(key, "UseLeftRightMouseProfile")) {
-			out.leftRight = mc2::options::detail::equalsNoCase(value, "TRUE") || mc2::options::detail::equalsNoCase(value, "1");
-		} else if (!number) {
-			continue;
-		} else if (mc2::options::detail::equalsNoCase(key, "KeyboardVersion")) {
-			version = v;
-		} else if (mc2::options::detail::equalsNoCase(key, "WayPointKey")) {
-			out.table.keys[defaults.n] = v;
-		} else if (key.size() > 3 && mc2::options::detail::equalsNoCase(key.substr(0, 3), "Key")) {
-			std::size_t row = 0;
-			const auto digits = key.substr(3);
-			if (std::from_chars(digits.data(), digits.data() + digits.size(), row).ec == std::errc{} && row < defaults.n) out.table.keys[row] = v;
-		}
+	if (file.seekBlock("Keyboard") == NO_ERR) file.readIdLong("KeyboardVersion", version);
+	if (version != static_cast<long>(defaults.n)) { file.close(); return out; }   // no block, or a stale one: the defaults
+	for (std::size_t c = 0; c < defaults.n; ++c) {
+		file.readIdLong("Key" + std::to_string(c), out.table.keys[c]);
+		out.table.moved[c] = false;   // the file holds the player's bindings
 	}
-	if (!sawBlock || version != static_cast<long>(defaults.n)) {
-		out.table = defaults;
-		out.leftRight = leftRightDefault;
-		return out;
-	}
-	for (std::size_t c = 0; c < defaults.n; ++c) out.table.moved[c] = false;
+	file.readIdLong("WayPointKey", out.table.keys[defaults.n]);
+	file.readIdBoolean("UseLeftRightMouseProfile", out.leftRight);
+	file.close();
 	out.status = 0;
 	return out;
 }

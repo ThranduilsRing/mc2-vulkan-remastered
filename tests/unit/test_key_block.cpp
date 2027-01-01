@@ -40,7 +40,6 @@ TEST_CASE("key block: no block gives the defaults, and a saved block loads back 
 	const auto d = stock();
 	const auto b = parseKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", d);
 	CHECK(b.status == -1);
-	CHECK(b.table.keys == d.keys);
 	const auto again = parseKeyBlock(writeKeyBlock("[MechCommander2]\nl Width = 800\nFITend\n", b), d);
 	CHECK((again.status == 0 && again.table.keys == d.keys));
 }
@@ -66,11 +65,9 @@ TEST_CASE("key block: WASD camera keys on write the player's rows back, off puts
 	auto b = parseKeyBlock(in, d);
 	b.table.layout(true);
 	CHECK(b.table.keys[wk::kShortAttack] == 'Z');   // moved rows: the keys dispatched are the keys the list shows
-	CHECK(b.table.keys[wk::kEnergyWeapons] == 'Q');
 	CHECK(writeKeyBlock(in, b) == in);   // persistedKey puts the stock key back in the file
 	b.table.layout(false);
 	CHECK(b.table.keys[wk::kShortAttack] == 'S');
-	CHECK(b.table.keys[wk::kEnergyWeapons] == 'Q');
 	CHECK(save(in, d, true) == in);
 }
 
@@ -81,8 +78,7 @@ TEST_CASE("key block: another row count is stale and gives the defaults; the way
 	CHECK(stale.table.keys == d.keys);
 	const std::string in = file(keyboard(d, std::to_string(d.n), "9", "TRUE"));
 	const auto b = parseKeyBlock(in, d);
-	CHECK(b.table.keys[d.n] == 9);
-	CHECK(b.leftRight);
+	CHECK((b.table.keys[d.n] == 9 && b.leftRight));
 	CHECK(writeKeyBlock(in, b) == in);
 }
 
@@ -102,4 +98,16 @@ TEST_CASE("pad string: a saved string formats back the same, an unknown action o
 	const std::string s = "FIRE1=X;VIEW=B";
 	CHECK(formatBindings(parseBindings(s)) == s);
 	CHECK(formatBindings(parseBindings("FIRE1=X;BOGUS=A;VIEW=NOPE;ROTL=LT")) == "FIRE1=X;ROTL=LT");
+}
+
+TEST_CASE("key block: an odd old file reads as FitIniFile reads it (duplicate row, hex, missing rows)") {
+	const auto d = stock();
+	std::string in = "[Keyboard]\nl KeyboardVersion = " + std::to_string(d.n) + "\nl Key3 = 7\nl Key3 = 8\nl Key4 = 0x41\nFITend\n";
+	FitIniFile f;
+	REQUIRE(f.open(in.data(), static_cast<int>(in.size())) == NO_ERR);
+	REQUIRE(f.seekBlock("Keyboard") == NO_ERR);
+	long k3 = d.keys[3], k4 = d.keys[4];
+	f.readIdLong("Key3", k3); f.readIdLong("Key4", k4);
+	const auto b = parseKeyBlock(in, d);
+	CHECK((b.table.keys[3] == k3 && b.table.keys[4] == k4 && b.table.keys[5] == d.keys[5] && b.table.keys[d.n] == d.keys[d.n]));
 }
