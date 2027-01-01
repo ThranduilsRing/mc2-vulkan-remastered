@@ -1059,7 +1059,9 @@ void GameCamera::render (void)
 				const bool prevVfxExempt = gos_GetHudScaleExempt();
 				gos_SetHudScaleExempt(true);
 				gos_SetRenderState(gos_State_IsHUD, 1);
+				gos_SetHudWorldFx(true);
 				theClipper->RenderNow();		//Draw the FX
+				gos_SetHudWorldFx(false);
 				gos_SetRenderState(gos_State_IsHUD, 0);
 				gos_SetHudScaleExempt(prevVfxExempt);
 			}
