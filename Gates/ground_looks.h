@@ -33,17 +33,18 @@ inline bool roadLook() { return loadRoadLayers() && !lowCost(); }
 // Test channel: the one costly look that can be switched while the game runs, a fixed table of one name.
 namespace tunelook {
 inline constexpr const char* kTable[] = {"worn"};
-enum class Result { Ok, Pending, Latched, Blocked };
+enum class Result { Ok, Pending, Latched, Blocked, Unready };
 // Distinct frames the rebuilt ground must still be drawn on its settled pipeline before the new look is on screen; the terrain draw counts it down.
 inline std::atomic<int> g_awaitFrames{0};
 inline constexpr int kSettleFrames = 4;
 inline std::atomic<int> g_awaitCap{0};   // drawn frames after which the wait ends whatever the pipeline does
 inline constexpr int kCapFrames = 600;
+inline std::atomic<bool> g_awaitExpired{false};   // the cap ended the wait: the ground never became ready, so no ok is given
 inline bool known(std::string_view name) {
     for (const char* n : kTable) if (detail::equalsNoCase(name, n)) return true;
     return false;
 }
-// Ok: the look is applied and drawn. Pending: the ground is rebuilding, ask again. Latched and Blocked change nothing.
+// Ok: the look is applied and drawn. Pending: the ground is rebuilding, ask again. Unready: it did not finish within the cap. Latched and Blocked change nothing.
 inline Result prepare(std::string_view name, std::string_view value) {
     if (!known(name)) return Result::Blocked;
     value = detail::trim(value);
@@ -52,8 +53,8 @@ inline Result prepare(std::string_view name, std::string_view value) {
     if (value == "1" && !loadWornLook()) return Result::Latched;   // the layers were never loaded
     const bool before = wornLook();
     g_wornOverride = restore ? -1 : (value == "1" ? 1 : 0);
-    if (wornLook() != before) { g_awaitCap = kCapFrames; g_awaitFrames = kSettleFrames; }
-    return g_awaitFrames > 0 ? Result::Pending : Result::Ok;
+    if (wornLook() != before) { g_awaitCap = kCapFrames; g_awaitFrames = kSettleFrames; g_awaitExpired = false; }
+    return g_awaitFrames > 0 ? Result::Pending : g_awaitExpired ? Result::Unready : Result::Ok;
 }
 // What the game reads after the change.
 inline std::string effective(std::string_view name) {

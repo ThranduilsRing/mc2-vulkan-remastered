@@ -240,7 +240,9 @@ void terrainCacheWriteDescriptors(TerrainIsland* s, int parity) {
     vkUpdateDescriptorSets(s->device, 3, w, 0, nullptr);
 }
 
-TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity) {
+uint64_t terrainCacheInputChanges(const TerrainIsland* s) { return s->materialCache ? s->materialCache->stale : 0; }
+
+TerrainCacheBake terrainCacheUpdate(TerrainIsland* s,const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity) {
     TerrainCacheBake out{};
     TerrainCache* c = s->materialCache.get();
     // Authored-only materials (moon biome) keep the live shader: the bake does not carry their detail normal.

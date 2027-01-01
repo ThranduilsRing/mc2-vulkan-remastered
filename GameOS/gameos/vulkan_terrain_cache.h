@@ -41,6 +41,8 @@ bool terrainCacheInit(TerrainIsland* s);
 void terrainCacheWriteDescriptors(TerrainIsland* s, int parity);
 // After the slot wait: pick this frame's tiles and publish the resident rectangles in set[parity] binding 27.
 TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& frame, uint32_t parity);
+// Counts every change of the cache inputs (a texture landed, a version moved); a caller that sees it move knows tiles are being rebaked.
+uint64_t terrainCacheInputChanges(const TerrainIsland* s);
 // Outside a render pass, before the terrain pass that samples the cache.
 void terrainCacheRecord(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, const TerrainCacheBake& bake, VkPipelineLayout layout,
                         VkDescriptorSet set, const uint32_t (&dynOffs)[4]);

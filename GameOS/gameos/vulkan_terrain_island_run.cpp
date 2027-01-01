@@ -1563,6 +1563,11 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // was deleted. VK-TERRAIN-FENCE-DEFER-1: beginFrame is HOISTED above the UBO fill.
     TerrainCacheBake cacheBake;
     if (!target && s->materialCache) cacheBake = terrainCacheUpdate(s, feed, common, par);
+    // Quiet: this frame baked no tile and no cache input moved since the last one; only then is the ground what the look change asked for.
+    static uint64_t s_lastInputChanges = 0;
+    const uint64_t inputChanges = terrainCacheInputChanges(s);
+    const bool cacheQuiet = !cacheBake && inputChanges == s_lastInputChanges;
+    if (!target) s_lastInputChanges = inputChanges;
     const clk::time_point tRender0 = clk::now();
     ZoneNamedN(zTerrRec, "VK-terrain-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU record+queue-submit (to fn return)
     // TERRAIN-HIRES-NEAR-DIAG: diagonal-fitted mode-1 meshes are keyed to one bake; a rebake (rare) drops them.
@@ -1700,9 +1705,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     namespace tl = mc2::options::tunelook;
     if (static uint32_t s_awaitFrame = ~0u; !supplied && tl::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
         s_awaitFrame = g_mc2RenderFrame;
-        const bool settled = !variants.compiling() && (variant || variants.failed() || !specKey.valid() || !mc2::gate::get<"MC2_TERRAIN_SPEC">());
+        const bool settled = cacheQuiet && !variants.compiling() && (variant || variants.failed() || !specKey.valid() || !mc2::gate::get<"MC2_TERRAIN_SPEC">());
         if (settled) --tl::g_awaitFrames;
-        if (--tl::g_awaitCap <= 0) tl::g_awaitFrames = 0;
+        else tl::g_awaitFrames = tl::kSettleFrames;   // the frames must follow each other
+        if (--tl::g_awaitCap <= 0) { tl::g_awaitFrames = 0; tl::g_awaitExpired = true; }
     }
     if (perf) {
         // [VK_TERRAIN_PERF] — water-style per-frame us breakdown (MC2_VK_TERRAIN_PERF).

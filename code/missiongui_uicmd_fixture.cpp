@@ -745,7 +745,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		}
 		namespace tl = mc2::options::tunelook;
 		const tl::Result r = tl::prepare(name, value);
-		result = r == tl::Result::Ok ? "ok" : r == tl::Result::Pending ? "pending" : r == tl::Result::Latched ? "latched" : "blocked";
+		result = r == tl::Result::Ok ? "ok" : r == tl::Result::Pending ? "pending" : r == tl::Result::Latched ? "latched" : r == tl::Result::Unready ? "unready" : "blocked";
 		if (r != tl::Result::Blocked) note = std::string("requested=") + value + " effective=" + tl::effective(name);
 		return true;
 	}

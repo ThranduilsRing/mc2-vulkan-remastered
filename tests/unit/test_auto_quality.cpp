@@ -281,6 +281,9 @@ TEST_CASE("tune look: worn is the only name, ranges, pending until the ground is
         CHECK(tl::prepare("worn", flip) == tl::Result::Ok);
         CHECK(tl::prepare("worn", "default") == tl::Result::Pending);
         tl::g_awaitFrames = 0;
+        tl::g_awaitExpired = true;                                 // the cap ran out before the ground was ready
+        CHECK(tl::prepare("worn", "default") == tl::Result::Unready);
+        tl::g_awaitExpired = false;
     }
     CHECK(tl::prepare("worn", "default") == tl::Result::Ok);
     CHECK(mo::wornLook() == wornBefore);
