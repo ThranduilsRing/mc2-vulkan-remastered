@@ -3,6 +3,7 @@
 #ifdef ENABLE_ASSIMP_IMPORTER
 // Linked in place of mclib's importer object for this executable only.
 #include "mclib/assimp_importer.cpp"
+#include "code/save_sections.h"
 #include "code/sim_tick_clock.h"
 #include "mclib/inifile.h"
 #include "mclib/mech3d.h"
@@ -13,11 +14,14 @@
 #include <cstdlib>
 #include <chrono>
 #include <iomanip>
+#include <cstring>
 #include <map>
+#include <optional>
 #include <random>
 #include <set>
 #include <sstream>
 #include <thread>
+#include <tuple>
 #include <glm/gtc/quaternion.hpp>
 
 extern float worldUnitsPerMeter;
@@ -474,6 +478,7 @@ struct Measure {
     double slipFlat = -1, slipPush = -1, low = 0, high = 0, step = 0, stepRef = 0, rate = 0, rateMax = 0, strideWu = 0;
     Source source;
     bool haveSource = false, standing = false;
+    int touchdowns = 0;
     std::vector<std::string> errors, faults;
 };
 
@@ -511,7 +516,7 @@ Measure analyse(const Row& row, const std::vector<Pic>& pics, const ImportedAnim
         return mc2check::P2{v.x, v.z + pic.z};
     };
     const auto contacts = mc2check::trackContacts(pics, k0, k1, dt, flat, kNear, kMetre, std::string_view(row.name) != "run", at);
-    m.slipFlat = contacts.slipFlat; m.slipPush = contacts.slipPush; m.low = contacts.low; m.high = contacts.high; m.standing = contacts.standing;
+    m.slipFlat = contacts.slipFlat; m.slipPush = contacts.slipPush; m.low = contacts.low; m.high = contacts.high; m.standing = contacts.standing; m.touchdowns = contacts.touchdowns;
     for (const auto& error : contacts.errors) m.errors.push_back(error);
     // The references from the clips themselves.
     float ref = 0;
@@ -558,10 +563,17 @@ std::vector<std::string> checkMech(const fs::path& file, int& passes) {
     double stride = 0;
     for (size_t i = 0; i < 2 && stride <= 0; ++i)
         if (results[i].rate > 0 && results[i].source.ok) stride = (i ? r : w) * (p.entry->cycles.contains(results[i].clip) ? p.entry->cycles.at(results[i].clip).seconds : 0) / results[i].rate;
+    // The table prints a sole height on every row, so a row with no standing sample must not pass on those zeros.
+    std::vector<mc2check::ContactRow> contactRows;
+    for (size_t i = 0; i < rows.size(); ++i)
+        contactRows.push_back({rows[i].name, results[i].slipFlat, results[i].slipPush, true, results[i].standing, results[i].touchdowns});
+    const auto contactFaults = mc2check::requireContact(contactRows);
     bool clean = true;
     for (size_t i = 0; i < rows.size(); ++i) {
         auto& m = results[i];
         const std::string name = rows[i].name;
+        for (const auto& fault : contactFaults)
+            if (fault.rfind(name + ": ", 0) == 0) m.errors.push_back(fault.substr(name.size() + 2));
         const bool steady = name == "walk" || name == "run";
         const double slipPct = stride > 0 ? 100 * m.slipFlat / stride : -1;
         if (stride <= 0 && i == 0) m.errors.push_back("no stride to measure against");
@@ -617,6 +629,165 @@ std::vector<fs::path> packsIn(const std::string& root, bool& readable) {
     return files;
 }
 }  // namespace check
+
+// ---- the replay: drawing never feeds the rules; and what the drawn pose costs for 40 mechs --------------------------------------
+// The drawn pose and the rules meet in one importer entry. Every run below ticks the same script and reads, after the draws of each
+// tick and before the next tick, everything the rules read: the animation bytes as saved, and each named node on the simulation side.
+namespace replay {
+struct Step { int gesture, ticks, gait; float turnDegPerSec; };   // gait: 1 walk speed, 2 run speed, -1 reverse speed, 0 none
+constexpr Step kScript[] = {
+    {GestureWalk, 60, 1, 0}, {GestureRun, 60, 2, 0}, {mc2clip::kGestureHitFront, 30, 0, 0}, {mc2clip::kGestureFallForward, 30, 0, 0},
+    {mc2clip::kGestureFallenForward, 30, 0, 0}, {mc2clip::kGestureGetUp, 90, 0, 0}, {GestureStand, 30, 0, 0}, {GestureStand, 60, 0, 90},
+    {GestureJump, 90, 0, 0}, {GestureReverse, 120, -1, 0},
+};
+constexpr int totalTicks() { int n = 0; for (const auto& s : kScript) n += s.ticks; return n; }
+constexpr int kTicks = totalTicks();
+constexpr int kRestoreAt = kTicks / 2;   // the state is saved after this many ticks and loaded into a fresh actor
+enum class Draw { Never, Once, Three, Seventh };
+constexpr Draw kDraws[] = {Draw::Never, Draw::Once, Draw::Three, Draw::Seventh};
+constexpr const char* drawName(Draw d) { return d == Draw::Never ? "never" : d == Draw::Once ? "once" : d == Draw::Three ? "three" : "seventh"; }
+constexpr int kSeventh = 7;
+
+// A gentle two-way slope under the model-space point: the drawn pose reads it for its feet.
+float slope(void*, const float m[3]) { return 0.05f * m[0] + 0.03f * std::sin(0.02f * m[2]); }
+
+const Step& stepAt(int tickIndex) {
+    int at = 0;
+    for (const auto& s : kScript) { if (tickIndex < at + s.ticks) return s; at += s.ticks; }
+    return kScript[std::size(kScript) - 1];
+}
+
+struct Snapshot {
+    std::vector<uint8_t> bytes;
+    std::vector<float> raw, published;   // x, y, z of every named node; published has the lift taken off, as the game hands it on
+};
+
+// The archive section version of the animation state as the save writes it (the newest the loader accepts).
+std::optional<uint32_t> saveVersion() {
+    for (const auto& k : mc2::save::knownSections)
+        if (k.tag == mc2::save::tagAnimation) return k.maxVersion == mc2::save::Archive().sectionVersion ? std::optional<uint32_t>(k.maxVersion) : std::nullopt;
+    return std::nullopt;
+}
+std::vector<uint8_t> saved(const mc2::sim::ImportedAnimState& state, uint32_t version) {
+    mc2::save::Archive a;
+    a.sectionVersion = version;
+    auto copy = state;
+    copy.serialize(a);
+    return a.good() ? a.bytes() : std::vector<uint8_t>{};
+}
+bool loaded(const std::vector<uint8_t>& bytes, uint32_t version, mc2::sim::ImportedAnimState& out) {
+    mc2::save::Archive a(bytes);
+    a.sectionVersion = version;
+    mc2::sim::ImportedAnimState state;
+    state.serialize(a);
+    if (!a.finish()) return false;
+    out = std::move(state);
+    return true;
+}
+
+struct Stats { int failedLookups = 0, weaponNodes = 0, hitsFound = 0, rawFound = 0, publishedFound = 0, differing = 0; std::string first; };
+
+struct Result { std::vector<Snapshot> ticks; Stats stats; std::vector<float> coordinates; };
+
+// One run of the script. drawn: which draws happen in each tick. restore: save after kRestoreAt ticks and go on in a fresh actor.
+bool run(Player& p, const std::vector<std::string>& names, Draw draws, bool restore, bool poison, const std::optional<uint32_t>& version,
+         Result& result, std::string& error) {
+    auto& e = *p.entry;
+    e.actors.clear();
+    e.drift.clear();
+    p.stamp = 0;
+    std::vector<std::unique_ptr<char>> keys;
+    const auto freshKey = [&] { keys.push_back(std::make_unique<char>()); return static_cast<const void*>(keys.back().get()); };
+    const void* key = freshKey();
+    const void* drawKey = freshKey();
+    mc2::sim::ImportedAnimState sim, prev;
+    float z = 0, heading = 0;
+    int poisonJoint = -1;
+    if (poison && !names.empty()) {
+        const auto joint = e.nodeManifest.find(names.front());
+        for (size_t i = 0; joint != e.nodeManifest.end() && i < e.names.size(); ++i) if (e.names[i] == joint->second) poisonJoint = int(i);
+        if (poisonJoint < 0) { error = "no joint to disturb"; return false; }
+    }
+    const float root[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    for (int i = 0; i < kTicks; ++i) {
+        if (restore && i == kRestoreAt) {
+            std::vector<uint8_t> bytes = saved(sim, *version);
+            mc2::sim::ImportedAnimState fresh;
+            if (bytes.empty() || !loaded(bytes, *version, fresh)) { error = "the animation state did not save or load"; return false; }
+            e.actors.erase(key);
+            e.actors.erase(drawKey);
+            key = freshKey();
+            drawKey = freshKey();
+            sim = std::move(fresh);
+        }
+        const Step& step = stepAt(i);
+        const float speed = step.gait == 0 ? 0.0f : std::abs(p.declared[step.gesture]) * worldUnitsPerMeter;
+        z += (step.gait < 0 ? -1.0f : 1.0f) * speed * tick;
+        heading += step.turnDegPerSec * tick;
+        mc2mechanim::MechMotion motion;
+        motion.gestureId = step.gesture;
+        motion.gestureSpeed = speed;
+        motion.py = -z;
+        motion.legHeadingDeg = heading;
+        prev = sim;
+        mc2mechanim::TickImportedMechs(tick, ++p.stamp, motion, key, p.model.get(), true, &sim);
+        std::vector<float> alphas;
+        if (draws == Draw::Once) alphas = {1.0f};
+        else if (draws == Draw::Three) {
+            const float f = std::fmod(float(i) * 0.61803f, 1.0f);   // a different set of moments every tick
+            alphas = {0.3f * f, 0.3f + 0.4f * f, 0.7f + 0.29f * f};
+        } else if (draws == Draw::Seventh && i % kSeventh == 0) alphas = {1.0f};
+        for (const float alpha : alphas) {
+            auto draw = sim;
+            mc2::sim::presentImportedAnimation(prev, draw, alpha);
+            mc2mechanim::VisualGround ground{&slope, nullptr};
+            mc2mechanim::CopyImportedActorPose(key, drawKey, draw, 0, &ground);
+            if (poisonJoint >= 0) {   // the test switch: the draw reaches into the simulation's own joint
+                auto& g = e.actors[key].lastGlobals;
+                if (size_t(poisonJoint) < g.size()) g[size_t(poisonJoint)].m[3] += 1.0f;
+            }
+        }
+        Snapshot s;
+        s.bytes = saved(sim, *version);
+        if (s.bytes.empty()) { error = "the animation state did not save"; return false; }
+        const float lift = mc2mechanim::ImportedGpuLift(key);
+        int rawFound = 0, publishedFound = 0;
+        for (const auto& name : names) {
+            float w[3]{};
+            if (!mc2mechanim::GetImportedNodeWorld(key, p.model.get(), name.c_str(), root, w, false)) { ++result.stats.failedLookups; w[0] = w[1] = w[2] = 0; }
+            else {
+                ++rawFound;
+                if (i == 0) {
+                    result.stats.weaponNodes += name.rfind("weapon", 0) == 0;
+                    result.stats.hitsFound += name == "hit_left" || name == "hit_right";
+                }
+            }
+            s.raw.insert(s.raw.end(), w, w + 3);
+            // The game hands a node on with the lift taken off the height (Mech3DAppearance::getHitNodeLeft and the weapon nodes).
+            const float out[3] = {w[0], w[1], w[2] - lift};
+            s.published.insert(s.published.end(), out, out + 3);
+            ++publishedFound;
+        }
+        if (i == 0) { result.stats.rawFound = rawFound; result.stats.publishedFound = publishedFound; }
+        result.ticks.push_back(std::move(s));
+    }
+    return true;
+}
+
+bool sameBits(float a, float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// The first field that differs from the reference, or empty.
+std::string firstDifference(const Snapshot& want, const Snapshot& got, const std::vector<std::string>& names) {
+    if (want.bytes.size() != got.bytes.size()) return "animation bytes: size " + std::to_string(want.bytes.size()) + " vs " + std::to_string(got.bytes.size());
+    for (size_t i = 0; i < want.bytes.size(); ++i)
+        if (want.bytes[i] != got.bytes[i]) return "animation byte " + std::to_string(i) + ": " + std::to_string(want.bytes[i]) + " vs " + std::to_string(got.bytes[i]);
+    const char axis[] = {'x', 'y', 'z'};
+    for (const auto& [what, a, b] : {std::tuple{"node", &want.raw, &got.raw}, std::tuple{"published", &want.published, &got.published}})
+        for (size_t i = 0; i < a->size() && i < b->size(); ++i)
+            if (!sameBits((*a)[i], (*b)[i])) return std::string(what) + " " + names[i / 3] + "." + axis[i % 3] + ": " + check::number((*a)[i], 6) + " vs " + check::number((*b)[i], 6);
+    return {};
+}
+}  // namespace replay
 } // namespace
 
 int checkAll(const Options& o, const char* argv0) {
@@ -708,10 +879,114 @@ int checkAll(const Options& o, const char* argv0) {
     return !problems.empty() || errors ? 1 : fails ? 2 : 0;
 }
 
+int replayRun(const Options& o) {
+    static mc2::gate::ScopedOverride<"MC2_MECH_IMPORT_GPU"> gpu("1");
+    const auto began = std::chrono::steady_clock::now();
+    Player p;
+    if (!p.load(fs::path(o.replay), false) || !p.entry) { fail("unreadable pack"); return 1; }
+    const auto version = replay::saveVersion();
+    if (!version) { fail("the animation section version of the save is not the archive's"); return 1; }
+    std::vector<std::string> names;
+    for (const auto& [name, joint] : p.entry->nodeManifest) names.push_back(name);
+    std::string error;
+    replay::Result baseline;
+    if (!replay::run(p, names, replay::Draw::Never, false, false, version, baseline, error)) { fail(error.c_str()); return 1; }
+    bool ok = true;
+    std::ostringstream table;
+    table << "# pack " << o.replay << "; save version " << *version << "; " << names.size() << " named nodes; " << replay::kTicks << " ticks; restore after tick " << replay::kRestoreAt
+          << (o.poison ? "; the draw disturbs a joint on purpose" : "") << "\n"
+          << "draw\trestored\tticks_differ\tfailed_lookups\tweapon_nodes\thits\traw_nodes\tpublished_nodes\tfirst_difference\n";
+    for (const auto draws : replay::kDraws)
+        for (const bool restore : {false, true}) {
+            replay::Result r;
+            if (!replay::run(p, names, draws, restore, o.poison, version, r, error)) { fail(error.c_str()); return 1; }
+            std::string first;
+            for (int i = 0; i < replay::kTicks; ++i) {
+                const auto difference = replay::firstDifference(baseline.ticks[size_t(i)], r.ticks[size_t(i)], names);
+                if (difference.empty()) continue;
+                if (r.stats.differing++ == 0) first = "tick " + std::to_string(i) + ": " + difference;
+            }
+            const auto& s = r.stats;
+            ok = ok && s.differing == 0 && s.failedLookups == 0 && s.weaponNodes > 0 && s.hitsFound == 2;
+            table << replay::drawName(draws) << '\t' << (restore ? "yes" : "no") << '\t' << s.differing << " of " << replay::kTicks << '\t' << s.failedLookups << '\t' << s.weaponNodes
+                  << '\t' << s.hitsFound << '\t' << s.rawFound << '\t' << s.publishedFound << '\t' << (first.empty() ? "-" : first) << '\n';
+        }
+    std::ofstream out(fs::path(o.out) / "mech-replay.tsv", std::ios::out | std::ios::noreplace);
+    if (!out) { fail("cannot create the table"); return 1; }
+    out << table.str();
+    out.close();
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    std::printf("%stable %s\nreplay %s in %.1f s\n", table.str().c_str(), (fs::path(o.out) / "mech-replay.tsv").generic_string().c_str(), ok ? "pass" : "FAIL", seconds);
+    return ok && out ? 0 : 1;
+}
+
+int time40Run(const Options& o) {
+    using clock = std::chrono::steady_clock;
+    static mc2::gate::ScopedOverride<"MC2_MECH_IMPORT_GPU"> gpu("1");
+    bool readable = false;
+    const auto files = check::packsIn(o.packs, readable);
+    if (!readable || files.empty()) { fail("no readable mech pack"); return 1; }
+    constexpr size_t kMechs = 40;
+    struct Actor { Player* type = nullptr; char key = 0, drawKey = 0; mc2::sim::ImportedAnimState sim, prev; float z = 0; };
+    std::vector<std::unique_ptr<Player>> types;
+    std::vector<std::unique_ptr<Actor>> actors;
+    for (size_t i = 0; i < kMechs; ++i) {
+        const size_t pack = i % files.size();
+        if (pack >= types.size()) {
+            types.push_back(std::make_unique<Player>());
+            if (!types.back()->load(files[pack], false) || !types.back()->entry) { fail("unreadable pack"); return 1; }
+        }
+        actors.push_back(std::make_unique<Actor>());
+        actors.back()->type = types[pack].get();
+    }
+    std::vector<double> milliseconds;
+    unsigned stampNumber = 0;
+    for (int i = 0; i < replay::kTicks; ++i) {
+        ++stampNumber;
+        // Every mech is hit at the same two ticks, so all of them cut together.
+        const int third = replay::kTicks / 3;
+        const bool hit = (i >= third && i < third + 30) || (i >= 2 * third && i < 2 * third + 30);
+        for (auto& a : actors) {
+            auto& t = *a->type;
+            const float speed = std::abs(t.declared[GestureWalk]) * worldUnitsPerMeter;
+            a->z += speed * tick;
+            mc2mechanim::MechMotion motion;
+            motion.gestureId = hit ? mc2clip::kGestureHitFront : GestureWalk;
+            motion.gestureSpeed = speed;
+            motion.py = -a->z;
+            a->prev = a->sim;
+            mc2mechanim::TickImportedMechs(tick, stampNumber, motion, &a->key, t.model.get(), true, &a->sim);
+        }
+        const auto begin = clock::now();
+        for (auto& a : actors) {
+            auto draw = a->sim;
+            mc2::sim::presentImportedAnimation(a->prev, draw, 1.0f);
+            mc2mechanim::VisualGround ground{&replay::slope, nullptr};
+            mc2mechanim::CopyImportedActorPose(&a->key, &a->drawKey, draw, 0, &ground);
+            const float* matrices = nullptr;
+            mc2mechanim::ImportedGpuModelDelta(&a->drawKey, &matrices);
+        }
+        milliseconds.push_back(std::chrono::duration<double, std::milli>(clock::now() - begin).count());
+    }
+    unsigned cuts = ~0u;
+    for (auto& a : actors) cuts = std::min(cuts, a->type->entry->actors.at(&a->key).cut);
+    std::sort(milliseconds.begin(), milliseconds.end());
+    const double median = milliseconds[milliseconds.size() / 2], p95 = milliseconds[size_t(0.95 * double(milliseconds.size()))];
+    char text[512];
+    std::snprintf(text, sizeof(text), "# %zu mechs from %zu packs, %d pictures, cuts per mech at least %u; the whole drawn pose work per picture for all %zu\n"
+        "median_ms\tp95_ms\tlimit_median_ms\tlimit_p95_ms\n%.3f\t%.3f\t%.3f\t%.3f\n", kMechs, types.size(), replay::kTicks, cuts, kMechs, median, p95, std::max(2.0, median), std::max(2.0, p95));
+    std::ofstream out(fs::path(o.out) / "mech-time40.tsv", std::ios::out | std::ios::noreplace);
+    if (!out) { fail("cannot create the table"); return 1; }
+    out << text;
+    out.close();
+    std::printf("%stable %s\n", text, (fs::path(o.out) / "mech-time40.tsv").generic_string().c_str());
+    return out && cuts >= 2 ? 0 : 1;
+}
+
 bool configure(Options& o, std::string& ppm) {
-    if (o.check) {
+    if (o.noWindow()) {
         std::error_code ec;
-        if (o.packs.empty()) return fail("--packs is needed");
+        if ((o.check || o.time40) && o.packs.empty()) return fail("--packs is needed");
         if (o.shards == 0) {
             if (fs::exists(o.out, ec) || ec) return fail("--out must be a new folder");
             fs::create_directories(o.out, ec);

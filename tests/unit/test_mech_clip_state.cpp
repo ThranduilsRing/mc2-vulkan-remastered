@@ -2138,3 +2138,24 @@ TEST_CASE("mech check: missing flat contact is an error")
     CHECK(contactsOf(standingPics(1.f, 0.3f, 0), true).slipFlat > 2.0);           // a sliding flat foot is measured
     CHECK(contactsOf(standingPics(10.f, 0, 0), false).errors.empty());            // a run is judged by its push-off contact
 }
+
+TEST_CASE("mech check: a row that measured nothing or never set a foot down does not pass")
+{
+    const auto row = [](const char* name, const mc2check::Contacts& c) {
+        return mc2check::ContactRow{name, c.slipFlat, c.slipPush, true, c.standing, c.touchdowns};
+    };
+    const auto none = contactsOf(standingPics(1.f, 0, 100.f), true);   // the body runs on, the sole does not: nothing stands
+    CHECK_FALSE(none.standing);
+    CHECK_FALSE(mc2check::requireContact({row("turn", none)}).empty());
+    auto lifted = standingPics(1.f, 0, 0);   // one foot leaves the ground for a while and comes down again
+    for (size_t k = 4; k < 8; ++k) lifted[k].frame.sole[0] = {0, 50, 0, 0, 50, 5};
+    const auto stepped = contactsOf(lifted, true);
+    const auto held = contactsOf(standingPics(1.f, 0, 0), true);   // both feet stand throughout
+    CHECK(stepped.touchdowns > 0);
+    CHECK(held.touchdowns == 0);
+    CHECK(held.standing);
+    CHECK(held.slipFlat == doctest::Approx(0.0));
+    CHECK_FALSE(mc2check::requireContact({row("walk", held)}).empty());   // a walk that never sets a foot down
+    CHECK(mc2check::requireContact({row("turn", held)}).empty());         // a turn may rest on both feet
+    CHECK(mc2check::requireContact({row("walk", stepped)}).empty());      // contact with no slip, and a touchdown
+}

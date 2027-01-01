@@ -93,6 +93,7 @@ struct Contacts {
     double slipFlat = -1, slipPush = -1;   // -1: no such contact was observed
     double low = 0, high = 0;              // lowest standing sole height of the window (min, max over the pictures)
     bool standing = false;
+    int touchdowns = 0;                    // a foot that was up and stands again; the first plant of a window is not one
     std::vector<std::string> errors;
 };
 
@@ -105,6 +106,7 @@ Contacts trackContacts(const std::vector<Pic>& pics, size_t k0, size_t k1, float
     struct Track { bool on = false; P2 start; };
     Contacts m;
     std::vector<Track> tracks[2];
+    bool up[2] = {false, false};   // the foot showed no standing point since it last stood
     m.low = 1e30; m.high = -1e30;
     for (size_t k = k0 + 1; k <= k1; ++k) {
         const auto &a = pics[k - 1], &b = pics[k];
@@ -126,6 +128,8 @@ Contacts trackContacts(const std::vector<Pic>& pics, size_t k0, size_t k1, float
                 stands[i] = st && ha <= nearLimit && hb <= nearLimit;
                 any = any || stands[i];
             }
+            if (any && up[side]) ++m.touchdowns;
+            up[side] = !any;
             const bool isFlat = highest <= flat;
             for (size_t i = 0; i < n; ++i) {
                 auto& tr = tracks[side][i];
@@ -142,6 +146,29 @@ Contacts trackContacts(const std::vector<Pic>& pics, size_t k0, size_t k1, float
     if (requireFlat && m.slipFlat < 0) m.errors.push_back("no flat-foot contact observed");
     if (!requireFlat && m.slipFlat < 0 && m.slipPush < 0) m.errors.push_back("no foot contact observed");
     return m;
+}
+
+// ---- no false pass: a number without a standing sample, a step without a touchdown ------------------------------------------------
+// A walk, run, start or reverse sets a foot down again; a turn or a stand may rest on both feet throughout.
+inline bool movementTouchesDown(const std::string& movement) {
+    return movement == "walk" || movement == "run" || movement == "start" || movement == "reverse";
+}
+struct ContactRow {
+    std::string name;
+    double slipFlat = -1, slipPush = -1;   // -1: no such contact was observed
+    bool soleReported = false;             // a sole height was printed for the row
+    bool standing = false;
+    int touchdowns = 0;
+};
+// One line per fault; empty = every row measured something. A slip of 0 is a number: contact with no slip passes.
+inline std::vector<std::string> requireContact(const std::vector<ContactRow>& rows) {
+    std::vector<std::string> faults;
+    for (const auto& r : rows) {
+        const bool numbers = r.slipFlat >= 0 || r.slipPush >= 0 || r.soleReported;
+        if (numbers && !r.standing) faults.push_back(r.name + ": slip or sole number without a standing sample");
+        if (movementTouchesDown(r.name) && r.touchdowns <= 0) faults.push_back(r.name + ": no touchdown");
+    }
+    return faults;
 }
 
 }  // namespace mc2check
