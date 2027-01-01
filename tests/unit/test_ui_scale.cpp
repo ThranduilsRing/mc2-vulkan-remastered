@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "RenderCore/HudCanvasRemap.h"
 #include "Gates/render_options.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -130,76 +131,60 @@ namespace {
 struct BandButton { std::string file, id; float l, t, r, b, sw, sh; };
 std::vector<BandButton> bandButtons() {
     std::vector<BandButton> out;
-    const std::filesystem::path dir = std::filesystem::path(MC2_REPO_ROOT) / "data/defs/ui/game/legacy_imgui";
-    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+    for (const auto& e : std::filesystem::directory_iterator(std::filesystem::path(MC2_REPO_ROOT) / "data/defs/ui/game/legacy_imgui")) {
         const std::string name = e.path().filename().string();
         if (name.rfind("buttonlayout", 0) != 0) continue;
         std::ifstream in(e.path());
-        std::string line, type, key, rect, visible;
+        std::string type, key, rect, visible;
         float sw = 0, sh = 0;
-        while (std::getline(in, line)) {
-            const auto value = [&](const char* k) {
-                const size_t p = line.find(std::string(k) + " = ");
-                if (p == std::string::npos || line.find_first_not_of(" \t") != p) return std::string();
-                std::string v = line.substr(p + std::string(k).size() + 3);
-                while (!v.empty() && (v.back() == '\r' || v.back() == '"')) v.pop_back();
-                return v.front() == '"' ? v.substr(1) : v;
+        for (std::string line; std::getline(in, line);) {
+            const auto value = [&](const char* k) {   // the text after `k = ` on a line that starts with it
+                const std::string head = std::string(k) + " = ";
+                const size_t p = line.find_first_not_of(" \t");
+                if (p == std::string::npos || line.compare(p, head.size(), head) != 0) return std::string();
+                std::string v = line.substr(p + head.size());
+                v.erase(std::remove_if(v.begin(), v.end(), [](char c) { return c == '"' || c == '\r'; }), v.end());
+                return v;
             };
-            if (line.rfind("Gui", 0) == 0) { type = line.substr(0, line.find_first_of(" {")); key.clear(); rect.clear(); visible.clear(); }
-            if (type == "GuiPage") { if (!value("localWidth").empty()) sw = float(std::atoi(value("localWidth").c_str())); if (!value("localHeight").empty()) sh = float(std::atoi(value("localHeight").c_str())); }
+            if (line.rfind("Gui", 0) == 0) { type = line.substr(0, line.find_first_of(" {")); key = rect = visible = ""; }
+            if (type == "GuiPage") { sw = value("localWidth").empty() ? sw : float(std::atoi(value("localWidth").c_str())); sh = value("localHeight").empty() ? sh : float(std::atoi(value("localHeight").c_str())); }
             if (!value("key").empty()) key = value("key");
             if (!value("rect").empty()) rect = value("rect");
             if (!value("visible").empty()) visible = value("visible");
-            if (type == "GuiButton" && !line.empty() && line[0] == '}' && visible != "false") {
-                int x, y, w, h;
-                if (std::sscanf(rect.c_str(), "%d,%d,%d,%d", &x, &y, &w, &h) == 4 && float(y) >= 0.60f * sh && w > 0 && h > 0)
-                    out.push_back({name, key, float(x), float(y), float(x + w), float(y + h), sw, sh});
-            }
+            int x, y, w, h;
+            if (type == "GuiButton" && !line.empty() && line[0] == '}' && visible != "false" && std::sscanf(rect.c_str(), "%d,%d,%d,%d", &x, &y, &w, &h) == 4 && float(y) >= 0.60f * sh && w > 0 && h > 0)
+                out.push_back({name, key, float(x), float(y), float(x + w), float(y + h), sw, sh});
         }
     }
     return out;
 }
 }
-
 TEST_CASE("ui scale: every command-bar button reacts exactly where it is drawn, at every step and screen") {
     const std::vector<BandButton> buttons = bandButtons();
     REQUIRE(buttons.size() > 20);
-    // The four steps are 75, 100, 125 and 150 percent; the screens are the four sizes a player reports.
-    const Screen screens[] = {{1280, 800, 0, 1}, {1920, 1080, 0, 1}, {3440, 1440, 0, 1}, {3840, 2160, 0, 1}};
-    for (const auto& s : screens) {
+    for (const Screen s : {Screen{1280, 800, 0, 1}, Screen{1920, 1080, 0, 1}, Screen{3440, 1440, 0, 1}, Screen{3840, 2160, 0, 1}}) {
         const mc2::HudCanvasRect c = mc2::hudCanvasRect(s.dw, s.dh, s.vl, s.vr);
         for (int step = 0; step < 4; ++step) {
             const float eff = stepScale(s, step);
             for (const auto& b : buttons) {
-                // The drawn rectangle in logical space, then the screen point of a probe, then back through the canvas inverse and the band inverse.
-                const float dl = mc2::hudAnchorForward(b.l, b.sw * 0.5f, eff), dr = mc2::hudAnchorForward(b.r, b.sw * 0.5f, eff);
-                const float dt = mc2::hudAnchorForward(b.t, b.sh, eff), db = mc2::hudAnchorForward(b.b, b.sh, eff);
                 const auto hits = [&](float lx, float ly) {
-                    const float px = mc2::hudCanvasRemap(lx, b.sw, float(s.dw), float(c.x), float(c.w));
-                    const float py = mc2::hudCanvasRemap(ly, b.sh, float(s.dh), float(c.y), float(c.h));
-                    float x = mc2::hudCanvasInverse(px, b.sw, float(s.dw), float(c.x), float(c.w));
-                    float y = mc2::hudCanvasInverse(py, b.sh, float(s.dh), float(c.y), float(c.h));
+                    float x = mc2::hudCanvasInverse(mc2::hudCanvasRemap(lx, b.sw, float(s.dw), float(c.x), float(c.w)), b.sw, float(s.dw), float(c.x), float(c.w));
+                    float y = mc2::hudCanvasInverse(mc2::hudCanvasRemap(ly, b.sh, float(s.dh), float(c.y), float(c.h)), b.sh, float(s.dh), float(c.y), float(c.h));
                     mc2::hudInversePoint(x, y, b.sw, b.sh, eff);
                     return x >= b.l && x <= b.r && y >= b.t && y <= b.b;
                 };
+                const float dl = mc2::hudAnchorForward(b.l, b.sw * 0.5f, eff), dr = mc2::hudAnchorForward(b.r, b.sw * 0.5f, eff);
+                const float dt = mc2::hudAnchorForward(b.t, b.sh, eff), db = mc2::hudAnchorForward(b.b, b.sh, eff);
                 const float mx = 0.5f * (dl + dr), my = 0.5f * (dt + db);
                 INFO(b.file << " " << b.id << " screen " << s.dw << "x" << s.dh << " step " << step);
-                CHECK(hits(mx, my));
-                CHECK(hits(dl + 0.5f, my));
-                CHECK(hits(dr - 0.5f, my));
-                CHECK(hits(mx, dt + 0.5f));
-                CHECK(hits(mx, db - 0.5f));
-                CHECK_FALSE(hits(dl - 0.5f, my));
-                CHECK_FALSE(hits(dr + 0.5f, my));
-                CHECK_FALSE(hits(mx, dt - 0.5f));
-                CHECK_FALSE(hits(mx, db + 0.5f));
-                // Nothing reacts above the drawn band (the strip between the authored and the drawn band top at 75%).
-                CHECK_FALSE(hits(mx, mc2::hudRenderedBandTop(b.sh, eff) - 0.5f));
+                const float in[5][2] = {{mx, my}, {dl + 0.5f, my}, {dr - 0.5f, my}, {mx, dt + 0.5f}, {mx, db - 0.5f}};
+                const float out[5][2] = {{dl - 0.5f, my}, {dr + 0.5f, my}, {mx, dt - 0.5f}, {mx, db + 0.5f}, {mx, mc2::hudRenderedBandTop(b.sh, eff) - 0.5f}};   // the last: the strip above the drawn band
+                for (const auto& p : in) CHECK(hits(p[0], p[1]));
+                for (const auto& p : out) CHECK_FALSE(hits(p[0], p[1]));
             }
         }
     }
 }
-
 TEST_CASE("ui scale: only a non-unit scale changes the HUD") {
     CHECK(mc2::hudScaleActive(0.92f));
     CHECK_FALSE(mc2::hudScaleActive(1.0f));
