@@ -141,7 +141,8 @@ TEST_CASE("net turn Allocate with a 401 challenge, permission by address, the gu
     CHECK(server.allocations == 1); CHECK(server.permissions == 1);
     CHECK(server.challenges == 1);
     const Bytes probe{'M', 'C', '2', 'R', 1, 2, 3};
-    const auto received = client.receive(server.fromGuest(guestActual, probe), 30);
+    const auto datagram = server.fromGuest(guestActual, probe);   // the received payload is a view into it: it must outlive the checks
+    const auto received = client.receive(datagram, 30);
     REQUIRE(received);
     CHECK(received->peer == guestActual);
     CHECK(Bytes(received->payload.begin(), received->payload.end()) == probe);
