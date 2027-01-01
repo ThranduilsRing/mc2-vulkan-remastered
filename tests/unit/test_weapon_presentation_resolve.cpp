@@ -41,6 +41,13 @@ TEST_CASE("muzzle presentation: the flash rides the live hardpoint of a walking,
     CHECK(muzzlePresentationFrame(&spawn, spawn, spawn, 42.0f).yawDeg == 42.0f);
 }
 
+TEST_CASE("muzzle presentation: the machine gun flash ends 0.15 s after its shot, the others keep their own length") {
+    CHECK_FALSE(muzzleFlashOver("mg_flare", 0.1));
+    CHECK(muzzleFlashOver("MG_flare", 0.16));
+    CHECK_FALSE(muzzleFlashOver("PPC_flare", 1.0));
+    CHECK_FALSE(muzzleFlashOver("mg_flare2", 1.0));
+}
+
 // ---- weaponPresentationAssetToEffectId: string -> effect id parse ----
 TEST_CASE("asset->effectId: empty and non-numeric -> absent; numeric -> value") {
     CHECK_FALSE(weaponPresentationAssetToEffectId(WeaponStringId()));        // empty

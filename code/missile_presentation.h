@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "../mclib/math/glm_config.h"
@@ -151,6 +152,14 @@ inline std::string weaponNodePlace(const std::string& wanted, const std::vector<
 // it (an MG bolt one tick after the hit), but its muzzle flash plays on; it must stay on the owner's live hardpoint.
 // yawDeg is the firing heading in GameObject::getRotation's convention (forward = (sin r, -cos r)).
 struct MuzzlePresentationFrame { glm::vec3 at; float yawDeg; };
+// The stock machine gun flash (MG_flare) is authored to live 2 s: a white star stays on the gun long after the shot. Each shot is a bolt with a
+// flash of its own, so ending it this long after its own start leaves the burst as it is.
+inline constexpr float kMgFlashSeconds = 0.15f;
+inline bool muzzleFlashOver(std::string_view effectName, double secondsSinceShot)
+{
+    return secondsSinceShot >= kMgFlashSeconds && std::ranges::equal(effectName, std::string_view("mg_flare"),
+        [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
+}
 inline MuzzlePresentationFrame muzzlePresentationFrame(const glm::vec3* liveHardpoint, const glm::vec3& spawnAt,
     const glm::vec3& aim, float fallbackYawDeg)
 {
