@@ -119,10 +119,13 @@ NAME_PATTERNS = (
 
 # The mech importer the base zip carries in modkit/ (scripts/release_modkit_files.txt, docs/howto/import-your-own-mechs.md):
 # our code and authored tables, named one by one. Any other file under modkit/ with a BattleTech or MW5 name or content fails.
-MW5_KIT_RECIPES = ("archer assassin atlas awesome blackjack catapult centurion champion cicada commando crab crusader cyclops "
-                   "direwolf dragon executioner firestarter flea gargoyle highlander hunchback jagermech javelin jenner kitfox "
-                   "locust longbow madcat_alt maddog marauder orion panther puma quickdraw raven rifleman shadowcat shadowhawk "
-                   "stormcrow summoner urbanmech victor vindicator vulcan warhammer warhawk wolfhound zeus").split()
+MW5_KIT_RECIPES = ("annihilator archer assassin atlas awesome banshee battlemaster blackjack blackknight cataphract catapult "
+                   "centurion champion cicada commando corsair crab crusader cyclops dervish direwolf dragon enforcer "
+                   "executioner firemoth firestarter flea gargoyle grasshopper griffin hatamotochi hatchetman hellbringer "
+                   "highlander hunchback jagermech javelin jenner kingcrab kintaro kitfox locust longbow madcat_alt maddog "
+                   "marauder marauderii mauler mistlynx nightstar nova orion panther phoenixhawk puma quickdraw raven rifleman "
+                   "roughneck shadowcat shadowhawk spider stalker stormcrow summoner thunderbolt trebuchet urbanmech victor "
+                   "vindicator viper vulcan warhammer warhawk wolfhound wolverine zeus").split()
 MODKIT_IMPORTER = frozenset("modkit/" + name for name in (
     "tools/import_mechs.py", "scripts/bt2018_retarget_clips.py",
     *(f"tools/bt2018_import/{n}" for n in ("bake_clips.py", "check_mech_packages.py", "convert_all_bt2018.py",
