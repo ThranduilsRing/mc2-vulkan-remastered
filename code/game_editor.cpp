@@ -74,6 +74,9 @@ std::string status;
 mc2::missions::Mission saveMission;
 constexpr std::array<std::string_view, 4> missionExtensions{".fit", ".pak", "_ai.fit", "_specials.fit"};
 char saveAsName[80]{};
+bool confirmGrid = false, gridAsked = false, gridThenExit = false, confirmOpen = false;
+std::string openChoice, openRequested, replaceArmed;
+std::vector<std::string> openList;
 
 bool saveUnverified = false;
 bool hasEdits() { return document && (document->modified() || saveUnverified || todEdited || !sunEdits.empty()); }
@@ -215,10 +218,41 @@ bool sharedLight(const mc2::missions::Mission& target) {
 }
 // Save, but a shipped mission asks first (the Replace Campaign Mission popup); true = saved.
 bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
+    // Save does not rewrite the path grid yet: a map with moved buildings or changed ground asks first.
+    if (document && document->needsMapRebuild() && !std::exchange(gridAsked, false)) {
+        confirmGrid = true;
+        gridThenExit = thenExit;
+        return false;
+    }
     if (!replacesShippedMission(target) && !sharedLight(target)) return save(target);
     confirmStock = true;
     stockThenExit = thenExit;
     return false;
+}
+// The maps the editor can open: a FIT with its PAK in data/missions, from the install or the active mod (another mod's maps are not ours to save).
+std::vector<std::string> listMaps() {
+    std::vector<std::string> names;
+    const auto activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">();
+    constexpr std::string_view directory = "data/missions/";
+    for (const auto& entry : mc2::vfs::enumerate(directory, ".fit")) {
+        if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName != activeMod) continue;
+        std::string stem = entry.key.substr(directory.size());
+        stem.resize(stem.size() - 4);
+        if (stem.empty() || stem.find('/') != stem.npos || stem == "mc2_editor_working" || stem.ends_with("_ai") || stem.ends_with("_specials")) continue;
+        if (mc2::vfs::lookup(missionKey(stem, ".pak"))) names.push_back(stem);
+    }
+    std::ranges::sort(names);
+    names.erase(std::ranges::unique(names).begin(), names.end());
+    return names;
+}
+// A map of the player's own: every copy of its FIT and PAK is a loose file (no pack, no mod), so Save As may replace it after one question.
+bool ownLooseMap(const mc2::missions::Mission& target) {
+    if (!target.modId.empty()) return false;
+    for (const auto* ext : {".fit", ".pak"}) {
+        const auto sources = mc2::vfs::candidates(missionKey(target.name, ext));
+        if (sources.empty() || !std::ranges::all_of(sources, [](const auto& s) { return s.provider == mc2::vfs::Provider::Loose; })) return false;
+    }
+    return true;
 }
 bool canRevert() {
     if (!saveMission.modId.empty()) return false;
@@ -243,7 +277,8 @@ void requestExit() {
 }
 // Tear the editor mission down and return to where the player came from.
 void leave() {
-    leaving = confirmExit = reload = revertRequested = false;
+    leaving = confirmExit = reload = revertRequested = confirmGrid = gridAsked = confirmOpen = false;
+    openRequested.clear(); openChoice.clear(); replaceArmed.clear();
     placementOpen = placementArmed = false;
     lightingOpen = lightingReload = false;
     placementEntry = nullptr;
@@ -1151,6 +1186,17 @@ void tick() {
             std::fprintf(stderr, "[MISSION_REVERT v1] name=%s\n", name.c_str());
         }
     }
+    if (!openRequested.empty()) {
+        const auto name = std::exchange(openRequested, {});
+        reload = false;
+        if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
+        history.reset(); document.reset(); selected = {};
+        areaPick = {}; waypointPick = {};
+        std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());
+        reloadScene(name);
+        load();
+        if (document) status = "Opened " + name;
+    }
     mission->editorMode = true;
     turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
@@ -1230,6 +1276,12 @@ void draw() {
             saveAsName[0] = 0;
             ImGui::OpenPopup("Save Mission As");
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Open mission")) {
+            openList = listMaps();
+            openChoice.clear();
+            ImGui::OpenPopup("Open Mission");
+        }
         ImGui::BeginDisabled(!document || !canRevert());
         if (ImGui::Button("Revert to shipped")) ImGui::OpenPopup("Revert Mission?");
         ImGui::EndDisabled();
@@ -1242,14 +1294,39 @@ void draw() {
                 !isWindowsDeviceName(target.name) && target.name.find_first_not_of(
                 "abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
             const bool taken = valid && nameConflict(target.name, true);
+            const bool replaceable = taken && target.name != saveMission.name && ownLooseMap(target) && !nameConflict(target.name, false);
+            if (replaceArmed != target.name) replaceArmed.clear();
+            if (document && document->needsMapRebuild())
+                ImGui::TextWrapped("Buildings or ground changed: the saved map keeps its old path grid, so units may path through new buildings.");
             ImGui::BeginDisabled(!valid || taken);
             if (ImGui::Button("Save new mission") && save(target, true)) ImGui::CloseCurrentPopup();
             ImGui::EndDisabled();
-            if (taken) ImGui::TextUnformatted("This mission name is already in use.");
+            if (taken && !replaceable) ImGui::TextUnformatted("This mission name is already in use.");
+            if (replaceable) {
+                ImGui::TextWrapped("%s is a map of your own. Replacing it keeps its old files as .previous copies.", target.name.c_str());
+                if (replaceArmed != target.name) { if (ImGui::Button("Replace this map")) replaceArmed = target.name; }
+                else if (ImGui::Button(("Yes, replace " + target.name).c_str()) && save(target)) { replaceArmed.clear(); ImGui::CloseCurrentPopup(); }
+            }
             if (sharedLight(target))
                 ImGui::TextWrapped("The light is shared with mission %s: that mission changes too. Revert does not undo it.",
                     visualTuning_getActiveMission());
             ImGui::TextWrapped("%s", status.c_str());
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopupModal("Open Mission", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            if (openList.empty()) ImGui::TextUnformatted("No maps found in data/missions.");
+            if (ImGui::BeginChild("maps", ImVec2(320, 240), true)) {
+                for (const auto& name : openList)
+                    if (ImGui::Selectable(name.c_str(), name == openChoice)) openChoice = name;
+            }
+            ImGui::EndChild();
+            if (hasEdits()) ImGui::TextWrapped("You have unsaved edits: opening another map discards them.");
+            ImGui::BeginDisabled(openChoice.empty());
+            const std::string label = std::string(hasEdits() ? "Discard edits and open " : "Open ") + (openChoice.empty() ? "a map" : openChoice);
+            if (ImGui::Button(label.c_str())) { openRequested = openChoice; ImGui::CloseCurrentPopup(); }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
@@ -1270,6 +1347,22 @@ void draw() {
         if (ImGui::Button("Exit Editor")) requestExit();
     }
     ImGui::End();
+    if (confirmGrid) { ImGui::OpenPopup("Path Grid Not Updated"); confirmGrid = false; }
+    if (ImGui::BeginPopupModal("Path Grid Not Updated", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("You moved buildings or changed the ground. Saving does not rewrite the path grid yet: in play, units plan paths "
+            "through new buildings and around removed ones.");
+        ImGui::TextUnformatted("Save anyway?");
+        if (ImGui::Button("Save anyway")) {
+            gridAsked = true;
+            const bool saved = saveAsked(saveMission, gridThenExit);
+            if (saved && gridThenExit) leaving = exitConfirmation.accept();
+            else if (!saved && gridThenExit && !confirmStock) exitConfirmation.cancel();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) { if (gridThenExit) exitConfirmation.cancel(); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
     if (confirmStock) { ImGui::OpenPopup("Replace Campaign Mission?"); confirmStock = false; }
     if (ImGui::BeginPopupModal("Replace Campaign Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (replacesShippedMission(saveMission))
@@ -1293,7 +1386,7 @@ void draw() {
         ImGui::TextUnformatted("Save changes before exiting?");
         if (ImGui::Button("Save and exit")) {
             if (saveAsked(saveMission, true)) leaving = exitConfirmation.accept();
-            if (leaving || confirmStock) ImGui::CloseCurrentPopup();
+            if (leaving || confirmStock || confirmGrid) ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Discard and exit")) {
