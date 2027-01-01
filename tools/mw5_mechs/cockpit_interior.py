@@ -151,9 +151,7 @@ def slot_materials(native):
                 textures[role] = files[leaf]
         scalars = {s["ParameterInfo"]["Name"]: s["ParameterValue"] for s in m.get("scalars", [])}
         parent = (m.get("parent") or "").lower()
-        plastic = next((v["ParameterValue"] for v in m.get("vectors") or [] if v["ParameterInfo"]["Name"] == "Plastic_Color"), None)
         out.append({"name": asset.rsplit(".", 1)[-1], "textures": textures, "scalars": scalars,
-                    "plastic": [plastic[c] for c in "RGB"] if plastic else [0.1, 0.1, 0.1],
                     "alpha": "MASK" if any(k in parent for k in MASKED_PARENTS) else "OPAQUE",
                     "base_material": bool(m.get("baseMaterial"))})
     return out
@@ -320,9 +318,11 @@ def write_reader_glb(native, cfg, out_glb, slots=None):
 
     for i, s in enumerate(slots):
         cut = s["alpha"] == "MASK"
-        # Rubber_Dash_CLR (the Atlas hoods) is an all-black picture: the material's own colour parameter carries the paint
+        # Rubber_Dash_CLR (the Atlas hoods) is an all-black picture, a hole in our light: dark rubber grey instead
+        # (the material's own Plastic_Color, 0.285, came out as pale plastic)
         painted = "alb" in s["textures"] and any(hi for _, hi in Image.open(native / s["textures"]["alb"]).convert("RGB").getextrema())
-        pbr = {"baseColorFactor": [1, 1, 1, 1] if painted else [*s.get("plastic", [0.1, 0.1, 0.1]), 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}
+        grey = 0.045 if "alb" in s["textures"] else 0.1
+        pbr = {"baseColorFactor": [1, 1, 1, 1] if painted else [grey, grey, grey, 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}
         if painted:
             pbr["baseColorTexture"] = texture(s["textures"]["alb"], cut, MAX_PX["alb"])
         mat = {"name": s["name"], "pbrMetallicRoughness": pbr, "alphaMode": "BLEND" if cut else "OPAQUE"}
