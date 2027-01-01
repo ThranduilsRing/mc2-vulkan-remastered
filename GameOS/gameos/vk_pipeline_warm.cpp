@@ -4,6 +4,7 @@
 #include "Platform/Thread.hpp"
 #include "diagnostic_trace.h"
 #include "mc2fmt.h"
+#include <string_view>
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -24,6 +25,10 @@
 #elif defined(__linux__)
 #include <sched.h>
 #endif
+
+// gameosmain.cpp: the process clock of the [TIME] lines.
+void startup_phase(std::string_view name);
+double startup_elapsed();
 
 namespace mc2vk::warm {
 namespace {
@@ -339,7 +344,8 @@ struct Pool {
     struct Module { std::once_flag once; VkShaderModule handle = VK_NULL_HANDLE; };
     std::unordered_map<uint64_t, Module> modules;   // stable references until stop joins every worker
     std::vector<std::thread> threads; Stats st;
-    std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
+    std::atomic<bool> firstJobLogged{false}, drainedLogged{false}; double startedAt = 0;   // startedAt: process clock of startup_phase(), seconds
+    unsigned inFlight = 0;   // jobs a worker has taken and not finished, under m
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
     std::unordered_map<uint64_t, uint64_t> userPriority;
@@ -616,25 +622,30 @@ void workerMain(bool serveRequests) {
                 continue;
             }
             if (p.stopping || p.work.empty()) return;
-            job = p.work.front(); p.work.pop_front(); job->slot.begin();
+            job = p.work.front(); p.work.pop_front(); job->slot.begin(); ++p.inFlight;
             jobCount = p.jobs.size();
         }
         const auto t0 = std::chrono::steady_clock::now();
         if (!p.firstJobLogged.exchange(true) && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE")))
-            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), jobCount);
+            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", (startup_elapsed() - p.startedAt) * 1000.0, jobCount);
         const VkPipeline pipe = replay(p, *job->e);
         const bool ok = pipe != VK_NULL_HANDLE;
         // The worker only fills the pipeline cache. Its pipeline is made with its own short-lived layouts, which NVIDIA drivers still read when the
         // pipeline is bound (crash in record_terrain_cmds on two cards): it is never handed to the game.
         if (ok) vkDestroyPipeline(p.dev, pipe, nullptr);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        bool drained = false;
         {   std::lock_guard l(p.m); job->slot.finish(VK_NULL_HANDLE); job->cached = ok; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+            --p.inFlight;
+            while (!p.work.empty() && !p.work.front()->slot.pending()) p.work.pop_front();
+            drained = p.inFlight == 0 && p.work.empty() && !p.awaitingScene && !p.drainedLogged.exchange(true);
             if (job->island >= 0) {
                 auto& island = p.islands[job->island];
                 ++(ok ? island.completed : island.failed);
                 island.workerMs += ms;
             }
         }
+        if (drained) startup_phase("shader_queue_drained");
         p.cv.notify_all();
         if (const auto mark = g_cacheFilled.load(std::memory_order_acquire); ok && mark) mark();
     }
@@ -873,7 +884,7 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
 
 void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry, bool awaitScene) {
     Pool& p = pool();
-    p.startedAt = std::chrono::steady_clock::now();
+    p.startedAt = startup_elapsed(); p.drainedLogged = false;
     { std::lock_guard l(p.m);
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
@@ -953,6 +964,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         catch (const std::system_error&) { break; }
     }
     p.st.workers = static_cast<uint32_t>(p.threads.size());
+    if (workers) startup_phase("shader_workers_started");
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
         std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, p.st.workers);
 }
