@@ -609,5 +609,5 @@ TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are r
     CHECK(all.find("total>getCBills()") < all.find("repair(*m)"));
     CHECK(all.find("longlongtotal=0") != std::string::npos);   // many units at the top rates overflow a 32-bit sum
     // the pay a contract page shows is the pay endMission credits, on every page
-    CHECK(readSource("code/campaign_shell.cpp").find("constintshown=mc2::rules::payoutScaled(o->ResourcePoints(),mc2::rules::current().cbillMultiplier);") != std::string::npos);
+    CHECK(readSource("code/campaign_shell.cpp").find("constintshown=mc2::rules::payoutScaled(o->ResourcePoints(),result?mc2::rules::current().cbillMultiplier:LogisticsData::instance->rules().cbillMultiplier);") != std::string::npos);   // before the mission: the campaign's rules, which its start publishes
 }
