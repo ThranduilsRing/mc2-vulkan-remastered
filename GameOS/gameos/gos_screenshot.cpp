@@ -79,9 +79,9 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
         // A player's picture: the frame is copied here, and the compression and the write run off the frame on one thread of their own
         // (the caller lets one picture at a time in). The file appears under its name only once complete, and never over a file that exists.
         // `done` is what frees the caller's busy flag: it is reported once, also when an allocation fails on either thread.
-        const auto reported = std::make_shared<std::atomic<bool>>(false);
         bool started = false;
         try {
+        const auto reported = std::make_shared<std::atomic<bool>>(false);
         std::vector<unsigned char> copy(rgba, rgba + static_cast<size_t>(w) * h * 4);
         started = g_writer.start([req, w, h, reported, copy = std::move(copy)] {
                 // Exclusive create: a name that exists (a clock set back, a second copy of the game) is skipped for the next counter,
