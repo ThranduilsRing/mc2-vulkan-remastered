@@ -336,4 +336,8 @@ TEST_CASE("wasd: a new command's default gives way to a stored binding on its ch
 	CHECK(mc2::wasdkeys::defaultGivingWay(both, -1, Q, mods) == (Q | ALT | CTRL));
 	CHECK(mc2::wasdkeys::defaultGivingWay({}, Q, Q, mods) == (Q | SHIFT | CTRL));              // the waypoint key counts
 	CHECK(mc2::wasdkeys::defaultGivingWay(std::span<const long>(both, 1), -1, Q | 0x100, mods) != (Q | 0x100));   // the extended bit is not a different key
+	const long twin[] = {Q, Q | mc2::wasdkeys::kWaypointBit};   // a waypoint row fires on its letter with any modifiers
+	CHECK(mc2::wasdkeys::defaultGivingWay(twin, CTRL, Q, mods) == -1);                         // every chord is taken: unbound, not a taken chord
+	const long allTaken[] = {Q, Q | SHIFT | CTRL, Q | ALT | CTRL};
+	CHECK(mc2::wasdkeys::defaultGivingWay(allTaken, -1, Q, mods) == -1);
 }
