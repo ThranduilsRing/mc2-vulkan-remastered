@@ -374,10 +374,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
             // Sparse grass singles occupy gaps between layered clumps.
             const bool single = !isCentre || clumpRoll(col,row,seed,110) < 0.12f;
             if (cover.clumpKeep < 1.0f && clumpRoll(col,row,seed,114) >= cover.clumpKeep) { ++diagNotGreen; continue; }
-            // Painted grass amount, 1 = as automatic: it scales the chance of a card clump here (cards mode; Grass mode has no clumps).
-            const float grassPaint = plants ? plants->factor(mc2::plants::Layer::grass, wx-originX, originY-wy) : 1.0f;
-            if (grassPaint <= 0.0f) { ++diagNotGreen; continue; }
-            if (single && clumpRoll(col,row,seed,111) > 0.10f*grassPaint) { ++diagNotGreen; continue; }
+            if (single && clumpRoll(col,row,seed,111) > 0.10f) { ++diagNotGreen; continue; }
             const glm::vec3 pos(wx,wy,0);
             int tr=0,tc=0,sr=0,sc=0;
             terrain->worldToTileCell(pos,tr,tc,sr,sc);
@@ -391,7 +388,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
             else if (code == MC_MUD_TYPE || code == MC_MOSS_TYPE || code == MC_SLIMY_TYPE) biome = Biome::Swamp;
             // A low-frequency field is a moisture proxy, not a simulation input.
             const float moisture = macroZone(wx+static_cast<float>(seed&4095u),wy,512);
-            if (clumpRoll(col,row,seed,112) > (tier == VegDensity::kFull ? 0.9f : 0.4f)*(0.5f+moisture)*grassPaint)
+            if (clumpRoll(col,row,seed,112) > (tier == VegDensity::kFull ? 0.9f : 0.4f)*(0.5f+moisture))
                 { ++diagNotGreen; continue; }
             glm::vec3 normal;
             const auto clump = makeClump(col,row,seed,recipes[static_cast<size_t>(biome)],
@@ -417,6 +414,9 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameM
                 const auto& member = clump.members[static_cast<size_t>(i)];
                 const float instWx = wx+member.x, instWy = wy+member.y;
                 const glm::vec3 instPos(instWx,instWy,0);
+                // Painted grass amount (1 = as automatic) acts on grass members only, at each member's own position.
+                if (plants && !clumpMemberPainted(member, plants->factor(mc2::plants::Layer::grass, instWx-originX, originY-instWy),
+                                                  clumpRoll(col,row,seed,static_cast<uint32_t>(3000+i)))) continue;
                 ++instTriedTotal;
                 int ir=0,ic=0,isr=0,isc=0;
                 terrain->worldToTileCell(instPos,ir,ic,isr,isc);

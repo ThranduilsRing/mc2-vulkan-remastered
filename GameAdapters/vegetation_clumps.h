@@ -63,6 +63,10 @@ struct Clump {
     std::array<ClumpMember, 22> members{};
     int count = 0;
 };
+// Painted grass amount (0 none, 1 as automatic) keeps a grass member with that chance; woody members are never touched.
+inline bool clumpMemberPainted(const ClumpMember& m, float grassFactor, float roll) {
+    return m.woody || roll < grassFactor;
+}
 inline Clump makeClump(int x, int y, uint32_t seed, const ClumpRecipe& recipe,
                        float moisture, float slope, bool single) {
     Clump result;

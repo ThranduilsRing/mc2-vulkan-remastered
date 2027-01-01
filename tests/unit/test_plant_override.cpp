@@ -1,6 +1,7 @@
 // Painted plant amounts (GameAdapters/plant_override.h): the file format, its limits and the lookup (offline, header-only).
 #include "doctest.h"
 #include "GameAdapters/plant_override.h"
+#include "GameAdapters/vegetation_clumps.h"
 
 using namespace mc2::plants;
 
@@ -37,4 +38,25 @@ TEST_CASE("plants file: a broken, cut-off or newer file is refused whole; unknow
     }
     CHECK_FALSE(parse(std::string(kMaxFileBytes + 1, ' '), reason));
     CHECK(reason == "too_large");
+}
+
+TEST_CASE("plants file: grass paint respects clump member type and position") {
+    mc2::vegetation::ClumpRecipe recipe;
+    const auto clump = mc2::vegetation::makeClump(5, 6, 42, recipe, 0.5f, 0.0f, false);
+    int woody = 0, grass = 0;
+    for (int i = 0; i < clump.count; ++i) {
+        const auto& m = clump.members[static_cast<size_t>(i)];
+        const bool bare = mc2::vegetation::clumpMemberPainted(m, 0.0f, 0.0f);
+        const bool full = mc2::vegetation::clumpMemberPainted(m, 1.0f, 0.99f);
+        CHECK(full);                        // automatic keeps every member
+        CHECK(bare == m.woody);             // zero grass: bushes stay, grass goes
+        woody += m.woody ? 1 : 0; grass += m.woody ? 0 : 1;
+    }
+    CHECK(woody > 0);
+    CHECK(grass > 0);
+    // a painted boundary: each member asks at its own position, not the clump centre's
+    Override o = forMap(12800.0f);
+    CHECK(o.paint(Layer::grass, 640.0f, 640.0f, 200.0f, 0));
+    CHECK(o.factor(Layer::grass, 640.0f, 640.0f) == 0.0f);
+    CHECK(o.factor(Layer::grass, 6400.0f, 6400.0f) == 1.0f);
 }
