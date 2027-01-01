@@ -143,10 +143,20 @@ inline float angleDeltaDeg(float to, float from) {
 inline float lerpAngleDeg(float from, float to, float t) { return from + angleDeltaDeg(to, from) * t; }
 // The chase camera's yaw after one frame of following `target`: it closes `gain` of the shortest way (never the long way, however far the yaw has drifted past a wrap).
 inline float followYaw(float camYaw, float target, float gain) { return camYaw + gain * angleDeltaDeg(target, camYaw); }
-// Whether the animation frame of one clip blends from the tick-start frame to the tick-end frame. Forward clips blend upward. A
-// reversed clip blends downward; at its loop wrap (frame 0 back to the last frame) the two ends are one step apart in cycle time
-// but a whole cycle apart in frame numbers, so a blend would sweep the whole cycle through one tick: that tick presents its own frame.
-inline bool framesBlend(float from, float to, bool inReverse) { return inReverse ? to < from : to >= from; }
+// The animation frame of one clip, `t` of the way from the tick-start to the tick-end frame. Forward clips blend upward, reversed ones
+// downward. At the loop's end the two are one step apart in cycle time but a whole cycle of `frames` apart in frame numbers: the blend
+// goes over the end (it held the tick's own frame there, and the standing foot slid along with the body for that tick). A step of more
+// than a quarter of the cycle is a jump to another place of the clip, not the loop's end: then the tick's own frame.
+inline float blendFrame(float from, float to, float frames, bool inReverse, float t) {
+	float step = to - from;
+	if (inReverse ? step > 0.0f : step < 0.0f) {
+		step += inReverse ? -frames : frames;
+		if (std::fabs(step) > 0.25f * frames) return to;
+	}
+	float at = from + step * t;
+	if (at < 0.0f) at += frames;   // a hair below 0 rounds to `frames` itself, which the next line takes to 0
+	return at >= frames && frames > 0.0f ? at - frames : at;
+}
 
 // Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
 inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
