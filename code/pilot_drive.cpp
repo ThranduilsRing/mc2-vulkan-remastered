@@ -1696,7 +1696,7 @@ static void dumpBlocker(const BattleMech* cm, const glm::vec3& wanted, std::stri
 }
 
 void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
-	if (!isPossessed(m)) return;
+	if (!pilotDrives(m)) return;
 	static long s_n = 0;
 	if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n);
 	static long s_dumps = 0;
@@ -1705,7 +1705,7 @@ void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
 // WHAT: the stock collision response turns a light mech 'turnAround' degrees when its extent sphere meets a tree or terrain object (it lets the AI slide off). A pilot
 // steers himself, so the possessed mech is not turned: the deflection was the 75-degree heading snap with no blocker in sight. Also logs the collider.
 bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, float turnAround) {
-	if (!isPossessed(m) || !collider) return false;
+	if (!pilotDrives(m) || !collider) return false;
 	GameObject* o = const_cast<GameObject*>(collider);
 	const glm::vec3 p = o->getPosition();
 	const glm::vec3 mp = const_cast<BattleMech*>(m)->getPosition();
@@ -1715,7 +1715,7 @@ bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, floa
 }
 
 void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
-	if (!isPossessed(m)) return;
+	if (!pilotDrives(m)) return;
 	static long s_dumps = 0;
 	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "blocked"); }
 	g.collided = true;
