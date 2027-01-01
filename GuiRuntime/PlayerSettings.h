@@ -455,8 +455,16 @@ inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaign
 }
 // The MC2_* settings the mounted layers' mod.json "env" blocks ask for: the add-ons in MC2_MOD_DEPS order, then the campaign mod
 // (a later layer wins a key). Applied at start-up and again on every in-session layer switch (PlayerFrontEnd::mountLayers).
+// A mod may set only these: each takes a number, a switch or a name, never a path, and none changes which files are written or which
+// mods are loaded (the examples of docs/modding-guide.md).
+inline bool modMaySet(std::string_view key) {
+    constexpr std::string_view allowed[] = {"MC2_UNIT_PROFILE_DATA", "MC2_EQUIPMENT_ADD", "MC2_EQUIPMENT_DEFINITION_SOURCE",
+                                            "MC2_UNIT_DEFINITION_SOURCE"};
+    return std::find(std::begin(allowed), std::end(allowed), key) != std::end(allowed);
+}
+// A key a mod asked for that is not on the list is left out and named once in `refused` (when given).
 inline std::vector<std::pair<std::string, std::string>> layerEnv(const std::filesystem::path& modsRoot, std::string_view mod,
-                                                                 std::string_view deps) {
+                                                                 std::string_view deps, std::vector<std::string>* refused = nullptr) {
     std::vector<std::string> layers;
     for (std::size_t first = 0; first <= deps.size();) {
         const auto end = std::min(deps.find_first_of(",;", first), deps.size());
@@ -472,6 +480,10 @@ inline std::vector<std::pair<std::string, std::string>> layerEnv(const std::file
         if (!json.is_object() || !json.contains("env") || !json["env"].is_object()) continue;
         for (const auto& [key, value] : json["env"].items()) {
             if (!key.starts_with("MC2_") || !value.is_string()) continue;
+            if (!modMaySet(key)) {
+                if (refused && std::find(refused->begin(), refused->end(), key) == refused->end()) refused->push_back(key);
+                continue;
+            }
             std::erase_if(result, [&](const auto& kv) { const auto& [name, text] = kv; return name == key; });
             result.emplace_back(key, value.get<std::string>());
         }

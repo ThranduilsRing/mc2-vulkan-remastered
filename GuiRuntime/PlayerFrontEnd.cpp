@@ -107,7 +107,13 @@ void setEnv(std::string_view key, std::string_view value) {
 }
 // The mounted layers' mod.json "env" settings; a key the player's shell set before start-up keeps the shell's value.
 void applyLayerEnv() {
-    for (const auto& [key, value] : layerEnv("mods", activeModId(), activeModDeps())) {
+    std::vector<std::string> refused;
+    const auto settings = layerEnv("mods", activeModId(), activeModDeps(), &refused);
+    for (const auto& key : refused) {
+        std::printf("[mod] setting %s ignored: a mod may not set it\n", key.c_str());
+        error += (error.empty() ? "" : " ") + std::string("A mod asked for ") + key + ", which mods may not set; ignored.";
+    }
+    for (const auto& [key, value] : settings) {
         if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
             if (const auto& [name, saved] = *inherited; saved) continue;
         } else if (env(key)) continue;
