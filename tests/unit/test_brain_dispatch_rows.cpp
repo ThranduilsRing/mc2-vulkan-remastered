@@ -379,10 +379,7 @@ TEST_CASE("mission runner: the cases of its review") {
 
     SUBCASE("consecutive objective changes both fire") {
         techscript::setReadHook(readAreaHit);
-        for (const double status : {0.0, 1.0, 0.0, 0.0}) {
-            s_objective = status;
-            trace += captureStderr([] { techscript::missionRunnerStep(); });
-        }
+        for (const double status : {0.0, 1.0, 0.0, 0.0}) { s_objective = status; captureStderr([] { techscript::missionRunnerStep(); }); }
         CHECK(techscript::triggerStarts(triggerOf(Event::OnObjectiveChanged)) == 2);   // 0 to 1 and 1 to 0, not the unchanged step
     }
 
@@ -391,9 +388,9 @@ TEST_CASE("mission runner: the cases of its review") {
         TriggerAreaManager* const saved = Mover::triggerAreaMgr;
         Mover::triggerAreaMgr = areas.get();
         areas->triggerAreas[5].type = static_cast<char>(TRIGGER_AREA_MOVER);
-        for (const bool inside : {true, false, true}) {
-            if (inside) areas->markHit(5);   // what setHit does for a mover in the area
-            trace += captureStderr([] { techscript::missionRunnerStep(); });
+        for (const bool inside : {true, false, true}) {   // markHit is what setHit does for a mover in the area
+            if (inside) areas->markHit(5);
+            captureStderr([] { techscript::missionRunnerStep(); });
         }
         CHECK(areas->isHit(5));   // the latch the old scripts read stays set
         Mover::triggerAreaMgr = saved;
