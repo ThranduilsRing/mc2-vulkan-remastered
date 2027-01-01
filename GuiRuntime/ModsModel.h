@@ -58,6 +58,7 @@ inline std::vector<PackRow> listPacks(const std::filesystem::path& modsRoot, std
         row.group = text("radioGroup");
         row.enabled = contains(deps, id);
         row.status = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
+        if (row.status.empty()) row.status = packNameProblem(row.kind, id);
         if (object.contains("env") && object["env"].is_object())
             for (const auto& [key, value] : object["env"].items())
                 if (key.starts_with("MC2_") && value.is_string() && !modMaySet(key))

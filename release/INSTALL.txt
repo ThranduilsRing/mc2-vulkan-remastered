@@ -145,7 +145,7 @@ make campaigns from your own copy (it is only read; what is made is for you
 alone). Open Mods from the main menu and open "Import from another game".
 Choose the old game's folder (for MechCommander 1 the one that holds MISSION.FST
 and the DATA folder), wait for the check under it to say the folders are right,
-then press IMPORT. It takes 20 to 60 minutes and needs about 8 GB free (MechWarrior
+then press IMPORT. It takes 20 to 60 minutes and needs about 10 GB free (MechWarrior
 4: 12 GB); keep the game open and do not start a mission. MechCommander 1 also
 needs both campaign downloads and, once, the internet. When it is done, choose
 the campaign under New Campaign.

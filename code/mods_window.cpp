@@ -197,7 +197,7 @@ void draw(float uiScale) {
         return std::any_of(im::games().begin(), im::games().end(), [&](const im::Game& g) { return (std::string(",") + g.mods + ",").find("," + row.id + ",") != std::string::npos; });
     });
     if (!ImGui::CollapsingHeader("Import from another game", imported ? 0 : ImGuiTreeNodeFlags_DefaultOpen)) return;   // open while nothing was imported yet
-    ImGui::TextWrapped("Use your own copy of an older game; it is only read. Needs 8 GB free (MechWarrior 4: 12 GB) and takes 20 to 60 minutes. MechCommander 1 also needs the campaigns download and, once, the internet. Keep the game open; do not start a mission.");
+    ImGui::TextWrapped("Use your own copy of an older game; it is only read. Needs 10 GB free (MechWarrior 4: 12 GB) and takes 20 to 60 minutes. MechCommander 1 also needs the campaigns download and, once, the internet. Keep the game open; do not start a mission.");
     bool dialogOpen;   // one folder dialog at a time: its answer must reach the row that asked
     {
         std::lock_guard<std::mutex> lock(pickMutex);
