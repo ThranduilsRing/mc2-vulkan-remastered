@@ -93,9 +93,12 @@ bool nameConflict(const std::string& name, bool createOnly) {
     if (missionNameConflict(name, [](const std::string& file) {
         return file == "mc2_editor_working.pak" || mc2::vfs::lookup(missionKey(file, "")).has_value();
     })) return true;
-    if (createOnly)
+    if (createOnly) {
         for (const auto ext : missionExtensions)
             if (mc2::vfs::lookup(missionKey(name, ext))) return true;
+        for (const auto kind : gameCompanions)
+            if (mc2::vfs::lookup(missionKey(name, companionSuffix[static_cast<std::size_t>(kind)]))) return true;
+    }
     return false;
 }
 std::expected<std::string, LoadError> readCompanion(const mc2::vfs::Entry& source) {
@@ -134,7 +137,9 @@ bool save(const mc2::missions::Mission& target, bool createOnly = false) {
         return false;
     }
     std::vector<std::string_view> owned(missionExtensions.begin(), missionExtensions.end());
-    for (const auto kind : gameCompanions) owned.push_back(companionSuffix[static_cast<std::size_t>(kind)]);
+    // A companion another mod supplies is only a problem when this Save would write it: a new name writes all, the own name only edits.
+    for (const auto kind : gameCompanions)
+        if (target.name != saveMission.name || document->companionChanged(kind)) owned.push_back(companionSuffix[static_cast<std::size_t>(kind)]);
     for (const auto ext : owned) {
         const auto source = mc2::vfs::lookup(missionKey(target.name, ext));
         if (source && source->provider == mc2::vfs::Provider::Mod && source->mountName != target.modId) {
@@ -517,7 +522,7 @@ void load() {
     loaded->importBrainSidecars(std::move(sidecars));
     for (const auto kind : gameCompanions) {
         const auto source = mc2::vfs::resolve(missionKey(saveMission.name, companionSuffix[static_cast<std::size_t>(kind)]));
-        if (!source || (source->provider == mc2::vfs::Provider::Mod && source->mountName != saveMission.modId)) continue;
+        if (!source) continue;
         auto data = readCompanion(*source);
         if (!data || data->size() > companionByteLimit[static_cast<std::size_t>(kind)]) {
             status = "Cannot read " + source->key;

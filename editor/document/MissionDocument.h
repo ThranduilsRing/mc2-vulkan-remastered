@@ -23,7 +23,7 @@ inline constexpr std::size_t plantsByteLimit = 2 * 1024 * 1024;   // <stem>.plan
 enum class Companion { plants, biome, weather };
 inline constexpr std::size_t companionCount = 3;
 inline constexpr std::array<const char*, companionCount> companionSuffix{".plants", ".biome.fit", ".weather.json"};
-inline constexpr std::array<std::size_t, companionCount> companionByteLimit{plantsByteLimit, 64 * 1024, 64 * 1024};
+inline constexpr std::array<std::size_t, companionCount> companionByteLimit{plantsByteLimit, 64 * 1024, 512 * 1024};   // weather: what the game's profile reader accepts
 inline constexpr std::size_t pakByteLimit = 128 * 1024 * 1024;
 inline constexpr std::size_t packetByteLimit = 64 * 1024 * 1024;
 inline constexpr std::size_t decodedPakByteLimit = 256 * 1024 * 1024;
@@ -363,6 +363,7 @@ public:
         const auto i = static_cast<std::size_t>(kind);
         savedCompanions_[i] = companions_[i] = std::move(text);
     }
+    bool companionChanged(Companion kind) const { return companion(kind) != savedCompanions_[static_cast<std::size_t>(kind)]; }
     const std::string& plants() const { return companion(Companion::plants); }
     std::uint64_t plantsRevision() const { return companionRevision(Companion::plants); }
     void importPlants(std::string text) { importCompanion(Companion::plants, std::move(text)); }

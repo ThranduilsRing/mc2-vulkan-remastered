@@ -610,6 +610,72 @@ TEST_CASE("package/saved mission round trip and export refusal")
     std::cout << "PACKAGE_PROOF=" << root.string() << '\n';
 }
 
+TEST_CASE("package follows the game's effective ScenarioScript")
+{
+    namespace fs = std::filesystem;
+    auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "fixture", {});
+    REQUIRE(document);
+    const auto directory = fs::absolute(fs::path("scratch/package-script") /
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto read = [](const fs::path& path) { std::ifstream in(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>{in}, {}); };
+    // Saves the map as `stem`, rewrites its [Script] block with `script`, puts the given script files beside it and exports it.
+    const auto exported = [&](const std::string& stem, const std::string& script, std::initializer_list<const char*> files, const std::string& shared) {
+        REQUIRE(document->save(directory / stem, {}));
+        auto fit = read(directory / (stem + ".fit"));
+        const auto at = fit.find("[Script]");
+        REQUIRE(at != std::string::npos);
+        const auto end = fit.find('[', at + 1);
+        fit.replace(at, end - at, "[Script]\r\n" + script + "\r\n");
+        std::ofstream(directory / (stem + ".fit"), std::ios::binary) << fit;
+        for (const auto* suffix : files) std::ofstream(directory / (stem + suffix), std::ios::binary) << stem << suffix;
+        if (!shared.empty()) for (const auto* suffix : {".abl", ".abi", ".abx"}) std::ofstream(directory / (shared + suffix), std::ios::binary) << "shared";
+        std::string status;
+        REQUIRE(mc2::editor_package::exportMissionPackage(directory / (stem + ".pak"), directory / "mods", stem, {}, status));
+        return std::pair{directory / "mods" / stem / "data/missions", status};
+    };
+    const auto carried = [&](const std::pair<fs::path, std::string>& result, const std::string& stem, const char* suffix) {
+        return fs::exists(result.first / (stem + suffix));
+    };
+    { const auto r = exported("lowerkey", "st scenarioscript = \"lowerkey\"", {".abl", ".abi"}, "");
+      CHECK(carried(r, "lowerkey", ".abl")); CHECK(carried(r, "lowerkey", ".abi")); }
+    { const auto r = exported("dotted", "st ScenarioScript = \"dotted.v2\"", {".abl"}, "");
+      CHECK_FALSE(carried(r, "dotted", ".abl"));   // the script name is taken whole: "dotted.v2" is not "dotted"
+      CHECK(r.second.find("Uses the script of dotted.v2") != std::string::npos); }
+    { const auto r = exported("mixedcase", "st ScenarioScript = \"MixedCase\"", {".abl"}, "");
+      CHECK(carried(r, "mixedcase", ".abl")); }
+    { const auto r = exported("legacy", "st ScenarioScript = \"\"\r\nst LegacyScenarioScript = \"legacy\"", {".abl"}, "");
+      CHECK(carried(r, "legacy", ".abl")); }
+    { const auto r = exported("commented", "; ScenarioScript = \"other\"\r\nst ScenarioScript = \"commented\"", {".abl"}, "");
+      CHECK(carried(r, "commented", ".abl")); }
+    { const auto r = exported("onlyabi", "st ScenarioScript = \"onlyabi\"", {".abi"}, "");
+      CHECK_FALSE(carried(r, "onlyabi", ".abi")); }   // no .abl, no script of its own
+    { const auto r = exported("sharing", "st ScenarioScript = \"shared1\"", {".abl"}, "shared1");
+      CHECK_FALSE(carried(r, "sharing", ".abl"));
+      for (const auto* suffix : {".abl", ".abi", ".abx"}) CHECK_FALSE(fs::exists(r.first / (std::string("shared1") + suffix)));
+      CHECK(r.second.find("Uses the script of shared1") != std::string::npos);
+      const auto manifest = nlohmann::json::parse(read(r.first / "../../package.json"));
+      CHECK(std::ranges::none_of(manifest["files"], [](const auto& file) { return file["path"].template get<std::string>().find("shared1") != std::string::npos; })); }
+    fs::remove_all(directory);
+}
+
+TEST_CASE("document/game-supported weather survives document read and Save As")
+{
+    namespace fs = std::filesystem;
+    auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "weather", {});
+    REQUIRE(document);
+    const auto dir = fs::temp_directory_path() / ("mc2-weather-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(document->save(dir / "a", {}));
+    const std::string weather = "{\"rain\":0.5}" + std::string(100 * 1024, ' ');   // valid JSON above the old 64 KiB cap, inside the game's 512 KiB
+    std::ofstream(dir / "a.weather.json", std::ios::binary) << weather;
+    auto loaded = MissionDocument::read(dir / "a.fit", dir / "a.pak", {});
+    REQUIRE(loaded);
+    CHECK(loaded->companion(Companion::weather) == weather);
+    REQUIRE(loaded->save(dir / "b", {}, true));
+    std::ifstream in(dir / "b.weather.json", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>{in}, {}) == weather);
+    fs::remove_all(dir);
+}
+
 TEST_CASE("package/stock bytes export intact" * doctest::test_suite("stock-fixture"))
 {
     namespace fs = std::filesystem;
