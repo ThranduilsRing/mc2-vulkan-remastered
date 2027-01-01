@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,12 @@ namespace {
 const BridgeRow kFakeRows[] = {
     {"getarmorpts", "i", 'i', BridgeClass::Read, 0, 0, {0, 0, 0}},
     {"getid", "", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
+    {"setintegermemory", "ii", 0, BridgeClass::Self, 0, 0, {0, 0, 0}},   // queued: writes mem[] when commitBrainIntents runs it
+    {"getintegermemory", "i", 'i', BridgeClass::Read, 0, 0, {0, 0, 0}},
 };
+int mem[8];
 }  // namespace
-std::span<const BridgeRow> bridgeRows() { return {}; }
+std::span<const BridgeRow> bridgeRows() { return kFakeRows; }
 const BridgeRow* bridgeFind(const char* word) {
     std::string name(word ? word : "");
     name.resize(std::min(name.size(), name.find_first_of(" \t")));
@@ -81,17 +85,21 @@ const BridgeRow* bridgeFind(const char* word) {
 }
 std::string bridgeNearest(const char*) { return {}; }
 uint32_t bridgeEntries() { return 0; }
-Outcome bridgePrepare(const char* line, const BridgeCaller&, BridgeCall& call, std::string& why) {
+Outcome bridgePrepare(const char* line, const BridgeCaller& who, BridgeCall& call, std::string& why) {
     const BridgeRow* row = bridgeFind(line);
     if (!row) { why = "no bridge here"; return Outcome::Refused; }
     call = {};
     call.row = static_cast<uint16_t>(row - kFakeRows);
-    return Outcome::RunNow;
+    const char* args = std::strpbrk(line, " 	");
+    if (args) std::sscanf(args, "%d %d", &call.value[0], &call.value[1]);
+    if (row->cls == BridgeClass::Self) return Outcome::Queue;
+    return row->cls == BridgeClass::Read && who.afterQueued ? Outcome::Queue : Outcome::RunNow;
 }
 BridgeResult bridgeRun(const BridgeCall& call, MechWarrior*) {
     BridgeResult r;
+    if (call.row == 2) { mem[call.value[0] & 7] = call.value[1]; return r; }
     r.type = 'i';
-    r.integer = call.row == 0 ? brainrows::armor : 7;
+    r.integer = call.row == 0 ? brainrows::armor : call.row == 3 ? mem[call.value[0] & 7] : 7;
     return r;
 }
 void bridgeReport(const char* where, const char* reason) { std::fprintf(stderr, "[TECHSCRIPT_BRIDGE] %s: %s\n", where ? where : "", reason); }

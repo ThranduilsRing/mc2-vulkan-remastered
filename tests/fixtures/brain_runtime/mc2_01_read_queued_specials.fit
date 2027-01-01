@@ -1,0 +1,16 @@
+FITini
+
+; order 1988: a read after a queued line sees that line's effect: the IF waits one step for the queued write, then reads 5.
+
+TechSpecial {
+    key = "read_queued"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.Setintegermemory 0 5
+        IF Unit.Getintegermemory 0 == 5
+        DO OPORD.CoreGuard
+        ELSE
+        DO Unit.Retreat
+        ENDIF
+    }
+}

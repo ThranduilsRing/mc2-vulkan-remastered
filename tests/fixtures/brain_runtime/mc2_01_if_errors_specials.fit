@@ -45,3 +45,15 @@ TechSpecial {
         ENDIF
     }
 }
+
+TechSpecial {
+    key = "state_in_if"
+    type = "MissionSpecial"
+    Body {
+        DO Unit.InState "a"
+        IF Var [x] == 1
+        DO Unit.InState "b"
+        DO Unit.Retreat
+        ENDIF
+    }
+}

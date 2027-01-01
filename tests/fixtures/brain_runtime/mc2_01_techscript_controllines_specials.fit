@@ -1,0 +1,32 @@
+FITini
+
+; order 1988: a control line the lenient scanner cannot read makes its Special unusable: no DO line moves to another branch.
+
+TechSpecial {
+    key = "badelseif"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+        ELSE IF
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "badcase"
+    Body {
+        IF Var [a] == 1
+        DO OPORD.CoreGuard
+        Else
+        DO Unit.Retreat
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key = "fine"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}

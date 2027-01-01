@@ -64,6 +64,12 @@ TEST_CASE("TechScript scan: no block loses what follows it") {
     CHECK(said("2 lines were not understood"));
 }
 
+TEST_CASE("TechScript scan: a control line that cannot be read refuses its Special in a lenient file too") {
+    CHECK(readSpecials("controllines", false) == " / badelseif: badcase: fine:OPORD.CoreGuard");
+    CHECK(said("ELSE IF needs a condition"));
+    CHECK(said("unknown line"));
+}
+
 TEST_CASE("TechScript scan: no block loses what follows it, quoted arguments in a strict file") {
     const std::string read = readSpecials("sameline", true);
     CAPTURE(read);

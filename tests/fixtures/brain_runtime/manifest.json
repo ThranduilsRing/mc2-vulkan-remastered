@@ -736,7 +736,8 @@
       "expected_trace_substrings": [
         "errors_specials.fit(9): IF without an ENDIF",
         "errors_specials.fit(19): ENDIF without an IF",
-        "errors_specials.fit(35): IF is nested deeper than 8 levels"
+        "errors_specials.fit(35): IF is nested deeper than 8 levels",
+        "errors_specials.fit(55): a Unit.InState"
       ],
       "apply_expectation": {"expected_order_code": "NONE", "expected_count": 0, "notes": "order 1988: each unbalanced or too deep block makes its Special unusable; the message names the line."}
     },
@@ -789,6 +790,36 @@
       "flow_sequential": true,
       "passes": [{"set": {"seen": "0"}}],
       "apply_expectation": {"expected_count": 0, "notes": "order 1988: a LET name not yet set is 0, not its own text."}
+    },
+    {
+      "name": "literal-is-text",
+      "file": "mc2_01_literal_text_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"mode": "alert"}}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: a bare word is text, never a unit variable unless a LET names it."}
+    },
+    {
+      "name": "wait-until-let-value",
+      "file": "mc2_01_wait_let_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{"set": {"a": "2"}}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["WITHDRAW"], "notes": "order 1988: WAIT_UNTIL uses the one evaluator, a LET name is its value."}
+    },
+    {
+      "name": "read-after-queued",
+      "file": "mc2_01_read_queued_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "flow_sequential": true,
+      "passes": [{}, {}],
+      "apply_expectation": {"expected_count": 1, "expected_codes": ["GUARD"], "notes": "order 1988: a read after a queued line waits one step and sees its effect; run at once it would read 0 and retreat."}
     },
     {
       "name": "math-random-range",

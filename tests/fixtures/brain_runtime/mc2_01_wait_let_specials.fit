@@ -1,0 +1,13 @@
+FITini
+
+; order 1988: WAIT_UNTIL uses the one evaluator: a LET name on the right side is its value (2), not its text.
+
+TechSpecial {
+    key = "wait_let"
+    type = "MissionSpecial"
+    Body {
+        LET want = 2
+        WAIT_UNTIL Var [a] == want
+        DO Unit.Retreat
+    }
+}

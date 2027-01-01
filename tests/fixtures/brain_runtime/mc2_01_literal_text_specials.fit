@@ -1,0 +1,14 @@
+FITini
+
+; order 1988: a bare word in a condition is text, not a unit variable, unless a LET names it: mode is "alert" and so is the word.
+
+TechSpecial {
+    key = "literal_text"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set [alert] 1
+        IF Var [mode] == alert
+        DO Unit.Retreat
+        ENDIF
+    }
+}
