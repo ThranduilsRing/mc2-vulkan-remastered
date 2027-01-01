@@ -319,13 +319,17 @@ std::vector<std::string> repairLeftovers(const fs::path& game, const fs::path& p
         for (fs::directory_iterator it(pack, ec), end; !ec && it != end; it.increment(ec)) look(*it);
     }
     for (const auto& [target, leftovers] : found) {
-        std::error_code e;
-        const fs::path rel = fs::relative(target, game, e);
+        std::error_code relEc, targetEc, recordEc, e;   // one code per question
+        const fs::path rel = fs::relative(target, game, relEc);
         const fs::path record = game / ".mc2-factory" / rel;
         const fs::path& newest = leftovers.rbegin()->second;
-        const auto tstatus = fs::symlink_status(target, e);
-        if (fs::exists(tstatus) && !fs::is_regular_file(tstatus)) { log.push_back("tree repair: " + rel.generic_string() + " is not a plain file, left alone"); continue; }
-        if (e || !fs::is_regular_file(fs::symlink_status(record, e)) || !sameFileBytes(newest, record)) {
+        const auto tstatus = fs::symlink_status(target, targetEc);
+        const bool missing = tstatus.type() == fs::file_type::not_found;
+        if (relEc || (targetEc && !missing)) { log.push_back("tree repair: " + target.generic_string() + " could not be asked about, left alone"); continue; }
+        if (!missing && !fs::is_regular_file(tstatus)) { log.push_back("tree repair: " + rel.generic_string() + " is not a plain file, left alone"); continue; }
+        if (missing && shipped) { log.push_back("settings repair: " + rel.generic_string() + " is missing, left alone"); continue; }   // only our own tree pack is put back
+        const auto rstatus = fs::symlink_status(record, recordEc);
+        if ((recordEc && rstatus.type() != fs::file_type::not_found) || !fs::is_regular_file(rstatus) || !sameFileBytes(newest, record)) {
             log.push_back("tree repair: " + rel.generic_string() + ": no factory record or other bytes, left alone");
             continue;
         }
@@ -335,7 +339,11 @@ std::vector<std::string> repairLeftovers(const fs::path& game, const fs::path& p
         }
         std::vector<fs::path> same;   // leftovers that are only copies of the record or of the file about to be replaced
         for (const auto& [n, p] : leftovers)
-            if (p != newest && (sameFileBytes(p, record) || (fs::exists(target, e) && sameFileBytes(p, target)))) same.push_back(p);
+            if (p != newest && (sameFileBytes(p, record) || (!missing && sameFileBytes(p, target)))) same.push_back(p);
+        // Every check has passed: a read-only target gets its mark cleared, as the updater does, so the rename can replace it.
+        if (!missing && (fs::status(target, e).permissions() & fs::perms::owner_write) == fs::perms::none)
+            fs::permissions(target, fs::perms::owner_write, fs::perm_options::add, e);
+        e.clear();
         fs::rename(newest, target, e);   // one replacing rename, same folder
         if (e) { log.push_back("tree repair: " + rel.generic_string() + " could not be replaced: " + e.message()); continue; }
         for (const auto& p : same) fs::remove(p, e);
