@@ -107,7 +107,7 @@ void execObjectChangeSides (void) {
 		}
 	else {
 		object = getObject(objectId);
-		if (object && objective_script_bridge::missionIsScriptHeld() && PlayerFrontEnd::activeModId() == "mw4_campaign") {
+		if (object && objective_script_bridge::missionIsScriptHeld() && mw4Campaign()) {
 			if (newObjectSide < 0 || newObjectSide >= MAX_TEAMS || !Team::teams[newObjectSide]) return;
 			if (object->isMover())
 				moveMW4Unit(static_cast<MoverPtr>(object), newObjectSide, object->getCommanderId());

@@ -293,6 +293,11 @@ void execTeleportToPoint (void) {
 
 // MW4 scripts transfer units in play, including disabled salvage. Change
 // the sensor and roster ownership together, once per actual transfer.
+bool mw4Campaign() {
+	const auto id = PlayerFrontEnd::activeModId();
+	return id == "mw4_campaign" || id == "mw4v_campaign";
+}
+
 void moveMW4Unit(MoverPtr mover, long teamId, long commander) {
 	if (commander < 0 || commander >= MAX_COMMANDERS) return;
 	if (mover->getTeamId() != teamId || mover->getCommanderId() != commander) {
@@ -332,7 +337,7 @@ void execAddMoverToPlayer (void) {
 		}
 	};
 	const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();
-	const bool mw4 = scriptHeld && PlayerFrontEnd::activeModId() == "mw4_campaign";
+	const bool mw4 = scriptHeld && mw4Campaign();
 
 	if (isUnitId(partId)) {
 		long numObjects = getMovers(partId, moverList);
