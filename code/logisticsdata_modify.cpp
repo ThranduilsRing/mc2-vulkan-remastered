@@ -3,6 +3,7 @@
 #include "logisticsdata_internal.h"
 #include <algorithm>
 #include "dropweight_rules.h"
+#include "mechlab_rows.h"
 #include "logistics_var_codec.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "logistics_var_encode.h"
@@ -277,9 +278,10 @@ std::expected<void, int> LogisticsData::setMechToModify( LogisticsMech* pMech )
 {
 	if ( !pMech )
 		return std::unexpected(-1);
-	if ( currentlyModifiedMech == pMech )
+	const auto step = mc2::mechlab_rows::editStep( currentlyModifiedMech, pMech );
+	if ( step == mc2::mechlab_rows::EditStep::KeepEdit )
 		return {};
-	if ( currentlyModifiedMech )
+	if ( step == mc2::mechlab_rows::EditStep::EndOpenEditThenSwitch )
 	{
 		if ( auto result = cancelMechModfications(); !result )
 			return result;

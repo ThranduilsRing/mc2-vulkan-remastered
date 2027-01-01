@@ -243,3 +243,11 @@ TEST_CASE("LogisticsUI/mech lab: sensors, ECM, probes and engines show no weapon
     CHECK(showsHeatDamageLine(COMPONENT_FORM_JUMPJET));
     CHECK(showsHeatDamageLine(COMPONENT_FORM_BULK));
 }
+
+TEST_CASE("LogisticsUI/mech lab: opening the mech being edited keeps the edit, opening another ends it") {
+    using namespace mc2::mechlab_rows;
+    int a = 0, b = 0;
+    CHECK(editStep(&a, &a) == EditStep::KeepEdit);
+    CHECK(editStep(&a, &b) == EditStep::EndOpenEditThenSwitch);
+    CHECK(editStep(nullptr, &b) == EditStep::Switch);
+}
