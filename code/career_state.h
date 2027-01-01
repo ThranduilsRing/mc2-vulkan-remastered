@@ -66,20 +66,22 @@ inline constexpr long maxCompleted = 256;   // a longer list drops its oldest wi
 inline constexpr std::string_view storyKeyPrefix = "story:";
 inline std::string storyKey(std::string_view story, std::string_view mission) { return std::string(storyKeyPrefix) + std::string(story) + "/" + std::string(mission); }
 inline bool isStoryKey(std::string_view key) { return key.starts_with(storyKeyPrefix); }
-// Makes room for one more win: the oldest key that is not a story's goes (the oldest of all only when every key is a story's).
-inline void dropOldestWin(std::vector<std::string>& won) {
-    const auto plain = std::find_if(won.begin(), won.end(), [](const std::string& k) { return !isStoryKey(k); });
-    won.erase(plain != won.end() ? plain : won.begin());
-}
 // The key a won mission is remembered under. ALL MAPS needs the pack in it (packs share mission names); the campaign orders keep the bare
 // name of version 2, which their boards compare with.
 inline std::string completedKey(Order order, std::string_view mod, std::string_view mission) {
     return order == Order::allMaps && !mod.empty() ? std::string(mod) + "/" + std::string(mission) : std::string(mission);
 }
-inline void rememberWin(std::vector<std::string>& won, const std::string& key) {   // a win is kept once
-    if (std::find(won.begin(), won.end(), key) != won.end()) return;
-    if (std::ssize(won) >= maxCompleted) dropOldestWin(won);
+// A win is kept once. A full list makes room by dropping its oldest key that is not a story's; a list of story keys only has no room and
+// stays as it is (false): no story completion is ever deleted by a later win.
+inline bool rememberWin(std::vector<std::string>& won, const std::string& key) {
+    if (std::find(won.begin(), won.end(), key) != won.end()) return true;
+    if (std::ssize(won) >= maxCompleted) {
+        const auto plain = std::find_if(won.begin(), won.end(), [](const std::string& k) { return !isStoryKey(k); });
+        if (plain == won.end()) return false;
+        won.erase(plain);
+    }
     won.push_back(key);
+    return true;
 }
 // The company's own save-file name (v3), without folder and extension: a fixed start, then plain characters only, so a damaged or edited
 // save can never name a path. No capitals: the save is written through FullPathFileName, which lower-cases, so on a case-sensitive disk

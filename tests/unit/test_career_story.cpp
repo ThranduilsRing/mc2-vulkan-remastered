@@ -1,6 +1,8 @@
 // Trigger: code/career_story.h (order 2147: a campaign file read as a story chain), code/career_state.h (story keys in the list of wins).
 #include "doctest.h"
+#include "career_archive.h"
 #include "career_story.h"
+#include "inifile.h"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -132,4 +134,46 @@ TEST_CASE("Career story: the carver5 story file loads on a campaign of its shape
     CHECK_FALSE(readStory("Bad Id", file, chain).has_value());
     CHECK_FALSE(readChain("FITini\n[Campaign]\nl GroupCount = 2\n").has_value());
     CHECK(readChain(campaignText({{1, 1, 0}})).has_value());   // the campaign file alone is a chain: no story file needed
+}
+
+TEST_CASE("Career story: Play flags keep the existing loader's values, and FIT comments and hex numbers read as FitIniFile reads them") {
+    const StoryChain chain = chainOf(campaignText({{1, 1, 0}}));
+    const auto& m = chain.groups[0].missions[0];
+    CHECK((m.playLogistics && m.playSalvage && m.playPilotPromotion && m.playPurchasing));   // omitted: TRUE
+    CHECK_FALSE(m.playSelection);                                                            // omitted: FALSE (LogisticsMissionInfo::init)
+    const auto c = readChain("[Campaign]\nl GroupCount = 0x1 // one\n[Group0]\nl NumberToComplete = 1\nl MissionCount = 1\nl Tune = 0x16\n"
+                             "[Group0Mission0]\nst FileName = \"MC2_01\" // the first\nb Mandatory = TRUE\nb PlaySelection = 1\nb PlaySalvage = 0\n");
+    REQUIRE(c.has_value());
+    CHECK(c->groups[0].tune == 22);
+    CHECK(c->groups[0].missions[0].name == "mc2_01");
+    CHECK(c->groups[0].missions[0].playSelection);
+    CHECK_FALSE(c->groups[0].missions[0].playSalvage);
+}
+
+TEST_CASE("Career story: a saturated list of story wins survives a settlement and the archive round trip") {
+    State s; REQUIRE(s.start("Co", 0));
+    for (long i = 0; i < maxCompleted; ++i) s.completed.push_back(storyKey("carver5", "m" + std::to_string(i)));
+    const auto before = s.completed;
+    CHECK_FALSE(rememberWin(s.completed, "plainNew"));
+    CHECK_FALSE(rememberWin(s.completed, storyKey("carver5", "extra")));
+    CHECK(s.completed == before);
+    CHECK(rememberWin(s.completed, before[5]));   // a duplicate is already kept
+    MissionSource src{"", "mc2_05", "fp", "Employer", "Win", 0, true};
+    REQUIRE(s.accept({1, src, 1}));
+    REQUIRE(s.launch(src));
+    REQUIRE(s.finish(1, {true, 0}));
+    REQUIRE(s.settle(1, 0));
+    CHECK(s.completed == before);
+    const std::string path = "career_scratch_story_sat.fit";
+    State back;
+    {
+        FitIniFile f; REQUIRE(f.create(path.c_str()) == NO_ERR);
+        REQUIRE(save(f, s, "") == Save::wrote); f.close();
+    }
+    {
+        FitIniFile f; REQUIRE(f.open(path.c_str()) == NO_ERR);
+        REQUIRE(read(f, back) == Read::ok); f.close();
+    }
+    std::remove(path.c_str());
+    CHECK(back.completed == before);
 }

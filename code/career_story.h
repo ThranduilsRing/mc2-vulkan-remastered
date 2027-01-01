@@ -14,7 +14,7 @@ namespace mc2::career {
 struct StoryMission {
     std::string name, purchaseFile, videoOverride;
     bool mandatory = false, hidden = false;
-    bool playLogistics = true, playSalvage = true, playPilotPromotion = true, playPurchasing = true, playSelection = true;   // a missing key is TRUE, as LogisticsMissionInfo reads it
+    bool playLogistics = true, playSalvage = true, playPilotPromotion = true, playPurchasing = true, playSelection = false;   // a missing key is TRUE, as LogisticsMissionInfo reads it, except PlaySelection (FALSE there)
 };
 struct StoryGroup {
     long needed = 1, tune = 0;                          // NumberToComplete
@@ -68,7 +68,10 @@ inline Sections parseFit(std::string_view text) {
         if (!current || eq == std::string_view::npos) continue;
         std::string_view key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
         if (const auto sp = key.find_last_of(" \t"); sp != std::string_view::npos) key = key.substr(sp + 1);   // drop the type word
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+        if (!value.empty() && value.front() == '"') {   // a quoted string ends at its closing quote: a comment after it is not part of it
+            const auto close = value.find('"', 1);
+            value = value.substr(1, close == std::string_view::npos ? std::string_view::npos : close - 1);
+        } else if (const auto comment = value.find("//"); comment != std::string_view::npos) value = trim(value.substr(0, comment));
         (*current)[lower(std::string(key))] = std::string(value);
     }
     return out;
@@ -81,6 +84,17 @@ inline bool number(const Section& s, const char* key, long& out) {   // false wh
     const auto it = s.find(key);
     if (it == s.end()) return true;
     const std::string& v = it->second;
+    if (const auto hex = v.find("0x"); hex != std::string::npos) {   // as FitIniFile::textToLong: 32 bits, digits up to the first other character
+        std::uint32_t bits = 0;
+        for (std::size_t i = hex + 2; i < v.size(); ++i) {
+            const char c = v[i];
+            const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            if (d < 0) break;
+            bits = (bits << 4) | static_cast<std::uint32_t>(d);
+        }
+        out = static_cast<std::int32_t>(bits);
+        return true;
+    }
     if (v.empty() || v.size() > 9 || !std::all_of(v.begin() + (v[0] == '-'), v.end(), [](char c) { return c >= '0' && c <= '9'; }) || v == "-") return false;
     out = std::stol(v);
     return true;
