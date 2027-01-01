@@ -1143,6 +1143,7 @@ bool VulkanContext::init(bool wantPresent) {
         aci.physicalDevice = phys_;
         aci.device = device_;
         aci.instance = instance_;
+        aci.preferredLargeHeapBlockSize = 64ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
         aci.vulkanApiVersion = caps.usableApi();   // never above what the device or the instance was created for
         if (route("memory_budget") == profile::Route::Ext) aci.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
         if (featureEnabled("bufferDeviceAddress")) aci.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
@@ -1885,13 +1886,14 @@ size_t deferredDestroyDepth() { return getOrCreateEngineVulkanContext().deferred
 
 void VulkanContext::reserveSpareHostBlock() {
     if (!allocator_ || !device_) return;
-    // One flavour per host-access mode the engine uses. A ~100 MB buffer fits in none of the full blocks, so the allocator makes a new one now; the
+    // One flavour per host-access mode the engine uses. A ~30 MB buffer (blocks are 64 MB) fits in none of the full blocks, so the allocator makes a new one now; the
     // buffer stays alive (the allocator deletes a block the moment it is empty), and the rest of that block takes the small buffers that would
     // have made a block mid-play.
     // The pins live from here to the mission's end (releaseSpareHostBlock): the engine allocates from VMA's default pools, so only a live buffer
     // in the default pool's own block keeps that block (and its mapping) for the buffers that follow; a custom pool would reserve a block nothing allocates from.
     releaseSpareHostBlock();
-    constexpr VkDeviceSize kBytes = 100ull * 1024 * 1024;
+    constexpr VkDeviceSize kBytes = 30ull * 1024 * 1024;
+    constexpr VkDeviceSize kHeapRoom = 600ull * 1024 * 1024;   // free heap room required, independent of the pin size
     constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     VkPhysicalDeviceMemoryProperties memProps{};
     vkGetPhysicalDeviceMemoryProperties(phys_, &memProps);
@@ -1909,9 +1911,9 @@ void VulkanContext::reserveSpareHostBlock() {
         uint32_t type = 0;
         if (vmaFindMemoryTypeIndexForBufferInfo(allocator_, &bci, &aci, &type) != VK_SUCCESS) continue;
         if (type == pinnedType) continue;   // both modes pick one memory type (UMA, ReBAR): one pin makes and maps its block, a second would only fill it
-        // Only where the heap has room for two such pins on top of what is in use (a small BAR heap or a tight budget keeps its memory for the game).
+        // Only where the heap has 600 MB free on top of what is in use (a small BAR heap or a tight budget keeps its memory for the game).
         const VmaBudget& heap = budgets[memProps.memoryTypes[type].heapIndex];
-        if (heap.budget < heap.usage || heap.budget - heap.usage < 6 * kBytes) continue;
+        if (heap.budget < heap.usage || heap.budget - heap.usage < kHeapRoom) continue;
         if (spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin")) pinnedType = type;   // no room to spare: nothing is reserved
     }
 }
