@@ -485,8 +485,15 @@ inline void setReadOnly(const fs::path& p, bool on) {
     SetFileAttributesW(p.c_str(), a ? a : FILE_ATTRIBUTE_NORMAL);
 }
 #else
-inline bool isReadOnly(const fs::path&) { return false; }
-inline void setReadOnly(const fs::path&, bool) {}
+inline bool isReadOnly(const fs::path& p) {
+    std::error_code ec;
+    const auto st = fs::status(p, ec);
+    return !ec && fs::is_regular_file(st) && (st.permissions() & fs::perms::owner_write) == fs::perms::none;
+}
+inline void setReadOnly(const fs::path& p, bool on) {
+    std::error_code ec;
+    fs::permissions(p, fs::perms::owner_write, on ? fs::perm_options::remove : fs::perm_options::add, ec);
+}
 #endif
 inline void removeFile(const fs::path& p) {
     std::error_code ec;
