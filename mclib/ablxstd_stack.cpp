@@ -3,6 +3,7 @@
 #include "ablxstd_internal.h"
 #include "abl_string_append.h"
 #include <span>
+#include "ablerr.h"
 
 
 
@@ -13,6 +14,54 @@
 // Every accessor below takes one argument out of the code stream; execStandardRoutineCall compares this count with the declared list.
 int g_ablArgReads = 0;
 
+// A direct call (abl::callBuiltin, at the end of this file) has no code stream. While one runs, every accessor below serves the caller's
+// prepared arguments instead, in order. An argument the body reads beyond its declared list is zero (its arrays: a spare zero block).
+namespace {
+struct DirectFrame {
+	std::span<abl::DirectArg> args;
+	size_t next = 0;
+	bool overRead = false;
+	abl::DirectArg* take () {
+		++g_ablArgReads;
+		if (next < args.size()) return &args[next++];
+		overRead = true;
+		return nullptr;
+	}
+};
+DirectFrame* s_direct = nullptr;
+int s_spareIntegers[64];
+float s_spareReals[64];
+char s_spareChars[64];
+
+int32_t directInteger () {
+	const abl::DirectArg* a = s_direct->take();
+	return (a && a->kind != abl::DirectArg::Real) ? a->integer : 0;
+}
+float directReal () {
+	const abl::DirectArg* a = s_direct->take();
+	if (!a) return 0.0f;
+	return a->kind == abl::DirectArg::Real ? a->real : static_cast<float>(a->integer);
+}
+std::span<int> directIntegers () {
+	const abl::DirectArg* a = s_direct->take();
+	return (a && a->kind == abl::DirectArg::Integers && !a->integers.empty()) ? a->integers : std::span<int>(s_spareIntegers);
+}
+std::span<float> directReals () {
+	const abl::DirectArg* a = s_direct->take();
+	return (a && a->kind == abl::DirectArg::Reals && !a->reals.empty()) ? a->reals : std::span<float>(s_spareReals);
+}
+std::span<char> directChars () {
+	const abl::DirectArg* a = s_direct->take();
+	return (a && a->kind == abl::DirectArg::Chars && !a->chars.empty()) ? a->chars : std::span<char>(s_spareChars);
+}
+// peek leaves the argument's slot on the stack so that a poke can turn it into the result.
+template <class T> T* directPeekAddress (T* address) {
+	ABLi_pushInteger(0);
+	g_ablExec->tos->address = reinterpret_cast<Address>(address);
+	return address;
+}
+}
+
 static void readArgToken (void) {
 
 	++g_ablArgReads;
@@ -21,6 +70,7 @@ static void readArgToken (void) {
 
 char ABLi_popChar (void) {
 
+	if (s_direct) return static_cast<char>(directInteger());
 	readArgToken();
 	execExpression();
 	char val = static_cast<char>(g_ablExec->tos->integer);
@@ -33,6 +83,7 @@ char ABLi_popChar (void) {
 
 int32_t ABLi_popInteger (void) {
 
+	if (s_direct) return directInteger();
 	readArgToken();
 	execExpression();
 	int val = g_ablExec->tos->integer;
@@ -45,6 +96,7 @@ int32_t ABLi_popInteger (void) {
 
 float ABLi_popReal (void) {
 
+	if (s_direct) return directReal();
 	readArgToken();
 	execExpression();
 	float val = g_ablExec->tos->real;
@@ -57,6 +109,7 @@ float ABLi_popReal (void) {
 
 float ABLi_popIntegerReal (void) {
 
+	if (s_direct) return directReal();
 	readArgToken();
 	TypePtr paramTypePtr = execExpression();
 	float val = 0.0;
@@ -73,6 +126,7 @@ float ABLi_popIntegerReal (void) {
 
 bool ABLi_popBoolean (void) {
 
+	if (s_direct) return directInteger() == 1;
 	readArgToken();
 	execExpression();
 	int val = g_ablExec->tos->integer;
@@ -85,6 +139,7 @@ bool ABLi_popBoolean (void) {
 
 char* ABLi_popCharPtr (void) {
 
+	if (s_direct) return directChars().data();
 	//--------------------------
 	// Get destination string...
 	readArgToken();
@@ -99,6 +154,7 @@ char* ABLi_popCharPtr (void) {
 
 std::span<char> ABLi_popCharBuf (void) {
 
+	if (s_direct) return directChars();
 	readArgToken();
 	const TypePtr typePtr = execExpression();
 	char* const address = g_ablExec->tos->address;
@@ -113,6 +169,7 @@ std::span<char> ABLi_popCharBuf (void) {
 
 int32_t* ABLi_popIntegerPtr (void) {
 
+	if (s_direct) return directIntegers().data();
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -124,6 +181,7 @@ int32_t* ABLi_popIntegerPtr (void) {
 
 std::span<int> ABLi_popIntBuf(void) {
 
+	if (s_direct) return directIntegers();
 	readArgToken();
 	const auto idPtr = getCodeSymTableNodePtr();
 	const auto typePtr = execVariable(idPtr, USE_REFPARAM);
@@ -137,6 +195,7 @@ std::span<int> ABLi_popIntBuf(void) {
 
 std::span<float> ABLi_popRealBuf(void) {
 
+	if (s_direct) return directReals();
 	readArgToken();
 	const auto idPtr = getCodeSymTableNodePtr();
 	const auto typePtr = execVariable(idPtr, USE_REFPARAM);
@@ -152,6 +211,7 @@ std::span<float> ABLi_popRealBuf(void) {
 
 float* ABLi_popRealPtr (void) {
 
+	if (s_direct) return directReals().data();
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -165,6 +225,7 @@ float* ABLi_popRealPtr (void) {
 
 char* ABLi_popBooleanPtr (void) {
 
+	if (s_direct) return directChars().data();
 	//--------------------------
 	// Get destination string...
 	readArgToken();
@@ -177,8 +238,26 @@ char* ABLi_popBooleanPtr (void) {
 
 //---------------------------------------------------------------------------
 
+static long directAnything (ABLStackItem* value) {
+	const abl::DirectArg* a = s_direct->take();
+	value->type = -1;
+	if (!a) return -1;
+	switch (a->kind) {
+		case abl::DirectArg::Integer:  value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER); value->data.integer = a->integer; break;
+		case abl::DirectArg::Boolean:  value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_BOOLEAN); value->data.boolean = a->integer != 0; break;
+		case abl::DirectArg::Real:     value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_REAL); value->data.real = a->real; break;
+		case abl::DirectArg::Chars:    value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_CHAR_PTR); value->data.characterPtr = a->chars.data(); break;
+		case abl::DirectArg::Integers: value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_INTEGER_PTR); value->data.integerPtr = a->integers.data(); break;
+		case abl::DirectArg::Reals:    value->type = std::to_underlying(ABLStackItemType::ABL_STACKITEM_REAL_PTR); value->data.realPtr = a->reals.data(); break;
+	}
+	return value->type;
+}
+
+//---------------------------------------------------------------------------
+
 long ABLi_popAnything (ABLStackItem* value) {
 
+	if (s_direct) return directAnything(value);
 	readArgToken();
 	TypePtr paramTypePtr = execExpression();
 
@@ -276,6 +355,7 @@ void ABLi_pushChar (char value) {
 
 int32_t ABLi_peekInteger (void) {
 
+	if (s_direct) { const int32_t v = directInteger(); ABLi_pushInteger(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->integer);
@@ -285,6 +365,7 @@ int32_t ABLi_peekInteger (void) {
 
 float ABLi_peekReal (void) {
 
+	if (s_direct) { const float v = directReal(); ABLi_pushReal(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->real);
@@ -294,6 +375,7 @@ float ABLi_peekReal (void) {
 
 bool ABLi_peekBoolean (void) {
 
+	if (s_direct) { const bool v = directInteger() == 1; ABLi_pushBoolean(v); return v; }
 	readArgToken();
 	execExpression();
 	return(g_ablExec->tos->integer == 1);
@@ -303,6 +385,7 @@ bool ABLi_peekBoolean (void) {
 
 char* ABLi_peekCharPtr (void) {
 
+	if (s_direct) return directPeekAddress(directChars().data());
 	readArgToken();
 	execExpression();
 	return(reinterpret_cast<char*>(g_ablExec->tos->address));
@@ -312,6 +395,7 @@ char* ABLi_peekCharPtr (void) {
 
 int32_t* ABLi_peekIntegerPtr (void) {
 
+	if (s_direct) return directPeekAddress(directIntegers().data());
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -322,6 +406,7 @@ int32_t* ABLi_peekIntegerPtr (void) {
 
 float* ABLi_peekRealPtr (void) {
 
+	if (s_direct) return directPeekAddress(directReals().data());
 	readArgToken();
 	SymTableNodePtr idPtr = getCodeSymTableNodePtr();
 	execVariable(idPtr, USE_REFPARAM);
@@ -348,3 +433,119 @@ void ABLi_pokeBoolean (bool val) {
 
 	g_ablExec->tos->integer = val ? 1 : 0;
 }
+
+//***************************************************************************
+// DIRECT HOST CALLS
+//***************************************************************************
+
+namespace abl {
+
+static bool sameName (const char* a, const char* b) {
+	for (;; ++a, ++b) {
+		const char x = (*a >= 'A' && *a <= 'Z') ? static_cast<char>(*a + 32) : *a;
+		const char y = (*b >= 'A' && *b <= 'Z') ? static_cast<char>(*b + 32) : *b;
+		if (x != y) return false;
+		if (!x) return true;
+	}
+}
+
+// The interpreter's own routines (return, print, abs, ...) sit below NUM_ABL_ROUTINES and read the code stream themselves: never direct.
+static bool hostFunction (long key) {
+	return key >= std::to_underlying(RoutineKey::NUM_ABL_ROUTINES) && key < NumStandardFunctions && FunctionInfoTable[key].name[0] &&
+		FunctionCallbackTable[key];
+}
+
+long builtinKey (mc2::czstring name) {
+	if (!name || !*name) return -1;
+	for (long key = 0; key < NumStandardFunctions; ++key)
+		if (hostFunction(key) && sameName(FunctionInfoTable[key].name, name)) return key;
+	return -1;
+}
+
+static char paramLetter (FunctionParamType type) {
+	switch (type) {
+		case PARAM_TYPE_ANYTHING:      return '?';
+		case PARAM_TYPE_CHAR:          return 'c';
+		case PARAM_TYPE_INTEGER:       return 'i';
+		case PARAM_TYPE_REAL:          return 'r';
+		case PARAM_TYPE_BOOLEAN:       return 'b';
+		case PARAM_TYPE_INTEGER_REAL:  return '*';
+		case PARAM_TYPE_CHAR_ARRAY:    return 'C';
+		case PARAM_TYPE_INTEGER_ARRAY: return 'I';
+		case PARAM_TYPE_REAL_ARRAY:    return 'R';
+		case PARAM_TYPE_BOOLEAN_ARRAY: return 'B';
+		case PARAM_TYPE_REAL_REF:      return 'v';
+		default:                       return 0;
+	}
+}
+
+bool builtinSignature (long key, char params[MAX_FUNCTION_PARAMS + 1], char& returns) {
+	params[0] = 0;
+	returns = 0;
+	if (!hostFunction(key)) return false;
+	const StandardFunctionInfo& info = FunctionInfoTable[key];
+	const long count = info.numParams < MAX_FUNCTION_PARAMS ? info.numParams : MAX_FUNCTION_PARAMS;
+	for (long i = 0; i < count; ++i) params[i] = paramLetter(info.params[i]);
+	params[count] = 0;
+	returns = info.returnType == RETURN_TYPE_INTEGER ? 'i' : info.returnType == RETURN_TYPE_REAL ? 'r' : info.returnType == RETURN_TYPE_BOOLEAN ? 'b' : 0;
+	return true;
+}
+
+// An argument is accepted only as the kind its parameter letter declares; an array must have room (the caller sizes it per function).
+static bool directArgFits (FunctionParamType type, const DirectArg& a) {
+	switch (type) {
+		case PARAM_TYPE_ANYTHING:      return true;
+		case PARAM_TYPE_CHAR:
+		case PARAM_TYPE_INTEGER:       return a.kind == DirectArg::Integer;
+		case PARAM_TYPE_REAL:          return a.kind == DirectArg::Real;
+		case PARAM_TYPE_BOOLEAN:       return a.kind == DirectArg::Boolean && (a.integer == 0 || a.integer == 1);
+		case PARAM_TYPE_INTEGER_REAL:  return a.kind == DirectArg::Integer || a.kind == DirectArg::Real;
+		case PARAM_TYPE_CHAR_ARRAY:
+		case PARAM_TYPE_BOOLEAN_ARRAY: return a.kind == DirectArg::Chars && !a.chars.empty();
+		case PARAM_TYPE_INTEGER_ARRAY: return a.kind == DirectArg::Integers && !a.integers.empty();
+		case PARAM_TYPE_REAL_ARRAY:
+		case PARAM_TYPE_REAL_REF:      return a.kind == DirectArg::Reals && !a.reals.empty();
+		default:                       return false;
+	}
+}
+
+mc2::czstring callBuiltin (long key, std::span<DirectArg> args, DirectResult& result) {
+	result = {};
+	if (!hostFunction(key)) return "unknown function";
+	const StandardFunctionInfo& info = FunctionInfoTable[key];
+	if (static_cast<long>(args.size()) != info.numParams) return "wrong number of arguments";
+	for (long i = 0; i < info.numParams; ++i)
+		if (!directArgFits(info.params[i], args[static_cast<size_t>(i)])) {
+			result.badArgument = static_cast<int>(i) + 1;
+			return "argument of the wrong kind";
+		}
+
+	AblExecContext context(16);   // its own small stack: a result slot and the peeked arguments
+	context.resetStack();
+	const StackItemPtr base = context.tos;
+	DirectFrame frame{args};
+	bool failed = false;
+	{
+		AblExecScope scope(context);
+		struct Restore {
+			DirectFrame* direct; bool skipOrder; int reads;
+			~Restore () { s_direct = direct; SkipOrder = skipOrder; g_ablArgReads = reads; }
+		} restore{s_direct, SkipOrder, g_ablArgReads};
+		s_direct = &frame;
+		SkipOrder = false;
+		try { (*FunctionCallbackTable[key])(); }
+		catch (const ABLRuntimeFailure&) { failed = true; }
+	}
+	if (failed) return "the function reported a script fault";
+	if (frame.overRead || frame.next != args.size()) return "the function read another number of arguments than it declares";
+	const bool has = context.tos > base;   // a typed function that pushes nothing answers 0, as in a script
+	switch (info.returnType) {
+		case RETURN_TYPE_INTEGER: result.type = 'i'; result.integer = has ? context.tos->integer : 0; break;
+		case RETURN_TYPE_REAL:    result.type = 'r'; result.real = has ? context.tos->real : 0.0f; break;
+		case RETURN_TYPE_BOOLEAN: result.type = 'b'; result.integer = (has && context.tos->integer == 1) ? 1 : 0; break;
+		default: break;
+	}
+	return nullptr;
+}
+
+}  // namespace abl

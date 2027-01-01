@@ -181,6 +181,7 @@ struct StandardFunctionInfo {
 	long					numParams;
 	FunctionParamType		params[MAX_FUNCTION_PARAMS];
 	FunctionReturnType		returnType;
+	char					name[40];	// the script name, for abl::builtinKey (a direct host call has no symbol table walk)
 };
 
 //***************************************************************************

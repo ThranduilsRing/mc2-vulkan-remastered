@@ -157,6 +157,32 @@ void ABLi_resetOrders (void);
 long ABLi_getCurrentState (void);
 void ABLi_transState (long newState);
 
+// A direct call of a registered host function, without a script: the TechScript bridge. One DirectArg per declared parameter, in
+// order. The call runs on its own execution context, so a script that is running at the time is not disturbed.
+namespace abl {
+struct DirectArg {
+	enum Kind : unsigned char { Integer, Real, Boolean, Integers, Reals, Chars };
+	Kind				kind = Integer;
+	int32_t				integer = 0;	// Integer; Boolean as 0 or 1
+	float				real = 0.0f;	// Real
+	std::span<int>		integers;		// Integers: the caller's array; the function may write it
+	std::span<float>	reals;			// Reals: the same for a real array or a real by reference
+	std::span<char>		chars;			// Chars: NUL-terminated text, or a buffer the function fills
+};
+struct DirectResult {
+	char	type = 0;			// 'i', 'r', 'b', or 0 when the function returns nothing
+	int32_t	integer = 0;		// also the boolean result, 0 or 1
+	float	real = 0.0f;
+	int		badArgument = 0;	// 1-based position of a refused argument, else 0
+};
+// Key of a registered function by its script name (ASCII case ignored), or -1.
+long builtinKey (mc2::czstring name);
+// The parameter letters of ABLi_addFunction and the return letter (0: none) of `key`. False for a key that names no host function.
+bool builtinSignature (long key, char params[MAX_FUNCTION_PARAMS + 1], char& returns);
+// Calls the function. Null on success, else a fixed plain reason; nothing of the game was called when the reason names the arguments.
+mc2::czstring callBuiltin (long key, std::span<DirectArg> args, DirectResult& result);
+}
+
 //***************************************************************************
 
 #endif

@@ -1094,3 +1094,44 @@ TEST_CASE("ABL command page: the names between the markers are the names in the 
 	INFO("run MC2_LOG=1 mc2.exe --dump-script-commands > rows.txt in an installed game and paste the lines that begin with a bar between the markers");
 	CHECK(listed == registered);
 }
+
+// A direct call runs a host function without a script, refuses a wrong argument before the body runs, and leaves a running module alone.
+TEST_CASE("ABL direct call runs a host function without a script and refuses a wrong argument before calling it")
+{
+	Fixture fixture;
+	static int directCalls = 0;
+	static int nested = -1;
+	directCalls = 0;
+	ABLi_addFunction("tsadd", false, "ir", "r", [] { ++directCalls; const int a = ABLi_popInteger(); ABLi_pushReal(static_cast<float>(a) + ABLi_popReal()); });
+	ABLi_addFunction("tsdouble", false, "i", "i", [] { ABLi_pokeInteger(ABLi_peekInteger() * 2); });
+	ABLi_addFunction("tsouter", false, nullptr, "i", [] {
+		abl::DirectArg in[1];
+		in[0].integer = 3;
+		abl::DirectResult inner;
+		nested = abl::callBuiltin(abl::builtinKey("tsdouble"), in, inner) == nullptr ? inner.integer : -1;
+		ABLi_pushInteger(7);
+	});
+	abl::DirectArg args[2];
+	args[0].integer = 2;
+	args[1].kind = abl::DirectArg::Real; args[1].real = 0.5f;
+	abl::DirectResult result;
+	CHECK(abl::callBuiltin(abl::builtinKey("TsAdd"), args, result) == nullptr);
+	CHECK((result.type == 'r' && result.real == 2.5f && directCalls == 1));
+	CHECK(abl::callBuiltin(abl::builtinKey("tsdouble"), std::span(args, 1), result) == nullptr);
+	CHECK((result.type == 'i' && result.integer == 4));
+	args[1].kind = abl::DirectArg::Integer;
+	CHECK(abl::callBuiltin(abl::builtinKey("tsadd"), args, result) != nullptr);
+	CHECK((result.badArgument == 2 && directCalls == 1));
+	CHECK(abl::callBuiltin(abl::builtinKey("tsadd"), std::span(args, 1), result) != nullptr);
+	CHECK(directCalls == 1);
+	CHECK(abl::builtinKey("nosuch") == -1);
+	CHECK(abl::builtinKey("abs") == -1);
+
+	// Called from inside a host function that a module runs: the module's own result and stack are unchanged.
+	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer result;\ncode\nresult = tsouter;\nreturn (result);\nendmodule.\n";
+	ABLModule m;
+	REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+	m.execute();
+	CHECK(nested == 6);
+	CHECK(m.getStaticData()[0].integer == 7);
+}

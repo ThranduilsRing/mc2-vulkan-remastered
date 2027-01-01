@@ -199,9 +199,9 @@ void runtimeError (RuntimeErrorType errCode) {
 	if (debugger) {
 		mc2::fmt::to_buf(message, "RUNTIME ERROR:  [{:d}] {}", mc2::fmt::as_i32(code), mc2::fmt::safe(runtimeErrorMessages[code]));
 		debugger->print(message);
-		mc2::fmt::to_buf(message, "MODULE {}", mc2::fmt::safe(g_ablExec->CurModule->getName()));
+		mc2::fmt::to_buf(message, "MODULE {}", mc2::fmt::safe(g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "(direct call)"));
 		debugger->print(message);
-		if (FileNumber > -1)
+		if (FileNumber > -1 && g_ablExec->CurModule)
 			mc2::fmt::to_buf(message, "FILE {}", mc2::fmt::safe(g_ablExec->CurModule->getSourceFile(FileNumber)));
 		else
 			mc2::fmt::to_buf(message, "FILE : unavailable");
@@ -211,11 +211,11 @@ void runtimeError (RuntimeErrorType errCode) {
 		debugger->debugMode();
 	}
 
-	mc2::fmt::to_buf(message, "ABL RUNTIME ERROR {} [line {:d}] - (type {:d}) {}\n", mc2::fmt::safe((FileNumber > -1) ? g_ablExec->CurModule->getSourceFile(FileNumber) : "unavailable"), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(code), mc2::fmt::safe(runtimeErrorMessages[code]));
+	mc2::fmt::to_buf(message, "ABL RUNTIME ERROR {} [line {:d}] - (type {:d}) {}\n", mc2::fmt::safe((FileNumber > -1 && g_ablExec->CurModule) ? g_ablExec->CurModule->getSourceFile(FileNumber) : "unavailable"), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(code), mc2::fmt::safe(runtimeErrorMessages[code]));
 	if (s_ablArgGuard && s_ablRuntimeSoftfail) {
 		// Keep the diagnostic, then unwind just as the normal fatal path does.
 		char softMsg[512];
-		const char* srcFile = (FileNumber > -1) ? g_ablExec->CurModule->getSourceFile(FileNumber) : "unavailable";
+		const char* srcFile = (FileNumber > -1 && g_ablExec->CurModule) ? g_ablExec->CurModule->getSourceFile(FileNumber) : "unavailable";
 		mc2::fmt::to_buf(softMsg, "[ABL_SOFTFAIL] func=(runtime) module={} file={} line={:d} errCode={:d} — {}", mc2::fmt::safe(g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "(unknown)"), mc2::fmt::safe(srcFile), mc2::fmt::as_i32(g_ablExec->execLineNumber), mc2::fmt::as_i32(code), mc2::fmt::safe(runtimeErrorMessages[code]));
 		mc2::fmt::print_out("{}\n", mc2::fmt::safe(softMsg)); fflush(stdout);
 		// Stock scripts keep the shipped log-and-continue; only the base stack-overflow throw and a profile frame unwind.

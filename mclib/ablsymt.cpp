@@ -544,6 +544,7 @@ void enterStandardRoutine (mc2::czstring name, long routineKey, bool isOrder, mc
 	routineIdPtr->library = nullptr;
 	routineIdPtr->typePtr = nullptr;
 
+	mc2::fmt::to_buf(FunctionInfoTable[tableIndex].name, "{}", mc2::fmt::safe(name));
 	FunctionInfoTable[tableIndex].numParams = 0;
 	if (paramList) {
 		FunctionInfoTable[tableIndex].numParams = static_cast<long>(strlen(paramList));
