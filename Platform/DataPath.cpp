@@ -21,6 +21,15 @@ std::string FoldAscii(std::string_view s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return out;
 }
+std::string SwapAsciiCase(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        else if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    }
+    return out;
+}
 #ifdef PLATFORM_WINDOWS
 constexpr bool kStatIsCaseExact = false;
 #else
@@ -142,8 +151,16 @@ std::string CaseIndex::Resolve(std::string_view input)
         if (lost || name.empty() || name == "." || name == "..") { result /= part; continue; }
         // Exact spelling wins by stat, but only where stat is case-exact: NTFS answers for any casing, so there the cached listing
         // supplies the on-disk spelling and Resolve returns the same canonical path on every platform.
-        if (kStatIsCaseExact && fs::exists(result / part, ec)) { result /= part; continue; }
+        // A case-insensitive disk under a POSIX system (macOS) also answers for the other spelling: then the listing decides.
+        const bool exact = kStatIsCaseExact && fs::exists(result / part, ec);
+        bool folds = false;
+        if (exact) {
+            const std::string swapped = SwapAsciiCase(name);
+            folds = swapped != name && fs::exists(result / swapped, ec);
+            if (!folds) { result /= part; continue; }
+        }
         const auto* names = Names(result, name, Refresh::Never);
+        if (exact && (!names || names->size() != 1)) { result /= part; continue; } // real aliases (or no listing): the spelling asked for
         // A cached hit must still exist, a cached miss must still be a miss.
         if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
             names = Names(result, name, Refresh::Force);
