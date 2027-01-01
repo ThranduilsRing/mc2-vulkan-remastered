@@ -1,0 +1,146 @@
+FITini
+
+// The base game's campaign (data/campaign/campaign.fit) as a story on Carver V (order 2147, drafts/career/story.md).
+// The campaign file gives the chain of missions; this file gives what it cannot know. Shares are invented by us.
+
+[Story]
+st Campaign = "campaign"
+st World = "Carver V"
+st From = "3062-01-01"
+st Until = "3063-01-01"
+st Lance = "own"
+st LentLance = "mc2_01"
+l ChapterCount = 3
+l SideCount = 12
+
+[Chapter0]
+l FirstGroup = 0
+l LastGroup = 5
+st Employer = "Lyran Alliance"
+st Against = "the bandits of Carver V, then House Liao"
+st Title = "FOR THE ARCHON"
+
+[Chapter1]
+l FirstGroup = 6
+l LastGroup = 8
+st Employer = "Capellan Confederation"
+st Against = "Steiner and Davion forces on Carver V"
+st Title = "THE MANDRISSA'S SERVICE"
+
+[Chapter2]
+l FirstGroup = 9
+l LastGroup = 12
+st Employer = "Carver partisans, paid by the Federated Commonwealth"
+st Against = "Steiner and Liao together, then Renard"
+st Title = "THE PEOPLE'S SIDE"
+
+[Side0]
+st After = "start"
+l Capellans = 34
+l Lyrans = 27
+l Commonwealth = 18
+l Bandits = 12
+l Partisans = 9
+st News = "a small war nobody watches"
+
+[Side1]
+st After = "mc2_04"
+l Capellans = 34
+l Lyrans = 30
+l Commonwealth = 18
+l Bandits = 9
+l Partisans = 9
+st News = "whose guns do the bandits carry?"
+
+[Side2]
+st After = "mc2_07, mc2_08"
+l Capellans = 29
+l Lyrans = 36
+l Commonwealth = 18
+l Bandits = 8
+l Partisans = 9
+st News = "Steiner and Liao fight in the open"
+
+[Side3]
+st After = "mc2_09"
+l Capellans = 29
+l Lyrans = 41
+l Commonwealth = 20
+l Bandits = 0
+l Partisans = 10
+st News = "bandits broken, and more troops land"
+
+[Side4]
+st After = "mc2_12"
+l Capellans = 36
+l Lyrans = 36
+l Commonwealth = 17
+l Bandits = 0
+l Partisans = 11
+st News = "Steiner and Davion fire on each other"
+
+[Side5]
+st After = "mc2_13"
+l Capellans = 38
+l Lyrans = 35
+l Commonwealth = 15
+l Bandits = 0
+l Partisans = 12
+st News = "silence: no news from Carver V at all until 18"
+
+[Side6]
+st After = "mc2_16"
+l Capellans = 42
+l Lyrans = 31
+l Commonwealth = 12
+l Bandits = 0
+l Partisans = 15
+st News = ""
+
+[Side7]
+st After = "mc2_17"
+l Capellans = 42
+l Lyrans = 31
+l Commonwealth = 12
+l Bandits = 0
+l Partisans = 15
+b Truce = TRUE
+st News = "an accident on manoeuvres, they say"
+
+[Side8]
+st After = "mc2_18"
+l Capellans = 38
+l Lyrans = 30
+l Commonwealth = 14
+l Bandits = 0
+l Partisans = 18
+b Truce = TRUE
+st News = "a city holds"
+
+[Side9]
+st After = "mc2_21"
+l Capellans = 32
+l Lyrans = 28
+l Commonwealth = 16
+l Bandits = 0
+l Partisans = 24
+b Truce = TRUE
+st News = "thousands join"
+
+[Side10]
+st After = "mc2_22"
+l Capellans = 7
+l Lyrans = 36
+l Commonwealth = 18
+l Bandits = 0
+l Partisans = 39
+st News = "the palace has fallen"
+
+[Side11]
+st After = "mc2_24"
+l Capellans = 5
+l Lyrans = 6
+l Commonwealth = 15
+l Bandits = 0
+l Partisans = 74
+st News = "LIBERTY"

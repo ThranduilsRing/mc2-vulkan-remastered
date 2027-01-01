@@ -61,11 +61,25 @@ enum class Order : long { campaign, random, allMaps };
 // board never offers it, a random contract naming it is never accepted, and a restored one never launches (launchRefusal).
 inline constexpr std::string_view openingMission = "acb_carver_01";
 inline bool randomExcludes(Order order, std::string_view mission) { return order == Order::random && mission == openingMission; }
-inline constexpr long maxCompleted = 256;   // a longer list drops its oldest win
+inline constexpr long maxCompleted = 256;   // a longer list drops its oldest win, but never a story's (career_story.h)
+// A won mission of a story (campaign as career) is remembered under its own key, so an ordinary contract on the same map never counts for it.
+inline constexpr std::string_view storyKeyPrefix = "story:";
+inline std::string storyKey(std::string_view story, std::string_view mission) { return std::string(storyKeyPrefix) + std::string(story) + "/" + std::string(mission); }
+inline bool isStoryKey(std::string_view key) { return key.starts_with(storyKeyPrefix); }
+// Makes room for one more win: the oldest key that is not a story's goes (the oldest of all only when every key is a story's).
+inline void dropOldestWin(std::vector<std::string>& won) {
+    const auto plain = std::find_if(won.begin(), won.end(), [](const std::string& k) { return !isStoryKey(k); });
+    won.erase(plain != won.end() ? plain : won.begin());
+}
 // The key a won mission is remembered under. ALL MAPS needs the pack in it (packs share mission names); the campaign orders keep the bare
 // name of version 2, which their boards compare with.
 inline std::string completedKey(Order order, std::string_view mod, std::string_view mission) {
     return order == Order::allMaps && !mod.empty() ? std::string(mod) + "/" + std::string(mission) : std::string(mission);
+}
+inline void rememberWin(std::vector<std::string>& won, const std::string& key) {   // a win is kept once
+    if (std::find(won.begin(), won.end(), key) != won.end()) return;
+    if (std::ssize(won) >= maxCompleted) dropOldestWin(won);
+    won.push_back(key);
 }
 // The company's own save-file name (v3), without folder and extension: a fixed start, then plain characters only, so a damaged or edited
 // save can never name a path. No capitals: the save is written through FullPathFileName, which lower-cases, so on a case-sensitive disk
@@ -159,10 +173,7 @@ struct State {
         if (ledgerFunds < -maxMoney || ledgerFunds > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
         if (result.won) {
             const std::string key = completedKey(order, contract->source.mod, contract->source.mission);
-            if (std::find(completed.begin(), completed.end(), key) == completed.end()) {
-                if (std::ssize(completed) >= maxCompleted) completed.erase(completed.begin());
-                completed.push_back(key);
-            }
+            rememberWin(completed, key);
         }
         funds = ledgerFunds; day += contract->days;
         reputation = rep; phase = Phase::settled;

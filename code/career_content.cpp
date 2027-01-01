@@ -1,6 +1,7 @@
 // GAMEPLAY-18.4 (career B1): engine glue for code/career_content.h. Reads the mounted campaign FIT for its mission order and
 // asks the VFS which bytes (and which mod) serve each mission's FIT/PAK. Front end only: no sim state is read or written.
 #include "career_content.h"
+#include "career_story.h"
 #include "cident.h"
 #include "file.h"
 #include "inifile.h"
@@ -52,6 +53,32 @@ std::vector<CampaignMission> campaignMissionOrder(std::string_view campaign) {
     }
     file.close();
     return out;
+}
+
+namespace {
+std::optional<std::string> readText(const char* path) {
+    File file;
+    if (file.open(path) != NO_ERR) return std::nullopt;
+    std::string bytes(file.fileSize(), '\0');
+    const long got = bytes.empty() ? 0 : file.read(reinterpret_cast<MemoryPtr>(bytes.data()), static_cast<long>(bytes.size()));
+    file.close();
+    if (got != static_cast<long>(bytes.size())) return std::nullopt;
+    return bytes;
+}
+}
+
+std::expected<Story, std::string> loadStory(std::string_view id) {
+    const std::string storyFile = "data/career/story/" + std::string(id) + ".fit";
+    const auto storyText = readText(storyFile.c_str());
+    if (!storyText) return std::unexpected("the story file " + storyFile + " cannot be read");
+    const std::string campaign = storyCampaign(*storyText);
+    FullPathFileName path;
+    path.init(campaignPath, campaign.c_str(), ".fit");
+    const auto campaignText = readText(path);
+    if (!campaignText) return std::unexpected("the campaign file " + campaign + ".fit cannot be read");
+    auto chain = readChain(*campaignText);
+    if (!chain) return std::unexpected(chain.error());
+    return readStory(id, *storyText, *chain);
 }
 
 MissionFacts missionFacts(std::string_view mission) {
