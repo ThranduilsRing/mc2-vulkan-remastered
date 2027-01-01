@@ -1156,7 +1156,7 @@ bool VulkanContext::init(bool wantPresent) {
         aci.physicalDevice = phys_;
         aci.device = device_;
         aci.instance = instance_;
-        aci.preferredLargeHeapBlockSize = 128ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
+        aci.preferredLargeHeapBlockSize = 64ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
         VmaDeviceMemoryCallbacks blockCbs{onBlockMade, onBlockFreed, nullptr};
         aci.pDeviceMemoryCallbacks = &blockCbs;
         aci.vulkanApiVersion = caps.usableApi();   // never above what the device or the instance was created for
