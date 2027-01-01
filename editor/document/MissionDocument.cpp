@@ -342,8 +342,12 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
         document->brainSidecars_[i] = std::move(*bytes);
     }
     document->savedBrainSidecars_ = document->brainSidecars_;
-    if (const auto plants = readBytes(plantsPath(fit), plantsByteLimit, true))
+    std::error_code plantsEc;
+    if (std::filesystem::exists(plantsPath(fit), plantsEc)) {
+        const auto plants = readBytes(plantsPath(fit), plantsByteLimit, true);
+        if (!plants) return std::unexpected(plants.error());
         document->importPlants(std::string(reinterpret_cast<const char*>(plants->data()), plants->size()));
+    }
     return document;
 }
 
@@ -1137,11 +1141,12 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     savedPlacements_ = placements_;
     savedTerrainPacket_ = terrainPacket_;
     savedBrainSidecars_ = brainSidecars_;
-    mission_ = mission;
-    // Painted plants are published last. A map saved under its own name with unchanged plants keeps its file untouched, also a
-    // file this document never read; a save under another name replaces that map's plants with these (none = no file).
+    // Painted plants are published last, before the name moves: a failure leaves mission_ on the old map, so the next save still
+    // decides "own map, unchanged plants" against the files as they are. Own name with unchanged plants leaves the file untouched,
+    // also one this document never read; another name replaces that map's plants with these (none = no file).
     if ((!ownPair || plants_ != savedPlants_) && !publishPlants(fit, plants_)) return reject("plants_write_failed");
     savedPlants_ = plants_;
+    mission_ = mission;
     return {};
 }
 }

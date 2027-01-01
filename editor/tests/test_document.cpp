@@ -475,6 +475,23 @@ TEST_CASE("document/painted plants go through undo, Save, Save As and Revert")
     fs::remove_all(dir);
 }
 
+TEST_CASE("document/a failed plants step keeps the map name")
+{
+    namespace fs = std::filesystem;
+    auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "plants", {});
+    REQUIRE(document);
+    const auto dir = fs::temp_directory_path() / ("mc2-plants-fail-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(document->save(dir / "a", {}));
+    std::ofstream(dir / "a.plants", std::ios::binary) << "not ours";
+    fs::create_directories(dir / "b.plants" / "x");   // a non-empty folder where b's plants file belongs
+    CHECK_FALSE(document->save(dir / "b", {}));
+    REQUIRE(document->save(dir / "a", {}));
+    std::ifstream in(dir / "a.plants", std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>{in}, {}) == "not ours");   // still the own map: file untouched
+    CHECK_FALSE(document->save(dir / "b", {}));   // the retry runs the plants step again
+    fs::remove_all(dir);
+}
+
 // Trigger: MissionPackage.* and EditorInterface_imgui.cpp's package action.
 TEST_CASE("package/saved mission round trip and export refusal")
 {
