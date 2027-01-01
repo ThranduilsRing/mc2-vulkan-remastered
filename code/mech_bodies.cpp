@@ -154,7 +154,8 @@ void dressAll()
 		if (!host || host->hasGuest())
 			continue;
 		const int part = static_cast<int>(object->getPartId());
-		mc2::fmt::print_out("[BODIES] sees mech part={} team={}\n", part, static_cast<int>(object->getTeamId()));
+		if (object->getTeamId() == 0)
+			mc2::fmt::print_out("[BODIES] sees mech part={} type={}\n", part, host->getAppearanceType() && host->getAppearanceType()->name ? host->getAppearanceType()->name : "?");
 		for (const auto& [swapPart, body] : swaps)
 		{
 			if (swapPart != part)
