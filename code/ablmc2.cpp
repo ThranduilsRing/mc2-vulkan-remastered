@@ -763,13 +763,18 @@ bool dumpScriptCommands (const char* path) {
 		return false;
 	}
 	// Written beside the page and moved over it: a failed write leaves the old page whole.
-	const std::string temp = std::string(path) + ".tmp";
-	{
-		std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-		out << *spliced;
-		out.flush();
-		if (!out) { out.close(); std::remove(temp.c_str()); return false; }
+	// The temp name is new: noreplace never opens a file that exists, so no other file is truncated, and a second export takes the next name.
+	std::string temp;
+	std::ofstream out;
+	for (int n = 0; n < 100 && !out.is_open(); ++n) {
+		temp = std::string(path) + ".dump" + std::to_string(n) + ".tmp";
+		out.open(temp, std::ios::binary | std::ios::out | std::ios::noreplace);
 	}
+	if (!out.is_open()) return false;
+	out << *spliced;
+	out.flush();
+	if (!out) { out.close(); std::remove(temp.c_str()); return false; }
+	out.close();
 	std::error_code moved;
 	std::filesystem::rename(temp, path, moved);
 	if (moved) { std::remove(temp.c_str()); return false; }
