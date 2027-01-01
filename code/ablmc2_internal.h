@@ -487,6 +487,7 @@ void execAddMoney (void);
 void execSetTxtBuildingName (void);
 void execAblPrint (void);
 void execTeleportToPoint (void);
+bool mw4Campaign();   // the imported campaigns of MechWarrior 4: Mercenaries, and Vengeance with Black Knight
 void moveMW4Unit(MoverPtr mover, long teamId, long commander);
 void execAddMoverToPlayer (void);
 void execRemoveMoverFromPlayer (void);
