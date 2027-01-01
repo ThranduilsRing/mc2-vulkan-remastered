@@ -108,6 +108,16 @@ TEST_CASE("a Windows save loads here: packet files give the packet counts and si
     }
 }
 
+TEST_CASE("a file named the Windows way (backslashes) opens here through the file function the campaign loader uses") {
+    // The loader opens the save's CampaignFile = "data\campaign\main_campaign.fit" with File::open, which folds slashes and case.
+    for (const char* name : {"tests\\fixtures\\saves\\v1_minimal.ims", "Tests\\Fixtures\\Saves\\V1_Minimal.ims", "tests/fixtures/saves/v1_minimal.ims"}) {
+        PacketFile file;
+        INFO(name);
+        REQUIRE(file.open(name) == NO_ERR);
+        CHECK(file.getNumPackets() == 5);
+    }
+}
+
 TEST_CASE("network records have the same byte size on every system") {
     using namespace mc2;
     save::Archive hash;
