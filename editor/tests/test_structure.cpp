@@ -928,3 +928,26 @@ TEST_CASE("check/stock mc2_01 gives no ERROR" * doctest::test_suite("stock-fixtu
     }
     MESSAGE("mc2_01 warnings: " << warnings);
 }
+
+TEST_CASE("check/ambiguous target and map edges") {
+    {
+        auto text = checkFit();
+        text.replace(text.find("NumObjectives = 0"), 17, "NumObjectives = 1");
+        text.insert(text.find("FITend"), "[Objective0]\r\nul NumConditions = 1\r\nul NumActions = 0\r\n"
+            "[Objective0Condition0]\r\nst ConditionSpeciesString = \"DestroySpecificStructure\"\r\nf PositionX = 0.0\r\nf PositionY = 0.0\r\n");
+        auto doc = checkDocument(text);
+        REQUIRE(doc.objectives()[0].entries[0][0].reference.status == ReferenceStatus::Ambiguous);
+        const auto list = checkMission(doc);
+        REQUIRE(list.size() == 1);
+        CHECK(list[0].sentence.starts_with("Objective 1 has a condition without a target"));
+    }
+    // The fixture map is 2 tiles a side: x runs -128 up to but not including 128, y runs above -128 up to 128.
+    const auto faults = [](double x, double y) {
+        auto doc = checkDocument(checkFit()); CommandHistory history(doc);
+        REQUIRE(history.transform(firstUnit(doc), {{x, y, 0}, 0}));
+        return std::ranges::count_if(checkMission(doc), [](const Fault& f) { return f.sentence.starts_with("A unit stands off the map"); });
+    };
+    CHECK(faults(-128, 128) == 0); CHECK(faults(127.5, -127.5) == 0); CHECK(faults(0, 0) == 0);
+    CHECK(faults(128, 0) == 1); CHECK(faults(0, -128) == 1); CHECK(faults(128, -128) == 1);
+    CHECK(faults(-128.5, 0) == 1); CHECK(faults(0, 128.5) == 1);
+}

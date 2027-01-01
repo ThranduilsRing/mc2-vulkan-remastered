@@ -39,20 +39,19 @@ inline bool isUnit(const Entity& entity) { return !entity.packetRecord.has_value
 
 inline void objectiveTargets(const MissionDocument& doc, std::vector<Fault>& out)
 {
-    std::size_t number = 0;
     for (const auto& objective : doc.objectives()) {
-        ++number;
         for (const auto& list : objective.entries) for (const auto& entry : list) {
             const auto* species = std::get_if<ConditionSpecies>(&entry.species);
             if (!species) continue;
             const auto& schema = conditionSchema();
             const auto spec = std::ranges::find(schema, *species, &ConditionSpec::species);
             const bool needs = spec != schema.end() && spec->reference;
-            const bool gone = entry.reference.status == ReferenceStatus::Missing;
+            const bool gone = entry.reference.status == ReferenceStatus::Missing || entry.reference.status == ReferenceStatus::Ambiguous;
             const bool absent = needs && entry.reference.kind == ReferenceKind::none;
             if (!gone && !absent) continue;
             out.push_back({Fault::Kind::error,
-                std::format("Objective {} has a condition without a target: pick one or delete the condition.", number),
+                std::format("{}bjective {} has a condition without a target: pick one or delete the condition.",
+                    objective.team ? std::format("Team {} o", objective.team) : std::string("O"), objective.exportedIndex + 1),
                 {}, objective.section, {}});
         }
     }
@@ -79,7 +78,8 @@ inline void offMap(const MissionDocument& doc, std::vector<Fault>& out)
     const double limit = static_cast<double>(doc.terrainSide()) * 64.0;
     for (const auto& unit : doc.entities()) {
         if (!isUnit(unit)) continue;
-        if (std::abs(unit.position[0]) <= limit && std::abs(unit.position[1]) <= limit) continue;
+        // Half-open like cellOf: the east and south edges belong to no tile.
+        if (unit.position[0] >= -limit && unit.position[0] < limit && unit.position[1] > -limit && unit.position[1] <= limit) continue;
         out.push_back({Fault::Kind::error, "A unit stands off the map: move it onto the ground.",
             unit.id, {}, std::array{unit.position[0], unit.position[1]}});
     }
