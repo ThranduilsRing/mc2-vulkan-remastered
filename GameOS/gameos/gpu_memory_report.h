@@ -42,7 +42,7 @@ std::string toJson(const Snapshot& s);
 void log(std::string_view phase);
 
 // What a running mission may hold of the PC's memory, MiB, without the card's own share (see logMission).
-inline constexpr int64_t kMissionOwnLimitMb = 3800;
+inline constexpr int64_t kMissionOwnLimitMb = 3370;
 
 // One `[MEM v1]` line per mission, once its picture runs: what the process has booked (commit_mb), split into the card's memory, which Windows drivers
 // book a second time as ours (gpu_mb), the driver's host memory (gpu_host_mb), the engine heap (heap_mb) and the rest (other_mb: driver, libraries,
