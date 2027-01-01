@@ -1190,6 +1190,9 @@ int gameos_main(int argc, char** argv)
         graphics::redraw_loading_screen();
         graphics::show_window(win);
         startup_phase("splash_presented");
+        // The pad search costs about 260 ms on the main thread; the first poll ran it inside the first frame of a direct mission start.
+        // Here the splash is up and the window pumps. Done on this thread: a pad plugged in later still arrives as an SDL added event.
+        gos::gamepad::init();
     }
     {
         // Startup engine init (VFS index, model cache) is a load: give the hang watchdog the load allowance, not the 12 s frame timeout.
