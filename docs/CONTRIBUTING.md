@@ -76,6 +76,9 @@ are not in this repository, and contributors do not run them.
 
 ## Coding rules (read before touching engine code)
 
+- Before you change behaviour in a file listed in `release/notices/microsoft-files.txt`, run `git show 305ad8746b:<path>`. If the code is
+  the same there, it is how the 2001 game behaves and every shipped script and map was made against it. Name one shipped script or map
+  that is wrong today, or leave it. A real fix goes into the function that is wrong, with the other call sites (one rg) in the commit message.
 - [docs/cxx17-coding-rules.md](cxx17-coding-rules.md) — the C++23 feature
   and style rules this codebase holds to (the file name predates the C++23 default).
 - [docs/disciplines.md](disciplines.md) — process disciplines (evidence
