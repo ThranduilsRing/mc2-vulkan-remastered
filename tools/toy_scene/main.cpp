@@ -1948,19 +1948,16 @@ int main(int argc, char** argv) {
     if (options.truthFrames > 0) {   // the samples come from the scene image, not from the screenshot dump the pinned frames skip
         auto& ts = RenderCore::truth::session();
         wrote = captureFrameReached && ts.mean.count() == uint32_t(options.truthFrames) && ts.refused == 0 && writePng16(options.capture, ts.w, ts.h, ts.mean.mean());
-        std::printf("toy_scene truth samples=%u of %d refused=%u longest_submit_ms=%.2f transfer=srgb-of-linear-scene-mean-clamped-no-tonemap 16bit capture=%s %s
-",
+        std::printf("toy_scene truth samples=%u of %d refused=%u longest_submit_ms=%.2f transfer=srgb-of-linear-scene-mean-clamped-no-tonemap 16bit capture=%s %s\n",
                     ts.mean.count(), options.truthFrames, ts.refused, ts.longestSubmitMs, options.capture.c_str(), wrote ? "written" : "FAILED");
         return ok && wrote && !forestShort ? 0 : 1;
     }
-    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)
-", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
+    if (!wrote && screenshot) std::fprintf(stderr, "toy_scene FAIL: screenshot %s not produced by this run (capture frame %d %s)\n", screenshot, options.captureAt, captureFrameReached ? "reached" : "NOT reached");
     if (wrote && !options.capture.empty()) {
         wrote = writePngFromPpm(options.screenshot, options.capture);
         std::error_code ignored;
         std::filesystem::remove(options.screenshot, ignored);
-        std::printf("toy_scene capture=%s %s preset=%s camera=%s
-", options.capture.c_str(), wrote ? "written" : "FAILED",
+        std::printf("toy_scene capture=%s %s preset=%s camera=%s\n", options.capture.c_str(), wrote ? "written" : "FAILED",
                     options.preset.c_str(), options.camera.c_str());
     }
     return ok && wrote && !forestShort ? 0 : 1;
