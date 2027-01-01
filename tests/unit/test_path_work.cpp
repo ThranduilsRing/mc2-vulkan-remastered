@@ -13,6 +13,23 @@ struct Request {
 auto isPlayer = [](Request* rec) { return rec->player; };
 }
 
+TEST_CASE("PathWork/a goal closed in by standing units is replaced by the nearest cell the search reached") {
+    struct Node { long flags = 0; };
+    struct Grid { long height = 9, width = 9, maxWidth = 10, startR = 0, startC = 0, goalR = 6, goalC = 6; Node map[90]; } grid;
+    constexpr long reached = 2, unit = 16;
+    const auto nearest = [&] { return mc2::path_work::nearestReached(grid, reached, unit, 4); };
+    for (long r = 0; r < 9; ++r)
+        for (long c = 0; c < 9; ++c)
+            if (r < 5 || c < 5 || r > 7 || c > 7)
+                grid.map[r * 10 + c].flags = reached;
+    CHECK(nearest() == -1);   // closed in by ground: no path, as before
+    for (long i : {55, 56, 57, 65, 67, 75, 76, 77})
+        grid.map[i].flags = unit;
+    CHECK(nearest() == 46);   // (4,6), the first of the nearest ones
+    grid.startR = 4, grid.startC = 6;
+    CHECK(nearest() == -1);   // already as near as it gets: stay
+}
+
 TEST_CASE("PathWork/the off-map start area does not block the first step with the door the search closed again") {
     using namespace mc2::path_work;
     CHECK_FALSE(doorClosedForStep(0, true, true));

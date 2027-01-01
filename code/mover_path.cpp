@@ -8,6 +8,8 @@
 #include "mc2fmt.h"
 #include "goal_area_memo.h"
 #include "attack_goal_rules.h"
+#include "objective_script_bridge.h"
+#include "path_work.h"
 
 
 glm::vec3 Mover::calcOffsetMoveGoal (glm::vec3 target) {
@@ -785,7 +787,8 @@ int Mover::calcMovePath (MovePathPtr path,
 						  glm::vec3 start,
 						  glm::vec3 goal,
 						  int* goalCell,
-						  unsigned long moveParams) {
+						  unsigned long moveParams,
+						  bool nearWhenCrowded) {
 
 	// Explicit solve query (the solvers read this, not a global).
 	mc2_move::PathQuery pathQuery;
@@ -948,6 +951,18 @@ int Mover::calcMovePath (MovePathPtr path,
 			else
 				result = PathFindMap[SECTOR_PATHMAP]->calcPath(pathQuery, PathFindMap[SECTOR_PATHMAP]->solverScratch, path, nullptr, goalCell);
 			PathFindMap[SECTOR_PATHMAP]->setMover(0);
+		}
+	}
+
+	// Imported campaigns: a place the script sends a unit to can be full of the player's parked units. Drive up to them instead of stopping
+	// a sector away for as long as they stand there. Stock missions keep their paths.
+	if (result <= 0 && nearWhenCrowded && maxMoveSpeed != 0.0 && objective_script_bridge::missionIsScriptHeld()) {
+		const MoveMap& solved = *PathFindMap[pathType == MOVEPATH_SIMPLE ? SIMPLE_PATHMAP : SECTOR_PATHMAP];
+		const long cell = mc2::path_work::nearestReached(solved, MOVEFLAG_CLOSED, MOVEFLAG_MOVER_HERE, 4);
+		if (cell >= 0) {
+			glm::vec3 nearGoal = goal;
+			land->cellToWorld(solved.ULr + cell / solved.maxWidth, solved.ULc + cell % solved.maxWidth, nearGoal);
+			return(calcMovePath(path, pathType, start, nearGoal, goalCell, moveParams, false));
 		}
 	}
 
