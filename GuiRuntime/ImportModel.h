@@ -53,7 +53,7 @@ inline void loadGames(const std::filesystem::path& file) {
     bool good = json.is_array() && !json.empty();
     std::vector<Game> rows;
     if (good) for (const auto& row : json) {
-        if (!checkRow(row) || std::any_of(rows.begin(), rows.end(), [&](const Game& g) { return g.key == row["key"]; })) { good = false; break; }
+        if (!checkRow(row) || std::any_of(rows.begin(), rows.end(), [&](const Game& g) { return g.key == row["key"].get<std::string>(); })) { good = false; break; }
         std::string mods;
         for (const auto& id : row["mods"]) mods += (mods.empty() ? "" : ",") + id.get<std::string>();
         rows.push_back({row["key"], row["title"], mods, row["brings"], row["shown"]});
