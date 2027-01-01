@@ -1536,6 +1536,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							warrior->getMovePath()->numStepsWhenNotPaused, warrior->getMovePathRequest() != nullptr, time != 0 && scenarioTime > time + 5))
 						{
 						case tacorder_wire::RefitMove::Advance:
+							warrior->clearMoveOrders();	// in range: stop here (path and pending path request), never drive on while repairing
 							stage++;
 							time = 0;
 							break;
