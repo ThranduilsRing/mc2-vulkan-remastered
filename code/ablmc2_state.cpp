@@ -395,6 +395,14 @@ void execGetObjectActive (void) {
 	ABLi_pushInteger(result);
 }	
 
+// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
+static float objectDamageLevel (GameObjectPtr obj) {
+
+	return obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
+		: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
+		: obj->getDamageLevel();
+}
+
 void execGetObjectDamage (void) {
 
 	//Returns the damage level of the object passed in
@@ -406,7 +414,7 @@ void execGetObjectDamage (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj && obj->isTerrainObject()) {
-		float dmgLevel = obj->getDamageLevel();
+		float dmgLevel = objectDamageLevel(obj);
 		//Assert(dmgLevel > 0.0, (long)dmgLevel, " ABL.execHbGetObjDamage: ZERO damageLevel ");
 		float dmgResult = 100.0;
 		if (dmgLevel > 0.0)
@@ -442,11 +450,7 @@ void execGetObjectMaxDmg (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj) {
-		// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
-		float damage = obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
-			: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
-			: obj->getDamageLevel();
-		ABLi_pokeInteger(static_cast<long>(damage));
+		ABLi_pokeInteger(static_cast<long>(objectDamageLevel(obj)));
 	}
 }
 
@@ -463,7 +467,7 @@ void execSetObjectDamage (void) {
 
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj && (dmgPercentage > 0)) {
-		float maxDmg = obj->getDamageLevel();
+		float maxDmg = objectDamageLevel(obj);
 		float curDmg = obj->getDamage();
 		float dmgPoints = (static_cast<float>(dmgPercentage) / 100.0) * maxDmg - curDmg;
 		dmgPoints += 1.0f;	//One to be sure.
@@ -1117,7 +1121,7 @@ void execGetUnitDamage (void) {
 		sumUnitDamage(static_cast<MoverPtr>(obj), lost, total);
 	else if (obj && obj->isTerrainObject()) {
 		lost = obj->getDamage();
-		total = obj->getDamageLevel();
+		total = objectDamageLevel(obj);
 		if (total <= 0.0f)
 			lost = total = 1.0f;	// as getObjectDamage: no hit points reads as 100
 	}
