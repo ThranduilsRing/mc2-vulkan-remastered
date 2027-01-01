@@ -43,9 +43,12 @@ public:
         done_ = i + 1; inner_ = 0; phaseMs_ = nowMs;
     }
     void inner(double x) { inner_ = std::max(inner_, std::clamp(x > 0 ? x : 0.0, 0.0, 1.0)); }
-    void family(std::uint32_t finished) { if (done_ == kRenderPhase) inner(double(finished) / kRenderFamilies); }
-    // total == 0: the pipelines still to make are not known, so the bar holds rather than invent a count.
-    void shaders(std::uint32_t done, std::uint32_t total) { if (done_ == kRenderPhase && total) inner(double(std::min(done, total)) / total); }
+    void family(std::uint32_t finished) { if (done_ == kRenderPhase) { families_ = finished; inner(double(finished) / kRenderFamilies); } }
+    // total == 0: the pipelines still to make are not known, so the bar holds rather than invent a count. All pipelines made does not end the
+    // phase (the families still load their data), so the count may lead the finished families by the one running family, no more.
+    void shaders(std::uint32_t done, std::uint32_t total) {
+        if (done_ == kRenderPhase && total) inner(std::min(double(std::min(done, total)) / total, double(families_ + 1) / kRenderFamilies));
+    }
 
     double fraction(std::uint64_t nowMs) {
         double sum = 0, all = 0;
@@ -84,6 +87,7 @@ public:
 private:
     bool active_ = false;
     std::size_t done_ = 0;
+    std::uint32_t families_ = 0;
     double inner_ = 0, high_ = 0, shown_ = 0, pending_ = -1;
     std::uint64_t changeMs_ = 0, phaseMs_ = 0;
     BarStats stats_;

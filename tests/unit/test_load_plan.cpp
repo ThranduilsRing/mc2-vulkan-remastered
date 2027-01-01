@@ -60,6 +60,8 @@ TEST_CASE("load plan: cold shaders hold until the total is known, then max(famil
     CHECK(end > families);
     b.shaders(999, 130);
     CHECK(b.fraction(0) == end);
+    b.family(kRenderFamilies);
+    CHECK(b.fraction(0) > end);
 }
 
 TEST_CASE("load plan: reset after a failed load starts again at 0; presented values set the stats") {
