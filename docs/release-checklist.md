@@ -23,6 +23,7 @@ the zips alone and emits a machine-readable verdict.
 4. Archive release_install_manifest.csv + release_install_report.json in private release evidence only.
    Upload only the release zips and SHA256SUMS.txt, after the owner approves.
    Reports can contain machine identities and private network addresses.
+5. Run `sh scripts/check-agents-md.sh` (no arguments, all newcomer pages): a stale page blocks the cut; allowed misses are in `scripts/doc-paths-allow.txt`.
 ```
 
 ## Why each step
