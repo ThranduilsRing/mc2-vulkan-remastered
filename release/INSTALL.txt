@@ -128,10 +128,27 @@ IMPORTING YOUR OWN CAMPAIGNS
 For a new install folder, copy your own campaigns from the old mods folder
 into the new mods folder. Keep the old install until you have checked them.
 
-Playing needs no Python. Importing MC2X or MCO campaigns needs Python 3.14 or
-newer and Pillow (py -3 -m pip install Pillow), then, from the game folder:
+No Python needs to be installed: the game folder holds its own (modkit\python).
+The campaigns that ship with the game are already in place. To add an MC2X or
+MCO campaign by hand, run this in a Command Prompt in the game folder:
 
-   py -3 tools/import_campaign.py "SOURCE" --deploy .
+   modkit\python\python.exe tools\import_campaign.py "SOURCE" --deploy .
+
+"SOURCE" is the downloaded ZIP or the unpacked campaign folder. When it is
+done, start the game and choose the campaign under New Campaign.
+
+IMPORT FROM ANOTHER GAME (MODS WINDOW)
+--------------------------------------
+
+If you own MechCommander 1 (Gold) or MechWarrior 4: Mercenaries, the game can
+make campaigns from your own copy (it is only read; what is made is for you
+alone). Open Mods from the main menu and open "Import from another game".
+Choose the old game's folder (for MechCommander 1 the one that holds MISSION.FST
+and the DATA folder), wait for the check under it to say the folders are right,
+then press IMPORT. It takes 20 to 60 minutes and needs about 8 GB free (MechWarrior
+4: 12 GB); keep the game open and do not start a mission. MechCommander 1 also
+needs both campaign downloads and, once, the internet. When it is done, choose
+the campaign under New Campaign.
 
 
 REQUIREMENTS

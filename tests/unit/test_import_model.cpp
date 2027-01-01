@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GuiRuntime/ImportModel.h"
+#include "../../Platform/Process.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -119,3 +120,13 @@ TEST_CASE("import sweep keeps the mark while a file is still held") {
     fs::remove_all(mods.parent_path(), ec);
 }
 #endif
+
+TEST_CASE("the packaged Python is chosen when present, else the fallback") {
+    using V = std::vector<std::string>;
+    const auto root = scratch("python").parent_path();
+    CHECK(mc2::platform::PythonWords(root, {"py", "-3"}) == V{"py", "-3"});
+    put(root / "modkit" / "python" / "python.exe");
+    CHECK(mc2::platform::PythonWords(root, {"py", "-3"}) == V{(root / "modkit" / "python" / "python.exe").string()});
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}

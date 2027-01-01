@@ -91,7 +91,7 @@ void startImport() {
         std::error_code ec;
         if (!fs::is_regular_file("tools/import_campaign.py", ec)) return {};
         if (!importSourcesPresent("mods")) return {};
-        auto args = mc2::platform::PythonCommand();
+        auto args = mc2::platform::PythonWords({}, mc2::platform::PythonCommand());
         args.insert(args.end(), {"tools/import_campaign.py", "--auto", "--deploy", "."});
         return mc2::platform::SpawnBackground(args, "campaign-auto.log", true, true);
     }); } catch (const std::exception& e) { importError = std::string("Could not start campaign importer: ") + e.what(); notice = {importError, false}; }

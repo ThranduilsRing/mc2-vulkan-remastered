@@ -55,11 +55,6 @@ std::string readTail(const std::string& path) {
     return text;
 }
 std::string logOf(const char* key, const char* what) { return mc2::net::userFile((std::string("import_") + what + "_" + key + ".log").c_str()); }
-std::vector<std::string> pythonWords() {
-    std::error_code ec;
-    if (std::filesystem::is_regular_file("modkit/python/python.exe", ec)) return {"modkit/python/python.exe"};
-    return mc2::platform::PythonCommand();
-}
 std::string gameFolder() {
     std::error_code ec;
     return std::filesystem::absolute(".", ec).lexically_normal().string();
@@ -80,7 +75,7 @@ void start(size_t i, bool find) {
     if (!find && !gameFolderWritable()) { r.last = "The game folder cannot be written, so nothing can be imported. Move the game out of Program Files or run it as administrator."; return; }
     const auto log = logOf(g.key, find ? "find" : "run");
     auto& child = find ? r.finder : r.child;
-    auto python = pythonWords();
+    auto python = mc2::platform::PythonWords({}, mc2::platform::PythonCommand());
     python.insert(python.end(), {"-u", "-X", "utf8"});   // -u: each progress line reaches the log at once; utf8: folder names are not the ANSI page
     child = mc2::platform::SpawnBackground(im::command(python, "modkit/tools/import_game.py", g.key, r.folder, gameFolder(), find), log.c_str(), true, true);
     if (child.process) { (find ? r.finding : r.running) = true; r.nextRead = 0; }

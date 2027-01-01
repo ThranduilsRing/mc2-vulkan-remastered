@@ -480,7 +480,7 @@ def import_campaign(source, deploy):
                 if not extractor and source.suffix.lower() == ".exe" and (deploy / "innoextract.exe").is_file():
                     extractor = str(deploy / "innoextract.exe")
                 if not extractor:
-                    raise ValueError("Expected a ZIP or campaign folder. For Inno Setup EXEs put innoextract on PATH (see IMPORT-CAMPAIGNS.md), or install into a separate folder and import that folder. Extract 7z/RAR downloads first.")
+                    raise ValueError("This is not a ZIP or a campaign folder. Install or unpack the download into a folder of its own and import that folder.")
                 # background-launch: allow innoextract console archive reader only; never runs the installer or engine
                 run = subprocess.run([extractor, "--extract", "--output-dir", str(unpacked), str(source)],
                                      capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
@@ -999,7 +999,7 @@ def main(argv=None):
             parser.error("source is required unless --auto is used")
         result = import_campaign(args.source, args.deploy)
         print(json.dumps(result, indent=2))
-        print("Open Campaigns & mods, press Refresh, select the campaign and compatibility base, then Start campaign.")
+        print("Done. Start the game and choose it under New Campaign.")
         return 0
     except (ValueError, OSError, zipfile.BadZipFile, RuntimeError, SystemExit) as exc:
         print(f"Import failed: {exc}", file=sys.stderr)

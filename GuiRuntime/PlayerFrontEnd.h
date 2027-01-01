@@ -29,8 +29,8 @@ inline const char* importInstallHelp(std::string_view launcher) {
 inline ImportNotice importLaunchNotice(int code) {   // the program could not be started at all
     if (code == 0) return {};
     return {std::string("The campaigns in your mods folder were not converted, because ") +
-            (code == 2 ? "Python was not found on this PC" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
-            ".\nIt needs Python 3.14 or newer with Pillow. After an install, start the game again.", true};
+            (code == 2 ? "Python was not found: the game's own Python (modkit\\python) is missing" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
+            ".\nExtract the update zip again into the game folder (or install Python 3.14 or newer with Pillow), then start the game again.", true};
 }
 inline ImportNotice importRunNotice(int code, std::string_view log) {   // it ran and gave up: the importer names the reason in its log
     if (code == 0) return {};

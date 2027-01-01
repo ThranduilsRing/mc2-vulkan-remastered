@@ -42,7 +42,15 @@ std::optional<int> PollProcess(ChildProcess& child, unsigned timeoutMs = 0);
 void CancelProcess(ChildProcess& child);
 }
 
+#include <filesystem>
 namespace mc2::platform {
 std::vector<std::string> PythonCommand();
+// The one way to start Python: the game's own (modkit/python/python.exe under root) when it is there, else `fallback` (PythonCommand()).
+inline std::vector<std::string> PythonWords(const std::filesystem::path& root, std::vector<std::string> fallback) {
+    std::error_code ec;
+    const auto kit = root / "modkit" / "python" / "python.exe";
+    if (std::filesystem::is_regular_file(kit, ec)) return {kit.string()};
+    return fallback;
+}
 void SetProcessEnvironment(const char* key, const char* value);
 }
