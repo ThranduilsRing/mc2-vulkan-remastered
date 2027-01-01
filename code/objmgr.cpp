@@ -15,6 +15,7 @@
 #include "utils/mc2log.h"
 #include "sim_overlap.h"
 #include "objmgr_internal.h"
+#include "saved_objects_check.h"
 #include "mc2fmt.h"
 #include "brain_execution_policy.h"
 #include "Gates/gate.h"
@@ -742,6 +743,9 @@ void GameObjectManager::addObject (ObjDataLoader *objData, long& curTerrainObjec
 		Stuff::Vector2DOf<long> numbers;
 		numbers.x = objData->vertexNumber;
 		numbers.y = objData->blockNumber;
+
+		if (!mc2_saved_objects::isPlacedClass(objType->getObjectClass()))
+			return;   // countObject reported it and reserved no handle
 
 		unsigned char realDmg = objData->damage & 0x0f;
 		switch (objType->getObjectClass()) {

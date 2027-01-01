@@ -208,7 +208,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_389"
+          "type": "_405"
         }
       ],
       "name": "MoverShadowFrame_std140",

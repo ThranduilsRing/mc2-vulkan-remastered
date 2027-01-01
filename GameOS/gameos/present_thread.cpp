@@ -75,7 +75,7 @@ void waitWorker(std::unique_lock<std::mutex>& lock, Pred pred, std::string_view 
                                 [] { return steps.load(std::memory_order_relaxed); })) {
         if (debuggerAttached()) continue;
         lock.unlock();
-        mc2::fatalBackendFailure(std::string(hungReason).c_str());
+        mc2::fatalBackendFailure(mc2::FatalKind::Stall, std::string(hungReason).c_str());
     }
 }
 
@@ -147,9 +147,9 @@ void pumpWindowMessages() {
 namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
 void notePresented() { const uint64_t now = SDL_GetTicks(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); }
 uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
-namespace { std::atomic<bool> s_presentParked{false}; }
-void notePresentParked(bool parked) { s_presentParked.store(parked, std::memory_order_relaxed); }
-bool presentParked() { return s_presentParked.load(std::memory_order_relaxed); }
+namespace { std::mutex s_parkedM; std::shared_ptr<std::atomic<bool>> s_presentParked; }
+void setPresentParkedFlag(std::shared_ptr<std::atomic<bool>> flag) { std::lock_guard g(s_parkedM); s_presentParked = std::move(flag); }
+bool presentParked() { std::lock_guard g(s_parkedM); return s_presentParked && s_presentParked->load(std::memory_order_relaxed); }
 void noteStep() { steps.fetch_add(1, std::memory_order_relaxed); }
 
 void start() {
@@ -168,7 +168,7 @@ void start() {
 }
 bool enabled() { return running; }
 void hungWait(std::string_view reason) {
-    if (!debuggerAttached()) mc2::fatalBackendFailure(std::string(reason).c_str());
+    if (!debuggerAttached()) mc2::fatalBackendFailure(mc2::FatalKind::Stall, std::string(reason).c_str());
 }
 bool onWorker() { return isWorker; }
 void waitSealed(std::source_location site) {

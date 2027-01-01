@@ -39,7 +39,7 @@
     },
     {
       "array": [
-        1300
+        1309
       ],
       "binding": 13,
       "class": "textures",
@@ -208,7 +208,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1279"
+          "type": "_1288"
         }
       ],
       "name": "uPropMaterials",
@@ -246,7 +246,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_2155"
+          "type": "_2164"
         }
       ],
       "name": "poolLights",
@@ -303,7 +303,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_3081"
+          "type": "_3090"
         }
       ],
       "name": "sunRows",
@@ -429,7 +429,7 @@
           "name": "sunMoverMaskSun",
           "offset": 44,
           "row_major": false,
-          "type": "_2929"
+          "type": "_2938"
         },
         {
           "array": [],
@@ -438,7 +438,7 @@
           "name": "sunMoverMask",
           "offset": 60,
           "row_major": false,
-          "type": "_2931"
+          "type": "_2940"
         },
         {
           "array": [
@@ -605,7 +605,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_658"
+          "type": "_661"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -676,7 +676,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_5073"
+          "type": "_5071"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -684,7 +684,7 @@
     },
     {
       "binding": 0,
-      "block_size": 588,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1711,6 +1711,15 @@
           "offset": 584,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1727,7 +1736,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_811"
+          "type": "_814"
         },
         {
           "array": [],
@@ -1763,7 +1772,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_813"
+          "type": "_816"
         },
         {
           "array": [],

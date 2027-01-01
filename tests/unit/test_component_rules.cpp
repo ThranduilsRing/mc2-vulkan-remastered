@@ -58,6 +58,17 @@ TEST_CASE("components/grid move places once and rejected drop restores source") 
     }
 }
 
+TEST_CASE("components/refused grid drop restores the source without the placement rules") {
+    long x = 2, y = 3;
+    auto add = [&](long&, long&) { return 1; };
+    long restoredX = -1, restoredY = -1;
+    auto restore = [&](long& px, long& py) { restoredX = px; restoredY = py; return 0; };
+    REQUIRE(mc2::components::finishGridDrop(x, y, true, 0, 1, add, restore));
+    CHECK(restoredX == 0);
+    CHECK(restoredY == 1);
+    CHECK_FALSE(mc2::components::finishGridDrop(x, y, false, 0, 1, add, restore));
+}
+
 TEST_CASE("components/launcher size aliases use the base model art") {
     using mc2::components::launcherIcon;
     CHECK(std::string_view(launcherIcon("mcl_mc_clanlrm20rack.tga")) == "mcl_mc_clanlrmrack.tga");

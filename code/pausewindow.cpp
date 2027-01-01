@@ -184,13 +184,12 @@ void PauseWindow::update()
 	}
 	
 	// UI-ASPECT-ANCHOR-1: the pause menu is HUD chrome — drawn canvas-remapped
-	// by flushHUDBatch — so hit-test in the same space (getMouseHudX/Y inverts
-	// the canvas remap; the bottom-band shrink inverse is a no-op up here).
+	// by flushHUDBatch, not band-scaled — so hit-test in the same space (the canvas inverse only).
 	// Raw getMouseX left the click rects at the pre-remap screen position
 	// (clicks landed right of the drawn buttons on wide displays).
 	float mouseX = userInput->normMouseX() * Environment.screenWidth;
 	float mouseY = userInput->normMouseY() * Environment.screenHeight;
-	gos_HudInverseMousePoint(mouseX, mouseY);
+	gos_HudCanvasInversePoint(mouseX, mouseY);   // the panel is not band-scaled: the band inverse would move the click off the button at UI scale Largest
 	mouseX -= pausePanelRightShiftHudX();   // the panel is drawn shifted to the visible right edge
 	if ( mc2::pilot::enabled() && mc2::pilot::menuOpen() )
 	{

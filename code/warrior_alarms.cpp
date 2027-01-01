@@ -369,10 +369,12 @@ long MechWarrior::handleAlarm (long alarmCode, unsigned long triggerId) {
 			const auto saved = history;
 			history.numTriggers = 1;
 			history.trigger[0] = static_cast<int32_t>(triggerId);
-			brain->execute(nullptr, brainAlarmCallback[alarmCode]);
+			{ BrainRun running(*this); brain->execute(nullptr, brainAlarmCallback[alarmCode]); }
 			history = saved;
-		} else
+		} else {
+			BrainRun running(*this);
 			brain->execute(nullptr, brainAlarmCallback[alarmCode]);
+		}
 
 		CurGroup = nullptr;
 		CurObject = nullptr;
@@ -500,12 +502,14 @@ long MechWarrior::checkAlarms (void) {
 				if (MPlayer->isServer())
 					if (brain && brainAlarmCallback[code]) {
 						CurAlarm = code;
+						BrainRun running(*this);
 						brain->execute(nullptr, brainAlarmCallback[code]);
 					}
 				}
 			else {
 				if (brain && brainAlarmCallback[code]) {
 					CurAlarm = code;
+					BrainRun running(*this);
 					brain->execute(nullptr, brainAlarmCallback[code]);
 				}
 			}

@@ -10,6 +10,7 @@ With --select <set> the chosen set is also written as cliff_rock_ah.ktx2 / cliff
 Sets (all CC0, sources and licences in tools/mc2texcook/cliff_rock_provenance.json):
   marble    Poly Haven marble_cliff_01 (2k glTF: diff, nor_gl, arm) + marble_cliff_01_disp_4k.png
   riverbed  Poly Haven dry_riverbed_rock (2k: diff, nor_gl exr, rough exr, disp)
+  face      Poly Haven rock_face_03 (2k: diff, nor_gl, disp), the standard steep rock (cliff_rock_face_*.ktx2, tracked in git)
   rocks05   Poly Haven rocks_ground_05 (4k: diff, nor_gl exr, rough, disp)
   moon      Poly Haven rocks_ground_06 (2k: diff, nor_gl exr, rough, disp), cooked at 2048 (SET_SIZE): the moon biome's crater rock
   sandstone procedural layered strata (no source files, nothing to license): the desert biome's cliff face
@@ -41,6 +42,7 @@ SETS = {
     "cliffside": ("loose:cliff_side", {"diff": "cliff_side_diff.jpg", "nor": "cliff_side_nor.jpg", "rough": "cliff_side_rough.jpg", "disp": "cliff_side_disp.png"}),
     "moon": ("rocks_ground_06_2k.blend.zip", {"diff": "textures/rocks_ground_06_diff_2k.jpg", "nor": "textures/rocks_ground_06_nor_gl_2k.exr",
                                               "rough": "textures/rocks_ground_06_rough_2k.jpg", "disp": "textures/rocks_ground_06_disp_2k.png"}),
+    "face": ("loose:.", {"diff": "rock_face_03_diff_2k.jpg", "nor": "rock_face_03_nor_gl_2k.jpg", "disp": "rock_face_03_disp_2k.png"}),
     "rocks05": ("rocks_ground_05_4k.blend.zip", {"diff": "textures/rocks_ground_05_diff_4k.jpg", "nor": "textures/rocks_ground_05_nor_gl_4k.exr",
                                                  "rough": "textures/rocks_ground_05_rough_4k.jpg", "disp": "textures/rocks_ground_05_disp_4k.png"}),
 }
@@ -157,7 +159,7 @@ def cook_set(m):
     if "arm" in m:
         ao, rough = m["arm"][:, :, 0], m["arm"][:, :, 1]
     else:
-        rough = gray(m["rough"])
+        rough = gray(m["rough"]) if "rough" in m else np.full_like(h, 0.85)
         cav = blur_wrap(h, 12.0) - h                          # cavity: below the local mean height
         ao = np.clip(1.0 - np.maximum(cav, 0.0) * 2.5 * m.get("cavity", 1.0), 0.35, 1.0)
     ah = np.dstack([np.clip(ratio * 0.5, 0.0, 1.0), h])

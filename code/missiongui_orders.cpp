@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "missiongui_shared_internal.h"
+#include "campaign_hud.h"
 #include "net/runtime.h"
 #include "match_keys.h"
 #include "render_view.h"
@@ -705,7 +706,7 @@ int MissionInterfaceManager::eject()
 		userInput->setMouseCursor( mState_EJECT );
 	
 	}
-	else if ( !controlGui.forceGroupBar.inRegion( userInput->getMouseX(), userInput->getMouseY() ) )
+	else if ( !controlGui.forceGroupBar.inRegion( CampaignHud::active() ? userInput->getMouseX() : userInput->getMouseHudX(), CampaignHud::active() ? userInput->getMouseY() : userInput->getMouseHudY() ) )   // HUD space, raw pixels in the campaign display: as the bar's own update does
 		userInput->setMouseCursor( mState_XEJECT );
 	return 1;
 }

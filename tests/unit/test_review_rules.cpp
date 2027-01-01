@@ -12,9 +12,13 @@
 namespace mc2::brainpolicy {
 Policy g_policy = Policy::Legacy;
 std::uint32_t g_generation = 1;
+bool g_modCapability = false;
 const char* name(Policy p) { return p == Policy::Legacy ? "legacy" : "techbrain"; }
 static bool missionFitHasBrainBlock(std::string_view) { return false; }
-static bool overlayBrainFile(std::string_view) { return false; }
+static bool s_overlay = false;
+static bool overlayBrainFile(std::string_view) { return s_overlay; }
+static bool s_modTechScript = false;
+static bool modDeclaresTechScript(std::string_view, std::string_view) { return s_modTechScript; }
 bool profileInstalled(std::string_view) { return true; }
 #include "review_decide.inc"
 }
@@ -62,6 +66,36 @@ TEST_CASE("ReviewRules/save load refreshes policy in both directions before BRN1
         CHECK(mc2::rules::current().ai == ai);
     }
     LogisticsData::instance = nullptr;
+    mc2::rules::publish(oldRules);
+    mc2::brainpolicy::g_policy = oldPolicy;
+}
+
+TEST_CASE("ReviewRules/a mod's techscript capability selects TechBrain on every AI rule, below the legacy switch") {
+    const auto oldRules = mc2::rules::current();
+    const auto oldPolicy = mc2::brainpolicy::current();
+    auto rules = oldRules;
+    for (const long ai : {0L, 1L, 2L}) for (const bool capability : {false, true}) {
+        rules.ai = ai;
+        mc2::rules::publish(rules);
+        mc2::brainpolicy::s_modTechScript = capability;
+        for (const bool legacy : {false, true}) {
+            mc2::gate::ScopedOverride<"MC2_BRAIN_POLICY"> policy(legacy ? "legacy" : "auto");
+            mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
+            CHECK(mc2::brainpolicy::techBrain() == (!legacy && (capability || ai >= 2)));
+            // The Smarter-rule attack fallback (warrior_brain.cpp) stays off whenever the capability chose the policy.
+            CHECK(mc2::brainpolicy::modCapabilityOnly() == (!legacy && capability && ai < 2));
+        }
+    }
+    // Smarter rule with an authored sidecar already selects TechBrain: the capability must not take over the fallback decision.
+    rules.ai = 1;
+    mc2::rules::publish(rules);
+    mc2::brainpolicy::s_overlay = true;
+    mc2::brainpolicy::s_modTechScript = true;
+    mc2::brainpolicy::decide("data/missions/m.fit", "data/missions/", "m");
+    CHECK(mc2::brainpolicy::techBrain());
+    CHECK_FALSE(mc2::brainpolicy::modCapabilityOnly());
+    mc2::brainpolicy::s_overlay = false;
+    mc2::brainpolicy::s_modTechScript = false;
     mc2::rules::publish(oldRules);
     mc2::brainpolicy::g_policy = oldPolicy;
 }

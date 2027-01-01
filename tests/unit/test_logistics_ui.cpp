@@ -3,6 +3,7 @@
 #include "../../code/preview_choice.h"
 #include "../../code/layout_index.h"
 #include "../../code/loadout_list_lines.h"
+#include "../../code/logistics_ui_guards.h"
 #include "mc2fmt.h"
 #include "platform_str.h"
 #include "memfunc.h" // also lets the characterization harness compile the old grouping implementation
@@ -194,10 +195,10 @@ TEST_CASE("LogisticsUI/component rows: counted per component, ordered by range c
     ComponentListBox box;
     box.setComponents(5, input);
     REQUIRE(box.rows.size() == 3);
-    CHECK(box.rows[0]->text == "2/2 A");
-    CHECK(box.rows[1]->text == "1/1 B");
+    CHECK(box.rows[0]->text == "2/2 A (S)");
+    CHECK(box.rows[1]->text == "1/1 B (S)");
     CHECK(box.rows[2]->text == "C");
-    CHECK(box.rows[0]->color == 0xff6E7C00);
+    CHECK(box.rows[0]->color == 0xffb4c830);
     CHECK(box.rows[2]->color == 0xffC29B00);
     CHECK(box.rows[1]->helpID == 5002);
 
@@ -214,6 +215,6 @@ TEST_CASE("LogisticsUI/component rows: more than 64 different components in one 
     ComponentListBox box;
     box.setComponents(static_cast<long>(input.size()), input.data());
     REQUIRE(box.rows.size() == 65);
-    CHECK(box.rows.back()->text == "1/1 64");
-    CHECK(box.rows.back()->color == 0xff005392);
+    CHECK(box.rows.back()->text == "1/1 64 (M)");
+    CHECK(box.rows.back()->color == 0xff4da6ff);
 }

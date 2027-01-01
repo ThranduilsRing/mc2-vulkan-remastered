@@ -2,7 +2,7 @@
 # VK golden set: blessing plan and the 14 refused regions
 
 WHAT: how the Vulkan golden set is blessed from Vulkan captures, and what happens to the 14 regions the GL 1080p set refused.
-WHY: GL deletion step 1 (the capture and tooling GL arms, `.claude/cleanup/gl-retirement-inventory-2026-10-15.md` sections 11-13) needs a
+WHY: GL deletion step 1 (the capture and tooling GL arms, `gl-retirement-inventory-2026-10-15.md` (docs-history-1231 tag, .claude/cleanup/) sections 11-13) needs a
 golden that was drawn by VK. Until 2026-10-16 `render_resolution.CURRENT_GOLDEN` was `golden-e9e3f19d6-1080p`, blessed from three GL runs
 (`capture_env.backend = {requested: gl, drew: [gl]}`), so a VK candidate graded against it measured the GL/VK gap, not a regression.
 Switched on 2026-10-16 to `golden-d9e1f3801716-vk-1080p` (section 4; done, see section 6).
@@ -47,7 +47,7 @@ Preconditions named above:
   the VK pool consumer. Until P1 lands, a VK bless refuses the same 9 light regions and that is acceptable: they are declared holes, not coverage.
 - **P2, water clock under the freeze** (optional): a capture-mode water time pinned to the sim frame. No lane owns it; without it region 3 stays
   a declared hole.
-- **Parity rows** (`.claude/VK-PARITY-GAPS.md`): a region is not re-blessed from VK while a row that changes its pixels is MISSING or PARTIAL,
+- **Parity rows** (`VK-PARITY-GAPS.md (docs-history-1231 tag, .claude/)`): a region is not re-blessed from VK while a row that changes its pixels is MISSING or PARTIAL,
   or the VK golden would freeze the gap. Open rows touching golden poses: 1 (pools), 2 (mech shading), 4 (shadow fade), 5 (night apron), 6 (overlays),
   7 (shore edge), 9 / 14 (terrain relief, cliff), 17 (static building map), 20 (option paths).
 
@@ -112,14 +112,14 @@ row in `tests/visual/goldens/RETIRED.md`. The record below is kept as the proven
 | viewed | every pose of r1 next to the GL capture `s27b-gl` (GL path code-identical to this exe): `.claude/l2cap/montages/s27-vkgold-gl-vk.png` (GL, VK, VK, diff, diff); VK-GL mean 205644 2.48, 205843 0.52, 204523 1.49, 204611 1.89, 204753 2.01, 204907 1.99, 205952 2.79, 212019 2.42, 212140 3.11, 212258 1.57 (section 3: 2.49 / 6.07 / 1.67 / 3.53 / 3.75 / 5.14 / 10.1 / 4.17 / 3.11 / 3.04) |
 
 ### CURRENT_GOLDEN decision (2026-10-16)
-Not yet. Of the rows that change these poses, 1, 4, 6, 7 and 9 are closed with numbers (`.claude/VK-PARITY-GAPS.md`); row 2 (mech shading)
+Not yet. Of the rows that change these poses, 1, 4, 6, 7 and 9 are closed with numbers (`VK-PARITY-GAPS.md (docs-history-1231 tag, .claude/)`); row 2 (mech shading)
 is ported but not proven, because the golden poses show mechs at a few dozen pixels and the term oracle there is inconclusive. Switch when:
 (1) row 2 is proven on a close-up mech bookmark (day and night, imported and stock mech) or ruled to need no golden change; (2) if that row
 moves pixels in these poses, re-bless (three runs, the section 2 recipe); (3) `render_resolution.CURRENT_GOLDEN` names the VK set in the same
 commit as the `RETIRED.md` rows for `golden-e9e3f19d6-1080p` and `reset-50331d5`; (4) `verify.py` refuses a candidate whose backend differs
 from the golden's (section 5, first item) so a GL capture cannot grade against a VK golden silently. Until then
 `golden-d9e1f3801716-vk-1080p` is the VK reference GL deletion step 1 can use.
-GL deletion step 1 then needs: the capture and tooling GL arms of `.claude/cleanup/gl-retirement-inventory-2026-10-15.md` sections 11-13
+GL deletion step 1 then needs: the capture and tooling GL arms of `gl-retirement-inventory-2026-10-15.md` (docs-history-1231 tag, .claude/cleanup/) sections 11-13
 (`capture_ab.py` noise floor on two VK arms, `ab.py` and the term-oracle scripts kept only as long as a GL exe exists, the GL tier1 arm
 dropped from the per-row proof), with this set as the regression guard: `verify.py` 36/36 on a VK run of the post-deletion exe.
 
@@ -136,7 +136,7 @@ DONE 2026-10-16 (324fa2a36, section 6); the recipe below is kept as the record o
 superseded by the VK set) and `reset-50331d5` (GL, 4K); run `tests/smoke/test_resolution_tier.py` and
 `scripts/check-capture-resolution.py --current`. After it, `verify.py --golden current` refuses GL captures, so any GL A/B goes through
 `capture_ab.py` / the term oracle, not the golden.
-GL deletion step 1 prerequisites: this switch; the step-1 list in `.claude/cleanup/lane2-state.md` (session 28); `capture_ab.py` noise
+GL deletion step 1 prerequisites: this switch; the step-1 list in `lane2-state.md` (docs-history-1231 tag, .claude/cleanup/) (session 28); `capture_ab.py` noise
 floor on two VK arms; the owner's fail-soft ruling (inventory section 14 question 1).
 
 ## 5. Follow-ups (not done here)
@@ -151,4 +151,4 @@ floor on two VK arms; the owner's fail-soft ruling (inventory section 14 questio
   before removal). `verify.py --golden current` now grades only Vulkan captures, and refuses a golden that records no backend.
 - Owner ruling (2026-10-16): once GL is deleted, a failed Vulkan init shows a clear message and exits. There is no fallback to another renderer, so the
   fail-soft paths (`forceGLFallback`, the smoke `capture_backend` mismatch check, the VK present fail-soft notes in `tracy_capture_compare.py`) go with GL.
-- GL deletion step 1 status: see `.claude/cleanup/gl-retirement-inventory-2026-10-15.md` section 15.
+- GL deletion step 1 status: see `gl-retirement-inventory-2026-10-15.md` (docs-history-1231 tag, .claude/cleanup/) section 15.

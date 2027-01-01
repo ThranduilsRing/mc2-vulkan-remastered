@@ -49,7 +49,6 @@
     "shadow_prop": {"stages": ["shaders/vulkan/shadow_prop.vert"], "includes": []},
     "shadow_prop_alpha": {"stages": ["shaders/vulkan/shadow_prop_alpha.frag", "shaders/vulkan/shadow_prop.vert"], "includes": []},
     "shadow_terrain_static": {"stages": ["shaders/vulkan/shadow_terrain_static.vert"], "includes": []},
-    "shoreline": {"stages": ["shaders/vulkan/shoreline.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "terrain_decal_tier1": {"stages": ["shaders/vulkan/terrain_decal_tier1.frag", "shaders/vulkan/terrain_decal_tier1.vert"], "includes": []},
     "terrain_overlay_tier1": {"stages": ["shaders/vulkan/terrain_overlay_tier1.frag", "shaders/vulkan/terrain_overlay_tier1.vert"], "includes": []},
     "terrain_tier1": {"stages": ["shaders/vulkan/terrain_tier1.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},

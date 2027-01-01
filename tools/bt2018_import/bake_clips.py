@@ -11,6 +11,7 @@ import numpy as np
 
 UNITYPY_VERSION = '1.25.4'
 RATE = 30.0
+PELVIS = ('pelvis', 'j_pelvis')
 WIDTH = {1: 3, 2: 4, 3: 3, 4: 3}          # generic binding attribute -> curve count (pos, quat, scale, euler)
 
 
@@ -62,7 +63,7 @@ def decode_clip(tt, paths):
     dur = max(stop - start, 1.0 / RATE)
     times = np.linspace(start, stop, int(np.ceil(dur * RATE)) + 1)
     vals = sample_clip(tt, times)
-    rots, col = {}, 0
+    rots, pelvis, col = {}, {}, 0   # pelvis position only: pitch and spine positions once lifted the torso off the waist
     for b in tt['m_ClipBindingConstant']['genericBindings']:
         w = WIDTH.get(b['attribute'], 1) if b['typeID'] == 4 else 1
         # Bindings for helper objects outside the Avatar are not exported GLB joints.
@@ -76,14 +77,19 @@ def decode_clip(tt, paths):
                 if np.dot(q[i - 1], q[i]) < 0:
                     q[i] *= -1
             rots[paths[b['path']]] = q
+        if b['typeID'] == 4 and b['attribute'] == 1 and paths.get(b['path'], '').lower() in PELVIS:
+            p = vals[:, col:col + 3] * [-1, 1, 1]   # the quaternion flip above (x, -y, -z, w) is a mirror in x
+            if not np.isfinite(p).all():
+                raise ValueError(f"{tt['m_Name']}: invalid pelvis position")
+            pelvis[paths[b['path']]] = p
         col += w
     if col != vals.shape[1] or not rots:
         raise ValueError(f"{tt['m_Name']}: bindings {col}, curves {vals.shape[1]}, joints {len(rots)}")
-    return dur, rots
+    return dur, rots, pelvis
 
 
 def native_clips(bundle, family):
-    """{atlas state: (duration, {joint: quats[T,4] glTF xyzw})} from the override controller."""
+    """{atlas state: (duration, {joint: quats[T,4] glTF xyzw}, {pelvis: positions[T,3]})} from the override controller."""
     import UnityPy
     assert UnityPy.__version__ == UNITYPY_VERSION, UnityPy.__version__
     env = UnityPy.load(bundle)
@@ -136,7 +142,7 @@ def add_to_glb(src, dst, clips):
     g = GLTF2().load(src)
     blob = bytearray(g.binary_blob())
     node = {n.name: i for i, n in enumerate(g.nodes) if n.name}
-    for name, (_, rots) in clips.items():
+    for name, (_, rots, _p) in clips.items():
         if not (rots.keys() & node.keys()):
             raise ValueError(f'{name}: no Avatar joints match the GLB')
     g.animations = [a for a in g.animations if a.name not in clips]
@@ -148,7 +154,7 @@ def add_to_glb(src, dst, clips):
         g.accessors.append(Accessor(bufferView=len(g.bufferViews) - 1, componentType=5126, count=len(arr), type=kind,
                                     min=[float(arr.min())] if minmax else None, max=[float(arr.max())] if minmax else None))
         return len(g.accessors) - 1
-    for name, (dur, rots) in sorted(clips.items()):
+    for name, (dur, rots, pelvis) in sorted(clips.items()):
         some = next(iter(rots.values()), None)
         if some is None:
             continue
@@ -158,6 +164,10 @@ def add_to_glb(src, dst, clips):
             if joint in node:
                 a.samplers.append(AnimationSampler(input=t, output=put(q, 'VEC4'), interpolation='LINEAR'))
                 a.channels.append(AnimationChannel(sampler=len(a.samplers) - 1, target=AnimationChannelTarget(node=node[joint], path='rotation')))
+        for joint, p in sorted(pelvis.items()):
+            if joint in node:
+                a.samplers.append(AnimationSampler(input=t, output=put(p, 'VEC3'), interpolation='LINEAR'))
+                a.channels.append(AnimationChannel(sampler=len(a.samplers) - 1, target=AnimationChannelTarget(node=node[joint], path='translation')))
         g.animations.append(a)
     g.buffers[0].byteLength = len(blob)
     g.set_binary_blob(bytes(blob))

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sockets import load_glb, package_nodes  # noqa: E402
 from build_glb import DEFAULT_RECIPE, build, load_recipe, read_accessor, trs_mat  # noqa: E402
-from tools.mw5_mechs.parity import Asset, stride_speeds, distance_curves  # noqa: E402
+from tools.mw5_mechs.parity import Asset, stride_speeds, distance_curves, own_speeds  # noqa: E402
 
 KEEP = ("Gestures", "Bounds", "SmokeNode0", "JumpJetNode0", "FootNode0", "FootNode1", "FootPrint")
 
@@ -360,6 +360,7 @@ def main():
            "socketOffsets": offsets, "trueHeightM": height, "restSoleHeightM": rest_sole_height(doc, buf),
            "materials": materials, "featureBits": ["HAS_NORMAL"],
            "strideSpeeds": stride_speeds(Asset(glb)),
+           "ownSpeeds": (own := own_speeds(Asset(glb)))[0], "ownStrides": own[1],
            "distanceCurves": distance_curves(Asset(glb)),
            "grounding": {clip: role for clip, role in recipe.get("grounding", {}).items() if clip in clips}}
     (tgl / f"{stem}.package.json").write_text(json.dumps(pkg, indent=2) + "\n")

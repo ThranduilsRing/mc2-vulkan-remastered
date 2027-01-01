@@ -19,6 +19,10 @@ inline std::vector<std::string> split(std::string_view ids) {
     }
     return out;
 }
+// A mod.json without an id is still a manifest: its folder name is the id.
+inline std::string manifestId(std::string_view declared, std::string_view folder) {
+    return std::string(declared.empty() ? folder : declared);
+}
 inline bool selected(std::string_view ids, std::string_view id) {
     while (!ids.empty()) {
         const auto end = ids.find_first_of(",;");

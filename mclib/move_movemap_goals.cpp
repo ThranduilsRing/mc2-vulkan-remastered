@@ -385,7 +385,9 @@ long MoveMap::setUp (long mapULr,
 
 	startRow -= ULr;
 	startCol -= ULc;
-	Assert(startRow > -1, 0, " huh ");
+	// A start outside the map part (a unit pushed across a sector line) has no path: inputMap stays null, the solvers answer "no path".
+	if (startRow < 0 || startRow >= height || startCol < 0 || startCol >= width)
+		return(-1);
 	setStart(startPos, startRow, startCol);
 	setGoal(goalPos, goalRow, goalCol);
 
@@ -588,6 +590,9 @@ long MoveMap::setUp (long level,
 
 	startRow -= ULr;
 	startCol -= ULc;
+	// A start outside the map part (a unit pushed across a sector line) has no path, the caller reads -1 as a blocked door.
+	if (startRow < 0 || startRow >= height || startCol < 0 || startCol >= width)
+		return(-1);
 	setStart(startPos, startRow, startCol);
 	if (thruArea[1] == -1)
 		setGoal(thruArea[0], goalDoor);

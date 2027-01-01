@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 
 if __package__:
-    from .ue_basis import psa_quat_to_gltf
+    from .ue_basis import psa_quat_to_gltf, psa_pos_to_gltf
 else:
-    from ue_basis import psa_quat_to_gltf
+    from ue_basis import psa_quat_to_gltf, psa_pos_to_gltf
 
 DEFAULT_RECIPE = Path(__file__).with_name("recipes") / "timberwolf.json"
 
@@ -367,7 +367,8 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
     for entry in attached:
         entry['meshes'] = [part_indices[key] for key in entry['meshes']]
 
-    # Rotation-only clips: shared ActorX basis accounts for the root/child convention.
+    # Rotation clips plus the pelvis position (the clip's hip movement; no other bone's: those lift the torso off the waist).
+    # Shared ActorX basis accounts for the root/child convention.
     name_to_node = {nm(o): remap[o] for o in order}
     anims = []
     clip_specs = [(src, clip, None) for src, clip in recipe["clips"].items()]
@@ -382,18 +383,19 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
             samplers, channels = [], []
             for c in na["channels"]:
                 node = remap.get(c["target"]["node"])
-                if c["target"]["path"] != "rotation" or node is None:
+                path = c["target"]["path"]
+                if node is None or path not in ("rotation", "translation") or (path == "translation" and nm(c["target"]["node"]) != "Pelvis"):
                     continue
                 smp = na["samplers"][c["sampler"]]
                 q = read_accessor(g, buf, smp["output"]).astype(np.float64)
                 times = read_accessor(g, buf, smp["input"]).astype(np.float32)
                 if not len(q) or not len(times):
-                    raise ValueError(f"{na['name']} channel {nodes[c['target']['node']]['name']} rotation: empty keys")
+                    raise ValueError(f"{na['name']} channel {nodes[c['target']['node']]['name']} {path}: empty keys")
                 if hold_frame is not None:
                     q, times = q[[hold_frame]], np.zeros(1, np.float32)
                 tin = add(times, 5126, "SCALAR", None, True)
-                samplers.append({"input": tin, "output": add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
-                channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "rotation"}})
+                samplers.append({"input": tin, "output": add(q.astype(np.float32), 5126, "VEC4" if path == "rotation" else "VEC3"), "interpolation": "LINEAR"})
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": path}})
             anims.append({"name": clip, "samplers": samplers, "channels": channels})
             continue
         f = Path(anim_dir) / (recipe["clip_pattern"].format(source=src) + ".psa")
@@ -420,6 +422,9 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
                     q[k] = -q[k]
             samplers.append({"input": tin, "output": add(q.astype(np.float32), 5126, "VEC4"), "interpolation": "LINEAR"})
             channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "rotation"}})
+            if nm(old) == "Pelvis":
+                samplers.append({"input": tin, "output": add(psa_pos_to_gltf(keys[:, bi, 0:3]).astype(np.float32), 5126, "VEC3"), "interpolation": "LINEAR"})
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": "translation"}})
         anims.append({"name": clip, "samplers": samplers, "channels": channels})
 
     doc = {"asset": {"version": "2.0", "generator": "tools/mw5_mechs/build_glb.py"},

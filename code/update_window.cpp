@@ -31,7 +31,6 @@ bool asked = false, startRead = false, closing = false, started = false, pageOpe
 State lastState;   // what the helper left at the last start; word empty = nothing to say
 std::atomic<bool> cleaning{false};   // a background delete of .mc2-update runs: no new download into it meanwhile
 std::atomic<int> helperJob{0};       // the helper copy and start: 0 not yet, 1 running, 2 started, 3 no helper
-bool quiet = false;                  // the newest version is the one put off: nothing to draw, nothing to ask
 bool windowOpen = false;
 std::string entryLabel;
 
@@ -46,23 +45,6 @@ std::string readText(const fs::path& path, std::size_t limit) {
     text.resize(static_cast<std::size_t>(in.gcount()));
     return text;
 }
-// LATER: quiet until a newer version than the one put off.
-fs::path laterFile() { return mc2::net::userFile("update_later.txt"); }
-bool putOff(const Version& v) {
-    static std::optional<Version> later;   // read once: the box asks every frame
-    static bool read = false;
-    if (!read) {
-        read = true;
-        const std::string text = readText(laterFile(), 32);
-        later = parseVersion(std::string_view(text).substr(0, text.find_first_of("\r\n")));
-    }
-    return later && !(v > *later);
-}
-void remember(const Version& v) {
-    std::ofstream out(laterFile(), std::ios::binary | std::ios::trunc);
-    out << versionText(v) << "\n";
-}
-
 void begin() {
     if (asked) return;
     asked = true;
@@ -121,6 +103,7 @@ void readLastState() {
         cleaning = true;
         std::thread([root, running = *running] {
             for (const auto& line : repairOwnPackLeftovers(root.parent_path())) std::fprintf(stderr, "[UPDATE] %s\n", line.c_str());   // an older updater's .new files of our tree pack
+            for (const auto& line : repairSettingsLeftovers(root.parent_path())) std::fprintf(stderr, "[UPDATE] %s\n", line.c_str());   // and of the settings and magic mods
             std::error_code e1;
             std::vector<fs::path> gone;
             fs::directory_iterator it(root, e1);
@@ -234,11 +217,10 @@ bool draw(bool menuFree) {
     const auto phase = updater->phase();
     if (phase == Updater::Phase::Idle || phase == Updater::Phase::None || phase == Updater::Phase::Checking) return false;
     // One check per start: keep the offered version without copying the release every idle menu frame.
-    if (phase == Updater::Phase::Available && (quiet || (!windowOpen && !entryLabel.empty()))) return false;
+    if (phase == Updater::Phase::Available && (!windowOpen && !entryLabel.empty())) return false;
     const auto s = updater->status();
     if (!s.release) return false;
     const Release& r = *s.release;
-    if (s.phase == Updater::Phase::Available && putOff(r.version)) { quiet = true; return false; }
     const std::string version = versionText(r.version);
     const auto bytes = s.checking ? s.checkedBytes : s.doneBytes;
     const float part = s.totalBytes ? static_cast<float>(std::min(1.0, static_cast<double>(bytes) / static_cast<double>(s.totalBytes))) : 0.f;
@@ -274,7 +256,7 @@ bool draw(bool menuFree) {
         nextButtonOnRow("WHAT IS NEW");
         if (mcui::menuButton("WHAT IS NEW")) mc2::platform::OpenUrl(r.page.c_str());
         nextButtonOnRow("LATER");
-        if (mcui::menuButton("LATER")) { remember(r.version); hidden = true; }
+        if (mcui::menuButton("LATER")) windowOpen = false;   // only the window closes: the menu keeps UPDATE TO x.y.z
         break;
     }
     case Updater::Phase::Downloading: {

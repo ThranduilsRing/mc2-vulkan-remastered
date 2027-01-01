@@ -116,6 +116,11 @@ bool removedWhenDone(const std::string& name, bool folder, const Version& runnin
 // returned lines are for the log (one per file left alone).
 std::vector<std::string> repairOwnPackLeftovers(const std::filesystem::path& game);
 
+// The same for system.cfg, hiprefs.cfg, minprefs.cfg and mods/magic-*: a game unpacked by hand has no record, so the 0.2.4 helper laid
+// ours aside as .new. Only when the file in place has the exact bytes of a copy an earlier release shipped (tools/mc2_updater/shipped_copies.h)
+// AND the newest .new has the bytes of .mc2-factory/<name>. A file the player changed is never touched.
+std::vector<std::string> repairSettingsLeftovers(const std::filesystem::path& game);
+
 // The options.cfg switch: b UpdateCheck = FALSE (or 0) turns the check off; missing = on.
 bool updateCheckOn(std::string_view optionsText);
 // Test runs never ask: smoke mode, a scripted run, an unattended run.

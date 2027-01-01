@@ -186,6 +186,25 @@ TEST_CASE("ABL builtin stack balance: a refused callback consumes its arguments 
 	CHECK(fixture.fatal.empty());
 }
 
+// A body that reads fewer arguments than it declares left the code cursor inside the list and the statement loop never ended.
+void readsOneOfThree() { ++calls; ABLi_popInteger(); }
+TEST_CASE("ABL builtin argument count: a body that reads less than it declares logs and the next statement runs")
+{
+	Fixture fixture;
+	ABLi_addFunction("probe", false, nullptr, "i", probe);
+	ABLi_addFunction("tbshort", false, "iii", nullptr, readsOneOfThree);
+	ABLi_addFunction("setsalvage", false, "iii", "b", execSetSalvage);
+	ABLi_addFunction("setsalvagestatus", false, "ib", "b", execSetSalvageStatus);
+	ABLi_addFunction("addprisoner", false, "ii", "i", execAddPrisoner);
+	ABLi_addFunction("sortweapons", false, "Iii", "i", execSortWeapons);
+	GameObjectPtr savedObject = CurObject;
+	CurObject = nullptr;
+	CHECK(run(fixture, "tbshort(1, 2, 3);\nsetsalvage(1, 2, 3);\nsetsalvagestatus(1, true);\naddprisoner(1, 2);\nsortweapons(local, 3, 0);") == 5);
+	CHECK(probeDepth == kFrameDepth);
+	CHECK(fixture.fatal.empty());
+	CurObject = savedObject;
+}
+
 // isgateopen contract (HUNT-021-05): the REAL binding (registered "i" -> "b") must pop the id and push the gate state; an absent gate
 // reads false. Id -1 names CurObject, null here, so the lookup misses without needing an object manager.
 TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound expressions and later statements stay correct")
@@ -672,7 +691,8 @@ TEST_CASE("faulty ABL scripts end cleanly") {
     CHECK(result == 7);
 
     const std::string fsm = "fsm m : integer;\nvar static integer a;\n";
-    CHECK(play(fsm + "state done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nif (a == 0) then trans done; a = 1; endif;\nendstate;\nendfsm.\n", 1) == 2);
+    CHECK(play(fsm + "state done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nif (a == 0) then trans done; a = 1; endif;\nendstate;\nendfsm.\n", 1) == 3);   // the rest of the block runs, then the new state
+    CHECK(play(fsm + "function f;\ncode\nif (a == 0 and 1 == 1) then trans done; a = 1; endif;\nendfunction;\nstate done;\ncode\na = a + 2;\nendstate;\nstate start;\ncode\nf;\nendstate;\nendfsm.\n", 1) == 3);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntransback;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state start;\ncode\na = a + 1;\ntrans nowhere;\nendstate;\nendfsm.\n") == 2);
     CHECK(play(fsm + "state first;\ncode\na = 1;\nendstate;\nendfsm.\n") == 0);
@@ -956,4 +976,95 @@ TEST_CASE("ABL builtin stack balance: getobjectmaxdmg returns the type's durabil
 	CurObject = savedObject;
 	GameObject::initialize = previousInitialize;
 	CHECK(fixture.fatal.empty());
+}
+
+// setbrain gave the unit only the name; an unknown name keeps the old brain; a brain that names its own unit is swapped after it
+// returns, never freed while it runs.
+TEST_CASE("ABL setbrain: the unit runs the named brain, an unknown name keeps the old one, a self-swap waits for the return")
+{
+	Fixture fixture;
+	ABLi_addFunction("setbrain", false, "iC", nullptr, execSetBrainFixed);
+	const std::string savedPath = warriorPath;
+	warriorPath[0] = '\0';
+	fixture.sources["a.abl"] = "module a;\nvar static integer n;\ncode\nn = n + 1;\nsetbrain(-1, \"b\");\nendmodule.\n";
+	fixture.sources["b.abl"] = "module b;\nvar static integer n;\ncode\nn = n + 10;\nendmodule.\n";
+	fixture.sources["boss.abl"] = "module boss;\nvar static integer n;\ncode\nsetbrain(-1, \"zzz\");\nsetbrain(-1, \"b\");\nendmodule.\n";
+	const int a = ABLi_preProcess("a.abl");
+	const int b = ABLi_preProcess("b.abl");
+	const int boss = ABLi_preProcess("boss.abl");
+	REQUIRE(a >= 0);
+	REQUIRE(b >= 0);
+	REQUIRE(boss >= 0);
+
+	const bool previousInitialize = std::exchange(GameObject::initialize, true);
+	const unsigned long previousIcon = std::exchange(Mover::holdFireIconHandle, 1ul);
+	Watches objects;
+	GameObjectManager* const previousObjects = std::exchange(ObjectManager, &objects);
+	MechWarrior pilot;
+	SteeredMech mech;
+	objects.entries[1] = &mech;
+	mech.attach(pilot);
+	pilot.setVehicle(&mech);
+	GameObjectPtr savedObject = CurObject;
+	CurObject = &mech;
+
+	// own brain a asks for b: the running module stays, the swap is queued
+	REQUIRE(pilot.setBrain(a) == ABL_NO_ERR);
+	ABLModulePtr first = pilot.getBrain();
+	{
+		MechWarrior::BrainRun running(pilot);   // the brain (or an alarm of it) runs
+		first->execute();
+		CHECK(pilot.getBrain() == first);
+		CHECK(pilot.pendingBrainHandle == b);
+	}
+	CHECK(pilot.pendingBrainHandle == -1);   // swapped when the outermost run returned
+	REQUIRE(pilot.getBrain() != nullptr);
+	CHECK(pilot.getBrain()->getHandle() == b);
+
+	// a library (CurModule is not the brain) asks while the brain runs: queued, swapped after the outermost of two nested runs
+	ABLModule script;
+	REQUIRE(pilot.setBrain(a) == ABL_NO_ERR);   // a brain other than the asked-for b, so the swap can be seen
+	REQUIRE(script.init(boss) == ABL_NO_ERR);
+	{
+		MechWarrior::BrainRun outer(pilot);
+		{
+			MechWarrior::BrainRun alarm(pilot);
+			script.execute();
+			CHECK(pilot.pendingBrainHandle == b);
+		}
+		CHECK(pilot.pendingBrainHandle == b);
+		CHECK(pilot.getBrain()->getHandle() == a);   // still the running brain
+	}
+	CHECK(pilot.pendingBrainHandle == -1);
+	CHECK(pilot.getBrain()->getHandle() == b);
+
+	// no brain runs: the mission script names an unknown brain, then b: the unit runs b at once
+	script.execute();
+	CHECK(std::strcmp(pilot.getBrainString(), "b") == 0);
+	REQUIRE(pilot.getBrain() != nullptr);
+	pilot.getBrain()->execute();
+	CHECK(pilot.getBrain()->getStaticData()[0].integer == 10);
+
+	CurObject = savedObject;
+	objects.entries[1] = nullptr;
+	ObjectManager = previousObjects;
+	Mover::holdFireIconHandle = previousIcon;
+	GameObject::initialize = previousInitialize;
+	std::strcpy(warriorPath, savedPath.c_str());
+}
+
+// A `*` argument takes an integer or a real; the body read the real member of an integer (300 became 4.2e-43).
+TEST_CASE("ABL integer-or-real arguments: setglobalvalue stores 300 for 300 and for 300.0")
+{
+	Fixture fixture;
+	ABLi_addFunction("setglobalvalue", false, "i*", nullptr, execSetGlobalValue);
+	const float saved = globalMissionValues[3];
+	for (const auto& [call, expected] : {std::pair{"setglobalvalue(3, 300);", 300.0f}, std::pair{"setglobalvalue(3, 250.0);", 250.0f}}) {
+		fixture.sources["m.abl"] = std::string("module m;\ncode\n") + call + "\nendmodule.\n";
+		ABLModule m;
+		REQUIRE(m.init(ABLi_preProcess("m.abl")) == ABL_NO_ERR);
+		m.execute();
+		CHECK(globalMissionValues[3] == expected);
+	}
+	globalMissionValues[3] = saved;
 }

@@ -266,7 +266,7 @@ static mc2vk::warm::ShaderFn registryShaderLookup() {
 }
 static std::atomic<bool> g_sceneWarmPending{false};
 
-void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
+void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery, const VulkanContext& ctx) {
     if(!g_pendingWarm.pending) return;
     g_pendingWarm.pending=false;
     if(driverId==VK_DRIVER_ID_MESA_DOZEN) g_pendingWarm.enabled=false;   // Vulkan over Direct3D 12: the replay crashes inside the driver; pipelines are made on first use
@@ -278,9 +278,12 @@ void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
         env.spvDir=vk_island_util::spvDir();
         const auto t0=std::chrono::steady_clock::now();
         recipes=mc2vk::pipereg::enumerateAll(env,registryShaderLookup());
+        // Viewport and scissor are dynamic, so the effect pipelines no longer wait for a scene size.
+        mc2vk::pipereg::enumerateVfx(env,ctx,0,0,registryShaderLookup(),recipes);
         if (mc2_diag::tagRequested("VK_PIPEREG")) mc2::fmt::print_err("[VK_PIPEREG v1] when=enumerate recipes={:d} ms={:.2f}\n",mc2::fmt::as_u32(static_cast<uint32_t>(recipes.size())),std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
     }
     g_sceneWarmPending = g_pendingWarm.enabled;
+    mc2vk::warm::setSceneFormats(mc2SharedSceneFormatFor(0), mc2SharedSceneFormatFor(1));
     mc2vk::warm::start(s.dev,s.cache,g_pendingWarm.manifest,g_pendingWarm.seed,g_pendingWarm.buildId,g_pendingWarm.enabled,g_pendingWarm.shaders,std::move(recipes),g_pendingWarm.enabled);
     reportPipereg("start");
 }
@@ -297,7 +300,6 @@ void warmScenePipelines(int width, int height, VkFormat color, VkFormat normal, 
     std::vector<mc2vk::warm::RegistryRecipe> recipes;
     if (ctx.rt().accel && ctx.rt().rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">())
         mc2vk::pipereg::enumerateTerrainSun(env, ctx, registryShaderLookup(), recipes);
-    mc2vk::pipereg::enumerateVfx(env, ctx, width, height, registryShaderLookup(), recipes);
     mc2vk::warm::publishSceneRecipes(std::move(recipes));
     reportPipereg("scene");
 }
@@ -1024,6 +1026,8 @@ void setSceneViewport(VkCommandBuffer cb, uint32_t w, uint32_t h) {
     RenderCore::temporal::sceneJitterPixels(g_mc2RenderFrame, jpx);
     const VkViewport vp{jpx[0], jpx[1], static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
     vkCmdSetViewport(cb, 0, 1, &vp);
+    const VkRect2D scissor{{0, 0}, {w, h}};   // a pipeline with a dynamic scissor takes the whole scene target; a static one ignores it
+    vkCmdSetScissor(cb, 0, 1, &scissor);
 }
 void bind(VkCommandBuffer cb,VkPipelineBindPoint point,VkPipeline pipeline) {
     // Scene debug view Wireframe: a scene pipeline binds its line-fill twin (built from the recipe on first use).
@@ -1158,8 +1162,7 @@ void prewarm(int width,int height) {
         ready+=presentReady ? 1 : 0;
         // Fail at load, naming the cause (a missing shader file reads "stale or incomplete install"), not at the first present.
         if(!presentReady && present.valid())
-            mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason
-                +" -- the install is incomplete: extract the update zip again and allow replacement").c_str());
+            mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason).c_str());
     }
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident

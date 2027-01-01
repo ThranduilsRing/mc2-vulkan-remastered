@@ -3,13 +3,15 @@
 The typed gate table: every `MC2_*` environment variable the engine reads is a row in `gate_table.cpp`, and code reads it by registered name.
 
 - Read: `gate::get<"MC2_X">()` (`gate.h`); a name that is not in the table does not compile.
-- Regenerate the derived files and check the table: `py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`.
+- Regenerate the derived files and check the table: `py -3 tools/gate_gen.py --write`, then `py -3 tools/gate_gen.py --check --rebuild` (maintainers' tool; not in this repository).
 
 ## Adding a gate
 
-1. Add the row to `gate_rows_*.inc` and the `gate::get<"MC2_X">()` reads.
-2. Run `py -3 tools/gate_gen.py --sync-verified`. It writes `Gates/own/MC2_X.h` and adds its include to the files that read the gate.
-3. Commit `Gates/own/MC2_X.h` with the row, the JSON and the readers.
+1. Add the row to `gate_rows_*.inc` and `Gates/gate_table.json`, and read it with `gate::get<"MC2_X">()`.
+2. Maintainers: `py -3 tools/gate_gen.py --write`, then `--check --rebuild`; commit the generated files (`Gates/own/MC2_X.h`, `docs/flags.auto.yaml`) with the row, the JSON and the readers.
+3. Without the maintainers' tools (the generator is not in this repository): send the row and the read, and say in the pull request that the generated files are missing; a maintainer generates them.
+
+A switch is a temporary off-button for a risky change: features ship ON.
 
 Only `gate_table.cpp` and the readers recompile. A read without the include does not compile, and the message names the header.
 

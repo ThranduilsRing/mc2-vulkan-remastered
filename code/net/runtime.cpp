@@ -843,6 +843,7 @@ std::vector<std::string> internetStunServers() {
 class SessionNat final : public InternetNat {
 public:
     bool ready() override { return lobbyTransport && lobby.opened && lobby.error.empty(); }
+    bool opening() override { return lobby.preparing && lobby.error.empty(); }
     std::uint16_t localPort() override { return lobbyTransport ? lobbyTransport->boundPort() : 0; }
     bool peerPresent() override { return lobbyTransport && !lobbyTransport->transportClosed(); }
     void natStart() override {

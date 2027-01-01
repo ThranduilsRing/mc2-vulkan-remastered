@@ -62,4 +62,18 @@ inline bool belowFullArmor(std::span<const float> cur, std::span<const unsigned 
     return false;
 }
 
+// #1944: the mouse is on the HUD for the pick only when it is over a widget as DRAWN. The raw test (authored rects, full width)
+// over-claims beside and above a shrunk bar and misses a bar drawn larger than authored (UI scale Large/Largest on ultrawide);
+// the HUD-inverse test is the drawn place in both cases, so it alone decides.
+inline bool overDrawnHud(bool inAuthoredHudInverse) { return inAuthoredHudInverse; }
+
+// Pure model of one authored widget rect drawn at `scale` about the bottom-centre anchor, then placed in a canvas box
+// (cx, cw = box left and width on a screen sw wide; the box is full height). True when (x, y) is inside the DRAWN rect.
+inline bool overDrawnRect(float x, float y, float l, float t, float r, float b, float sw, float sh, float scale, float cx, float cw) {
+    const float ax = sw * 0.5f;
+    auto fx = [&](float v) { return cx + (ax + (v - ax) * scale) * (cw / sw); };
+    auto fy = [&](float v) { return sh + (v - sh) * scale; };
+    return x >= fx(l) && x <= fx(r) && y >= fy(t) && y <= fy(b);
+}
+
 }  // namespace mc2::guiinput

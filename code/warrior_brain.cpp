@@ -271,7 +271,7 @@ long MechWarrior::runBrain (void) {
 		// transitions at exit. Byte-identical when the ABL diag tag is OFF.
 		mc2_abl_trace::FireScope ablFire("warrior", static_cast<int>(vehicleWID));
 		long ablStmts;
-		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); ablStmts = brain->execute(); }
+		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); BrainRun running(*this); ablStmts = brain->execute(); }
 		ablFire.record(ablStmts, NumStateTransitions);
 		// Well, we'll just set it every frame so it doesn't screw up :)
 		setUseGoalPlan(!MPlayer && (getCommander() != Commander::home));
@@ -542,7 +542,7 @@ long MechWarrior::runBrain (void) {
 	}
 
 	// Sidecar-free Smarter units keep their scripted ABL movement until a detected enemy is available.
-	if (mc2::brainpolicy::techBrain() && mc2::rules::current().ai == 1
+	if (mc2::brainpolicy::techBrain() && !mc2::brainpolicy::modCapabilityOnly() && mc2::rules::current().ai == 1
 	    && (!brainRuntime || brainRuntime->mode == BrainRuntimeMode::Legacy)
 	    && getVehicle()->getTeam() != Team::home && !getVehicle()->isDisabled()) {
 		std::array<int, MAX_CONTACTS_PER_TEAM> contacts;

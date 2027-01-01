@@ -395,6 +395,14 @@ void execGetObjectActive (void) {
 	ABLi_pushInteger(result);
 }	
 
+// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
+static float objectDamageLevel (GameObjectPtr obj) {
+
+	return obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
+		: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
+		: obj->getDamageLevel();
+}
+
 void execGetObjectDamage (void) {
 
 	//Returns the damage level of the object passed in
@@ -406,7 +414,7 @@ void execGetObjectDamage (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj && obj->isTerrainObject()) {
-		float dmgLevel = obj->getDamageLevel();
+		float dmgLevel = objectDamageLevel(obj);
 		//Assert(dmgLevel > 0.0, (long)dmgLevel, " ABL.execHbGetObjDamage: ZERO damageLevel ");
 		float dmgResult = 100.0;
 		if (dmgLevel > 0.0)
@@ -442,11 +450,7 @@ void execGetObjectMaxDmg (void) {
 	ABLi_pokeInteger(0);
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj) {
-		// Turret and Gate inherit TerrainObject::getDamageLevel, which reads their type as a TerrainObjectType: ask their own types.
-		float damage = obj->getObjectClass() == TURRET ? static_cast<TurretTypePtr>(obj->getObjectType())->getDamageLevel()
-			: obj->getObjectClass() == GATE ? static_cast<float>(static_cast<GateTypePtr>(obj->getObjectType())->getDamageLvl())
-			: obj->getDamageLevel();
-		ABLi_pokeInteger(static_cast<long>(damage));
+		ABLi_pokeInteger(static_cast<long>(objectDamageLevel(obj)));
 	}
 }
 
@@ -463,7 +467,7 @@ void execSetObjectDamage (void) {
 
 	GameObjectPtr obj = getObject(objectNum);
 	if (obj && (dmgPercentage > 0)) {
-		float maxDmg = obj->getDamageLevel();
+		float maxDmg = objectDamageLevel(obj);
 		float curDmg = obj->getDamage();
 		float dmgPoints = (static_cast<float>(dmgPercentage) / 100.0) * maxDmg - curDmg;
 		dmgPoints += 1.0f;	//One to be sure.
@@ -505,7 +509,7 @@ void execSetGlobalValue (void) {
 	//		Returns: nothing
 
 	long variableNum = ABLi_popInteger();
-	float value = ABLi_popReal();
+	float value = ABLi_popIntegerReal();
 
 	if ((variableNum >= 0) && (variableNum < MAX_GLOBAL_MISSION_VALUES))
 		globalMissionValues[variableNum] = value;
@@ -518,9 +522,9 @@ void execSetObjectivePos (void) {
 	//		Returns: nothing
 
 	long variableNum = ABLi_popInteger();
-	float X = ABLi_popReal();
-	float Y = ABLi_popReal();
-	float Z = ABLi_popReal();
+	float X = ABLi_popIntegerReal();
+	float Y = ABLi_popIntegerReal();
+	float Z = ABLi_popIntegerReal();
 
 	mission->setObjectivePos(variableNum, X, Y, Z);
 }	
@@ -600,8 +604,9 @@ void execSetSalvage (void) {
 
 	ABLi_popInteger();
 	ABLi_popInteger();
+	ABLi_popInteger();
 
-	ABLi_pokeInteger(0);
+	ABLi_pushBoolean(false);
 #ifdef USE_SALVAGE
 	GameObjectPtr obj = getObject(objectId);
 	if (obj) {
@@ -633,8 +638,9 @@ void execSetSalvageStatus (void){
 	//		RETURN: BOOLEAN				True if function succeeds
 
 	ABLi_popInteger();
+	ABLi_popBoolean();
 
-	ABLi_pokeBoolean(false);
+	ABLi_pushBoolean(false);
 #ifdef USE_SALVAGE
 	GameObjectPtr obj = getObject(objectId);
 	if (obj && TACMAP && (object->isMover() || object->isBuilding())) {
@@ -677,7 +683,7 @@ void execSetRevealed (void) {
     // MC1 calls setRevealed(enable, radius, position). Use the existing
     // player sensor probe rather than introducing a second visibility system.
     const long enabled = ABLi_popInteger();
-    const float radius = ABLi_popReal();
+    const float radius = ABLi_popIntegerReal();
     const float* point = ABLi_popRealPtr();
     // Only an MC1 port mission (script-held objectives) takes the probe; every other mission keeps the old team scan.
     const bool scriptHeld = objective_script_bridge::missionIsScriptHeld();
@@ -1025,8 +1031,9 @@ void execAddPrisoner (void) {
 	//		RETURN: 0 if successful
 
 	ABLi_popInteger();
+	ABLi_popInteger();
 
-	ABLi_pokeInteger(-1);
+	ABLi_pushInteger(-1);
 
 #ifdef USE_PRISONS
 	if (prison && prison->isBuilding() && mission)
@@ -1114,7 +1121,7 @@ void execGetUnitDamage (void) {
 		sumUnitDamage(static_cast<MoverPtr>(obj), lost, total);
 	else if (obj && obj->isTerrainObject()) {
 		lost = obj->getDamage();
-		total = obj->getDamageLevel();
+		total = objectDamageLevel(obj);
 		if (total <= 0.0f)
 			lost = total = 1.0f;	// as getObjectDamage: no hit points reads as 100
 	}

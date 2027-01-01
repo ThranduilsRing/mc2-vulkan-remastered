@@ -395,6 +395,7 @@ void main([[vk::location(0)]] float3 worldPos,
             float2 cTileUV  = frac(float2(v_worldPos.x, -v_worldPos.y) / uT.cementWUPT);
             // CEMENT-ARRAY-1: one array layer per cell, so the tile UV samples directly (no cell borders to inset).
             float4 cementTexel = u_cementArt.SampleGrad(float3(cTileUV, float(cLayerIdx)), cGx, cGy); cdRoad = 1.0 - smoothstep(0.20, 0.30, dot(cementTexel.rgb, float3(0.299, 0.587, 0.114)));
+            if (raOn()) raPaving(v_worldPos.xy, cGx, cGy, isTransition, uEnv.sunDirLive.xy, cementTexel.rgb, cdRoad);
             float3 cementColor = cementTexel.rgb * cementReceiverLight();  // CEMENT-NIGHT-LIGHT-1
             // CEMENT-ALPHA-LAND-1 (terrain_lod_chunk.frag:1009-1015): OWN_ALPHA transition.
             // Word bit23 => the atlas cell carries its own coverage in alpha; composite OVER base.

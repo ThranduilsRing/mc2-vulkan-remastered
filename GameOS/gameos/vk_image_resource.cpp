@@ -58,7 +58,7 @@ void vkImageResourceUseMemoryPriority(bool enabled) { g_memoryPriority.store(ena
 
 bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice phys,
                            uint32_t w, uint32_t h, VkFormat format,
-                           VkImageUsageFlags usage, std::string_view name) {
+                           VkImageUsageFlags usage, std::string_view name, VkSampleCountFlagBits samples) {
     if (!r) return false;
     if (r->image) g_liveImages.fetch_sub(1, std::memory_order_relaxed);   // an overwritten live resource is released here
     *r = VkImageResource{};
@@ -79,7 +79,7 @@ bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice
     ci.extent = {w, h, 1};
     ci.mipLevels = 1;
     ci.arrayLayers = 1;
-    ci.samples = VK_SAMPLE_COUNT_1_BIT;
+    ci.samples = samples;
     ci.tiling = VK_IMAGE_TILING_OPTIMAL;
     ci.usage = usage;
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;

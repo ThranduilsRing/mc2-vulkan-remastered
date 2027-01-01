@@ -1,6 +1,6 @@
 // TERRAIN-STONES (MC2_TERRAIN_STONES): our own small stones. Their colour is the ground's colour at that spot (painted map,
 // tint, night roll-off and mottle as terrain_tier1_baked.frag has them) under the stone's own grain; they are lit and
-// shadowed by the ground's own functions. The first pass is the soft dark contact round the foot.
+// shadowed by the ground's own functions. The second pass is their shadow and a thin contact on the ground.
 #include "terrain/glsl_compat.slang"
 // slang-allow-glsl: the RT variant includes include/rt_sun_shadow.glsl, as vfx_vegetation.frag does.
 #ifdef MC2_RT_SUN_SHADOWS
@@ -23,7 +23,7 @@ struct Varyings {
     float4 position : SV_Position;
     [[vk::location(0)]] float3 wp;
     [[vk::location(1)]] float3 normal;
-    [[vk::location(2)]] float4 local;        // xy: texture coordinate, z: height above the ground in wu, w: contact weight
+    [[vk::location(2)]] float4 local;        // xy: texture coordinate, z: height above the ground in wu, w: unused
     [[vk::location(3)]] nointerpolation float4 info;   // contact pass, seed, size, fade
     [[vk::location(4)]] nointerpolation float2 up;     // the ground normal xy
     [[vk::location(5)]] nointerpolation uint2 atlas;
@@ -101,9 +101,14 @@ float3 groundColour(float3 wp, float3 G, float footprintWU) {
 Out main(Varyings i) {
     Out o;
     const float footprintWU = wpnFootprint(i.wp.xy);
-    if (i.info.x < 0.0) {   // the soft contact, multiplied onto the ground: no ring, no disc
-        const float k = smoothstep(0.0, 0.6, i.local.w) * i.info.w;
-        o.color = float4(lerp(float3(1.0), float3(0.48, 0.46, 0.44), k), 1.0);
+    if (i.info.x < 0.0) {   // on the ground beside the stone, multiplied onto it. local.x: 0 in the middle, 1 at the rim
+        float shade;
+        if (i.local.y < 0.5) shade = 1.0 - 0.30 * (1.0 - smoothstep(0.76, 1.0, i.local.x)) * i.info.w;   // the contact: thin, all round
+        else {   // the shadow, as dark as the ground's own; where the ground lies in shade already it adds nothing
+            const float dark = sunShadowFloor(0.4), there = uT.enableShadows != 0 ? terrainStaticShadow(i.wp) : 1.0;
+            shade = lerp(1.0, min(dark / max(there, 1e-3), 1.0), (1.0 - smoothstep(0.80, 1.0, i.local.x)) * i.info.w);
+        }
+        o.color = float4(float3(shade), 1.0);
         o.gbuffer = float4(0.0);
         return o;
     }
@@ -120,7 +125,7 @@ Out main(Varyings i) {
     albedo *= min(1.0, groundLum * 1.35 / max(dot(albedo, kLuma), 1e-3));
     // A stone of few pixels has no contact disc: its own dark foot reaches higher instead.
     const float band = lerp(0.11, 0.09,smoothstep(9.0, 16.0, i.info.x));
-    albedo = lerp(albedo, ground * 0.70, (1.0 - smoothstep(0.0, max(0.22, band * 1.3), i.local.z / i.info.z)) * 0.6);   // soil on the lowest part
+    albedo = lerp(albedo, ground * 0.85, (1.0 - smoothstep(0.0, max(0.22, band * 1.3), i.local.z / i.info.z)) * 0.6);   // soil on the lowest part
     // A set with its own colour (made of another material than the ground): its atlas, dimmed at night as the ground is.
     if (i.own > 0.0) albedo = lerp(albedo, t.colour * min(1.0, 0.55 + 0.45 * uEnv.sceneLight.x), i.own);
 
@@ -135,7 +140,7 @@ Out main(Varyings i) {
     const float3 L = uEnv.sunDirLive.xyz;
     const float normalLight = clamp(max(dot(N, L), 0.0) / max(dot(G, L), 0.35) * 0.82 + 0.30, 0.48, 1.18);
     // The contact: the lowest third of what stands above the ground darkens towards the soil.
-    const float contact = lerp(0.50, 1.0, smoothstep(0.0, max(band * i.info.z, 0.05), i.local.z));
+    const float contact = lerp(0.72, 1.0, smoothstep(0.0, max(band * i.info.z, 0.05), i.local.z));
     albedo *= lerp(1.0, saturate(t.ao * 1.25), 0.5) * contact;   // the baked occlusion's open parts stay at full
 
     float shadow = 1.0;

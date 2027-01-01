@@ -17,7 +17,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_175"
+          "type": "_186"
         }
       ],
       "name": "StructuredBuffer",
@@ -36,7 +36,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_240"
+          "type": "_251"
         }
       ],
       "name": "StructuredBuffer",
@@ -55,7 +55,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_866"
+          "type": "_916"
         }
       ],
       "name": "StructuredBuffer",
@@ -209,7 +209,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_674"
+          "type": "_700"
         },
         {
           "array": [],
@@ -245,7 +245,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_677"
+          "type": "_703"
         },
         {
           "array": [],

@@ -1,1 +1,10 @@
-{"defines": [], "descriptors": [], "outputs": [], "shader": "shaders/vulkan/canopy_resolve.vert", "ssbos": [], "stage": "vert", "ubos": [], "variant": "default"}
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/canopy_resolve.vert",
+  "ssbos": [],
+  "stage": "vert",
+  "ubos": [],
+  "variant": "default"
+}

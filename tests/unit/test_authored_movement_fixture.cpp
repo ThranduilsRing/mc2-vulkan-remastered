@@ -1659,6 +1659,20 @@ TEST_CASE("AuthoredOrderProduction/path scratch is private to its worker and ret
     CHECK(mainScratch->map[0].parent == 11);
 }
 
+TEST_CASE("AuthoredOrderProduction/a start outside the map part has no path and aborts nothing") {
+    MovementWorld world;
+    MOVE_init(21);
+    MOVE_buildData(180, 180, nullptr, 0, nullptr);
+    auto* scratch = PathFindMap[SIMPLE_PATHMAP];
+    auto start = world.point(90);
+    const long rows[] = {69, 70 + 43, 90};   // above, below, inside the part (70..112)
+    for (long row : rows) {
+        const bool inside = row == 90;
+        CHECK((scratch->setUp(70, 70, 43, 43, 0, &start, row, 90, world.point(95), 20, 25, 50, 0, 8) == NO_ERR) == inside);
+        CHECK(scratch->inputRevisionsValid() == inside);
+    }
+}
+
 TEST_CASE("AuthoredOrderProduction/path scratch rejects changed inputs and rebakes without allocations") {
     MovementWorld world;
     MOVE_init(21);

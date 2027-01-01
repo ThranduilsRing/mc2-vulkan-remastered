@@ -18,4 +18,7 @@ inline bool loadForestLayers() { return (current().groundRockLook & 32768) != 0 
 inline bool loadSnowMeltLayer() { return loadSnowLayers() && (current().groundRockLook & 262144) != 0 && (current().groundRockExplicit || !leanDevice()); }
 inline bool wornLook() { return gate::get<"MC2_AIRFIELD_WORN">() && (!leanGround() || gate::state<"MC2_AIRFIELD_WORN">() == gate::Tri::On); }
 inline bool stonesLook() { return gate::get<"MC2_TERRAIN_STONES">() && (!leanGround() || gate::state<"MC2_TERRAIN_STONES">() == gate::Tri::On); }
+inline constexpr int kRoadAsphalt = 1048576;
+inline bool loadRoadLayers() { return (current().groundRockLook & kRoadAsphalt) != 0 && !leanDevice(); }
+inline bool roadLook() { return loadRoadLayers() && !lowCost(); }
 }

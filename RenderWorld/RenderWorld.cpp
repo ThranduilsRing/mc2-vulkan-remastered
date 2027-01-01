@@ -755,7 +755,7 @@ uint32_t objectIdRawForStaticPropRecipe(int32_t recipeIndex) {
     return detail::staticPropHandle(recipeIndex).raw();
 }
 
-VisibilityResult queryVisibility(VisibilityRequest req) {
+VisibilityResult queryVisibility(VisibilityRequest /*req*/) {
     // V0+V1A: reporting-only. Does not drive culling, draw submission,
     // gameplay selection, or object lifetime.
     // req.kindMask / req.layerMask present for API stability; unused in V0+V1A.

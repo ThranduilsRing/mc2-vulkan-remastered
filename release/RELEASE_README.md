@@ -18,8 +18,7 @@ plus bundled MC2X and MCO community campaigns. See the
 - The Microsoft Visual C++ runtime ships app-local with the engine; no
   redistributable install is needed. Install GPU drivers separately;
   vulkan-1.dll is not bundled.
-- To import your own MC2X or MCO campaigns: Python 3.14 or newer with Pillow
-  (`py -3 -m pip install Pillow`). Playing needs no Python.
+- No Python needs to be installed on Windows: the package holds its own (`modkit\python`).
 
 ## Install
 
@@ -57,20 +56,29 @@ so that `mods/remastered-buildings/mod.json` exists, then switch on **Options > 
 buildings** and restart the game. Without the kit the option has nothing to show. To try the kit for one
 run only, start `mc2.exe --remastered-assets`.
 
-Import uses the Python 3 CLI shipped under `tools/`; it needs Python 3.14 or newer
-(campaign packs use Zstandard zip entries older Python cannot read) and Pillow.
-From the installed game folder, import your MC2X or MCO source (the game also runs
-this on campaigns dropped into `mods/`):
+The campaigns that ship with the game are already in place. Import uses the Python 3 CLI
+shipped under `tools/`. On Windows it runs with the Python in the package. From the installed game
+folder, import your MC2X or MCO source (the game also runs this on campaigns dropped into `mods/`):
 
 ```
-py -3 tools/import_campaign.py "SOURCE" --deploy .
+modkit\python\python.exe tools\import_campaign.py "SOURCE" --deploy .
 ```
 
 `tools/mc2_import/import_tool.py auto` imports the base game only and skips the MCO
-mech roster. On Linux and macOS use `python3` instead of `py -3`. Ctrl+C cancels; check warnings/missing-file counts,
+mech roster. On Linux and macOS there is no packaged Python: use `python3` (3.14 or newer, with Pillow)
+instead of `modkit\python\python.exe`. Ctrl+C cancels; check warnings/missing-file counts,
 then open **New Campaign** again. Extract legacy installer EXEs into a separate
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
+
+### Import from another game (Mods window)
+
+If you own MechCommander 1 (Gold) or MechWarrior 4: Mercenaries, open **Mods** in the main menu and
+open **Import from another game**. Choose the old game's folder (for MechCommander 1 the one that holds
+`MISSION.FST` and `DATA`), wait until the check under it says the folders are right, then press **IMPORT**.
+It takes 20 to 60 minutes and needs about 8 GB free (MechWarrior 4: 12 GB). Your copy is only read; what is
+made is for you alone. MechCommander 1 also needs both campaign downloads and, once, the internet. Keep the
+game open and do not start a mission; then choose the campaign under **New Campaign**.
 
 If you own BattleTech (2018) or MechWarrior 5, `modkit/tools/import_mechs.py` turns their mechs into packs for
 your own game (nothing of either game ships here; never share the packs): see `modkit/docs/howto/import-your-own-mechs.md`.

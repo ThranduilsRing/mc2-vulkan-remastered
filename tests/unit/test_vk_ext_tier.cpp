@@ -98,6 +98,10 @@ TEST_CASE("ext tier: pipeline cache file name carries the key") {
     CHECK(vkp::pipelineCacheStem(0x1002, 0x744c, 7, uuid, 1) != vkp::pipelineCacheStem(0x1002, 0x744c, 7, uuid, 2));
 }
 
+TEST_CASE("ext tier: a normal start keeps device generated commands on") {
+    CHECK(vkp::selectExt(xtx(), vkp::kExtDenyDefault).dgc);   // workaround: see kExtDenyDefault
+}
+
 TEST_CASE("ext tier: cache_key is 0 for no part, stable, and differs per part set") {
     const vkp::DeviceCaps c = xtx();
     CHECK(vkp::extCacheKey(vkp::ExtSelection{}) == 0);

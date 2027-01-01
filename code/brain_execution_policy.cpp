@@ -12,10 +12,13 @@
 #include "mc2fmt.h"
 #include "brain_missionfit_oporbd.h"
 #include "game_rules.h"
+#include "multplyr.h"
+#include "net/runtime.h"
 
 namespace mc2::brainpolicy {
 
 Policy g_policy = Policy::Legacy;
+bool g_modCapability = false;
 std::uint32_t g_generation = 1;
 
 const char* name(Policy p) { return p == Policy::TechBrain ? "techbrain" : "legacy"; }
@@ -49,6 +52,17 @@ bool missionFitHasBrainBlock(std::string_view missionFitPath) {
 	return parseMissionFitBrains(text.c_str(), &probe, 1) > 0;
 }
 
+// mod.json "capabilities": ["techscript"] on the mod that owns the mission file or one of its brain sidecars. Such a mod's missions run
+// their TechScript on every AI rule. Stock files and every mod without that line never reach this and keep the decision below.
+// Never in a network match: the capability is local mod metadata that a guest's transferred files do not carry (TS09), so peers would choose
+// different brains.
+bool modDeclaresTechScript(std::string_view missionFitPath, std::string_view base) {
+	if (MPlayer || mc2::net::active()) return false;
+	const std::string stem(base);
+	return ModOwnerHasCapability(missionFitPath, "techscript") || ModOwnerHasCapability(stem + "_specials.fit", "techscript") ||
+		ModOwnerHasCapability(stem + "_ai.fit", "techscript");
+}
+
 }  // namespace
 
 bool profileInstalled(std::string_view root) {
@@ -59,6 +73,8 @@ bool profileInstalled(std::string_view root) {
 void decide(std::string_view missionFitPath, std::string_view missionDir, std::string_view missionName) {
 	const char* why = "none";
 	Policy p = Policy::Legacy;
+	g_modCapability = false;
+	const std::string base = std::string(missionDir).append(missionName);
 	if (mc2::gate::is<"MC2_BRAIN_POLICY", "legacy">()) {
 		why = "forced-legacy";
 	} else if (mc2::gate::is<"MC2_BRAIN_POLICY", "techbrain">()) {
@@ -68,7 +84,6 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 		p = Policy::TechBrain; why = "player-techbrain";
 	} else if (mc2::rules::current().ai == 1 && magicCampaign(mc2::gate::str<"MC2_ACTIVE_MOD">())) {
 		why = profileInstalled("mods") ? "player-smarter-magic-1.45" : "player-smarter-magic-1.45 magic-profile-missing,stock-brain";
-		const std::string base = std::string(missionDir).append(missionName);
 		if (missionFitHasBrainBlock(missionFitPath))                    { p = Policy::TechBrain; why = "mission.fit Brain{}"; }
 		else if (overlayBrainFile(base + "_specials.fit"))              { p = Policy::TechBrain; why = "mod _specials.fit"; }
 		else if (overlayBrainFile(base + "_ai.fit"))                    { p = Policy::TechBrain; why = "mod _ai.fit"; }
@@ -76,10 +91,15 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 	} else {
 		why = "player-stock";
 	}
+	// The mission's own mod asked for TechScript in its mod.json: on every AI rule, below the legacy kill switch only. Decided after the
+	// rules above so that a mission they already select TechBrain for keeps its reason and its Smarter-rule behaviour unchanged.
+	if (p == Policy::Legacy && !mc2::gate::is<"MC2_BRAIN_POLICY", "legacy">() && modDeclaresTechScript(missionFitPath, base)) {
+		p = Policy::TechBrain; why = "mod-capability-techscript"; g_modCapability = true;
+	}
 	g_policy = p;
 	++g_generation;
 	std::string unavailable;
-	if (mc2::rules::current().ai == 1 && !magicCampaign(mc2::gate::str<"MC2_ACTIVE_MOD">())) {
+	if (p == Policy::Legacy && mc2::rules::current().ai == 1 && !magicCampaign(mc2::gate::str<"MC2_ACTIVE_MOD">())) {
 		unavailable = std::string("smarter-unavailable mod=").append(mc2::gate::str<"MC2_ACTIVE_MOD">());
 		why = unavailable.c_str();
 	}

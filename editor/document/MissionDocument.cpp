@@ -11,8 +11,65 @@
 #include <format>
 #include <limits>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 namespace editor::document {
 namespace {
+// One program at a time works on a map's files: a save (journal create to archive) and a repair both hold this OS lock, which
+// goes away with the process, so a killed program never leaves a map locked and age is never the test of who owns a journal.
+thread_local std::filesystem::path heldMapLock;
+class MapLock {
+public:
+    explicit MapLock(const std::filesystem::path& fit, bool announce = true)
+    {
+        path_ = fit;
+        path_.replace_extension(".save.lock");
+        if (heldMapLock == path_) { ok_ = true; return; }   // this save is already inside it
+#ifdef _WIN32
+        handle_ = CreateFileW(path_.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        ok_ = handle_ != INVALID_HANDLE_VALUE;
+#else
+        fd_ = ::open(path_.c_str(), O_RDWR | O_CREAT, 0644);
+        ok_ = fd_ >= 0 && ::flock(fd_, LOCK_EX | LOCK_NB) == 0;
+        if (!ok_ && fd_ >= 0) { ::close(fd_); fd_ = -1; }
+#endif
+        owner_ = ok_;
+        if (ok_ && announce) { heldMapLock = path_; announced_ = true; }
+    }
+    ~MapLock()
+    {
+        if (!owner_) return;
+        if (announced_) heldMapLock.clear();
+#ifdef _WIN32
+        CloseHandle(handle_);
+#else
+        ::close(fd_);   // the file stays: removing it would let another program lock a different file under the same name
+#endif
+    }
+    MapLock(const MapLock&) = delete;
+    MapLock& operator=(const MapLock&) = delete;
+    bool ok() const { return ok_; }
+private:
+    std::filesystem::path path_;
+    bool ok_ = false, owner_ = false, announced_ = false;
+#ifdef _WIN32
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    int fd_ = -1;
+#endif
+};
 constexpr std::int64_t teamCount = 8;
 constexpr std::int64_t legacyFlagIndexMax = std::numeric_limits<std::int32_t>::max();
 std::string blockKey(std::string_view name)
@@ -98,6 +155,19 @@ std::array<std::filesystem::path, 2> sidecarPaths(std::filesystem::path fit)
     ai += "_ai.fit"; specials += "_specials.fit";
     return {ai, specials};
 }
+// A journal changes state by writing the whole new text beside it and renaming over it: a cut leaves the old or the new text, never a
+// truncated one (the stamp in it is what every later repair works from).
+bool replaceJournal(const std::filesystem::path& journal, const std::string& text)
+{
+    const auto name = journal.filename().string();
+    const auto at = name.find(".transaction.");
+    auto temporary = journal;
+    temporary.replace_filename((at == name.npos ? name : name.substr(0, at)) + ".journal.new");
+    if (!writeBytes(temporary, std::as_bytes(std::span(text)))) return false;
+    std::error_code ec;
+    std::filesystem::rename(temporary, journal, ec);
+    return !ec;
+}
 bool conflictsWithMission(const std::filesystem::path& fit)
 {
     return missionNameConflict(pathText(fit.stem()), [&](const std::string& file) {
@@ -105,11 +175,112 @@ bool conflictsWithMission(const std::filesystem::path& fit)
         return std::filesystem::exists(fit.parent_path() / std::u8string(file.begin(), file.end()), ec) || ec;
     });
 }
+// A save cut off mid-way (crash, power, killed) leaves a journal whose first line is "pending". Every path it names is derived from the
+// map's own file name plus the journal's stamp. All new files published and no stage left = finished; anything else is rolled back
+// (restore each `.previous.` file, drop a file of a map that did not exist before, drop the stages). Returns false when a step fails.
+bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& journalPath)
+{
+    namespace fs = std::filesystem;
+    // Another program saving or repairing this map holds its lock: leave the journal (the caller refuses) rather than work under it.
+    const MapLock lock(fit);
+    if (!lock.ok()) return false;
+    std::error_code age;
+    if (!fs::exists(journalPath, age)) return true;   // archived by another program since the scan
+    std::string text;
+    {
+        std::ifstream in(mc2::platform::StreamPath(journalPath), std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    std::string stamp;
+    std::array<bool, 2> had{}, present{};
+    bool fitHad = false, pakHad = false, flagged = false;
+    std::size_t side = 0;
+    for (std::size_t at = 0; at < text.size();) {
+        auto end = text.find('\n', at);
+        if (end == text.npos) end = text.size();
+        const auto line = std::string_view(text).substr(at, end - at);
+        at = end + 1;
+        const auto value = [&](std::string_view key) { return line.starts_with(key) ? line.substr(key.size()) : std::string_view{}; };
+        if (const auto v = value("FIT_previous="); !v.empty()) {
+            const auto dot = v.rfind(".previous.");
+            if (dot != v.npos) stamp = std::string(v.substr(dot + 10));
+        }
+        if (line.starts_with("FIT_had=")) flagged = true;   // journals from before the flags: never delete a file
+        if (line == "FIT_had=1") fitHad = true;
+        if (line == "PAK_had=1") pakHad = true;
+        if (line.starts_with("sidecar_had=") && side < 2) had[side] = line.ends_with('1');
+        if (line.starts_with("sidecar_present=") && side < 2) present[side++] = line.ends_with('1');
+    }
+    const bool rollingBack = text.starts_with("rolling_back");
+    const auto firstEnd = text.find('\n');
+    const std::string body = rollingBack && firstEnd != text.npos ? text.substr(firstEnd + 1) : text;
+    const bool stampOk = !stamp.empty() && std::ranges::all_of(stamp, [](char c) { return c >= '0' && c <= '9'; });
+    std::string state = "rolled_back";
+    const bool finished = text.starts_with("committed") || text.starts_with("rolled_back");   // cut only before the journal was archived
+    if (finished && !stampOk) return true;   // not a journal of ours (no stamp): leave it as it is
+    if (finished) state = text.starts_with("committed") ? "committed" : "rolled_back";
+    if (stampOk && !finished) {
+        auto pak = fit;
+        pak.replace_extension(".pak");
+        const auto sidecars = sidecarPaths(fit);
+        const auto tagged = [&](fs::path p, std::string_view kind) { p += std::string(kind) + stamp; return p; };
+        std::error_code ec;
+        const auto exists = [&](const fs::path& p) { return fs::exists(p, ec); };
+        bool staged = exists(tagged(fit, ".stage.")) || exists(tagged(pak, ".stage."));
+        for (std::size_t i = 0; i < 2; ++i) staged |= exists(tagged(sidecars[i], ".stage."));
+        bool complete = !rollingBack && !staged && exists(fit) && exists(pak);
+        for (std::size_t i = 0; i < 2; ++i) complete &= !present[i] || exists(sidecars[i]);
+        if (complete) state = "committed";
+        else {
+            if (!flagged && staged) return false;   // a journal from before the flags cannot say what existed: keep the stages and the refusal
+            // Once a rollback starts the journal says so: a rollback that stops half way is finished later, never judged "committed".
+            if (!rollingBack) {
+                const std::string marker = "rolling_back\n" + text;
+                if (!replaceJournal(journalPath, marker)) return false;
+            }
+            bool ok = true;
+            const auto restore = [&](const fs::path& current, bool existedBefore) {
+                const auto previous = tagged(current, ".previous.");
+                if (exists(previous)) {
+                    fs::remove(current, ec);
+                    fs::rename(previous, current, ec);
+                    ok &= !ec;
+                } else if (!existedBefore) { fs::remove(current, ec); ok &= !ec; }
+            };
+            restore(fit, fitHad || !flagged);
+            restore(pak, pakHad || !flagged);
+            for (std::size_t i = 0; i < 2; ++i) restore(sidecars[i], had[i] || !present[i] || !flagged);
+            if (!ok) return false;   // stages and backups stay for the next repair
+            for (const auto& stage : {tagged(fit, ".stage."), tagged(pak, ".stage."), tagged(sidecars[0], ".stage."), tagged(sidecars[1], ".stage.")})
+                fs::remove(stage, ec);
+        }
+    }
+    // The verdict goes in front of the journal's own lines: a cut before the archive rename keeps the stamp, so the next run only renames.
+    const std::string verdict = state + "\n" + body;
+    if (!finished && !replaceJournal(journalPath, verdict)) return false;
+    if (MissionDocument::healCutBeforeArchive) return false;
+    auto healed = journalPath;
+    healed.replace_filename(pathText(fit.stem()) + ".transaction.healed." + (stampOk ? stamp : std::string("0")));
+    std::error_code ec;
+    std::filesystem::rename(journalPath, healed, ec);
+    return !ec;
+}
 std::expected<void, LoadError> recoveryState(const std::filesystem::path& fit)
 {
     std::error_code ec;
     const auto directory = fit.parent_path().empty() ? std::filesystem::path(".") : fit.parent_path();
     const auto prefix = pathText(fit.stem()) + ".transaction.";
+    std::vector<std::filesystem::path> pending;
+    for (std::filesystem::directory_iterator entry(directory, ec), end; !ec && entry != end; entry.increment(ec)) {
+        if (!pathText(entry->path().filename()).starts_with(prefix)) continue;
+        std::ifstream journal(mc2::platform::StreamPath(entry->path()));
+        std::string state;
+        std::getline(journal, state);
+        // A finished journal still under the name of the live one would block the next save's exclusive create: archive it too.
+        if ((state != "committed" && state != "rolled_back") || pathText(entry->path().filename()) == prefix + "active") pending.push_back(entry->path());
+    }
+    for (const auto& journal : pending) healJournal(fit, journal);
+    ec.clear();
     for (std::filesystem::directory_iterator entry(directory, ec), end; !ec && entry != end; entry.increment(ec)) {
         if (!pathText(entry->path().filename()).starts_with(prefix)) continue;
         std::ifstream journal(mc2::platform::StreamPath(entry->path()));
@@ -159,6 +330,16 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
     return document;
 }
 
+std::shared_ptr<void> MissionDocument::lockMap(const std::filesystem::path& fit)
+{
+    auto lock = std::make_shared<MapLock>(fit, false);
+    if (!lock->ok()) return nullptr;
+    return lock;
+}
+std::expected<void, LoadError> MissionDocument::recover(const std::filesystem::path& fit)
+{
+    return recoveryState(fit);
+}
 std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesystem::path& fit)
 {
     if (conflictsWithMission(fit)) return std::unexpected(LoadError{"revert", "Name conflicts with another mission", 0});
@@ -794,7 +975,7 @@ std::expected<void, LoadError> MissionDocument::assign(NodeId id, Value value)
     return {};
 }
 
-std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly)
+std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly, bool preview)
 {
     const auto reject = [&](std::string reason) -> std::expected<void, LoadError> {
         LoadError error{"save", std::move(reason), 0}; diagnostic(log, pathText(stem), error); return std::unexpected(error);
@@ -821,6 +1002,14 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     std::error_code ec;
     if (std::filesystem::exists(fitStage, ec) || std::filesystem::exists(pakStage, ec) || std::filesystem::exists(fitBackup, ec) || std::filesystem::exists(pakBackup, ec) || std::filesystem::exists(completedJournal, ec)) return reject("recovery_files_present");
     if (ec) return reject("destination_query_failed");
+    // Repair a cut-off save first: it can put the map's own files back, and the checks below must see them.
+    // The whole save runs under the map's lock, so a repair in another program cannot work on its journal.
+    std::optional<MapLock> mapLock;
+    if (std::filesystem::exists(fit.parent_path().empty() ? std::filesystem::path(".") : fit.parent_path(), ec)) {
+        mapLock.emplace(fit);
+        if (!mapLock->ok()) return reject("map_busy");
+        if (const auto recovery = recoveryState(fit); !recovery) return reject(recovery.error().reason);
+    }
     const bool hadFit = std::filesystem::exists(fit, ec);
     if (ec || (hadFit && !std::filesystem::is_regular_file(fit, ec))) return reject("destination_not_regular");
     const bool hadPak = std::filesystem::exists(pak, ec);
@@ -838,15 +1027,27 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     if (!ownPair && ((hadSidecars[0] && !brainSidecars_[0]) || (hadSidecars[1] && !brainSidecars_[1]))) return reject("Mission name already in use");
     if (!fit.parent_path().empty()) std::filesystem::create_directories(fit.parent_path(), ec);
     if (ec) return reject("staging_directory_failed");
+    if (!mapLock) {
+        mapLock.emplace(fit);
+        if (!mapLock->ok()) return reject("map_busy");
+    }
     const auto recovery = recoveryState(fit);
     if (!recovery) return reject(recovery.error().reason);
-    std::string pending = "pending\nFIT=" + pathText(fit) + "\nPAK=" + pathText(pak) + "\nFIT_previous=" + pathText(fitBackup) + "\nPAK_previous=" + pathText(pakBackup) + "\n";
+    std::string pending = "pending\nFIT=" + pathText(fit) + "\nPAK=" + pathText(pak) + "\nFIT_previous=" + pathText(fitBackup) + "\nPAK_previous=" + pathText(pakBackup) +
+        "\nFIT_had=" + (hadFit ? "1" : "0") + "\nPAK_had=" + (hadPak ? "1" : "0") + "\n";
     for (std::size_t i = 0; i < sidecars.size(); ++i)
         pending += "sidecar=" + pathText(sidecars[i]) + "\nsidecar_previous=" + pathText(sidecarBackups[i]) +
-            "\nsidecar_stage=" + pathText(sidecarStages[i]) + "\nsidecar_present=" + (brainSidecars_[i] ? "1\n" : "0\n");
+            "\nsidecar_stage=" + pathText(sidecarStages[i]) + "\nsidecar_had=" + (hadSidecars[i] ? "1\n" : "0\n") +
+            "sidecar_present=" + (brainSidecars_[i] ? "1\n" : "0\n");
+    // Test hook: end the save after the Nth step as if the process died there (no rollback); 0 = off.
+    int step = 0;
+    const auto cutHere = [&] { return ++step == saveCutAfter; };
     bool oldFit{}, oldPak{}, newFit{}, newPak{};
+    bool journalCreated = false;
     auto rollback = [&] {
         bool ok = true;
+        // The rollback is written into the journal before any file moves: a cut half way is finished by the next repair, not judged committed.
+        if (journalCreated && !replaceJournal(journal, "rolling_back\n" + pending.substr(8))) return false;
         const auto restore = [&](const auto& from, const auto& to) {
             std::error_code error; std::filesystem::rename(from, to, error); ok &= !error;
         };
@@ -857,18 +1058,18 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (oldPak) restore(pakBackup, pak);
         for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) restore(sidecarBackups[i], sidecars[i]);
         if (ok) {
-            const std::string rolledBack = "rolled_back\n" + pending.substr(8);
-            ok = writeBytes(journal, std::as_bytes(std::span(rolledBack)));
+            ok = replaceJournal(journal, "rolled_back\n" + pending.substr(8));
             if (ok) { std::error_code error; std::filesystem::rename(journal, completedJournal, error); ok = !error; }
         }
         return ok;
     };
     // A single exclusive journal reserves this destination against another publisher.
-    bool journalCreated = false;
     if (!writeBytes(journal, std::as_bytes(std::span(pending)), true, &journalCreated))
         return reject(!journalCreated || rollback() ? "journal_write_failed" : "rollback_failed");   // not ours: another save's journal stays
+    if (cutHere()) return reject("cut");
     const auto output = fitBytes();
     if (!writeBytes(fitStage, std::as_bytes(std::span(output)), true) || !writeBytes(pakStage, pakBytes(), true)) return reject(rollback() ? "staging_write_failed" : "rollback_failed");
+    if (cutHere()) return reject("cut");
     auto verified = read(fitStage, pakStage, {}, markerObjects_, false);
     if (!verified || verified->fitBytes() != output || !std::ranges::equal(verified->pakBytes(), pakBytes())) return reject(rollback() ? "staging_verification_failed" : "rollback_failed");
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (brainSidecars_[i]) {
@@ -878,8 +1079,11 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (!bytes || bytes->size() != source.size() ||
             !std::ranges::equal(*bytes, std::as_bytes(std::span(source)))) return reject(rollback() ? "staging_verification_failed" : "rollback_failed");
     }
+    if (cutHere()) return reject("cut");
     if (hadFit) { std::filesystem::rename(fit, fitBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldFit = true; }
+    if (cutHere()) return reject("cut");
     if (hadPak) { std::filesystem::rename(pak, pakBackup, ec); if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed"); oldPak = true; }
+    if (cutHere()) return reject("cut");
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (hadSidecars[i] && (brainSidecars_[i] || savedBrainSidecars_[i])) {
         std::filesystem::rename(sidecars[i], sidecarBackups[i], ec);
         if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed");
@@ -888,18 +1092,30 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     std::filesystem::rename(fitStage, fit, ec);
     if (ec) return reject(rollback() ? "publication_failed" : "rollback_failed");
     newFit = true;
+    if (cutHere()) return reject("cut");
     std::filesystem::rename(pakStage, pak, ec);
     if (ec) return reject(rollback() ? "publication_failed" : "rollback_failed");
     newPak = true;
+    if (cutHere()) return reject("cut");
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (brainSidecars_[i]) {
         std::filesystem::rename(sidecarStages[i], sidecars[i], ec);
         if (ec) return reject(rollback() ? "publication_failed" : "rollback_failed");
         newSidecars[i] = true;
     }
+    if (cutHere()) return reject("cut");
     const std::string committed = "committed\n" + pending.substr(8);
-    if (!writeBytes(journal, std::as_bytes(std::span(committed)))) return reject(rollback() ? "journal_commit_failed" : "rollback_failed");
+    if (!replaceJournal(journal, committed)) return reject(rollback() ? "journal_commit_failed" : "rollback_failed");
+    if (cutHere()) return reject("cut");
+    // Committed is final: a journal that cannot be archived now is archived by the next save or read, never rolled back.
     std::filesystem::rename(journal, completedJournal, ec);
-    if (ec) return reject(rollback() ? "journal_archive_failed" : "rollback_failed");
+    // A preview leaves nothing behind; a Save removes only the previous set its own earlier Save left (copies from before stay).
+    std::vector<std::filesystem::path> made{completedJournal};
+    if (oldFit) made.push_back(fitBackup);
+    if (oldPak) made.push_back(pakBackup);
+    for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) made.push_back(sidecarBackups[i]);
+    if (!preview && mission != mission_) { ownLeftovers_.clear(); made.resize(1); }   // the map this Save As replaced keeps its previous files
+    for (const auto& older : preview ? made : ownLeftovers_) std::filesystem::remove(older, ec);
+    if (!preview) ownLeftovers_ = std::move(made);
     savedFit_ = output;
     savedPlacements_ = placements_;
     savedTerrainPacket_ = terrainPacket_;

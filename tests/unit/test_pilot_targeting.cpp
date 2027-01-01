@@ -369,3 +369,21 @@ TEST_CASE("pilot promotion page draws on the same canvas transform as clicks and
 	CHECK(body.find("aObject::getCanvasTransform") != std::string::npos);
 	CHECK(body.find("std::min( cw / 800.0f") == std::string::npos);
 }
+
+TEST_CASE("every simulation place asks pilotDrives, not isPossessed: a held mech on the tactical step is an ordinary unit") {
+	const auto read = [](const char* rel) { std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary); std::ostringstream t; t << in.rdbuf(); return t.str(); };
+	for (const char* f : {"code/gvehicl.cpp", "code/mech_move.cpp", "code/mech_move_net.cpp"})
+		CHECK(read(f).find("pilot::isPossessed") == std::string::npos);
+	const std::string upd = read("code/mech_update.cpp");
+	for (size_t at = upd.find("pilot::isPossessed"); at != std::string::npos; at = upd.find("pilot::isPossessed", at + 1))
+		CHECK(upd.substr(at, 90).find("hidesGui") != std::string::npos);   // only the draw side keeps it
+}
+
+TEST_CASE("a lance tag means an order: only an own, alive, enabled mech takes it") {
+	MechCand ally; ally.own = false;
+	MechCand mine; mine.own = true;
+	MechCand down; down.own = true; down.disabled = true;
+	CHECK_FALSE(takesLanceOrder(ally));
+	CHECK(takesLanceOrder(mine));
+	CHECK_FALSE(takesLanceOrder(down));
+}

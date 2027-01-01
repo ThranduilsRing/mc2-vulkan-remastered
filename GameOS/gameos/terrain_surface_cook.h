@@ -79,6 +79,10 @@ void spreadPavingSnow(std::span<const uint8_t> base, std::span<uint8_t> rgba, in
                       float sunX, float sunY, float sunZ, std::span<const SlabObject> objects);
 // Which sides of each cement-atlas cell its asphalt reaches: bit 0 north, 1 south, 2 west, 3 east (row-major cells).
 std::vector<uint8_t> roadArtSides(std::span<const uint8_t> atlas, int atlasSide, int grid, int count);
+enum class RoadTile : uint8_t { Empty, Paved, Runway, Other };
+inline std::vector<RoadTile> roadTiles;
+inline constexpr uint32_t kRoadDecal = 1u << 23;
+bool markAsphalt(std::span<uint32_t> words, int side, std::span<const RoadTile> tiles, std::span<const uint8_t> art);
 // Roads that stop in open ground, for snow to bury their last metres (drawing only; terrain_snow_slab.slang). `words`:
 // the cement words, plane 0 pads and plane 1 road art, side^2 each, tile row 0 at the north edge. An end has its road
 // (by the art: in-town roads are painted into the paving cells) joined behind, none to the sides or ahead, and no solid

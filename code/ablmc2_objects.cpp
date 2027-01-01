@@ -470,7 +470,7 @@ void execSetTimer (void) {
 	//		Returns: integer (ID of timer created)
 	
 	short timerNumber = ABLi_popInteger();
-	float duration = ABLi_popReal();
+	float duration = ABLi_popIntegerReal();
 
 	if (timerNumber < SCENARIO_TIMER_1 || timerNumber > SCENARIO_TIMER_8)
 		timerNumber = 0;

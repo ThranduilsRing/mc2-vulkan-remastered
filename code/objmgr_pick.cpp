@@ -715,6 +715,9 @@ GameObjectPtr pickGameplayObjects(long x, long y, std::span<GameObjectPtr> list,
     stack.clear();
     double origin[3], direction[3];
     if (!mc2::pickScreenRay(*eye, x, y, origin, direction)) return GameObjectPtr{};
+    // x,y are viewport-local (the ray wants that); projected rects are in window pixels, so they are tested at x+add (add is 0 in the game).
+    const long addX = std::lround(eye->viewAddX), addY = std::lround(eye->viewAddY);
+    const long winX = x + addX, winY = y + addY;
     const double terrainT = pickTerrainDepth(origin, direction);
     // PICK diag: why a mover is not a candidate under this cursor (rect_miss is expected for most units).
     const bool pickTrace = mc2_diag::tagEnabled("PICK");
@@ -741,12 +744,12 @@ GameObjectPtr pickGameplayObjects(long x, long y, std::span<GameObjectPtr> list,
         if (hiddenByContact(obj)) continue;
         PickRect rect;
         if (!gameplayPickRect(obj, rect)) { rejectEnemy(obj, "no_rect"); continue; }
-        if (!rect.contains(x, y)) { rejectEnemy(obj, "rect_miss"); continue; }
+        if (!rect.contains(winX, winY)) { rejectEnemy(obj, "rect_miss"); continue; }
         if (!obj->isMover())
-            if (auto* ba = dynamic_cast<BldgAppearance*>(obj->getAppearance()); ba && ba->appearType && !cursorOnProjectedBox(ba, x, y)) continue;
+            if (auto* ba = dynamic_cast<BldgAppearance*>(obj->getAppearance()); ba && ba->appearType && !cursorOnProjectedBox(ba, winX, winY)) continue;
         const float pad = gameplayPickPad();
-        const bool coreHit = x >= rect.left+pad && x <= rect.right-pad
-            && y >= rect.top+pad && y <= rect.bottom-pad;
+        const bool coreHit = winX >= rect.left+pad && winX <= rect.right-pad
+            && winY >= rect.top+pad && winY <= rect.bottom-pad;
         double surfaceT = terrainT;
         const auto terrainPoint = [](const double (&o)[3], const double (&d)[3], double t) {
             return glm::vec3(o[0] + d[0]*t, o[1] + d[1]*t, o[2] + d[2]*t);
@@ -769,7 +772,7 @@ GameObjectPtr pickGameplayObjects(long x, long y, std::span<GameObjectPtr> list,
             eye->projectForScreenXY(center, screen);
             double moverOrigin[3], moverDirection[3];
             if (screen.w <= 1e-4f || !std::isfinite(screen.x) || !std::isfinite(screen.y)
-                || !mc2::pickScreenRay(*eye, std::lround(screen.x), std::lround(screen.y), moverOrigin, moverDirection)
+                || !mc2::pickScreenRay(*eye, std::lround(screen.x) - addX, std::lround(screen.y) - addY, moverOrigin, moverDirection)
                 || !objectPickDepth(obj, moverOrigin, moverDirection, t)) return false;
             surfaceT = pickTerrainDepth(moverOrigin, moverDirection);
             surfacePoint = terrainPoint(moverOrigin, moverDirection, surfaceT);

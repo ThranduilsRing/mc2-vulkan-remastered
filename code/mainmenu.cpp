@@ -236,11 +236,31 @@ std::string takeStoppedMatchText() {
     std::fflush(stderr);
     return mc2::net::stopSentence(stop.notice);
 }
+// The pack folder an add-on id needs is not there any more ("" = there, or a kind of id that has no folder of its own).
+std::string missingPackOf(const std::string& id) {
+    std::error_code ec;
+    const auto dir = std::filesystem::path("mods") / id;
+    bool marked = false;
+    if (!std::filesystem::is_directory(dir, ec) || !mc2::mods::markerPayloadThere(dir, "paks", marked)) return id;
+    return mc2::mods::missingNeed("mods", id);
+}
+bool packFolderGone(const std::string& id) {
+    std::error_code ec;
+    return !std::filesystem::is_directory(std::filesystem::path("mods") / id, ec);
+}
+bool ruleModNeedsFolder(std::string_view id) {
+    return !(id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || mc2::mods::looksOnly(id) || id == "compat-core");
+}
+// A campaign or career start drops the add-ons of the remembered rules that are not installed any more, so a deleted one never locks the new saves.
+void dropUninstalledRuleMods(mc2::rules::GameRules& rules) {
+    mc2::rules::dropUninstalledMods(rules, [](const std::string& id) { return !ruleModNeedsFolder(id) || missingPackOf(id).empty(); });
+}
 // Starts a company on the layers its order needs, with the add-ons of the rules. ALL MAPS belongs to no mod, so no campaign mod stays mounted.
 // The other orders play the campaign the player started or loaded in this session; without one, the session's own campaign (a Solo Missions pack
 // mounted since the start does not stay). The window and the boot hook both start here. "" = started, else why not.
 std::string startCareerCompany(const std::string& company, mc2::career::Order order, mc2::rules::GameRules rules, Mechlopedia*& mechlopedia) {
     rules.pilotOnly = false;   // a campaign's choice, not remembered for a career
+    dropUninstalledRuleMods(rules);
     auto& data = *LogisticsData::instance;
     const std::string chosen = data.chosenCampaign();   // before the switch, which forgets it
     PlayerFrontEnd::ModLayers layers = PlayerFrontEnd::careerStart(!chosen.empty(), {PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()},
@@ -630,21 +650,10 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	const auto recordedRules = mc2::rules::readFit(file);
 	const auto layers = saveLayers(file, recordedRules);
 	// Old saves inherit the current defaults. Only check explicitly recorded add-ons.
-	auto missingPack = []( const std::string& id ) {
-		std::error_code ec;
-		const auto dir = std::filesystem::path("mods") / id;
-		bool marked = false;
-		if ( !std::filesystem::is_directory(dir, ec) || !mc2::mods::markerPayloadThere(dir, "paks", marked) ) return id;
-		return mc2::mods::missingNeed("mods", id);
-	};
-	std::string missing;
-	if ( !layers.mod.empty() ) missing = missingPack(layers.mod);
-	for ( const auto& id : mc2::mods::split(recordedRules.mods) )
-	{
-		if ( !missing.empty() ) break;
-		if ( id.starts_with('@') || mc2::mods::autoPack(id) || mc2::mods::compatBase(id) || mc2::mods::looksOnly(id) || id == "compat-core" ) continue;
-		missing = missingPack(id);
-	}
+	// A save that names a deleted add-on stays refused: its equipment ordinals, pilots and variants cannot be proven unneeded once the pack is
+	// gone (1960 follow-up). New starts no longer record such an id (dropUninstalledRuleMods), so a new save never locks.
+	auto [missing, gone] = mc2::rules::checkRuleMods( recordedRules, layers.mod, ruleModNeedsFolder, missingPackOf, packFolderGone );
+	if ( missing.empty() && !gone.empty() ) missing = gone.front();
 	if ( !missing.empty() )
 	{
 		MC2_LOG(Io, Error, "campaign save: missing pack '{}', refusing the load", missing);
@@ -756,7 +765,9 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	std::vector<std::string> changed, problems;
 	if ( const std::string mod = rulesMod.value_or( std::string( PlayerFrontEnd::activeModId() ) ); !mod.empty() )
 		mc2::rules::applyModRulesText( own, mc2::options::cfg::readTextFile( ( "mods/" + mod + "/data/config/game_rules.cfg" ).c_str() ), changed, problems );
-	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign, own ), true, false, rulesMod );
+	mc2::rules::GameRules start = mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign, own );
+	dropUninstalledRuleMods( start );
+	GameRulesDialog::instance()->begin( start, true, false, rulesMod );
 	return true;
 }
 
@@ -1045,7 +1056,7 @@ void MainMenu::update()
         if (beginCampaignRules(pickedCampaign))
             ;   // the relaunched child shows the same Game Rules dialog as a same-mod campaign; ACCEPT starts it
         else if (LogisticsData::instance->startNewCampaign(pickedCampaign.c_str())) {
-            LogisticsData::instance->setRules(prefs.gameRules);
+            { auto start = prefs.gameRules; dropUninstalledRuleMods(start); LogisticsData::instance->setRules(start); }
             status = RESTART;
         }
         else

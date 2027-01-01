@@ -19,6 +19,8 @@
 #include <string_view>
 #include <vector>
 #include "../GameOS/gameos/terrain_field_store.h"
+#include "../GameOS/gameos/terrain_surface_cook.h"
+#include "Gates/ground_looks.h"
 #include "../GameOS/gameos/height_sig.h"
 #include "../GameOS/gameos/terrain_visual_smooth.h"
 #include "../GameOS/gameos/load_scope.h"
@@ -1416,6 +1418,7 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	ZoneScopedN("Terrain::init"); MC2_LOAD_SCOPE("Terrain::init");
 	// Derived color never survives a mission switch. Source loaders below retain their provider order.
 	mc2terrain::setSurfaceMissionCook({});
+	mc2terrain::roadTiles.clear();
 	colour_grade::reset();   // the grade is latched again by the first lighting publish of this mission
 	if (auto* fields = gos_TerrainFieldStore()) fields->clearSurfaceAsset();
 	initMapExtents(verticesPerMapSide, visibleVertices);
@@ -1428,6 +1431,24 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 	initColorMapTexture(pakFile, percent, percentRange);
 	initObjBlockLists(percent, percentRange);
 	initMapData(pakFile, percent, percentRange);
+
+	// TerrainTextures::update drops the overlay table before later decal rebuilds.
+	using mc2terrain::RoadTile;
+	auto& tiles = mc2terrain::roadTiles;
+	if (mc2::options::loadRoadLayers() && mapData && mapData->getBlocks() && terrainTextures) {
+		const long side = realVerticesMapSide;
+		tiles.resize(static_cast<size_t>(side) * side);
+		for (long row = 0; row + 1 < side; ++row)
+			for (long col = 0; col + 1 < side; ++col) {
+				const size_t i = static_cast<size_t>(row) * side + col;
+				if ((mapData->getBlocks()[i].textureData >> 16) == 0xffffu) continue;
+				Overlays kind = INVALID_OVERLAY; DWORD offset = 0;
+				mapData->getOverlay(row, col, kind, offset);
+				if (kind == PAVED_ROAD || kind == DAMAGED_ROAD || kind == X_DAMAGED_PAVED) tiles[i] = RoadTile::Paved;
+				else if (kind == RUNWAY) tiles[i] = RoadTile::Runway;
+				else if (kind != INVALID_OVERLAY) tiles[i] = RoadTile::Other;
+			}
+	}
 
 	//----------------------------------------------------------------------
 	// Terrain LOD chunk Phase 1 — allocate per-block + superchunk metadata.

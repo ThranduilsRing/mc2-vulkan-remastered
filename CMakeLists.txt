@@ -281,9 +281,7 @@ endforeach()
 list(APPEND THIRDPARTY_INCLUDE_DIRS "${MC2_SOURCE_DIR_CMAKE}/3rdparty/include")
 # ankerl::unordered_dense (header-only, MIT) resolves as <ankerl/unordered_dense.h>
 list(APPEND THIRDPARTY_INCLUDE_DIRS "${MC2_SOURCE_DIR_CMAKE}/3rdparty/unordered_dense/include")
-if(NOT WIN32)
-    list(APPEND THIRDPARTY_INCLUDE_DIRS "${MC2_SOURCE_DIR_CMAKE}/3rdparty/glm")
-endif()
+list(APPEND THIRDPARTY_INCLUDE_DIRS "${MC2_SOURCE_DIR_CMAKE}/3rdparty/glm")
 # Tracy headers resolve as <tracy/Tracy.hpp>
 list(APPEND THIRDPARTY_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/tracy")
 # ---------------------------------------------------------------------------
@@ -875,6 +873,8 @@ foreach(_dll ${FFmpegLGPL_RUNTIME_DLLS})
                 "${_dll}" "$<TARGET_FILE_DIR:mc2>")
 endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
+# A file the game opens at run time must be installed here AND be on its ship list (cooked files: tools/cooked_outputs.json; DLLs: scripts/release-dlls.txt).
+# If it is only in your game folder, it works for you and is missing for every player.
 # `cmake --install <build> --component Game --prefix <game folder>` puts a fresh build over an unpacked release.
 install(PROGRAMS "$<TARGET_FILE:mc2>" DESTINATION "." COMPONENT Game)
 if(WIN32)

@@ -10,6 +10,11 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 using namespace editor::document;
 
@@ -236,22 +241,13 @@ int q3DocumentTests()
         const auto journal = directory / "mission.transaction.interrupted";
         { std::ofstream pending(journal); pending << "pending\n"; }
         logs.clear();
-        require(!MissionDocument::read(directory / "mission.fit", directory / "mission.pak", log) && logs.size() == 1 &&
-            logs[0].find("recovery_required") != std::string::npos, "interrupted_publication_not_loaded");
-        const auto savedBytes = reopened->fitBytes();
+        require(MissionDocument::read(directory / "mission.fit", directory / "mission.pak", log) && logs.empty() &&
+            !std::filesystem::exists(journal), "interrupted_publication_healed_by_read");
         require(history.setText(title, "pending save", "Name").has_value(), "pending_save_edit");
-        const auto pendingBytes = document.fitBytes();
-        const auto pendingRevision = document.revision();
-        const auto filesBefore = std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{});
+        { std::ofstream pending(journal); pending << "pending\n"; }
         logs.clear();
-        auto pendingSave = document.save(directory / "mission", log);
-        require(!pendingSave && pendingSave.error().reason == "recovery_required" && logs.size() == 1 &&
-            document.modified() && document.fitBytes() == pendingBytes && document.revision() == pendingRevision &&
-            filesBefore == std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator{}),
-            "pending_save_retains_state_and_files");
-        std::filesystem::rename(journal, directory / "interrupted-journal.retained");
-        auto stillSaved = MissionDocument::read(directory / "mission.fit", directory / "mission.pak", log);
-        require(stillSaved && stillSaved->fitBytes() == savedBytes && history.undo(), "pending_save_preserves_published_pair_and_history");
+        require(document.save(directory / "mission", log) && !std::filesystem::exists(journal), "pending_journal_healed_by_save");
+        require(history.undo(), "pending_save_history_kept");
         const auto activeJournal = directory / "reserved.transaction.active";
         { std::ofstream reserved(activeJournal); reserved << "committed\nexclusive sentinel\n"; }
         logs.clear();
@@ -267,9 +263,9 @@ int q3DocumentTests()
             const auto brokenJournal = directory / "broken.transaction.retained";
             { std::ofstream broken(brokenJournal, std::ios::trunc); broken << state; }
             logs.clear();
-            auto refused = document.save(directory / "broken", log);
-            require(!refused && refused.error().reason == "recovery_required" && logs.size() == 1 &&
-                !std::filesystem::exists(directory / "broken.fit"), "malformed_journal_blocks_save");
+            auto healed = document.save(directory / "broken", log);
+            require(healed && std::filesystem::exists(directory / "broken.fit"), "malformed_journal_healed_then_saves");
+            std::filesystem::remove(directory / "broken.fit"); std::filesystem::remove(directory / "broken.pak");
         }
         require(history.undo() && document.modified(), "undo_past_savepoint");
         std::filesystem::create_directory(directory / "blocked.pak");
@@ -504,4 +500,170 @@ TEST_CASE("package/stock bytes export intact" * doctest::test_suite("stock-fixtu
             read(directory / "exported-stock/data/missions" / (std::string("mc2_01") + suffix)));
     }
     std::cout << "STOCK_PACKAGE_PROOF=" << (directory / "exported-stock").string() << '\n';
+}
+
+namespace {
+// The tests' own cut-off journals are seconds old: repair them at once (the product waits a minute for another program's save).
+std::filesystem::path saveScratch(const char* tag)
+{
+    const auto dir = std::filesystem::temp_directory_path() / (std::string("mc2-") + tag + "-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+std::size_t countNamed(const std::filesystem::path& dir, std::string_view part)
+{
+    std::size_t n = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) n += entry.path().filename().string().find(part) != std::string::npos;
+    return n;
+}
+}
+
+TEST_CASE("document/a preview leaves no copies and a save keeps only its own newest previous set")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "copies", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("copies");
+    for (int i = 0; i < 4; ++i) REQUIRE(doc->save(dir / "preview", {}, false, true));
+    CHECK(countNamed(dir, ".previous.") == 0);
+    CHECK(countNamed(dir, ".transaction.") == 0);
+    std::ofstream(dir / "map.fit.previous.1") << "older session";   // a player's copy that is already there
+    for (int i = 0; i < 4; ++i) REQUIRE(doc->save(dir / "map", {}));
+    CHECK(fs::exists(dir / "map.fit.previous.1"));
+    CHECK(countNamed(dir, ".previous.") == 1 + 2);
+    CHECK(countNamed(dir, ".transaction.") == 1);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/a map another program is saving or repairing is left alone")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "lock", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("lock");
+    REQUIRE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 3;
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    {
+        const auto other = MissionDocument::lockMap(dir / "m.fit");
+        REQUIRE(other);
+        const auto held = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
+        REQUIRE_FALSE(held);
+        CHECK(held.error().reason == "recovery_required");
+        CHECK(countNamed(dir, ".stage.") == 2);
+        CHECK(countNamed(dir, ".transaction.active") == 1);
+        const auto busy = doc->save(dir / "m", {});
+        REQUIRE_FALSE(busy);
+        CHECK(busy.error().reason == "map_busy");
+        CHECK_FALSE(MissionDocument::lockMap(dir / "m.fit"));
+    }
+    CHECK(MissionDocument::read(dir / "m.fit", dir / "m.pak", {}));
+    CHECK(countNamed(dir, ".stage.") == 0);
+#ifdef _WIN32
+    CHECK(countNamed(dir, "save.lock") == 0);   // Windows deletes the lock file on close; POSIX keeps it so the lock is never split over two files
+#endif
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/a repair cut before it archives the journal is finished by the next one")
+{
+    namespace fs = std::filesystem;
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "verdict", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("verdict");
+    REQUIRE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 3;
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    MissionDocument::healCutBeforeArchive = true;
+    (void)MissionDocument::recover(dir / "m.fit");
+    MissionDocument::healCutBeforeArchive = false;
+    CHECK(countNamed(dir, ".transaction.active") == 1);   // the verdict is written but the journal is still under the live name
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(countNamed(dir, ".transaction.active") == 0);
+    CHECK(doc->save(dir / "m", {}));
+    fs::remove_all(dir);
+}
+
+#ifdef _WIN32
+TEST_CASE("document/a rollback that fails half way is finished later and never becomes a committed mixed map")
+{
+    namespace fs = std::filesystem;
+    const auto bytes = [](const fs::path& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "half", {});
+    REQUIRE(doc);
+    const auto dir = saveScratch("half");
+    REQUIRE(doc->save(dir / "m", {}));
+    const auto oldFit = bytes(dir / "m.fit"), oldPak = bytes(dir / "m.pak");
+    {
+        CommandHistory history(*doc);
+        REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+        auto edited = doc->archive().packets[0].decoded;
+        edited[12] = static_cast<std::byte>(0x42);
+        REQUIRE(history.setTerrain(edited));
+    }
+    MissionDocument::saveCutAfter = 6;   // the new FIT is published, the PAK is backed up
+    REQUIRE_FALSE(doc->save(dir / "m", {}));
+    MissionDocument::saveCutAfter = 0;
+    const auto pakPath = (dir / "m.fit").wstring();
+    const HANDLE locked = CreateFileW(pakPath.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    REQUIRE(locked != INVALID_HANDLE_VALUE);
+    CHECK_FALSE(MissionDocument::recover(dir / "m.fit"));   // the new FIT cannot be removed
+    CHECK_FALSE(MissionDocument::recover(dir / "m.fit"));   // and a second try must not call the half-restored map finished
+    CloseHandle(locked);
+    CHECK(MissionDocument::recover(dir / "m.fit"));
+    CHECK(bytes(dir / "m.fit") == oldFit);
+    CHECK(bytes(dir / "m.pak") == oldPak);
+    CHECK(countNamed(dir, ".stage.") == 0);
+    CHECK(countNamed(dir, ".journal.new") == 0);   // the journal changes state by rename over itself, leaving nothing beside it
+    fs::remove_all(dir);
+}
+#endif
+
+TEST_CASE("document/a save cut off at any step is finished or rolled back, never refused")
+{
+    namespace fs = std::filesystem;
+    for (const bool hadOld : {true, false}) {
+      for (const bool sidecar : {false, true}) {
+        for (int cut = 1; cut <= 9; ++cut) {
+            CAPTURE(hadOld); CAPTURE(sidecar); CAPTURE(cut);
+            auto oldDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
+            auto newDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
+            REQUIRE((oldDoc && newDoc));
+            if (sidecar) { oldDoc->importBrainSidecars({std::string("old\r\n"), {}}); newDoc->importBrainSidecars({std::string("new\r\n"), {}}); }
+            {
+                CommandHistory history(*newDoc);
+                REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+                auto edited = newDoc->archive().packets[0].decoded;
+                edited[12] = static_cast<std::byte>(0x42);   // the ground changes too: the PAK differs
+                REQUIRE(history.setTerrain(edited));
+            }
+            REQUIRE(oldDoc->fitBytes() != newDoc->fitBytes());
+            REQUIRE(!std::ranges::equal(oldDoc->pakBytes(), newDoc->pakBytes()));
+            const auto dir = saveScratch("cut");
+            if (hadOld) REQUIRE(oldDoc->save(dir / "m", {}));
+            MissionDocument::saveCutAfter = cut;
+            const auto cutSave = newDoc->save(dir / "m", {});
+            MissionDocument::saveCutAfter = 0;
+            REQUIRE_FALSE(cutSave);
+            if (cut == 5 && hadOld && !sidecar) {   // no read() in between: a Save As onto the cut map must not swallow the player's map
+                const auto asNew = newDoc->save(dir / "m", {}, true);
+                REQUIRE_FALSE(asNew);
+                CHECK(asNew.error().reason == "Mission name already in use");
+            }
+            auto reopened = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
+            if (reopened) {
+                const bool isOld = hadOld && reopened->fitBytes() == oldDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), oldDoc->pakBytes()) &&
+                    (!sidecar || reopened->brainSidecars()[0] == oldDoc->brainSidecars()[0]);
+                const bool isNew = reopened->fitBytes() == newDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), newDoc->pakBytes()) &&
+                    (!sidecar || reopened->brainSidecars()[0] == newDoc->brainSidecars()[0]);
+                CHECK((isOld || isNew));
+            } else CHECK((!hadOld && reopened.error().reason != "recovery_required"));   // a new map may be absent, never refused
+            CHECK(newDoc->save(dir / "m", {}));
+            fs::remove_all(dir);
+      }
+        }
+    }
 }

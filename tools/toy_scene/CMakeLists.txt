@@ -23,5 +23,16 @@ target_sources(mc2_toy_scene PRIVATE
 if(NOT WIN32 AND NOT TARGET CURL::libcurl)
     find_package(CURL REQUIRED)
 endif()
-target_link_libraries(mc2_toy_scene PRIVATE $<FILTER:$<TARGET_PROPERTY:mc2,LINK_LIBRARIES>,EXCLUDE,^gameos_main$>)
+# Use mclib transitively for its usage requirements. Supply its objects explicitly
+# except the importer, compiled inside toy_mech_anim for its private pose data.
+add_library(toy_mclib INTERFACE)
+target_link_libraries(toy_mclib INTERFACE mclib)
+target_sources(mc2_toy_scene PRIVATE toy_mech_anim.cpp
+    "$<FILTER:$<TARGET_OBJECTS:mclib>,EXCLUDE,assimp_importer[.](cpp[.])?(obj|o)$>")
+target_link_libraries(mc2_toy_scene PRIVATE toy_mclib
+    "$<FILTER:$<TARGET_PROPERTY:mc2,LINK_LIBRARIES>,EXCLUDE,^(gameos_main|mclib)$>")
+if(ENABLE_ASSIMP_IMPORTER)
+    target_compile_definitions(mc2_toy_scene PRIVATE ENABLE_ASSIMP_IMPORTER)
+    target_link_libraries(mc2_toy_scene PRIVATE assimp::assimp)
+endif()
 target_link_options(mc2_toy_scene PRIVATE $<TARGET_PROPERTY:mc2,LINK_OPTIONS>)

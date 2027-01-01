@@ -131,7 +131,7 @@
           "name": "stamps",
           "offset": 0,
           "row_major": false,
-          "type": "_6064"
+          "type": "_6157"
         },
         {
           "array": [],
@@ -140,7 +140,7 @@
           "name": "counts",
           "offset": 4096,
           "row_major": false,
-          "type": "_6068"
+          "type": "_6161"
         },
         {
           "array": [],
@@ -149,7 +149,7 @@
           "name": "indices",
           "offset": 8192,
           "row_major": false,
-          "type": "_6071"
+          "type": "_6164"
         },
         {
           "array": [],
@@ -158,7 +158,7 @@
           "name": "rocks",
           "offset": 139264,
           "row_major": false,
-          "type": "_6074"
+          "type": "_6167"
         },
         {
           "array": [],
@@ -167,7 +167,7 @@
           "name": "rockRanges",
           "offset": 172032,
           "row_major": false,
-          "type": "_6077"
+          "type": "_6170"
         },
         {
           "array": [],
@@ -176,7 +176,7 @@
           "name": "rockIndices",
           "offset": 188416,
           "row_major": false,
-          "type": "_6080"
+          "type": "_6173"
         }
       ],
       "name": "reactiveBuffer",
@@ -290,7 +290,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_12327"
+          "type": "_12428"
         }
       ],
       "name": "poolLights",
@@ -617,7 +617,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_9756"
+          "type": "_9855"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -625,7 +625,7 @@
     },
     {
       "binding": 0,
-      "block_size": 588,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1652,6 +1652,15 @@
           "offset": 584,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1668,7 +1677,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_8438"
+          "type": "_8531"
         },
         {
           "array": [],
@@ -1704,7 +1713,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_8440"
+          "type": "_8533"
         },
         {
           "array": [],

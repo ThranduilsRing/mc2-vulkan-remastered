@@ -369,3 +369,65 @@ TEST_CASE("saved objects: current-mission packet larger than a long is read safe
     CHECK(mc2_saved_objects::readCurrentMissionNum(f, 0) == 0);
     CHECK(mc2_saved_objects::readCurrentMissionNum(f, 5) == 0);
 }
+
+TEST_CASE("saved objects: a mover class of a placed type reserves no handle") {
+    for (auto c : {TERRAINOBJECT, TREE, TURRET, GATE, KLIEG_LIGHT, BUILDING, TREEBUILDING, BRIDGE})
+        CHECK(mc2_saved_objects::isPlacedClass(c));
+    for (auto c : {BATTLEMECH, GROUNDVEHICLE, ELEMENTAL, ARTILLERY, WEAPONBOLT, MINE, BASEOBJECT, INVALID})
+        CHECK_FALSE(mc2_saved_objects::isPlacedClass(c));
+}
+
+TEST_CASE("saved objects: the warrior packets end at the team packet and are checked before teardown") {
+    struct Packets {
+        std::vector<mc2::save::Bytes> data;
+        long cursor = 0;
+        long getNumPackets() const { return static_cast<long>(data.size()); }
+        int seekPacket(long p) { if (p < 0 || p >= getNumPackets()) return 1; cursor = p; return 0; }
+        size_t getPacketSize() const { return data[cursor].size(); }
+        size_t readPacket(long p, unsigned char* out) {
+            std::memcpy(out, data[p].data(), data[p].size());
+            return data[p].size();
+        }
+    } file;
+    for (bool tagged : {false, true}) {
+        StaticMechWarriorData statics{};
+        statics.numWarriors = 2;
+        auto staticBytes = [&] {
+            if (tagged) return mc2::save::encodeTaggedRecord(mc2::save::WarriorStaticRecord{statics}, mc2::save::warriorStaticTag);
+            const auto* p = reinterpret_cast<const uint8_t*>(&statics);
+            return mc2::save::Bytes(p, p + sizeof(statics));
+        };
+        const mc2::save::Bytes pilot(sizeof(MechWarriorData), 0);
+        auto fixture = [&] { file.data = {staticBytes(), pilot, pilot, {1}}; };   // static, two pilots, team packet at 3
+        auto valid = [&] { return mc2_saved_objects::checkWarriors(file, 0, 3, tagged, false); };
+        fixture();
+        CHECK(valid());
+        statics.numWarriors = 3;                               // count plus one: the team packet would be read as a pilot
+        fixture();
+        CHECK_FALSE(valid());
+        statics.numWarriors = MAX_WARRIORS + 1;
+        fixture();
+        CHECK_FALSE(valid());
+        statics.numWarriors = 2;
+        fixture();
+        file.data[0].pop_back();                               // short static packet
+        CHECK_FALSE(valid());
+        fixture();
+        file.data[2].clear();                                  // a pilot packet of size 0
+        CHECK_FALSE(valid());
+        if (tagged) {
+            fixture();
+            file.data[0][0] ^= 0xff;                           // wrong tag
+            CHECK_FALSE(valid());
+        }
+        // A legacy pilot the loader refuses after teardown: a queue cursor past its queue, or a wider packet with no valid targets.
+        fixture();
+        file.data[2][offsetof(MechWarriorData, numTacOrdersQueued)] = 1;
+        const int32_t cursor = 5;
+        std::memcpy(file.data[2].data() + offsetof(MechWarriorData, tacOrderQueueIndex), &cursor, sizeof(cursor));
+        CHECK_FALSE(valid());
+        fixture();
+        file.data[1].insert(file.data[1].end(), {1, 2, 3});
+        CHECK_FALSE(valid());
+    }
+}

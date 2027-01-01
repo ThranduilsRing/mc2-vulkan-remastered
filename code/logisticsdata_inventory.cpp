@@ -228,6 +228,7 @@ std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
 			continue;
 		if ( (*iter)->getVariant() == pVar->getVariant() )
 		{
+			const std::string shelf = (*iter)->getVariant()->getName();
 			if ( instance->currentlyModifiedMech == iter->get() )
 				instance->cancelMechModfications();
 			// The unit the player picked gives its damage to the copy that goes: the pages' pointers to the older copies stay good.
@@ -237,6 +238,7 @@ std::expected<void, int> LogisticsData::sellMech( LogisticsMech* pVar )
 			instance->inventory.erase( std::next( iter ).base() );
 
 			missionInfo->incrementCBills( cost );
+			if ( missionInfo->linear().stock ) ++extra.stock[shelf];	// a unit sold goes back on the shelf
 			return {};
 		}
 	}

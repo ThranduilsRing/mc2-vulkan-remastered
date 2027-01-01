@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
 #include "../../GuiRuntime/PlayerSettings.h"
+#include "../../GuiRuntime/ModsModel.h"
 #include "../../mclib/campaign_mod_catalogue.h"
 #include <filesystem>
 #include <fstream>
@@ -340,6 +341,7 @@ TEST_CASE("campaign menu/a failed campaign import is told in words") {
     CHECK(std::string_view(importInstallHelp("python3")).contains("python3 -m pip"));
     CHECK(importLaunchNotice(2).text.find("Python was not found") != std::string::npos);
     CHECK(importLaunchNotice(5).text.find("could not be started") != std::string::npos);
+    CHECK(importLaunchNotice(5).text.find("cannot be written") != std::string::npos);
     const auto old = importRunNotice(1, "x\nImport failed: Python 3.14 or newer is required (this is 3.11)\r\n");
     CHECK(old.python);
     CHECK(old.text.find("this is 3.11") != std::string::npos);
@@ -358,7 +360,10 @@ TEST_CASE("campaign menu/a loose mission mod needs no conversion, so no Python n
     put(root / "raw" / "data" / "campaign" / "campaign.fit", "[Campaign]\n");
     CHECK(importSourceCandidate(root / "raw"));
     CHECK(importSourcesPresent(root));
+    put(root / "_converting_mw4" / "stock" / "data" / "campaign" / "x.fit", "[Campaign]\n");
+    CHECK_FALSE(importSourceCandidate(root / "_converting_mw4"));   // another importer's work folder is no source
     fs::remove_all(root / "raw");
+    CHECK_FALSE(importSourcesPresent(root));
     put(root / "packed" / "Data" / "campaign" / "campaign.fit", "[Campaign]\n");
     CHECK(importSourcesPresent(root));
     fs::remove_all(root.parent_path());
@@ -376,14 +381,28 @@ TEST_CASE("campaign menu/a layer switch applies the mounted layers' mod.json set
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_layer_env_fixture" / "mods";
     fs::remove_all(root.parent_path());
-    put(root / "addon" / "mod.json", "{\"env\":{\"MC2_A\":\"addon\",\"MC2_B\":\"addon\",\"OTHER\":\"x\",\"MC2_N\":1}}");
-    put(root / "camp" / "mod.json", "{\"env\":{\"MC2_B\":\"camp\"}}");
+    put(root / "addon" / "mod.json", "{\"env\":{\"MC2_UNIT_PROFILE_DATA\":\"addon\",\"MC2_EQUIPMENT_ADD\":\"addon\",\"OTHER\":\"x\",\"MC2_N\":1}}");
+    put(root / "camp" / "mod.json", "{\"env\":{\"MC2_EQUIPMENT_ADD\":\"camp\"}}");
     put(root / "plain" / "mod.json", "{\"id\":\"plain\"}");
     using Env = std::vector<std::pair<std::string, std::string>>;
-    const std::string a = std::string("MC2") + "_A", b = std::string("MC2") + "_B";
+    const std::string a = "MC2_UNIT_PROFILE_DATA", b = "MC2_EQUIPMENT_ADD";
     CHECK(layerEnv(root, "camp", "addon;plain,addon") == Env{{a, "addon"}, {b, "camp"}});   // non-MC2_ and non-string skipped
-    CHECK(layerEnv(root, "", "addon") == Env{{a, "addon"}, {b, "addon"}});
+    CHECK(layerEnv(root, "", "addon") == Env{{b, "addon"}, {a, "addon"}});   // the json object reads in key order
     CHECK(layerEnv(root, "missing", "").empty());   // a layer with no manifest sets nothing
+    put(root / "wild" / "mod.json", "{\"env\":{\"MC2_COMMAND_REPLAY_RECORD\":\"x.txt\",\"MC2_VK_PRESENT_DUMP_PPM\":\"y.ppm\","
+                                    "\"MC2_ACTIVE_MOD\":\"z\",\"MC2_MOD_DEPS\":\"z\",\"MC2_INVENTED\":\"1\",\"MC2_UNIT_PROFILE_DATA\":\"1\","
+                                    "\"MC2_EQUIPMENT_ADD\":\"1\",\"MC2_EQUIPMENT_DEFINITION_SOURCE\":\"generated\","
+                                    "\"MC2_UNIT_DEFINITION_SOURCE\":\"generated\"}}");
+    std::vector<std::string> refused;
+    const auto wild = layerEnv(root, "wild", "wild", &refused);   // named once although two layers ask
+    CHECK(wild.size() == 4);
+    for (const auto& [key, value] : wild) CHECK(modMaySet(key));
+    CHECK(refused.size() == 5);
+    CHECK(!modMaySet("MC2_COMMAND_REPLAY_RECORD"));
+    CHECK(!modMaySet("MC2_VK_PRESENT_DUMP_PPM"));
+    for (const auto& row : modsmodel::listPacks(root, ""))   // the MODS window names each refused key of a mod
+        if (row.id == "wild") CHECK(row.note.find("MC2_VK_PRESENT_DUMP_PPM") != std::string::npos);
+        else if (row.id == "addon") CHECK(row.note.find("MC2_N") == std::string::npos);   // a non-string value is no request
     CHECK(layerEnv(root, "", "").empty());          // stock
     fs::remove_all(root.parent_path());
 }

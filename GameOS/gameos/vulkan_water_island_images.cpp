@@ -136,8 +136,10 @@ struct WavePackets : mc2vk::IslandState {
 };
 
 bool bakePackets(WaterIsland* s, WavePackets& b) {
+    // Only the wave trains of looks 0 to 4 read this map; look 5 (the default) never samples it, so it gets a 1x1 stand-in and no bake.
+    const bool read = (std::clamp)(mc2::gate::get<"MC2_WATER_SHORE_VARIETY">(), 0, 5) != 5;
     // Store lattice corners, including both ends of every train's map extent.
-    b.size = static_cast<uint32_t>(b.span / 93.0f) + 3;
+    b.size = read ? static_cast<uint32_t>(b.span / 93.0f) + 3 : 1u;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D; ci.format = VK_FORMAT_R8G8B8A8_UNORM;
     ci.extent = {b.size, b.size, 1}; ci.mipLevels = 1; ci.arrayLayers = 3;
@@ -154,6 +156,16 @@ bool bakePackets(WaterIsland* s, WavePackets& b) {
     si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (!mc2vk::create(b.sampler, s->device, [&](auto* h) { return vkCreateSampler(s->device, &si, nullptr, h); })) return false;
+    if (!read) {
+        auto& standIn = mc2vk::getOrCreateEngineVulkanContext();
+        if (!mc2vk::submitOneShot(standIn, [&](VkCommandBuffer cb) {
+            mc2vk::sync::cmdImageBarrier(standIn, cb, b.image.get(), vi.subresourceRange,
+                VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        }, "water wave packet stand-in")) return false;
+        vlog("WAVE_PACKETS stand-in 1x1 (look 5 never samples the map)");
+        return true;
+    }
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
     mc2vk::OwnedPipelineLayout layout;

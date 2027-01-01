@@ -183,7 +183,7 @@ namespace {
 void recoverPresentFailure(mc2vk::EnginePresentVk& vkpres, std::string_view fr) {
     vkpres.logHealth();
     if (mc2vk::infra::deviceLostLatched()) mc2vk::infra::deviceLost();
-    if (fr.find("not VK-owned") != std::string_view::npos) mc2::fatalBackendFailure(std::string(fr).c_str());
+    if (fr.find("not VK-owned") != std::string_view::npos) mc2::fatalBackendFailure(std::string(fr).c_str(), nullptr, mc2::FatalKind::Stall);
     mc2::fmt::print_out("[VK_PRESENT] present failure treated as transient: {} -- tearing down and retrying init (session stays VK).\n",
            fr.empty() ? std::string_view("(unspecified)") : fr);
     fflush(stdout);

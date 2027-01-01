@@ -72,6 +72,36 @@ How to unpack a release: `release/RELEASE_README.md`.
 
 Checks that do not launch the game are listed in README.md ("Offline checks").
 
+### Command line
+
+Options of `mc2.exe`, found with `rg -n "\"--[a-z-]+\"" code GameOS`. Each parser ignores what it does not know.
+
+| Option | Effect | Where |
+|---|---|---|
+| `-mission <name>` | Start that mission at once (quote a name with spaces) | `code/mechcmd2_cmdline.cpp:96` |
+| `-viewer <n>` | Object viewer for object `n` | `code/mechcmd2_cmdline.cpp:133` |
+| `-nodialog` | No message dialogs | `code/mechcmd2_cmdline.cpp:144` |
+| `-sniffer` | Retired, ignored | `code/mechcmd2_cmdline.cpp:148` |
+| `-braindead <team>` | Switch the AI of a team off | `code/mechcmd2_cmdline.cpp:153` |
+| `-turrets_off <team>` | Switch the turrets of a team off | `code/mechcmd2_cmdline.cpp:161` |
+| `-debugwins`, `-objectwins`, `-debugcells` | Debug windows | `code/mechcmd2_cmdline.cpp:169`, `:188`, `:196` |
+| `-nopain` | Debug: no damage | `code/mechcmd2_cmdline.cpp:204` |
+| `-disable <part>` | Disable a part at start | `code/mechcmd2_cmdline.cpp:212` |
+| `-log [net\|weaponfire\|bugs\|lrmove]` | Game logs | `code/mechcmd2_cmdline.cpp:219` |
+| `-show movers` | Show movers | `code/mechcmd2_cmdline.cpp:233` |
+| `-goalplan enemies` | Enemy goal plans | `code/mechcmd2_cmdline.cpp:240` |
+| `-killambient` | Ambient light off | `code/mechcmd2_cmdline.cpp:247` |
+| `-movegoals <n>` | Limit move-goal checks | `code/mechcmd2_cmdline.cpp:250` |
+| `-rps <n>` | Resource points | `code/mechcmd2_cmdline.cpp:255` |
+| `-registerzone`, `-dropzones <digits>` | Multiplayer test hooks | `code/mechcmd2_cmdline.cpp:260`, `:263` |
+| `--editor` | Start the Mission Editor | `code/mechcmd2_cmdline.cpp:94`, `GameOS/gameos/gameosmain.cpp:895` |
+| `--classic-assets`, `--remastered-assets` | Building art choice for this launch | `Gates/render_options.h:571` (parsed at `code/mechcmd2_cmdline.cpp:95`) |
+| `--headless` | No window; also skips update recovery | `GameOS/gameos/gos_smoke.cpp:138`, `GameOS/gameos/gameosmain.cpp:894` |
+| `--mission <name>`, `--profile <p>`, `--duration <s>`, `--ticks <n>`, `--smoke-active` | Smoke run (with `MC2_SMOKE_MODE`) | `GameOS/gameos/gos_smoke.cpp:123-149` |
+| `--validate`, `--frames <n>`, `--screenshot <file>`, `--log <file>`, `--enable\|--disable bloom\|shadows\|fxaa\|grass` | Validation run | `GameOS/gameos/gos_validate.cpp:29-43` |
+| `--host [endpoint]`, `--join [endpoint]`, `--mp-roster <n>`, `--mp-user-dir <dir>` | Network play | `code/net/runtime.cpp:586-595` |
+| `--objective-logistics`, `--identity-commanders` | Test fixtures of a mission start | `code/mechcmd2.cpp:1116`, `:1125` |
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

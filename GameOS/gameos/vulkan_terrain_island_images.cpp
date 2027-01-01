@@ -841,6 +841,7 @@ int32_t missionGroundMask(bool earth, bool sand) {
     if (!earth) mask &= ~(512 | 2048);
     if (!sand && !(earth && mc2::options::terrainImages() && baked.image && baked.layers == 13)) mask &= ~1024;
     if (mc2::options::wornLook() && mc2::options::terrainLadder(8) && !mc2::options::current().stockOverlayConcrete) mask |= mc2airfield::active() ? 8192 | 16777216 : 8192;
+    if (mc2::options::roadLook() && !mc2terrain::roadTiles.empty()) mask |= mc2::options::kRoadAsphalt;
     // By mission name: the cover itself is laid out later; a map with too little painted snow leaves the frame's bit 256 unset.
     if (mc2::options::snowLook() && mc2::options::snowMap() && !g_terrainBiomeActive) mask |= 256 | (mc2::options::groundLook() & 262144);   // 262144: snow on paving and roads
     mc2::fmt::print_err("[GROUND_MASK v1] mask={} earth={} sand={}\n", mask, earth ? 1 : 0, sand ? 1 : 0);
@@ -1053,15 +1054,28 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // too when an edit/load publishes only cement, so old art cannot survive it.
     std::memset(p, 0, static_cast<size_t>(s->cementCapBytes));
     if (feed.cementCpu) std::memcpy(p, feed.cementCpu, static_cast<size_t>(feed.cementBytes));
-    // Snow on paving: mark where roads stop in open ground. Only the snow look reads these bits.
     const size_t plane = static_cast<size_t>(feed.mapSide) * feed.mapSide;
-    if (feed.cementCpu && feed.cementBytes >= 2 * plane * sizeof(uint32_t) &&
-        (mc2::options::current().groundRockLook & 262144) != 0) {
-        std::vector<uint8_t> art;
-        if (feed.cementAtlasRgba && feed.cementAtlasSide > 0)
-            art = mc2terrain::roadArtSides(std::span(feed.cementAtlasRgba, static_cast<size_t>(feed.cementAtlasSide) * feed.cementAtlasSide * 4),
-                                           feed.cementAtlasSide, feed.cementGridSide, feed.cementLayerCount);
-        const auto ends = mc2terrain::markRoadEnds(std::span(static_cast<uint32_t*>(p), 2 * plane), feed.mapSide, art, mc2terrain::g_slabObjects);
+    const bool both = feed.cementCpu && feed.cementBytes >= 2 * plane * sizeof(uint32_t);
+    const bool snow = both && (mc2::options::current().groundRockLook & 262144) != 0;
+    const bool asphalt = both && mc2terrain::roadTiles.size() == plane;
+    std::span words(static_cast<uint32_t*>(p), both ? 2 * plane : 0);
+    std::vector<uint8_t> art;
+    if ((snow || asphalt) && feed.cementAtlasRgba && feed.cementAtlasSide > 0)
+        art = mc2terrain::roadArtSides(std::span(feed.cementAtlasRgba, static_cast<size_t>(feed.cementAtlasSide) * feed.cementAtlasSide * 4),
+                                      feed.cementAtlasSide, feed.cementGridSide, feed.cementLayerCount);
+    s->hasAsphalt = asphalt && mc2terrain::markAsphalt(words, feed.mapSide, mc2terrain::roadTiles, art);
+    if (asphalt) {
+        size_t runway = 0, painted = 0, count[3] = {};
+        for (size_t i = 0; i < plane; ++i) {
+            const uint32_t layer = words[i] & 0xffffu, road = words[plane + i];
+            runway += mc2terrain::roadTiles[i] == mc2terrain::RoadTile::Runway;
+            painted += (words[i] & 0xc0000000u) == 0x80000000u && layer < art.size() && art[layer];
+            for (int b = 0; b < 3; ++b) count[b] += (road >> (23 + b)) & 1u;
+        }
+        vlog("ROAD_LOOK: %zu runway tiles, %zu paving tiles with a painted street; worn: %zu decals, %zu overlays, %zu streets", runway, painted, count[0], count[1], count[2]);
+    }
+    if (snow) {
+        const auto ends = mc2terrain::markRoadEnds(words, feed.mapSide, art, mc2terrain::g_slabObjects);
         std::string list;
         for (const auto& e : ends) {
             const float x = (e[0] + 0.5f) * 128.0f - feed.halfMap, y = feed.halfMap - (e[1] + 0.5f) * 128.0f;
@@ -1284,11 +1298,11 @@ static bool read_airfield_layers(const char* path, RenderCore::KtxImage* layers,
     if (!ok) vlog("AIRFIELD: an airfield KTX2 is not the expected 4096 BC7 file.");
     return ok;
 }
-static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array() {
+static std::shared_ptr<const RenderCore::KtxImage> airfield_cracks_array(bool wear) {
     RenderCore::KtxImage layers[3];
     if (!read_airfield_layers("data/terrain_layers/airfield_cracks.ktx2", layers, 2) ||
-        !read_airfield_layers("data/terrain_layers/airfield_wear.ktx2", layers + 2, 1)) return {};
-    return RenderCore::ktxStackBc7Layers(layers);
+        (wear && !read_airfield_layers("data/terrain_layers/airfield_wear.ktx2", layers + 2, 1))) return {};
+    return RenderCore::ktxStackBc7Layers(std::span<const RenderCore::KtxImage>(layers, wear ? 3 : 2));
 }
 
 void import_grass_albedo(TerrainIsland* s) {
@@ -1333,15 +1347,18 @@ void import_concrete_detail(TerrainIsland* s) {
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
         const auto live = [&](auto h) { return tx.contains(h); };
         if (mc2vk::residentTextureLost(s->concreteDetailPending, live) ||
-            (s->concreteDetailPendingWorn && mc2vk::residentTextureLost(s->airfieldCracksTexture, live))) {   // the worn set waits for both
+            mc2vk::residentTextureLost(s->airfieldCracksPending, live)) {
             s->concreteDetailPending = {};
+            s->airfieldCracksPending = {};
             if (lostRetries++ < 3) s->concreteDetailTried = false;   // a dropped upload is retried, not left as the base look for good
         } else if (!tx.ready(s->concreteDetailPending.get()) ||
-                   (s->concreteDetailPendingWorn && !tx.ready(s->airfieldCracksTexture.get()))) return;
+                   (s->airfieldCracksPending && !tx.ready(s->airfieldCracksPending.get()))) return;
         else {
             s->concreteDetailTexture = std::move(s->concreteDetailPending);
+            s->airfieldCracksTexture = std::move(s->airfieldCracksPending);
             s->concreteDetailReady = true;
             s->concreteDetailWorn = s->concreteDetailPendingWorn;
+            s->roadLayer = s->roadLayerPending;
             s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
             s->cliffRockPresent = s->concreteDetailPendingCliffRock;
             s->cliffRockHasHeight = s->concreteDetailPendingRockHeight;
@@ -1355,7 +1372,8 @@ void import_concrete_detail(TerrainIsland* s) {
     // AIRFIELD-WORN: the worn pad/road pair, on every mission; part of the re-import key. A mod's own concrete or road wins over it.
     bool worn = mc2::options::wornLook() && !LookupModOwner("data/terrain_layers/concrete_detail_pad.ktx2") &&
                 !LookupModOwner("data/terrain_layers/concrete_detail_road.ktx2");
-    const std::string request = worn ? biomeRock + "|worn" : biomeRock;
+    const bool roads = s->hasAsphalt && !mc2::options::current().stockOverlayConcrete;
+    const std::string request = (worn ? biomeRock + "|worn" : biomeRock) + (roads ? "|roads" : "");
     if (s->concreteDetailTried && s->concreteDetailRockRequest != request) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
     s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
@@ -1368,7 +1386,12 @@ void import_concrete_detail(TerrainIsland* s) {
     static const char* const kWornExtra[5] = {"data/terrain_layers/concrete_detail_old_worn.ktx2", "data/terrain_layers/concrete_detail_broken_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_grass_worn.ktx2", "data/terrain_layers/concrete_detail_silt_worn.ktx2",
                                              "data/terrain_layers/concrete_detail_stone_worn.ktx2"};
-    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    static const char* const kFaceRockFiles[2] = {"data/terrain_layers/cliff_rock_face_ah.ktx2", "data/terrain_layers/cliff_rock_face_nra.ktx2"};
+    static const char* const kOldRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    // The rock face pair is the standard rock; a mod's own rock under the older names wins over it, and so does the older pair when a face file is missing.
+    const bool faceRock = !LookupModOwner(kOldRockFiles[0]) && !LookupModOwner(kOldRockFiles[1]) && concrete_bc7_array({kFaceRockFiles[0], kFaceRockFiles[1]});
+    const char* const* kStockRockFiles = faceRock ? kFaceRockFiles : kOldRockFiles;
+    vlog("CLIFF-ROCK: standard rock = %s", kStockRockFiles[0]);
     const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
                                  biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // The worn set is one array of nine layers (pad, road, rock pair, cracked, broken, grass, silt, stone): all of it or today's look.
@@ -1377,27 +1400,41 @@ void import_concrete_detail(TerrainIsland* s) {
         vlog("AIRFIELD_WORN: a layer file (data/terrain_layers/concrete_detail_*_worn.ktx2) is missing or unusable: off.");
         worn = false;
     }
-    s->airfieldCracksTexture = {};
-    if (worn) {   // no crack file = today's look
-        auto cracks = airfield_cracks_array();
+    s->airfieldCracksPending = {};
+    if (worn || roads) {   // no crack file = today's look; the road asphalt then has no cracks
+        auto cracks = airfield_cracks_array(worn);
         if (cracks) {
             RenderCore::TextureKey key;
             key.source = RenderCore::makeTextureSourceId("terrain-airfield-cracks", "bc7-array",
                                                          RenderCore::textureContentHash(cracks->pixels.data(), cracks->pixels.size()));
             key.format = cracks->vkFormat; key.hints = gosHint_MipmapFilter0;
             const uint32_t w = static_cast<uint32_t>(cracks->width);
-            s->airfieldCracksTexture = tx.acquire(key, std::move(cracks), {w, w, w, w}, 3, true);
+            s->airfieldCracksPending = tx.acquire(key, std::move(cracks), {w, w, w, w}, worn ? 3 : 2, true);
         }
-        worn = static_cast<bool>(s->airfieldCracksTexture);
+        worn = worn && static_cast<bool>(s->airfieldCracksPending);
     }
     if (worn) kFiles = kWorn;
     s->concreteDetailPendingWorn = worn;
+    s->roadLayerPending = -1;
     // Preferred: one BC7 array holding every layer's authored mip chain, uploaded as-is (no decode, no runtime mips).
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {
         std::vector<const char*> files{kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
         if (worn) files.insert(files.end(), std::begin(kWornExtra), std::end(kWornExtra));
-        auto array = concrete_bc7_array(files);
+        // Stack once in the usual case. An incompatible road scan must never cost the map its rock pair.
+        const auto stack = [&]() {
+            if (roads && !worn && kFiles == kFiles1k) {
+                files.push_back(kWorn[1]);
+                auto withRoad = concrete_bc7_array(files);
+                files.pop_back();
+                if (withRoad) {
+                    s->roadLayerPending = static_cast<int32_t>(files.size());
+                    return withRoad;
+                }
+            }
+            return concrete_bc7_array(files);
+        };
+        auto array = stack();
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
             kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
@@ -1405,9 +1442,13 @@ void import_concrete_detail(TerrainIsland* s) {
             kFiles = worn ? kWorn : kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
             files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
             if (worn) files.insert(files.end(), std::begin(kWornExtra), std::end(kWornExtra));
-            array = concrete_bc7_array(files);
+            array = stack();
         }
-        if (!array) { files.resize(2); array = concrete_bc7_array(files); s->concreteDetailPendingWorn = false; }
+        if (!array) { files.resize(2); array = stack(); s->concreteDetailPendingWorn = false; }
+        if (roads && array && worn) s->roadLayerPending = 1;
+        const uint32_t extra = s->roadLayerPending > 1 ? 1u : 0u;
+        if (s->roadLayerPending >= 0 && s->airfieldCracksPending) s->roadLayerPending |= 256;
+        if (!s->concreteDetailPendingWorn && s->roadLayerPending < 0) s->airfieldCracksPending = {};
         if (array) {
             const bool rock = files.size() >= 4;
             const bool rockHeight = rock && rock_array_height_varies(*array);
@@ -1415,7 +1456,7 @@ void import_concrete_detail(TerrainIsland* s) {
             key.source = RenderCore::makeTextureSourceId("terrain-concrete-detail", rock ? "bc7-array-rock" : "bc7-array",
                                                          RenderCore::textureContentHash(array->pixels.data(), array->pixels.size()));
             key.format = array->vkFormat; key.hints = gosHint_MipmapFilter0;
-            const uint32_t w = static_cast<uint32_t>(array->width), n = static_cast<uint32_t>(files.size());
+            const uint32_t w = static_cast<uint32_t>(array->width), n = static_cast<uint32_t>(files.size()) + extra;
             const int mips = array->mipCount;
             if (auto tex = tx.acquire(key, std::move(array), {w, w, w, w}, n, true)) {
                 s->concreteDetailPending = std::move(tex);
@@ -1429,6 +1470,9 @@ void import_concrete_detail(TerrainIsland* s) {
             }
         }
     }
+    // The decoded fallback lacks the appended road layer.
+    s->roadLayerPending = -1;
+    if (!s->concreteDetailPendingWorn) s->airfieldCracksPending = {};
     std::vector<uint8_t> px;
     int w = 0, h = 0;
     auto appendLayer = [&](std::string_view file) {

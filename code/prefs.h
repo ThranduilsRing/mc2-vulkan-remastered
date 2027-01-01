@@ -20,6 +20,8 @@
 namespace mc2::rules { std::string envModDefaults(); std::string legacyCampaignMods(); }
 
 
+// A new member is not done until it is (1) written by save, (2) read by load, (3) cleared by resetCampaignRoster() or init() for a new
+// campaign, and (4) in the field table test (tests/unit/test_career_scenarios.cpp). A member that is derived from others says so here and is in none of the four.
 class CPrefs : public mc2::options::Preferences {
 public:
 	CPrefs() = default;

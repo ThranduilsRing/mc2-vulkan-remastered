@@ -328,7 +328,7 @@ long GroundVehicle::updateAnimations (void)
 						glm::vec3 distance;
 						distance = refitMech->getPosition() - getPosition();
 						float dist = glm::length(distance);
-						if (dist <= 128.0f)
+						if (refitting && dist <= 128.0f)
 							appearance->setGesture(3);
 					}
 					break;
@@ -349,7 +349,7 @@ long GroundVehicle::updateAnimations (void)
 						glm::vec3 distance;
 						distance = refitMech->getPosition() - getPosition();
 						float dist = glm::length(distance);
-						if (dist <= 128.0f)
+						if (refitting && dist <= 128.0f)
 							appearance->setGesture(3);
 					}
 					break;
@@ -370,7 +370,7 @@ long GroundVehicle::updateAnimations (void)
 						glm::vec3 distance;
 						distance = refitMech->getPosition() - getPosition();
 						float dist = glm::length(distance);
-						if (dist <= 128.0f)
+						if (refitting && dist <= 128.0f)
 							appearance->setGesture(3);
 					}
 					break;
@@ -383,7 +383,7 @@ long GroundVehicle::updateAnimations (void)
 					break;
 	
 				case 4:
-					if (!refitBuddyWID)
+					if (!refitBuddyWID || !refitting)
 					{
 						appearance->setGesture(5);	//Start closing up.
 					}
@@ -392,7 +392,7 @@ long GroundVehicle::updateAnimations (void)
 				case 5:
 					if (!appearance->getInTransition())
 					{
-						if (!refitBuddyWID)
+						if (!refitBuddyWID || !refitting)
 						{
 							appearance->setGesture(0);
 						}

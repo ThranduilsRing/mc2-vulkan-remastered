@@ -1,0 +1,9 @@
+# Allowed misses of scripts/check-agents-md.sh (page rules 1 and 2). One entry per line: <text> <reason>.
+# rule 1: a repository path named on a page that is not in git ls-files on purpose (a maintainers' tool, a build output).
+# rule 2: a literal text that is no drive path in fact (an install prefix the reader picks).
+# A line with no reason is an error.
+C:/Games/MC2R  README install example: the reader's own folder, no path of ours
+build-macos-arm64/mc2  README: build output of the macOS build, not tracked
+build64-ninja/mc2.exe  README: build output, not tracked
+build64  README: build folder the reader creates
+mc2  README: the built game folder or binary, not a tracked path

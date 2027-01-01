@@ -754,6 +754,16 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 		}
 	else if (moveOrders.pathType == MOVEPATH_COMPLEX) {
 		moveOrders.curGlobalStep++;
+		// A first leg retried after the unit was pushed out of its area: the route no longer starts here, plan it again.
+		if (moveOrders.curGlobalStep == 0 && moveOrders.numGlobalSteps > 0 && startArea != moveOrders.globalPath[0].thruArea) {
+			moveOrders.pathType = MOVEPATH_UNDEFINED;
+			moveOrders.newGoal = true;
+			moveOrders.nextUpdate = 0.0f;
+			moveOrders.numGlobalSteps = moveOrders.curGlobalStep = 0;
+			clearMovePath(0);
+			clearMovePath(1);
+			return(LastMoveCalcErr = NO_ERR);
+		}
 	}
 
 	if (moveOrders.pathType == MOVEPATH_COMPLEX) {
@@ -802,7 +812,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 		GlobalMapDoorPtr globalDoor = &GlobalMoveMap[myVehicle->getMoveLevel()]->doors[globalStep->goalDoor];
 		if (curGlobalStep < (numGlobalSteps - 1)) {
 			const GlobalMapPtr globalMap = GlobalMoveMap[myVehicle->getMoveLevel()];
-			const bool startOffMap = globalMap->areas[startArea].offMap;
+			const bool startOffMap = (startArea >= 0) && globalMap->areas[startArea].offMap;
 			if (!globalDoor->open && mc2_diag::tagRequested("PATH")) {
 				const GlobalMapAreaPtr doorAreas = globalMap->areas;
 				const long door0 = globalDoor->area[0];

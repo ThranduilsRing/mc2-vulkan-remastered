@@ -63,7 +63,6 @@ void gos_TerrainLodChunk_SubmitDrawCommands(
     }
     s_vkTerrainFeedValid = !s_vkTerrainPatches.empty();
     pp->markTerrainDrawn();
-    pp->setShorelineSuppressedByTerrainMask(gos_TerrainShorelineLegacySuppressOn());
     RenderCore::framegraph::noteTerrainPath(RenderCore::framegraph::TerrainPath::LODChunk);
     const int ran = mc2_vk_terrain_island_run(pp->getWidth(), pp->getHeight());
     if (ran && RenderCore::sceneCategoryVisible(RenderCore::kSceneSky)) (void)mc2_vk_sky_island_run(pp->getWidth(), pp->getHeight());

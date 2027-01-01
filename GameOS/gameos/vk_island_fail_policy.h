@@ -141,7 +141,7 @@ inline IslandInitAction onIslandInitFailure(IslandKind kind, bool reachedBuild, 
                                          ? "\n\nThere is not enough free video memory. Close other programs that use it."
                                          : "\n\nThere is not enough video memory. Pick the Low preset in Options, then start the "
                                            "game again (Low applies after a restart).");
-        mc2::fatalBackendFailure(message.c_str());
+        mc2::fatalBackendFailure(message.c_str(), nullptr, vkResult == kVkAdmissionDenied || vkResult == kVkErrorOutOfDeviceMemory || vkResult == kVkErrorOutOfHostMemory ? mc2::FatalKind::Memory : mc2::FatalKind::Start);
     }
     return action;
 }

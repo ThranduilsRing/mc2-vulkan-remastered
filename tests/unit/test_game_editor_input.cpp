@@ -26,3 +26,12 @@ TEST_CASE("editor exit confirmation resumes the requested action") {
         CHECK(confirmation.takeClose().empty());
     }
 }
+
+TEST_CASE("editor open: a pending journal blocks the map name, whoever serves it") {
+    using game_editor::PendingLayer;
+    const std::vector<game_editor::PendingMap> pending{{"ridge", PendingLayer::Install}}, none;
+    CHECK(game_editor::mapBlocked(pending, "ridge"));
+    CHECK(game_editor::mapBlocked(pending, "Ridge"));
+    CHECK_FALSE(game_editor::mapBlocked(pending, "valley"));
+    CHECK_FALSE(game_editor::mapBlocked(none, "ridge"));
+}

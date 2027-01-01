@@ -1,3 +1,4 @@
+#include "campaign_hud.h"
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -397,6 +398,15 @@ void MissionInterfaceManager::update (void)
 			float buttonPosY = (targetButton->location[0].y + targetButton->location[1].y +
 								targetButton->location[2].y + targetButton->location[3].y) * 0.25f;
 
+			// The authored centre goes to where the button is drawn (band scale, HUD canvas); the campaign display places it in raw pixels.
+			if (!CampaignHud::active())
+			{
+				float fx = buttonPosX, fy = buttonPosY;
+				gos_HudForwardFraction(fx, fy);
+				buttonPosX = fx * userInput->logicalW();
+				buttonPosY = fy * userInput->logicalH();
+			}
+
 			float realMouseX = userInput->realMouseX();
 			float realMouseY = userInput->realMouseY();
 
@@ -453,6 +463,15 @@ void MissionInterfaceManager::update (void)
 			float buttonPosX = (targetButton->rect.left + targetButton->rect.right) * 0.5f;
 
 			float buttonPosY = (targetButton->rect.top + targetButton->rect.bottom) * 0.5f;
+
+			// The authored centre goes to where the rect is drawn (band scale, HUD canvas); the campaign display places it in raw pixels.
+			if (!CampaignHud::active())
+			{
+				float fx = buttonPosX, fy = buttonPosY;
+				gos_HudForwardFraction(fx, fy);
+				buttonPosX = fx * userInput->logicalW();
+				buttonPosY = fy * userInput->logicalH();
+			}
 
 			float realMouseX = userInput->realMouseX();
 			float realMouseY = userInput->realMouseY();
@@ -922,12 +941,18 @@ void MissionInterfaceManager::update (void)
 	// subset of its authored rect, so raw-in-authored-region still returns true when
 	// the cursor is genuinely over a drawn widget. bGui (HUD-inverse) is kept for
 	// order/drag suppression so the ae7e1794 widget-click fix is unchanged.
-	bool bRawGui = controlGui.inRegion( mouseX, mouseY, isPaused() && !isPausedWithoutMenu() );
+	// 1944: the raw rects are authored full-width and at 100%, the bar is drawn smaller (HUD scale, centred canvas on 21:9), so
+	// the raw test alone also claimed open ground beside and above the bar. It now counts only where the drawn widget is too.
+	// 1949: the raw rects are no longer consulted: a bar drawn LARGER than authored (UI scale Large/Largest on ultrawide) has drawn
+	// widget parts outside its authored rect, and the HUD-inverse test below is the drawn place at every scale.
+	bool bRawGui = false;
 
 	// check and see if its in the control area
 	// HUD command bar draws shrunk -> test the region in HUD-inverse space (the
 	// raw mouseX/mouseY locals stay raw for terrain inverseProject below).
-	if ( controlGui.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY(), isPaused() && !isPausedWithoutMenu() ) )
+	const bool bHudInv = controlGui.inRegion( userInput->getMouseHudX(), userInput->getMouseHudY(), isPaused() && !isPausedWithoutMenu() );
+	bRawGui = mc2::guiinput::overDrawnHud( bHudInv );
+	if ( bHudInv )
 	{
 		bGui = true;
 		if ( userInput->isLeftClick() && !userInput->isLeftDrag() )

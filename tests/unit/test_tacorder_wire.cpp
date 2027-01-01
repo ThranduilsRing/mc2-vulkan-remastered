@@ -92,3 +92,13 @@ TEST_CASE("tacorder_wire: a missing target cancels object orders and keeps GUARD
 	CHECK(tw::decode_code(guard).code == kGuard);
 	CHECK(tw::decode_code(guard).guardLocation);
 }
+
+TEST_CASE("tacorder_wire: refit_move_stage advances in range even while the truck still walks or waits for a path") {
+	using R = tw::RefitMove;
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 5, false, false) == R::Advance);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 0, true, false) == R::Advance);
+	CHECK(tw::refit_move_stage(60.0f, 30.0f, 5, false, false) == R::Wait);
+	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, true, false) == R::Wait);
+	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, false, false) == R::Repath);
+	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, false, true) == R::GiveUp);
+}

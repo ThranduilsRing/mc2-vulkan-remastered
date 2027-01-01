@@ -17,6 +17,15 @@ TEST_CASE("#171 goal planning: a blocked control building picked by turret asses
 	CHECK(turretAssessedAction(Move, TurretPick::Control, false, Attack, Capture) == Attack);
 }
 
+TEST_CASE("a goal without its object is dropped: attack and capture need a target, move does not") {
+	enum Goal { Move, Attack, Capture };
+	CHECK_FALSE(goalRunnable(Attack, false, Attack, Capture));
+	CHECK_FALSE(goalRunnable(Capture, false, Attack, Capture));
+	CHECK(goalRunnable(Move, false, Attack, Capture));
+	CHECK(goalRunnable(Attack, true, Attack, Capture));
+	CHECK(goalRunnable(Capture, true, Attack, Capture));
+}
+
 TEST_CASE("#172 capture goal: a blocked capture attacks the defender") {
 	CHECK(captureStep(true) == CaptureStep::AttackDefender);
 	CHECK(captureStep(false) == CaptureStep::Capture);

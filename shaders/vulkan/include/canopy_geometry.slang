@@ -58,6 +58,11 @@ PlantForm plantForm(GpuStaticPropInstance inst) {
     float b=float(seed&1023u)/1024.;
     return PlantForm(1+1.3*b*b,737u+((seed>>10)&1023u)*287u/1023u,seed);
 }
+// The leaf's place in the list; for leaves material.zw = growth and how often their number is halved.
+uint canopyLeaf(uint drawn, CanopySlot row, GpuStaticPropInstance inst) {
+    float3 at=mul(float4(0,0,0,1),transpose(inst.modelMatrix)).xyz;
+    return canopyRecord(drawn,asfloat(row.material.w),plantHash(asuint(at.x)^plantHash(asuint(at.z))));
+}
 struct CanopyVertex {
     float4 clip;
     float3 world, normal, rest;   // rest: tree-local position without wind, for marks fixed to the tree
@@ -71,7 +76,7 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
     float3 p, local;
     uint cell=0;
     if (leaf) {
-        uint at=row.base+10*(index/4);
+        uint at=row.base+10*canopyLeaf(index/4,row,inst);
         float a[10];
         [unroll] for (uint i=0;i<5;++i) {
             uint bits=stream[at+i];
@@ -84,7 +89,8 @@ CanopyVertex projectTree(uint index, CanopySlot row, GpuStaticPropInstance inst)
         o.tag=stream[at+8];
         cell=stream[at+4]>>17;
         PlantForm form=plantForm(inst);
-        b*=form.leaf; c*=form.leaf;
+        float size=form.leaf*canopyRecordSize(index/4,asfloat(row.material.w),asfloat(row.material.z));
+        b*=size; c*=size;
         if (form.keep<1024u && (plantHash(form.seed+cell/6)&1023u)>=form.keep) { b=float3(0); c=float3(0); }
         float width=row.mode==1 ? 1. : float(o.tag>>24)*.01;
 #if defined(MC2_CANOPY_PRUNE)

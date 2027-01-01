@@ -24,6 +24,8 @@
 #include "Platform/DataPath.hpp"
 #include "render_resource_owners.h"
 #include "vfs.h"
+#include "game_editor.h"
+#include "menu_save.h"
 
 // Packed lossless textures are served to the legacy TGA / PNG readers as rebuilt bytes (mclib/ktx2_legacy.cpp).
 static const bool s_legacyKtx2Registered = (mc2::vfs::setLegacyKtx2Converter(&mc2::vfs::legacyBytesFromKtx2), true);
@@ -1110,6 +1112,14 @@ void __stdcall InitializeGameEngine()
 #ifdef USE_movie
 		movieSoundUseDirectSound(0);
 #endif
+
+		// The editor's mission name is final here (-mission, smoke, default): a map whose last save is not finished does not start; the menu
+		// comes up with one line. The preload at line 547 was skipped for the start, so it runs now.
+		if (justStartMission && game_editor::startBlocked(missionName))
+		{
+			missionName[0] = 0;   // -mission / smoke name: startBlocked cleared the editor start and set the notice
+			startStartupPreload();
+		}
 
 		if (justStartMission)
 		{

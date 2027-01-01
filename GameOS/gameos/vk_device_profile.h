@@ -556,6 +556,10 @@ inline bool pipelineCacheSiblingStale(std::string_view name, std::string_view cu
     return name.substr(driverStem.size()) == "_k00000000.bin";
 }
 
+// The parts an unset MC2_VK_EXT_DENY leaves out: none. WORKAROUND, cause not known: in one test install (RX 7900 XTX) mech bodies and the HUD drew blank
+// whenever VK_EXT_device_generated_commands was off and drew when it was on; another install drew them with it off. Nothing of ours calls the extension.
+inline constexpr std::string_view kExtDenyDefault = "";
+
 // Picks the extension parts from the device caps. Each part needs its extension, its feature bit and its registry dependencies and is judged independently, as
 // selectRt does. `deny` is a comma list of part names or "all" (MC2_VK_EXT_DENY); an unknown token adds "deny_unknown_<tok>" to the reason. Pure: no I/O.
 inline ExtSelection selectExt(const DeviceCaps& c, std::string_view deny) {

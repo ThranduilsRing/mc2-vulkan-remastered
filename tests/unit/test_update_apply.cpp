@@ -467,6 +467,78 @@ TEST_CASE("updater: a placed file that cannot be read at rollback leaves the jou
     CHECK(snapshot(game) == before);
     fs::remove_all(game);
 }
+
+TEST_CASE("updater: a record that is held during the --undo leaves the undo open for the next try") {
+    const auto game = scratch("undo_held_record");
+    const auto o = install(game);
+    write(game / ".mc2-factory/system.cfg", "record of the update before");
+    REQUIRE(apply(o).result == Result::Done);
+    const std::wstring held = (game / ".mc2-factory/system.cfg").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(readJournal(workFolder(game, "0.2.2"))->undoCut());   // the state stays applying: the game resumes it, nothing deletes the helper
+    CloseHandle(h);
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(read(game / ".mc2-factory/system.cfg") == "record of the update before");
+    CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: an --undo that fails on a held file keeps old/ and is resumed, not ended as failed") {
+    const auto game = scratch("undo_held");
+    auto o = install(game);
+    const Snapshot before = snapshot(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto work = workFolder(game, "0.2.2");
+    write(work / "mc2_updater.exe", "helper");
+    const std::wstring held = (game / "data/a.txt").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(fs::is_directory(work / "old"));
+    REQUIRE(readJournal(work));
+    CHECK(readJournal(work)->undoCut());
+    CHECK(apply(o).result == Result::Failed);   // a fresh update finishes the stopped undo first: old/ stays while the file is held
+    CHECK(fs::is_directory(work / "old"));
+    CHECK(readJournal(work)->undoCut());
+    REQUIRE(writeState(game, "applying", "version 0.2.2"));
+    const auto resume = resumeCommand(game, 1);
+    REQUIRE_FALSE(resume.empty());
+    CHECK(std::find(resume.begin(), resume.end(), "--undo") != resume.end());
+    CloseHandle(h);
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: a lost kept copy of a file that cannot be read is refused at once, and one lost between two tries of an --undo is refused, not 'undone'") {
+    const auto game = scratch("undo_held_lost");
+    const auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto work = workFolder(game, "0.2.2");
+    fs::rename(work / "old/data/a.txt", game / "lost-a.bak");
+    const auto after = snapshot(game);
+    const std::wstring held = (game / "data/a.txt").wstring();
+    HANDLE h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK_FALSE(readJournal(work)->undoing);   // nothing moved, "undoing" not written: the new exe stays with the new data
+    CloseHandle(h);
+    CHECK(snapshot(game) == after);
+    // a try that began, then the copy is lost
+    fs::rename(game / "lost-a.bak", work / "old/data/a.txt");
+    h = CreateFileW(held.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(h != INVALID_HANDLE_VALUE);
+    CHECK(undoCommitted(o).result == Result::Failed);
+    REQUIRE(readJournal(work)->undoCut());
+    fs::rename(work / "old/data/a.txt", game / "lost-a.bak");
+    CloseHandle(h);
+    const auto resumed = undoCommitted(o);
+    CHECK(resumed.result == Result::Failed);   // undo() itself stops at the file that has no copy to give back
+    CHECK_FALSE(readJournal(work)->undone);
+    fs::remove_all(game);
+}
 #endif
 
 TEST_CASE("updater: read-only files are replaced and the kept copy stays read-only") {
@@ -578,10 +650,22 @@ TEST_CASE("updater: the 0.2.1 factory settings are known by size and CRC") {
     const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res";   // hiprefs.cfg is unchanged since vulkan-0.2.1
     const auto game = scratch("stock021");
     write(game / "system.cfg", stock021System());
-    CHECK(isStock021(game / "system.cfg", "system.cfg"));
-    CHECK(isStock021(res / "hiprefs.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(game / "system.cfg", "hiprefs.cfg"));
-    CHECK_FALSE(isStock021(game / "system.cfg", "minprefs.cfg"));
+    CHECK(isShippedCopy(game / "system.cfg", "system.cfg"));
+    CHECK(isShippedCopy(res / "hiprefs.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isShippedCopy(game / "system.cfg", "hiprefs.cfg"));
+    CHECK_FALSE(isShippedCopy(game / "system.cfg", "minprefs.cfg"));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: an untouched system.cfg of 0.2.2 to 0.2.4 is replaced without a record, an edited one stays with .new") {
+    const auto game = scratch("shipped024");
+    const auto work = game / ".mc2-update" / "0.2.5";
+    write(work / "new/system.cfg", "system factory 0.2.5");
+    const fs::path res = fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg";   // the 0.2.4 copy (1205 bytes, unchanged since 0.2.2)
+    write(game / "system.cfg", read(res));
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg");
+    write(game / "system.cfg", read(res) + " ");
+    CHECK(targetFor(game, work, "system.cfg") == "system.cfg.new");
     fs::remove_all(game);
 }
 
@@ -684,6 +768,121 @@ TEST_CASE("updater: the game puts an older updater's .new tree files in place, o
     CHECK(read(game / tree) == "ours");
     CHECK(read(game / (tree + ".new")) == "player edit");
     CHECK(read(game / (tree + ".new2")) == "other");
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: --undo after a finished update gives the bytes of before, a second undo and a cut one change nothing wrong") {
+    const auto game = scratch("undo_done");
+    const auto o = install(game);
+    const auto before = snapshot(game);
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(snapshot(game) != before);
+    // a cut half way: one old file already back, its kept copy still there, the journal not closed
+    const auto old = workFolder(game, "0.2.2") / "old" / "data/a.txt";
+    REQUIRE(fs::exists(old));
+    fs::rename(old, game / "data/a.txt");
+    write(workFolder(game, "0.2.2") / "old" / "data/a.txt", "a old");
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    CHECK_FALSE(fs::exists(game / ".mc2-factory" / "system.cfg"));   // our record went with the files it described
+    const auto again = undoCommitted(o);
+    CHECK(again.result == Result::RolledBack);
+    CHECK(snapshot(game) == before);
+    fs::remove_all(workFolder(game, "0.2.2") / "old");
+    write(game / "data/a.txt", "a old");
+    CHECK(undoCommitted(o).result == Result::RolledBack);   // the journal says undone: nothing is touched
+    CHECK(snapshot(game) == before);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: after an --undo the record of an accepted factory file is the old file, so the next update replaces it") {
+    const auto game = scratch("undo_record");
+    const std::string mod = "mods/magic-x/a.csv";
+    const std::string same = "mods/magic-x/b.csv";
+    const auto o = install(game, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "unchanged"}, {"mods/magic-x/d.csv", "shipped d 2"}}));
+    write(game / "mods/magic-x/d.csv", "edited by the player");
+    write(game / ".mc2-factory/mods/magic-x/d.csv", "shipped d 1");
+    write(game / same, "unchanged");
+    write(game / ".mc2-factory" / same, "unchanged");
+    write(game / mod, "old factory");
+    write(game / ".mc2-factory" / mod, "old factory");
+    REQUIRE(apply(o).result == Result::Done);
+    CHECK(read(game / ".mc2-factory" / mod) == "new 1");
+    REQUIRE(undoCommitted(o).result == Result::RolledBack);
+    CHECK(read(game / mod) == "old factory");
+    CHECK(read(game / ".mc2-factory" / mod) == "old factory");
+    CHECK(read(game / ".mc2-factory" / same) == "unchanged");   // the same bytes before and after: the record stays
+    CHECK(read(game / ".mc2-factory/mods/magic-x/d.csv") == "shipped d 1");   // laid aside as .new: its old record is back, the edit untouched
+    CHECK(read(game / "mods/magic-x/d.csv") == "edited by the player");
+    {   // a cut between the "undone" line and the records: the next --undo puts the record back, once
+        write(game / ".mc2-factory/mods/magic-x/d.csv", "shipped d 2");
+        const auto journal = workFolder(game, "0.2.2") / "journal.txt";
+        auto text = read(journal);
+        text.erase(text.rfind("records"));
+        write(journal, text);
+        REQUIRE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+        CHECK(undoCommitted(o).result == Result::RolledBack);
+        CHECK(read(game / ".mc2-factory/mods/magic-x/d.csv") == "shipped d 1");
+        CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoCut());
+    }
+    write(o.zip, makeZip({{"mc2.exe", newExe}, {mod, "new 1"}, {same, "changed in the next release"}}));
+    REQUIRE(apply(o).result == Result::Done);   // the update again, now with b.csv changed
+    CHECK(read(game / mod) == "new 1");
+    CHECK_FALSE(fs::exists(game / (mod + ".new")));
+    CHECK(read(game / same) == "changed in the next release");
+    CHECK_FALSE(fs::exists(game / (same + ".new")));
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: --undo refuses when the old files are gone or the update is not finished") {
+    const auto game = scratch("undo_refused");
+    const auto o = install(game);
+    CHECK(undoCommitted(o).result == Result::Failed);   // no journal
+    REQUIRE(apply(o).result == Result::Done);
+    const auto after = snapshot(game);
+    fs::remove_all(workFolder(game, "0.2.2") / "old");
+    CHECK(undoCommitted(o).result == Result::Failed);
+    CHECK(snapshot(game) == after);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: --undo with one kept copy gone is refused by name and moves nothing; a resumed one still completes") {
+    const auto game = scratch("undo_lost_copy");
+    const auto o = install(game);
+    REQUIRE(apply(o).result == Result::Done);
+    const auto old = workFolder(game, "0.2.2") / "old";
+    REQUIRE(fs::exists(old / "data/a.txt"));
+    fs::rename(old / "data/a.txt", game / "lost-a.bak");
+    const auto after = snapshot(game);
+    const auto refused = undoCommitted(o);
+    CHECK(refused.result == Result::Failed);
+    CHECK(refused.reason.find("data/a.txt") != std::string::npos);
+    CHECK(snapshot(game) == after);   // no other file went back, and "undoing" was not written
+    CHECK_FALSE(readJournal(workFolder(game, "0.2.2"))->undoing);
+    fs::rename(game / "lost-a.bak", old / "data/a.txt");
+    CHECK(undoCommitted(o).result == Result::RolledBack);
+    fs::remove_all(game);
+}
+
+TEST_CASE("updater: the game puts an older helper's .new settings in place once, only over a shipped copy, never over an edit") {
+    const std::string shipped = read(fs::path(MC2_UPDATE_SOURCE_ROOT) / "res" / "system.cfg");
+    const auto game = scratch("repair_settings");
+    write(game / "system.cfg", shipped);               write(game / "system.cfg.new", "ours 0.2.5");
+    write(game / ".mc2-factory/system.cfg", "ours 0.2.5");
+    write(game / "hiprefs.cfg", "edited by the player"); write(game / "hiprefs.cfg.new", "ours 0.2.5");
+    write(game / ".mc2-factory/hiprefs.cfg", "ours 0.2.5");
+    write(game / "mods/magic-x/a.csv", shipped);       write(game / "mods/magic-x/a.csv.new", "ours");   // not in the table
+    write(game / ".mc2-factory/mods/magic-x/a.csv", "ours");
+    const auto log = mc2::update::repairSettingsLeftovers(game);
+    CHECK(read(game / "system.cfg") == "ours 0.2.5");
+    CHECK_FALSE(fs::exists(game / "system.cfg.new"));
+    CHECK(read(game / "hiprefs.cfg") == "edited by the player");
+    CHECK(read(game / "hiprefs.cfg.new") == "ours 0.2.5");
+    CHECK(read(game / "mods/magic-x/a.csv") == shipped);
+    CHECK(log.size() == 2);
+    mc2::update::repairSettingsLeftovers(game);        // the second run changes nothing
+    CHECK(read(game / "system.cfg") == "ours 0.2.5");
+    CHECK(read(game / "hiprefs.cfg") == "edited by the player");
     fs::remove_all(game);
 }
 

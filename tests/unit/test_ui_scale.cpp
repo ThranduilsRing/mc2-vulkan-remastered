@@ -78,6 +78,24 @@ TEST_CASE("ui scale: draw then inverse round-trips") {
     }
 }
 
+TEST_CASE("ui scale: chrome above the band (pause panel) round-trips by the canvas inverse alone, at every step") {
+    for (const auto s : kScreens) {
+        const mc2::HudCanvasRect r = mc2::hudCanvasRect(s.dw, s.dh, s.vl, s.vr);
+        const float lh = 600.0f, dh = float(s.dh);
+        for (int step = 0; step < 4; ++step) {
+            const float eff = stepScale(s, step);
+            // RETURN TO GAME is authored at y 278..300: above the 0.6 draw gate, so drawn without the band scale.
+            for (const float ay : {278.0f, 289.0f, 300.0f}) {
+                const float drawn = mc2::hudCanvasRemap(ay, lh, dh, float(r.y), float(r.h));
+                CHECK(mc2::hudCanvasInverse(drawn, lh, dh, float(r.y), float(r.h)) == doctest::Approx(ay).epsilon(1e-4));
+                // Where the band top is above the button (scale > 1), the band inverse would move it: the pause window must not apply it.
+                if (mc2::hudRenderedBandTop(lh, eff) < ay)
+                    CHECK(mc2::hudAnchorInverse(ay, lh, eff) != doctest::Approx(ay).epsilon(1e-3));
+            }
+        }
+    }
+}
+
 TEST_CASE("ui scale: only a non-unit scale changes the HUD") {
     CHECK(mc2::hudScaleActive(0.92f));
     CHECK_FALSE(mc2::hudScaleActive(1.0f));

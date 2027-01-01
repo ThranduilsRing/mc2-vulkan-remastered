@@ -1,7 +1,0 @@
-# EString call sites from a [[deprecated]] build of the old API (tests/analyze/estring_callsites.py); a batch commit removes its rows.
-# total 0 sites in 0 files
-# per kind:
-# per batch (files that name the type, cxx23-step4-b1-files.json):
-# sites in files that do NOT name the type or are gui widgets (includers the compiler forces, or B6): 0 in 0 files
-# per file:
-# file:line:kind

@@ -57,6 +57,10 @@ bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv
     return true;
 }
 
+// Main's wait for the queue lock (lockSubmit) ends the game only when the limit passed and no present call is parked in the driver: the
+// parked call holds the one queue lock and the driver may keep it past the limit (covered window, locked session, monitor off).
+constexpr bool giveUp(Clock::duration elapsed, Clock::duration limit, bool presentParked) { return elapsed >= limit && !presentParked; }
+
 // Present-start spacing for a cap, in the clock's own ticks: 144 fps is 6.944 ms, not the 6 ms that 1000/fps gives. 0 = uncapped.
 constexpr Clock::duration presentPeriod(int fps) {
     return fps > 0 ? std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(1'000'000'000LL / fps)) : Clock::duration::zero();
@@ -85,6 +89,9 @@ public:
         if (th_.joinable()) th_.detach();   // a parked driver call may never return: never join it
     }
     bool busy() const { std::lock_guard g(st_->m); return st_->has || st_->running; }
+    // True from the moment run() returned Pending until the call itself returns; set and cleared under the state lock, so a call that
+    // finishes cannot leave it stale. The flag outlives this object (a parked call may).
+    std::shared_ptr<std::atomic<bool>> parkedFlag() const { return st_->parked; }
     Result run(Job job, Clock::duration bound) {
         std::unique_lock lock(st_->m);
         if (st_->has || st_->running) return Result::Busy;
@@ -93,7 +100,9 @@ public:
         const auto ticket = ++st_->issued;
         if (!th_.joinable()) th_ = std::thread([s = st_] { loop(s); });
         st_->cv.notify_all();
-        return st_->cv.wait_for(lock, bound, [&] { return st_->finished >= ticket; }) ? Result::Done : Result::Pending;
+        if (st_->cv.wait_for(lock, bound, [&] { return st_->finished >= ticket; })) return Result::Done;
+        st_->parked->store(true, std::memory_order_relaxed);
+        return Result::Pending;
     }
 
 private:
@@ -103,6 +112,7 @@ private:
         Job job, init;
         bool has = false, running = false, quit = false;
         uint64_t issued = 0, finished = 0;
+        std::shared_ptr<std::atomic<bool>> parked = std::make_shared<std::atomic<bool>>(false);
     };
     static void loop(std::shared_ptr<State> s) {
         if (s->init) s->init();
@@ -117,6 +127,7 @@ private:
             job();
             lock.lock();
             s->running = false;
+            s->parked->store(false, std::memory_order_relaxed);
             ++s->finished;
             s->cv.notify_all();
         }

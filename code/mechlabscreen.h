@@ -58,6 +58,7 @@ class MechLabScreen: public LogisticsScreen
 
 		void	setComponent( LogisticsComponent* pComponent, bool bMessageFromLB = 0 );
 		int		addComponent( LogisticsComponent* pComponent, long& x, long& y, int panel = -1 );
+		int		putBack( LogisticsComponent* pComponent, long& x, long& y, int panel = -1 );	// the removed part back where it was, no rules
 		void	beginDrag( LogisticsComponent* pComponent );
 		void	endDrag( );
 
@@ -126,6 +127,7 @@ class MechLabScreen: public LogisticsScreen
 		SimpleCamera		mechCamera;	// MECHLAB-3D-1: the posed 3D mech behind the weapon grid (replaces the Static50-53 silhouette)
 
 		std::string			varName;
+		std::string			enteredVarName;	// the variant the lab opened with: a different pick is an edit
 
 
 		float				countDownTime;

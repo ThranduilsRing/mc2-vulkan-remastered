@@ -60,3 +60,11 @@ TEST_CASE("mover ammo rules/a pool whose live bins are full is done although a b
     bins[1].amount = 0;
     CHECK(most() == 200);
 }
+
+TEST_CASE("mover ammo rules/the 11th ammo kind gets no pool, the unlimited kind always does") {
+    using namespace mc2::mover_ammo;
+    CHECK(newKindSlot(9, 10, false) == 9);
+    CHECK(newKindSlot(10, 10, false) == -1);
+    CHECK(newKindSlot(10, 10, true) == 9);
+    CHECK(newKindSlot(3, 10, true) == 3);
+}

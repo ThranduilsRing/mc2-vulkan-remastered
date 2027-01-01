@@ -33,7 +33,7 @@ void main([[vk::location(0)]] float2 v_uv,
           [[vk::location(1)]] nointerpolation uint v_row,
           [[vk::location(2)]] nointerpolation uint v_foliage)
 {
-    AlphaRow row = pc.rows[v_row];
+    AlphaRow row = *(AlphaRow*)((uint64_t)pc.rows + uint64_t(v_row) * sizeof(AlphaRow));   // not rows[v_row]: see currentPatch() in include/terrain_patch.slang
     const int bucket = propBucketOf(row.layer);
     float2 continuousUv = v_uv * row.uvScale;
     float2 uv = frac(v_uv) * row.uvScale;

@@ -4,6 +4,7 @@
 #include "Platform/Thread.hpp"
 #include "diagnostic_trace.h"
 #include "mc2fmt.h"
+#include <string_view>
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -25,8 +26,13 @@
 #include <sched.h>
 #endif
 
+// gameosmain.cpp: the process clock of the [TIME] lines.
+void startup_phase(std::string_view name);
+double startup_elapsed();
+
 namespace mc2vk::warm {
 namespace {
+VkFormat g_sceneColor = VK_FORMAT_UNDEFINED, g_sceneNormal = VK_FORMAT_UNDEFINED; bool g_sceneFormatsSet = false;   // setSceneFormats()
 // ---- byte archive: one symmetric routine both writes and reads ----
 struct Ar {
     bool writing; std::vector<uint8_t>* buf; size_t pos = 0; bool bad = false;
@@ -200,6 +206,8 @@ void clearTrailingPadding(auto& object, const auto& last) {
 }
 
 void normalizeGraphicsState(Entry& e) {
+    // A dynamic viewport or scissor is set per draw: the driver ignores the create-info value, so the key must too (no window-size-bound recipes).
+    dropDynamicViewportState(e.dynamics, e.viewports, e.scissors);
     clearPaddingBetween(e.vi, e.vi.sType, e.vi.pNext);
     clearPaddingBetween(e.vi, e.vi.vertexAttributeDescriptionCount, e.vi.pVertexAttributeDescriptions);
     clearPaddingBetween(e.ia, e.ia.sType, e.ia.pNext);
@@ -339,7 +347,8 @@ struct Pool {
     struct Module { std::once_flag once; VkShaderModule handle = VK_NULL_HANDLE; };
     std::unordered_map<uint64_t, Module> modules;   // stable references until stop joins every worker
     std::vector<std::thread> threads; Stats st;
-    std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
+    std::atomic<bool> firstJobLogged{false}, drainedLogged{false}; double startedAt = 0;   // startedAt: process clock of startup_phase(), seconds
+    unsigned inFlight = 0;   // jobs a worker has taken and not finished, under m
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
     std::unordered_map<uint64_t, uint64_t> userPriority;
@@ -354,7 +363,7 @@ constexpr uint32_t kVersion = 2;
 struct Device {
     VkPhysicalDevice phys = VK_NULL_HANDLE; DeviceCaps caps; uint64_t capsHash = 0; bool set = false;
     uint32_t maxPush = 128, maxSets = 4, maxPerStageSampled = 16, maxPerStageSampledUab = 0;
-    VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
+    uint32_t vendorId = 0; VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
 };
 Device& device() { static auto* d = new Device; return *d; }
 // The stage list shape a replay indexes (checked for every recipe, also one this device recorded: the file is still just bytes).
@@ -616,25 +625,30 @@ void workerMain(bool serveRequests) {
                 continue;
             }
             if (p.stopping || p.work.empty()) return;
-            job = p.work.front(); p.work.pop_front(); job->slot.begin();
+            job = p.work.front(); p.work.pop_front(); job->slot.begin(); ++p.inFlight;
             jobCount = p.jobs.size();
         }
         const auto t0 = std::chrono::steady_clock::now();
         if (!p.firstJobLogged.exchange(true) && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE")))
-            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), jobCount);
+            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", (startup_elapsed() - p.startedAt) * 1000.0, jobCount);
         const VkPipeline pipe = replay(p, *job->e);
         const bool ok = pipe != VK_NULL_HANDLE;
         // The worker only fills the pipeline cache. Its pipeline is made with its own short-lived layouts, which NVIDIA drivers still read when the
         // pipeline is bound (crash in record_terrain_cmds on two cards): it is never handed to the game.
         if (ok) vkDestroyPipeline(p.dev, pipe, nullptr);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        bool drained = false;
         {   std::lock_guard l(p.m); job->slot.finish(VK_NULL_HANDLE); job->cached = ok; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+            --p.inFlight;
+            while (!p.work.empty() && !p.work.front()->slot.pending()) p.work.pop_front();
+            drained = p.inFlight == 0 && p.work.empty() && !p.awaitingScene && !p.drainedLogged.exchange(true);
             if (job->island >= 0) {
                 auto& island = p.islands[job->island];
                 ++(ok ? island.completed : island.failed);
                 island.workerMs += ms;
             }
         }
+        if (drained) startup_phase("shader_queue_drained");
         p.cv.notify_all();
         if (const auto mark = g_cacheFilled.load(std::memory_order_acquire); ok && mark) mark();
     }
@@ -672,7 +686,7 @@ std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file,
     }
     if (a.bad) { damaged = true; return std::nullopt; }
     for (auto& [h, code] : shaders) s.byHash.try_emplace(h, std::move(code));
-    return stale ? 0 : capsHash;   // a stale recipe is never trusted as this device's own: it goes through validate()
+    return capsHash;   // a stale list is never trusted as this device's own (listUse gives Validate), but its hash still tells a foreign chip
 }
 }  // namespace
 
@@ -805,7 +819,12 @@ void firstBound(uint64_t key) {
     if (previous == p.userPriority.end() || previous->second == UINT64_MAX) p.changed = true;
 }
 std::vector<IslandStats> islandStats() { Pool& p = pool(); std::lock_guard l(p.m); return p.islands; }
-Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
+Stats stats() {
+    Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st;
+    s.manifest = 0;   // the jobs that are or were queued; a deferred recipe (other preset, on demand) is not work of this start
+    for (const Job& j : p.jobs) s.manifest += j.slot.state != ReplaySlot<VkPipeline>::State::Dormant;
+    return s;
+}
 
 // Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
 static unsigned usableCores() {
@@ -827,7 +846,7 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
     vkGetPhysicalDeviceProperties2(physical, &p2);
     d.maxPush = p2.properties.limits.maxPushConstantsSize; d.maxSets = p2.properties.limits.maxBoundDescriptorSets;
     d.maxPerStageSampled = p2.properties.limits.maxPerStageDescriptorSampledImages; d.maxPerStageSampledUab = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
-    d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
+    d.vendorId = p2.properties.vendorID; d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
     uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
     h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
 }
@@ -871,9 +890,11 @@ void publishSceneRecipes(std::vector<RegistryRecipe> registry) {
     p.cv.notify_all();
 }
 
+void setSceneFormats(VkFormat color, VkFormat normal) { g_sceneColor = color; g_sceneNormal = normal; g_sceneFormatsSet = true; }
+
 void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry, bool awaitScene) {
     Pool& p = pool();
-    p.startedAt = std::chrono::steady_clock::now();
+    p.startedAt = startup_elapsed(); p.drainedLogged = false;
     { std::lock_guard l(p.m);
       // Device recreation follows stop/save. No finished slot or first-bind
       // order from the old device may suppress work on its replacement.
@@ -883,7 +904,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
     std::vector<std::unique_ptr<Entry>> loaded;
-    uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0;
+    uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0, otherPresetKept = 0;
     std::map<std::string, uint32_t> reasons;
     std::unordered_set<uint64_t> freshKeys;
     std::unordered_map<uint64_t, uint64_t> userPriority;
@@ -899,7 +920,12 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
                 mc2::fmt::safe(pass ? "" : ec ? " (could not be moved)" : " (moved to .bad)"));
         }
         if (!capsHash) continue;
-        const bool trusted = !pass && !stale && *capsHash == device().capsHash;
+        const ListUse use = listUse(pass != 0, stale, *capsHash, device().capsHash, device().vendorId);
+        if (use == ListUse::Skip) {
+            std::fprintf(stderr, "[VK_PIPE_WARM] recipe list not replayed: %s\n", pass ? "shipped seed on Intel graphics" : "recorded on another graphics chip or driver");
+            continue;
+        }
+        const bool trusted = use == ListUse::Trusted;
         for (auto& e : raw) {
             if (const auto why = trusted ? structuralProblem(*e) : validate(*e)) { ++dropped; ++reasons[why]; continue; }
             if (!pass && !stale) userPriority.emplace(e->key, e->prio);
@@ -938,9 +964,12 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
                 }
                 continue;
             }
+            const bool otherPreset = !e->compute && g_sceneFormatsSet &&
+                otherPresetScene<VkFormat>(e->formats, g_sceneColor, g_sceneNormal, {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_B10G11R11_UFLOAT_PACK32});
             p.byKey[e->key] = p.jobs.size();
             p.jobs.push_back(Job{std::move(e), {}, stale, -1, {}, true});
-            p.work.push_back(&p.jobs.back());
+            if (otherPreset) { p.jobs.back().slot.defer(); ++otherPresetKept; }
+            else p.work.push_back(&p.jobs.back());
         }
     }
     // Workers leave two cores to the game; with two or fewer cores one below-normal worker still compiles ahead of first use.
@@ -953,8 +982,9 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         catch (const std::system_error&) { break; }
     }
     p.st.workers = static_cast<uint32_t>(p.threads.size());
+    if (workers) startup_phase("shader_workers_started");
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
-        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, p.st.workers);
+        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u other_preset_kept=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size() - otherPresetKept, fromUser, fromSeed, fromOlderBuild, dropped, otherPresetKept, p.st.workers);
 }
 void stop() {
     Pool& p = pool();

@@ -39,22 +39,6 @@
     },
     {
       "array": [],
-      "binding": 2,
-      "class": "textures",
-      "name": "u_colormap",
-      "set": 1,
-      "type": "sampler2D"
-    },
-    {
-      "array": [],
-      "binding": 15,
-      "class": "textures",
-      "name": "u_materialWeights",
-      "set": 1,
-      "type": "sampler2D"
-    },
-    {
-      "array": [],
       "binding": 19,
       "class": "textures",
       "name": "u_localShadowAtlas",
@@ -155,7 +139,15 @@
       "class": "separate_images",
       "name": "numbers",
       "set": 3,
-      "type": "utexture2D"
+      "type": "utexture2DMS"
+    },
+    {
+      "array": [],
+      "binding": 8,
+      "class": "separate_images",
+      "name": "perTree",
+      "set": 3,
+      "type": "texture2D"
     }
   ],
   "outputs": [
@@ -190,7 +182,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_6368"
+          "type": "_6358"
         }
       ],
       "name": "poolLights",
@@ -247,7 +239,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_3916"
+          "type": "_3896"
         }
       ],
       "name": "sunRows",
@@ -373,7 +365,7 @@
           "name": "sunMoverMaskSun",
           "offset": 44,
           "row_major": false,
-          "type": "_3965"
+          "type": "_3945"
         },
         {
           "array": [],
@@ -382,7 +374,7 @@
           "name": "sunMoverMask",
           "offset": 60,
           "row_major": false,
-          "type": "_3967"
+          "type": "_3947"
         },
         {
           "array": [
@@ -431,7 +423,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_220"
+          "type": "_361"
         }
       ],
       "name": "slots",
@@ -450,7 +442,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_230"
+          "type": "_371"
         }
       ],
       "name": "trees",
@@ -644,7 +636,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_753"
+          "type": "_981"
         }
       ],
       "name": "ColorFrameUBO_std140",
@@ -715,7 +707,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_2765"
+          "type": "_2743"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -723,7 +715,7 @@
     },
     {
       "binding": 0,
-      "block_size": 588,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1750,6 +1742,15 @@
           "offset": 584,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1766,7 +1767,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1437"
+          "type": "_1754"
         },
         {
           "array": [],
@@ -1802,7 +1803,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1440"
+          "type": "_1757"
         },
         {
           "array": [],

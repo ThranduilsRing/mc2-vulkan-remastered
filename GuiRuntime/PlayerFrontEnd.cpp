@@ -91,7 +91,7 @@ void startImport() {
         std::error_code ec;
         if (!fs::is_regular_file("tools/import_campaign.py", ec)) return {};
         if (!importSourcesPresent("mods")) return {};
-        auto args = mc2::platform::PythonCommand();
+        auto args = mc2::platform::PythonWords({}, mc2::platform::PythonCommand());
         args.insert(args.end(), {"tools/import_campaign.py", "--auto", "--deploy", "."});
         return mc2::platform::SpawnBackground(args, "campaign-auto.log", true, true);
     }); } catch (const std::exception& e) { importError = std::string("Could not start campaign importer: ") + e.what(); notice = {importError, false}; }
@@ -107,7 +107,10 @@ void setEnv(std::string_view key, std::string_view value) {
 }
 // The mounted layers' mod.json "env" settings; a key the player's shell set before start-up keeps the shell's value.
 void applyLayerEnv() {
-    for (const auto& [key, value] : layerEnv("mods", activeModId(), activeModDeps())) {
+    std::vector<std::string> refused;
+    const auto settings = layerEnv("mods", activeModId(), activeModDeps(), &refused);
+    for (const auto& key : refused) std::printf("[mod] setting %s ignored: a mod may not set it (the MODS window names it)\n", key.c_str());
+    for (const auto& [key, value] : settings) {
         if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
             if (const auto& [name, saved] = *inherited; saved) continue;
         } else if (env(key)) continue;
@@ -126,6 +129,7 @@ std::string text(const Json& json, std::string_view key, std::string_view fallba
 ImportNotice sourceNotice(const Json& status) {
     if (!status.contains("sources") || !status["sources"].is_object()) return {};
     for (const auto& [name, entry] : status["sources"].items()) {
+        if (name.starts_with('_')) continue;   // an import work folder, no source (status left by an older build)
         const std::string why = entry.is_object() ? text(entry, "error") : std::string();
         if (!why.empty()) return {"mods/" + name + " could not be converted:\n" + why.substr(0, (std::min)(why.find('\n'), std::size_t{400})) + "\nMore in campaign-auto.log beside the game.", false};
     }

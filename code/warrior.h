@@ -16,6 +16,7 @@
 #include <array>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <string_view>
 namespace mc2::render_view { struct HudMover; }
 
@@ -1190,6 +1191,21 @@ class MechWarrior {
 		}
 
 		long setBrain (long brainHandle);
+
+		// A script asked for a new brain while this one was running: the swap is made once the outermost of brain and alarm has returned.
+		long pendingBrainHandle = -1;
+		long brainRunDepth = 0;   // above 0 while a module of this pilot's brain runs (its library calls included)
+
+		struct BrainRun {
+			MechWarrior& pilot;
+			explicit BrainRun (MechWarrior& p) : pilot(p) { pilot.brainRunDepth++; }
+			~BrainRun (void) {
+				if (--pilot.brainRunDepth == 0 && pilot.pendingBrainHandle > -1)
+					pilot.setBrain(std::exchange(pilot.pendingBrainHandle, -1));
+			}
+			BrainRun (const BrainRun&) = delete;
+			BrainRun& operator= (const BrainRun&) = delete;
+		};
 
 		void setBrainName (mc2::czstring brainName);
 		

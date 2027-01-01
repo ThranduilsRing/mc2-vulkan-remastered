@@ -41,6 +41,8 @@ class FitIniFile;
 class LogisticsMissionInfo;
 class PacketFile;
 
+// A new member is not done until it is (1) written by save, (2) read by load, (3) cleared by resetCampaignRoster() or init() for a new
+// campaign, and (4) in the field table test (tests/unit/test_career_scenarios.cpp). A member that is derived from others says so here and is in none of the four.
 class LogisticsData
 {
 
@@ -468,6 +470,7 @@ private:
 	struct DeployedMechSnapshot
 	{
 		std::string			variantName;
+		std::string			pilotFile;   // the pilot the mech went out with: two mechs of one name are told apart by it
 		LogisticsVariant*	pVariant = nullptr;
 		long fitID = 0;
 		bool recovered = false;

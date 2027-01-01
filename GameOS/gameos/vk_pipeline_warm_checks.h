@@ -105,4 +105,32 @@ template<class MapEntry> inline bool specializationFits(const std::vector<MapEnt
 // An attachment reference names an attachment of the pass, or none (VK_ATTACHMENT_UNUSED).
 inline constexpr bool attachmentFits(uint32_t index, size_t attachments) { return index == ~0u || index < attachments; }
 
+// A dynamic viewport or scissor is set per draw and the driver ignores the value in the create info, so a recipe must not key on it
+// (VK_DYNAMIC_STATE_VIEWPORT = 0, VK_DYNAMIC_STATE_SCISSOR = 1).
+template<class State, class Viewport, class Rect>
+inline void dropDynamicViewportState(const std::vector<State>& dynamics, std::vector<Viewport>& viewports, std::vector<Rect>& scissors) {
+    for (const State d : dynamics) {
+        if (static_cast<int>(d) == 0) viewports.clear();
+        if (static_cast<int>(d) == 1) scissors.clear();
+    }
+}
+// The start filter: a scene pass (colour + normal) whose colour is one of the presets' scene formats but not this run's pair belongs to another preset.
+// It stays in the record file and is not queued; a later change of the preset replays it on demand.
+template<class Format>
+inline bool otherPresetScene(const std::vector<Format>& colour, Format sceneColor, Format sceneNormal, std::initializer_list<Format> sceneColourFormats) {
+    if (colour.size() != 2) return false;
+    bool isSceneColour = false;
+    for (const Format f : sceneColourFormats) isSceneColour = isSceneColour || colour[0] == f;
+    return isSceneColour && !(colour[0] == sceneColor && colour[1] == sceneNormal);
+}
+
+// What start() does with a recipe list. Skip: a list recorded on another graphics chip is not replayed (Intel's compiler crashes on it, 0xC0000374); this session's list replaces it at the next save.
+// Trusted: this device's own list, structure check only. Validate: a list of an older build, or the shipped seed, goes through validate(); the seed comes from another PC, so on Intel (0x8086) it is skipped too.
+enum class ListUse { Trusted, Validate, Skip };
+inline ListUse listUse(bool seed, bool stale, uint64_t listCapsHash, uint64_t deviceCapsHash, uint32_t vendorId) {
+    if (seed) return vendorId == 0x8086u ? ListUse::Skip : ListUse::Validate;
+    if (listCapsHash != deviceCapsHash) return ListUse::Skip;   // whatever the build age
+    return stale ? ListUse::Validate : ListUse::Trusted;
+}
+
 }  // namespace mc2vk::warm

@@ -167,7 +167,7 @@ struct RenderOptions {
     // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     // Earth slopes: 512 darker flanks, 1024 stony earth (data/terrain_layers/baked_earth/), 2048 side light.
     // In options.cfg it is GroundSlopeLook. The older name GroundRockLook (0.2.0/0.2.1 wrote 0 there on a first save) counts only when not 0.
-    int groundRockLook = 15572480;   // on by default (owner 12-30): slopes 512 to 4096, forest floor 32768, its soft light 65536, snow on paving and roads 262144, real-size ground 524288, 2097152, 4194304, 8388608; GroundSlopeLook=0 gives the plain ground
+    int groundRockLook = 16621056;   // on by default (owner 12-30): slopes 512 to 4096, forest floor 32768, its soft light 65536, snow on paving and roads 262144, real-size ground 524288, 2097152, 4194304, 8388608, worn asphalt on roads 1048576 (owner 12-31, for 0.2.4); GroundSlopeLook=0 gives the plain ground
     // Accessibility (the options screen's ACCESSIBILITY page, GraphicsPanelModel Section::AccessVisual / AccessControls). Every default is the
     // shipped game; each item appends its options here, one block.
     bool reduceFlashes = false; // ACCESS-07: explosion lights and additive particle flashes (explosions, muzzle fire, impacts) at 35% brightness (code/access_flash.h)

@@ -280,7 +280,7 @@ long BattleMech::update (void)
 		}
 
 		glm::vec3 newPosition;
-		glm::vec3 vel = mc2::pilot::isPossessed(this) ? mc2::pilot::moveVector(this) : getRotationVector();
+		glm::vec3 vel = mc2::pilot::pilotDrives(this) ? mc2::pilot::moveVector(this) : getRotationVector();
 
 		if (!appearance->isJumpAirborne())
 		{
@@ -304,7 +304,7 @@ long BattleMech::update (void)
 			newPosition = position + vel;
 			newPosition.z = TerrainRuntime::groundElevation(newPosition);
 			// Free steering does not go through the path planner that keeps AI mechs off blocked cells: stop at the cell edge.
-			if (mc2::pilot::isPossessed(this) && !GameMap->getPassable(newPosition))
+			if (mc2::pilot::pilotDrives(this) && !GameMap->getPassable(newPosition))
 			{
 				// Slide along the blocked cells (the map marks more around buildings than their visible footprint) before giving up.
 				float sx = position.x, sy = position.y;
@@ -328,7 +328,7 @@ long BattleMech::update (void)
 					mc2::pilot::noteBlocked(this, wantedPosition.x, wantedPosition.y);
 				}
 			}
-			resolveVehicleContacts(newPosition, vel, mc2::pilot::isPossessed(this));
+			resolveVehicleContacts(newPosition, vel, mc2::pilot::pilotDrives(this));
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))
 				newPosition.z = MapData::waterDepth;
@@ -402,7 +402,7 @@ long BattleMech::update (void)
 			bool brake = true;
 			if (path && path->numSteps && (path->curStep < path->numSteps))
 				brake = false;
-			if (mc2::pilot::isPossessed(this) && !mc2::pilot::holdsBrake(this)) brake = false;
+			if (mc2::pilot::pilotDrives(this) && !mc2::pilot::holdsBrake(this)) brake = false;
 			appearance->setBrake(brake);
 			if ((pilot->getCurrentTarget()) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_OBJECT) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_POINT))
 				appearance->setCombatMode(true);

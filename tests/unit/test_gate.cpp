@@ -1516,7 +1516,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 103);
+    CHECK(mo::kOptionCount == 105);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
@@ -2252,6 +2252,22 @@ TEST_CASE("MC2_RENDER_BACKEND text: gl/GL is the removed backend, a typo is flag
 	CHECK(mc2::backendRequestFromText("GL") == BackendRequest::RemovedGl);
 	for (const char* typo : {"opengl", "Vulkan", "Gl", "gl "})
 		CHECK(mc2::backendRequestFromText(typo) == BackendRequest::Unrecognized);
+}
+
+TEST_CASE("fatal box text: only a start failure tells the player to update the driver or extract the zip again")
+{
+	using mc2::FatalKind;
+	const auto has = [](FatalKind k, const char* why, const char* s) { return mc2::fatalText(k, why).find(s) != std::string::npos; };
+	CHECK(has(FatalKind::Start, "x", "could not start"));
+	CHECK(has(FatalKind::Start, "x", "Update your graphics driver"));
+	for (FatalKind k : {FatalKind::Memory, FatalKind::Stall}) {
+		CHECK(!has(k, "x", "could not start"));
+		CHECK(!has(k, "x", "Update your graphics driver"));
+		CHECK(!has(k, "x", "extract the zip"));
+	}
+	CHECK(has(FatalKind::Memory, "x", "lower resolution"));
+	CHECK(has(FatalKind::Stall, "x", "stopped waiting"));
+	CHECK(!has(FatalKind::Start, "Vulkan device lost", "extract the zip"));
 }
 
 TEST_CASE("overlap audit retains numeric fence and jitter levels") {

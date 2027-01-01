@@ -51,6 +51,14 @@
     },
     {
       "array": [],
+      "binding": 30,
+      "class": "textures",
+      "name": "u_airfieldCracks",
+      "set": 0,
+      "type": "sampler2DArray"
+    },
+    {
+      "array": [],
       "binding": 0,
       "class": "textures",
       "name": "tex1",
@@ -104,7 +112,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1776"
+          "type": "_3236"
         }
       ],
       "name": "poolLights",
@@ -153,7 +161,7 @@
   "ubos": [
     {
       "binding": 0,
-      "block_size": 588,
+      "block_size": 592,
       "members": [
         {
           "array": [],
@@ -1180,6 +1188,15 @@
           "offset": 584,
           "row_major": false,
           "type": "int"
+        },
+        {
+          "array": [],
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "roadLayer",
+          "offset": 588,
+          "row_major": false,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO_std140",
@@ -1250,7 +1267,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_211"
+          "type": "_229"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1267,7 +1284,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_187"
+          "type": "_205"
         },
         {
           "array": [],
@@ -1303,7 +1320,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_190"
+          "type": "_208"
         },
         {
           "array": [],

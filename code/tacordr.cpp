@@ -1532,21 +1532,23 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) 
 				{
 					case 1:	// move
-						if (warrior->getMovePath()->numStepsWhenNotPaused == 0 && warrior->getMovePathRequest() == nullptr)
+						switch (tacorder_wire::refit_move_stage(warrior->getVehicle()->distanceFrom(target->getPosition()), Mover::refitRange,
+							warrior->getMovePath()->numStepsWhenNotPaused, warrior->getMovePathRequest() != nullptr, time != 0 && scenarioTime > time + 5))
 						{
-							if (warrior->getVehicle()->distanceFrom(target->getPosition()) < Mover::refitRange)
-							{
-								stage++;
-								time = 0;
-							}
-							else if (time != 0 && scenarioTime > time + 5)
+						case tacorder_wire::RefitMove::Advance:
+							warrior->clearMoveOrders();	// in range: stop here (path and pending path request), never drive on while repairing
+							stage++;
+							time = 0;
+							break;
+						case tacorder_wire::RefitMove::GiveUp:
 							{
 								(static_cast<MoverPtr>(target))->refitBuddyWID = 0;
 								warrior->getVehicle()->refitBuddyWID = 0;
 								warrior->radioMessage(RADIO_MOVE_BLOCKED);
 								result = TACORDER_SUCCESS;
 							}
-							else
+							break;
+						case tacorder_wire::RefitMove::Repath:
 							{
 								if (time == 0)
 									time = scenarioTime;
@@ -1554,14 +1556,18 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 								unsigned long params = TACORDER_PARAM_FACE_OBJECT;
 								result = warrior->orderMoveToPoint(unitOrder, false, origin, destination, selectionIndex, params);
 							}
+							break;
+						case tacorder_wire::RefitMove::Wait:
+							if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
+								time = 0;
+							break;
 						}
-						else if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
-							time = 0;
 						break;
 					case 2: // power-down (or other cool animation...)
 						if (time == 0)
 						{
 							target->getPilot()->orderPowerDown(unitOrder, ORDER_ORIGIN_SELF);
+							(static_cast<GroundVehiclePtr>(warrior->getVehicle()))->refitting = true;	// opens the truck and starts sound and sparks
 							time = scenarioTime;
 						}
 						else if (scenarioTime > time + 3)

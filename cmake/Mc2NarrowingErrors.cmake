@@ -99,3 +99,6 @@ mc2_narrowing_errors_sources(mclib
 
 # gameos: only utils/ is clean; the gameos/*.cpp files are noisy or in flight.
 mc2_narrowing_errors_sources(gameos ONLY_UNDER GameOS/gameos/utils)
+
+# Our own new folders: a warning stops the build there (its own file, so this one keeps its one subject).
+include(${CMAKE_CURRENT_LIST_DIR}/Mc2OwnWarnings.cmake)

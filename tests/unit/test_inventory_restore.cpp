@@ -267,6 +267,7 @@ struct FitIniFile {
         return NO_ERR;
     }
     long create(const char*) { return NO_ERR; }
+    long createWithCase(const char*) { return NO_ERR; }
     void writeBlock(const char*) { ++writes; }
     void close() {}
     bool writeFailed() const { return closeFailed; }
@@ -292,6 +293,7 @@ struct State { std::string pendingSave; };
 State& state() { static State value; return value; }
 }
 namespace fmt { const char* safe(const char* text) { return text; } }
+namespace platform { bool RemovePath(const char*) { return true; } }
 }
 
 // The real registry snapshot/restore bodies run against these registry globals.

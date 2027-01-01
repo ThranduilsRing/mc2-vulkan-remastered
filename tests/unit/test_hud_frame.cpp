@@ -28,6 +28,10 @@ DWORD fromRawPixels(DWORD* pixels, int, int, DWORD edge, DWORD, std::string_view
     return 10;
 }
 }
+namespace mc2::gate {
+struct Name { template <std::size_t N> consteval Name(const char (&)[N]) {} };
+template <Name> bool get() { return false; }   // MC2_HUD_SKIP off
+}
 constexpr int gos_Texture_Alpha = 0;
 namespace mc2_diag { bool tagRequested(const char*) { return false; } }
 float scale = 1.f;
@@ -39,6 +43,8 @@ struct ControlGui {
     std::unique_ptr<StaticInfo> frameAtlas;
     std::vector<Vertex> frameVertices;
     long frameSplit = 0;
+    std::vector<uint8_t> frameSolid;
+    uint32_t frameEdge = 0;
     float frameScale = -1;
     int frameWidth = 0, frameHeight = 0;
     void bakeFrame();

@@ -230,7 +230,7 @@
           "name": "albedoExtent",
           "offset": 160,
           "row_major": false,
-          "type": "_534"
+          "type": "_625"
         }
       ],
       "name": "ColorFrameUBO_std140",

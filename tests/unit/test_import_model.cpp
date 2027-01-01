@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GuiRuntime/ImportModel.h"
+#include "../../Platform/Process.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -119,3 +120,26 @@ TEST_CASE("import sweep keeps the mark while a file is still held") {
     fs::remove_all(mods.parent_path(), ec);
 }
 #endif
+
+TEST_CASE("the packaged Python is chosen when present, else the fallback") {
+    using V = std::vector<std::string>;
+    const auto root = scratch("python").parent_path();
+    CHECK(mc2::platform::PythonWords(root, {"py", "-3"}) == V{"py", "-3"});
+    put(root / "modkit" / "python" / "python.exe");
+    CHECK(mc2::platform::PythonWords(root, {"py", "-3"}) == V{(root / "modkit" / "python" / "python.exe").string()});
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
+TEST_CASE("import: a folder chosen again is checked again; a partial run keeps its result") {
+    std::string folder = "D:/old", checked = "D:/old";   // the check failed for this path earlier
+    CHECK_FALSE(checkDue(folder, checked));
+    chooseFolder(folder, checked, "D:/old");   // the player repaired it and chose it again
+    CHECK(checkDue(folder, checked));
+    CHECK_FALSE(checkDue("", ""));
+    const auto partial = finishText("bt2018", 0, "3 of 5 'Mechs imported; not made: atlas, vulcan");
+    CHECK(partial.find("not made: atlas, vulcan") != std::string::npos);
+    CHECK(partial.find("Took 1 minutes") != std::string::npos);
+    CHECK(partial.find("New Campaign") == std::string::npos);
+    CHECK(finishText("mc1", 20, "the 43 missions").find("New Campaign") != std::string::npos);
+}

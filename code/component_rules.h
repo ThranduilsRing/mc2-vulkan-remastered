@@ -98,6 +98,16 @@ inline bool finishGridDrop(long& x, long& y, bool fromGrid,
     y = sourceY;
     return add(x, y) == 0;
 }
+// The same, but the source is restored by `restore` (no placement rules: the part was there a moment ago).
+template<class Add, class Restore>
+inline bool finishGridDrop(long& x, long& y, bool fromGrid,
+                           long sourceX, long sourceY, Add add, Restore restore) {
+    if (add(x, y) == 0) return true;
+    if (!fromGrid) return false;
+    x = sourceX;
+    y = sourceY;
+    return restore(x, y) == 0;
+}
 
 // Lowercase legacy launcher aliases resolve to the one-cell model cook.
 inline const char* launcherIcon(std::string_view file) {

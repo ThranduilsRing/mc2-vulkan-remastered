@@ -31,6 +31,8 @@
   {"out": "data/terrain_layers/concrete_detail_road.ktx2", "cook": "tools/mc2texcook/cook_concrete_detail.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/cliff_rock_ah.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/cliff_rock_nra.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
+  {"out": "data/terrain_layers/cliff_rock_face_ah.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
+  {"out": "data/terrain_layers/cliff_rock_face_nra.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/cliff_rock_sandstone_ah.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/cliff_rock_sandstone_nra.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/cliff_rock_moon_ah.ktx2", "cook": "tools/mc2texcook/cook_cliff_rock.py", "required": true, "provision": "published"},

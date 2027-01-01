@@ -8,6 +8,7 @@
 #ifndef MC2_RENDER_BACKEND_SELECT_H
 #define MC2_RENDER_BACKEND_SELECT_H
 
+#include <string>
 #include <string_view>
 
 namespace mc2 {
@@ -31,7 +32,16 @@ void noteBackendEnv();
 // message box unless the run is automated (smoke / crash-fast-exit), and ends the
 // process with exit code 3. Does not return.
 // Device loss has its own live-process bundle. Use it in place of a second synthetic exception.
-[[noreturn]] void fatalBackendFailure(const char* reason, void (*writeBundle)() = nullptr);
+// `kind` picks the advice in the box: only Start tells the player to update the driver or extract the zip again.
+enum class FatalKind {
+    Start,    // Vulkan could not be started or a start step failed (driver / install advice)
+    Memory,   // out of video memory: lower the resolution
+    Stall,    // a wait on the graphics driver or the present worker ran out in a running game
+};
+// The box text (pure, no dialog). A reason that contains "device lost" gets the lost-device text whatever the kind.
+std::string fatalText(FatalKind kind, const char* why);
+[[noreturn]] void fatalBackendFailure(const char* reason, void (*writeBundle)() = nullptr, FatalKind kind = FatalKind::Start);
+[[noreturn]] inline void fatalBackendFailure(FatalKind kind, const char* reason) { fatalBackendFailure(reason, nullptr, kind); }
 
 // The crash bundle registers here at init so a fatal backend exit (a plain _Exit: no SEH, no WER entry) still leaves crash.txt,
 // the instrumentation ring and a minidump. Called once from fatalBackendFailure, before the message box.

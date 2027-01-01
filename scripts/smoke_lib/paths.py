@@ -166,10 +166,22 @@ def tree_of_place(install) -> str:
     return f"{BUILD_DRIVE}/Games/mc2-slot{place[-2:]}" if place.startswith("pc-lane") else f"{SCRATCH_ROOT}/{place}" if place else ""
 
 
+def standing_root(name, roots=None) -> str:
+    """The folder that holds the lane install `name` now (of two, the one deployed to last), else the one for new installs. 12-31: D: fell under
+    LANE_HOME_FREE_GB while lanes ran: the deploy made a second install on A:, and the rows, started when D: had room again, checked the old exe there."""
+    def deployed(root):
+        try:
+            return os.path.getmtime(f"{root}/{name}/.deployed_manifest.csv")
+        except OSError:
+            return 0.0
+    return max(LANE_INSTALL_ROOTS if roots is None else roots, key=deployed)   # of equals the first: LANE_INSTALL_ROOT
+
+
 def place_install(tree, second: bool = False) -> str:
     """Full path of that install (`second`: its `-b`), or ''."""
     place = place_of_tree(tree)
-    return f"{LANE_INSTALL_ROOT}/{place}{'-b' if second else ''}" if place else ""
+    name = f"{place}{'-b' if second else ''}"
+    return f"{standing_root(name)}/{name}" if place else ""
 
 
 def tree_install_names(tree) -> set:

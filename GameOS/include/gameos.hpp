@@ -88,7 +88,9 @@ static inline uint64_t rdtsc()
 #define gosREPORT(x,Message)	((void)0)
 #endif
 //
-// Display a message and enter exception handler (can not be continued)
+// STOP(x) and PAUSE(x): in every build we ship they write one line (Windows: to the debugger only, not to the log file) and RETURN. The code after them runs.
+// gosASSERT, gosREPORT and SPEW are compiled to nothing outside a Debug build; so is the C assert() (RelWithDebInfo defines NDEBUG).
+// New code: MC2_VERIFY (mc2_verify.h) for a broken rule, mc2::content::error (mclib/content_error.h) for a bad data file, and return the failure to the caller.
 //
 #define STOP(x)		do { if(InternalFunctionStop x) ENTER_DEBUGGER } while(0)
 //
@@ -2241,6 +2243,8 @@ void gos_EndHudPanel(size_t firstDraw, float scale);
 // clicked on, returns the "authored" pixel coord where the game logic placed
 // the HUD element. No-op when scale == 1.0. Safe to call every frame.
 void  gos_HudInverseMousePoint(float& x, float& y);
+// The canvas part of the above alone, for chrome drawn canvas-remapped but not band-scaled (the pause panel).
+void  gos_HudCanvasInversePoint(float& x, float& y);
 
 // UI-ASPECT-ANCHOR-1: 16:9 UI canvas. Front-end screens (MainMenu /
 // MissionBegin render) assert per frame; auto-latched at flushHUDBatch.

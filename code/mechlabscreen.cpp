@@ -653,6 +653,7 @@ void MechLabScreen::begin()
 
 
 	varName = variantList.EditBox().entry();
+	if ( !resumed ) enteredVarName = varName;	// a resumed lab keeps the variant it first opened with
 	if ( !resumed )
 		undoHistory.reset( snapshot() );	// UNDO goes back to this state at most
 	addPreview = AddPreview{};
@@ -913,7 +914,7 @@ void MechLabScreen::update()
 		const int selected = static_cast<int>(mechList.GetSelectedItem());
 		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
 			auto original = LogisticsData::instance->getVariant(varName.c_str());
-			if (pVariant && (!original || !(original->get() == *pVariant))) {
+			if (pVariant && (!original || !(original->get() == *pVariant) || !mc2::str::iequals(varName, enteredVarName))) {
 				for (std::size_t i = 0; i < labMechs.size(); ++i)
 					if (labMechs[i] == LogisticsData::instance->getMechToModify()) mechList.SelectItem(static_cast<long>(i));
 				handleMessage(0, MB_MSG_NEXT); // Existing accept/cancel flow keeps edits on cancellation.
@@ -1109,7 +1110,7 @@ void MechLabScreen::updateDiagramInput()
 	if (pDragComponent && (gos_GetKeyStatus(KEY_LMOUSE) == KEY_FREE ||
 		userInput->isRightClick() || userInput->getKeyDown(KEY_ESCAPE))) {
 		if (mc2::components::restoreGridDrag(bDragLeft, false, false, true)) {
-			addComponent(pDragComponent, selI, selJ);
+			putBack(pDragComponent, selI, selJ);
 			pSelectedComponent = pDragComponent;
 		}
 		pDragComponent = nullptr;
@@ -1484,7 +1485,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	if ( pVariant && !locOn )
 	{
 		int width = pVariant->getComponentAreaWidth();
-		long minX = rects[7 + 6-width].left();
+		long minX = rects[7 + 6 - std::clamp<int>(width, 1, 6)].left();
 		long maxY = rects[7].bottom();
 		long minY = maxY - pVariant->getComponentAreaHeight() * LogisticsComponent::YICON_FACTOR;
 		// draw little component slots
@@ -2324,6 +2325,16 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 
 }
 
+int MechLabScreen::putBack( LogisticsComponent* pComponent, long& x, long& y, int panel )
+{
+	if ( !pComponent || !pVariant )
+		return -1;
+	const int retVal = pVariant->putBack( pComponent, x, y, panel >= 0 && !isPackageChassis(pVariant) ? panel : -1 ) ? NO_ERR : ADD_COMPONENT_FAILED;
+	MC2_LOG(Ui, Info, "mechlab: part put back id={} name={} result={}", pComponent->getID(), pComponent->getName(), retVal);
+	updateDiagram();
+	return retVal;
+}
+
 void MechLabScreen::beginDrag( LogisticsComponent* pComponent )
 {
 	pInspectedComponent = nullptr;
@@ -2383,6 +2394,9 @@ void MechLabScreen::endDrag( )
 		if ( mc2::components::finishGridDrop(x, y, bDragLeft, selI, selJ,
 			[this](long& i, long& j) {
 				return addComponent(pDragComponent, i, j);
+			},
+			[this](long& i, long& j) {
+				return putBack(pDragComponent, i, j);
 			}) )
 		{
 			componentListBox.SelectItem( -1 );
@@ -2399,7 +2413,7 @@ void MechLabScreen::endDrag( )
 		if (mc2::components::restoreGridDrag(bDragLeft, false,
 			componentListBox.pointInside(mouseX, mouseY), false))
 		{
-			addComponent(pDragComponent, selI, selJ);
+			putBack(pDragComponent, selI, selJ);
 			pSelectedComponent = pDragComponent;
 		}
 		if ( -1 == componentListBox.GetSelectedItem() )
@@ -2442,7 +2456,7 @@ void MechLabScreen::getMouseDiagramCoords( long screenX, long screenY, long& x, 
 	int width = pVariant->getComponentAreaWidth();
 	int height = pVariant->getComponentAreaHeight();
 	
-	long minX = rects[7 + 6-width].left();
+	long minX = rects[7 + 6 - std::clamp<int>(width, 1, 6)].left();
 	long maxY = rects[7].bottom();
 	long minY = maxY - height * LogisticsComponent::YICON_FACTOR;
 	long maxX = minX + width * ml::kCellW;
@@ -2513,7 +2527,7 @@ void MechLabScreen::diagramToScreen( long i, long j, long& x, long& y  )
 	int height = pVariant->getComponentAreaHeight();
 	int width = pVariant->getComponentAreaWidth();
 	
-	long minX = rects[7 + 6-width].left();
+	long minX = rects[7 + 6 - std::clamp<int>(width, 1, 6)].left();
 	long maxY = rects[7].bottom();
 	long minY = maxY - height * LogisticsComponent::YICON_FACTOR;
 
@@ -2530,7 +2544,7 @@ void MechLabScreen::updateDiagram()
 		return;
 
 	int width = pVariant->getComponentAreaWidth();
-	long minX = rects[7 + 6-width].left();
+	long minX = rects[7 + 6 - std::clamp<int>(width, 1, 6)].left();
 	long maxY = rects[7].bottom();
 
 	long minY = maxY - pVariant->getComponentAreaHeight() * LogisticsComponent::YICON_FACTOR;
@@ -2993,6 +3007,20 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 		}
 	}
 }
+// A unit tracks 10 ammo kinds (MAX_AMMO_TYPES, mover.h; energy weapons share one); a design past that has weapons that cannot fire.
+bool tooManyAmmoKinds(const std::vector<LogisticsComponent*>& comps)
+{
+	std::vector<long> kinds;
+	for (LogisticsComponent* c : comps) {
+		if (!c || c->getID() < 0 || c->getID() >= MasterComponent::numComponents) continue;
+		MasterComponent& m = MasterComponent::masterList[c->getID()];
+		const ComponentFormType form = m.getForm();
+		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY && form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE) continue;
+		const long kind = m.getWeaponAmmoType() != WEAPON_AMMO_NONE ? static_cast<long>(m.getWeaponAmmoMasterId()) : -1;
+		if (std::find(kinds.begin(),kinds.end(),kind) == kinds.end()) kinds.push_back(kind);
+	}
+	return kinds.size() > 10;
+}
 const char* mountLetter(mc2pkg::Mount m)
 {
 	switch (m) {
@@ -3130,7 +3158,7 @@ void MechLabScreen::endDragLocation()
 	else if ( mc2::components::restoreGridDrag( bDragLeft, false,
 		panel < 0 && componentListBox.pointInside( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), false ) )
 	{	// a drop on empty space or a refused drop returns to its slot; a row dropped on the inventory list stays removed (legacy grid endDrag)
-		addComponent( pDragComponent, selI, selJ, dragBodyLocation );
+		putBack( pDragComponent, selI, selJ, dragBodyLocation );
 		pSelectedComponent = pDragComponent;
 	}
 	else if ( -1 == componentListBox.GetSelectedItem() && -1 == selI )
@@ -3152,7 +3180,7 @@ void MechLabScreen::updateLocationInput()
 	{
 		if ( mc2::components::restoreGridDrag( bDragLeft, false, false, true ) )
 		{
-			addComponent( pDragComponent, selI, selJ, dragBodyLocation );
+			putBack( pDragComponent, selI, selJ, dragBodyLocation );
 			pSelectedComponent = pDragComponent;
 		}
 		pDragComponent = nullptr;
@@ -3286,9 +3314,9 @@ void MechLabScreen::updateLocationInput()
 				soundSystem->playDigitalSample( LOG_SELECT );
 				componentListBox.SelectItem( -1 );
 			}
-			else if ( !arrowClicked && -1 != componentListBox.GetSelectedItem() && componentListBox.getComponent() )
+			else if ( !arrowClicked && cand )
 			{
-				LogisticsComponent* component = componentListBox.getComponent();
+				LogisticsComponent* component = cand;   // the part the header and the verdicts show
 				if ( const auto placed = placeInPanel( component, s_locHover ) )
 				{
 					selI = placed->x; selJ = placed->y;
@@ -3448,7 +3476,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	const int unallocated = std::max(0,pool-mc2::armor::total(allocation));
 	text({r.x+3,r.y+34,r.w-6,10},"UNALLOCATED "+std::to_string(unallocated));
 	const bool touched = ml::showLayoutArmorWarnings(pVariant->locationRecord().edited,pVariant->hasExplicitArmor());
-	const std::string warning = touched && !pVariant->getChassis()->armorEditable ? "ARMOR DISPLAY-ONLY" : ml::overweight(pc != nullptr,mc2pkg::massUsed(placed),pc ? pc->payload : 0.f) ? "OVERWEIGHT" :
+	const std::string warning = touched && !pVariant->getChassis()->armorEditable ? "ARMOR DISPLAY-ONLY" : ml::overweight(pc != nullptr,mc2pkg::massUsed(placed),pc ? pc->payload : 0.f) ? "OVERWEIGHT" : tooManyAmmoKinds(comps) ? "TOO MANY AMMO TYPES" :
 		pVariant->getHeat()>pVariant->getMaxHeat() ? "TOO HOT" : touched && pVariant->isLayoutGrandfathered() ? "LAYOUT WARNING" : touched && unallocated ? "UNALLOCATED ARMOR " + std::to_string(unallocated) : "READY";
 	if (warning == "LAYOUT WARNING") {
 		// The cause and the save consequence, in the 3 free rows (the box is one 8pt line wide).

@@ -526,7 +526,7 @@ void __stdcall DoGameLogic()
 				const auto coopMission = mc2::net::takeLobbyStart();
 				if (!coopMission.empty()
 #ifdef MC2_IMGUI
-					|| (GuiRuntime::IsEditorMode() && !mission->isActive())
+					|| (GuiRuntime::IsEditorMode() && !mission->isActive() && !game_editor::startBlocked(missionName))   // an unfinished save of the map refuses the start: menu stays, notice shown
 #endif
 					) {
 					if (!coopMission.empty()) logistics->getMissionBegin()->end();

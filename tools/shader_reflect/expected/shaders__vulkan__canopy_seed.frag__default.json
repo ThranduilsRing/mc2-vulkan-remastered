@@ -1,0 +1,19 @@
+{
+  "defines": [],
+  "descriptors": [
+    {
+      "array": [],
+      "binding": 7,
+      "class": "separate_images",
+      "name": "sceneDepth",
+      "set": 3,
+      "type": "texture2D"
+    }
+  ],
+  "outputs": [],
+  "shader": "shaders/vulkan/canopy_seed.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}

@@ -1,6 +1,7 @@
 // The update notice's rules and its network thread. See update_check.h.
 #include "update_check.h"
 #include "save_archive.h"
+#include "../tools/mc2_updater/shipped_copies.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
 #include "../Gates/render_options_cfg.h"
 #include <algorithm>
@@ -296,21 +297,26 @@ int leftoverNumber(const std::string& name, std::string& base) {
     if (!digits(tail, 4) || tail[0] == '0' || tail == "1") return 0;
     return std::atoi(tail.c_str());
 }
-}  // namespace
-
-std::vector<std::string> repairOwnPackLeftovers(const fs::path& game) {
+// `shipped`: the file in place must also be an untouched copy an earlier release shipped (settings and mod files, not our tree pack).
+std::vector<std::string> repairLeftovers(const fs::path& game, const fs::path& pack, bool recursive, bool shipped) {
     std::vector<std::string> log;
-    const fs::path pack = game / "mods" / "remastered-trees";
     std::error_code ec;
     if (!fs::is_directory(fs::symlink_status(pack, ec))) return log;
     std::map<fs::path, std::map<int, fs::path>> found;   // base file -> number -> leftover
-    for (fs::recursive_directory_iterator it(pack, ec), end; !ec && it != end; it.increment(ec)) {
+    const auto look = [&](const fs::directory_entry& entry) {
         std::error_code e2;
-        const auto status = it->symlink_status(e2);
-        if (e2 || !fs::is_regular_file(status)) continue;   // links and folders are never followed or touched
+        const auto status = entry.symlink_status(e2);
+        if (e2 || !fs::is_regular_file(status)) return;   // links and folders are never followed or touched
         std::string base;
-        const int n = leftoverNumber(it->path().filename().string(), base);
-        if (n) found[it->path().parent_path() / base][n] = it->path();
+        const int n = leftoverNumber(entry.path().filename().string(), base);
+        if (!n) return;
+        if (shipped && !mc2::updater::isFactoryName(lower(fs::relative(entry.path().parent_path() / base, game, e2).generic_string()))) return;
+        found[entry.path().parent_path() / base][n] = entry.path();
+    };
+    if (recursive) {
+        for (fs::recursive_directory_iterator it(pack, ec), end; !ec && it != end; it.increment(ec)) look(*it);
+    } else {
+        for (fs::directory_iterator it(pack, ec), end; !ec && it != end; it.increment(ec)) look(*it);
     }
     for (const auto& [target, leftovers] : found) {
         std::error_code e;
@@ -323,6 +329,10 @@ std::vector<std::string> repairOwnPackLeftovers(const fs::path& game) {
             log.push_back("tree repair: " + rel.generic_string() + ": no factory record or other bytes, left alone");
             continue;
         }
+        if (shipped && !mc2::updater::isShippedCopy(target, lower(rel.generic_string()))) {   // a file the player changed is never touched
+            log.push_back("settings repair: " + rel.generic_string() + " is not a copy an earlier release shipped, left alone");
+            continue;
+        }
         std::vector<fs::path> same;   // leftovers that are only copies of the record or of the file about to be replaced
         for (const auto& [n, p] : leftovers)
             if (p != newest && (sameFileBytes(p, record) || (fs::exists(target, e) && sameFileBytes(p, target)))) same.push_back(p);
@@ -330,6 +340,17 @@ std::vector<std::string> repairOwnPackLeftovers(const fs::path& game) {
         if (e) { log.push_back("tree repair: " + rel.generic_string() + " could not be replaced: " + e.message()); continue; }
         for (const auto& p : same) fs::remove(p, e);
     }
+    return log;
+}
+}  // namespace
+
+std::vector<std::string> repairOwnPackLeftovers(const fs::path& game) {
+    return repairLeftovers(game, game / "mods" / "remastered-trees", true, false);
+}
+
+std::vector<std::string> repairSettingsLeftovers(const fs::path& game) {
+    auto log = repairLeftovers(game, game, false, true);
+    for (auto& line : repairLeftovers(game, game / "mods", true, true)) log.push_back(std::move(line));
     return log;
 }
 

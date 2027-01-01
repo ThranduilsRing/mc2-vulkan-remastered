@@ -54,8 +54,7 @@ float3 propDetailNormal(float3 geometric, float2 uv, float3 sampled, float stren
 // coverage = the ORM map's alpha: authored coverage, separate from the stock albedo's cutout alpha
 // (zero keeps the legacy material response, including zero new specular); 1 without an ORM map.
 // It comes from the same fetch as orm.rgb, so the material path samples the ORM texture once.
-SurfaceMaterial propSurface(int id, float3 albedo, out float coverage, bool needBase) {
-    PropMaterialGpu row = uPropMaterials[id];
+SurfaceMaterial propSurface(PropMaterialGpu row, float3 albedo, out float coverage, bool needBase) {
     float2 uv = vUv * row.uvScale;
     SurfaceMaterial s;
     s.baseColor = needBase ? propDecodeColor(albedo) : float3(0);
@@ -91,14 +90,13 @@ SurfaceMaterial propSurface(int id, float3 albedo, out float coverage, bool need
 
 // Only a decoded ORM sidecar authorizes specular; class scalars and normal maps
 // alone do not. Explicit legacy materials remain diffuse even with an ORM map.
-bool propHasAuthoredOrm(int id) {
-    PropMaterialGpu row = uPropMaterials[id];
+bool propHasAuthoredOrm(PropMaterialGpu row) {
     return row.metadata.x != SURF_CLASS_LEGACY_PRELIT
         && row.material.metallicRoughnessTex != 0xffffffffu;
 }
 
 SurfaceMaterial propSurface(int id, float3 albedo, out float coverage) {
-    return propSurface(id, albedo, coverage, true);
+    return propSurface(uPropMaterials[id], albedo, coverage, true);
 }
 
 SurfaceMaterial propSurface(int id, float3 albedo) {

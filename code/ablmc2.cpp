@@ -22,7 +22,8 @@ long					CurObjectClass = 0;
 MechWarriorPtr			CurWarrior = nullptr;
 GameObjectPtr			CurContact = nullptr;
 long					CurAlarm;
-MoverPtr				moverList[256];
+MoverPtr				moverList[MAX_MOVERS];
+static_assert(std::size(moverList) >= MAX_MOVERS_PER_TEAM, "getMovers fills the list with a whole team");
 bool					TacOrderOrigin = ORDER_ORIGIN_COMMANDER;
 long					CurMultiplayCode = 0;
 long					CurMultiplayParam = 0;
@@ -354,7 +355,7 @@ void initABL (void) {
 	ABLi_addFunction("setrealmemory", false, "ir", nullptr, execSetRealMemory);
 	ABLi_addFunction("hasmovegoal", false, nullptr, "b", execHasMoveGoal);
 	ABLi_addFunction("hasmovepath", false, nullptr, "b", execHasMovePath);
-	ABLi_addFunction("sortweapons", false, "Ii", "i", execSortWeapons);
+	ABLi_addFunction("sortweapons", false, "Iii", "i", execSortWeapons);
 	ABLi_addFunction("getvisualrange", false, "i", "r", execGetVisualRange);
 	ABLi_addFunction("getunitmates", false, "iI", "i", execGetUnitMates);
 	ABLi_addFunction("gettacorder", false, "irI", "i", execGetTacOrder);
@@ -403,7 +404,7 @@ void initABL (void) {
 	ABLi_addFunction("getterrainobjectpartid", false, "ii", "i", execGetTerrainObjectPartID);
 	ABLi_addFunction("objectremove", false, "i", "i", execObjectRemove);
 	ABLi_addFunction("inarea", false, "iRri", "b", execInArea);
-	ABLi_addFunction("createinfantry", false, "Ri", "i", execCreateInfantry);
+	ABLi_addFunction("createinfantry", false, "iiRi", "i", execCreateInfantry);
 	ABLi_addFunction("getsensorsworking", false, "i", "i", execGetSensorsWorking);
 	ABLi_addFunction("getcurrentbrvalue", false, "i", "i", execGetCurrentBRValue);
 	ABLi_addFunction("setcurrentbrvalue", false, "ii", nullptr, execSetCurrentBRValue);

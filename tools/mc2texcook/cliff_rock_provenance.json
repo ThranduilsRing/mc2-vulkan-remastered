@@ -28,6 +28,15 @@
       "files": ["rocks_ground_06_2k.blend.zip (diff, nor_gl exr, rough, disp)"],
       "local": "<downloads>/GameAsset/Terrain"
     },
+    "face": {
+      "asset": "Rock Face 03 (rock_face_03)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/rock_face_03",
+      "files": ["rock_face_03_diff_2k.jpg", "rock_face_03_nor_gl_2k.jpg", "rock_face_03_disp_2k.png"],
+      "local": "a folder with the three loose files"
+    },
     "rocks05": {
       "asset": "Rocks Ground 05 (rocks_ground_05)",
       "author": "Poly Haven",

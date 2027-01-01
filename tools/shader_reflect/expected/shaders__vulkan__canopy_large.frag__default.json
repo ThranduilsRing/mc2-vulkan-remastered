@@ -1,0 +1,16 @@
+{
+  "defines": [],
+  "descriptors": [],
+  "outputs": [
+    {
+      "location": 0,
+      "name": "entryPointParam_main",
+      "type": "uint"
+    }
+  ],
+  "shader": "shaders/vulkan/canopy_large.frag",
+  "ssbos": [],
+  "stage": "frag",
+  "ubos": [],
+  "variant": "default"
+}

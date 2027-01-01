@@ -38,7 +38,7 @@ void gosPostProcess::createSceneTargets(int w, int h) {
     auto require = [&](bool ready, mc2::czstring slot) {
         if (ready) return;
         mc2::fmt::print_err("[SCENE_TARGETS] native allocation failed slot={} reason={}\n",slot,reason ? reason : "unknown");
-        mc2::fatalBackendFailure("Not enough video memory for this resolution. Choose a lower resolution or render resolution.");
+        mc2::fatalBackendFailure(mc2::FatalKind::Memory, "Not enough video memory for this resolution.");
     };
     sharedSceneColor_ = mc2SharedSceneColorCreate(MC2_SHARED_SCENE_COLOR0,width_,height_,&reason);
     require(sharedSceneColor_ != nullptr,"color");

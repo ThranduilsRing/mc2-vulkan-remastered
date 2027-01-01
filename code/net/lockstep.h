@@ -5,6 +5,9 @@
 #include <deque>
 #include <map>
 
+// Both games run the same step and compare a checksum. Nothing that can differ between two PCs may be read inside the step: wall clock,
+// frame rate, a graphics or UI option, pointer values or the order of a pointer-keyed container, rand(). A setting the step reads must be in
+// SIM_GATES (cmake/gen_build_fingerprint.py), or two builds that differ in it can meet.
 namespace mc2::net {
 inline constexpr sim::Tick inputDelay = 3;
 // A step may start while the other game's checksum of the last completed step is at most this many steps behind; a difference is

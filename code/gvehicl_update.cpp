@@ -528,7 +528,7 @@ long GroundVehicle::update (void)
 			{
 				appearance->startActivity(MINELAYER_EFFECT_ID,true);
 			}
-			else if (refitBuddyWID && (appearance->getCurrentGestureId() == 4))
+			else if (refitBuddyWID && refitting && (appearance->getCurrentGestureId() == 4))
 			{
 				appearance->startActivity(REPAIR_VEHICLE_EFFECT_ID,true);
 				soundSystem->playDigitalSample(REPAIRBAY_FX,getPosition(),false);

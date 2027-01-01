@@ -77,6 +77,8 @@ void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& 
            const std::unordered_set<uint64_t>& currentShaders = {}, std::vector<RegistryRecipe> registry = {}, bool awaitScene = false);
 // Publishes the one batch that needs the first scene extent and lets idle workers finish.
 void publishSceneRecipes(std::vector<RegistryRecipe> registry);
+// This run's scene colour and normal formats, before start(): recorded scene recipes of another preset's formats are kept in the file, not queued.
+void setSceneFormats(VkFormat color, VkFormat normal);
 void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.

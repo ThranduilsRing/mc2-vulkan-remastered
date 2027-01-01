@@ -80,6 +80,9 @@ TEST_CASE("debug keys: who may use them")
 	CHECK(devKeysOn(true, false, false));
 	CHECK(devKeysOn(false, true, false));
 	CHECK(devKeysOn(false, false, true));
+	CHECK_FALSE(devKeysOn(true, true, false, true));   // the Steam Deck: off with dev and debug keys on
+	CHECK(devKeysOn(true, true, false, false));        // other machines: on
+	CHECK(devKeysOn(true, true, true, true));          // the editor keeps its keys
 }
 
 TEST_CASE("debug keys: without the switch only Alt+5 acts; with it the match rule stays")

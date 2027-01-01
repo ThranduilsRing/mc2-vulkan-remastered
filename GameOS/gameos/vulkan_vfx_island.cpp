@@ -424,7 +424,7 @@ std::optional<VkDescriptorSet> get_page(VfxIsland* s,uint32_t handle,uint32_t pa
     return page.set[par];
 }
 
-auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool oneOne, bool vegetation,
+auto with_vfx_pipeline(const VfxIsland* s, [[maybe_unused]] int w, [[maybe_unused]] int h, bool additive, bool oneOne, bool vegetation,
         unsigned tubeMode, bool indexed, bool depthOnly, bool fringe, bool sunShadow, const auto& use) {
     VkPipelineVertexInputStateCreateInfo vin{};
     vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;  // procedural
@@ -473,11 +473,9 @@ auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool one
     VkPipelineColorBlendStateCreateInfo cb{};
     cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
     cb.attachmentCount = 2; cb.pAttachments = cba;
-    VkViewport vp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
-    VkRect2D scissor{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
-    VkPipelineViewportStateCreateInfo vps{};
+    VkPipelineViewportStateCreateInfo vps{};   // viewport and scissor are dynamic (setSceneViewport): no window size in the pipeline
     vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    vps.viewportCount = 1; vps.pViewports = &vp; vps.scissorCount = 1; vps.pScissors = &scissor;
+    vps.viewportCount = 1; vps.scissorCount = 1;
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vegetation ? s->vegVert.get() : s->vert.get(); stages[0].pName = "main";
@@ -504,9 +502,9 @@ auto with_vfx_pipeline(const VfxIsland* s, int w, int h, bool additive, bool one
     gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     gp.stageCount = tuft && depthOnly ? 1 : 2; gp.pStages = stages;
     gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
-    const VkDynamicState dynViewport = VK_DYNAMIC_STATE_VIEWPORT;   // temporal AA jitters the viewport per frame
+    const VkDynamicState dynViewport[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};   // temporal AA jitters the viewport per frame
     VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-    dyns.dynamicStateCount = 1; dyns.pDynamicStates = &dynViewport;
+    dyns.dynamicStateCount = 2; dyns.pDynamicStates = dynViewport;
     gp.pDynamicState = &dyns;
     gp.pViewportState = &vps; gp.pRasterizationState = &rs;
     gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds; gp.pColorBlendState = &cb;
@@ -1509,6 +1507,7 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
         if (shadowed) {
             MC2_VK_GPU_SCOPE(applyScope, cb, "VKIsl.Vegetation.ShadowApply");
             s->grassShadowMask.applyTo(cb);
+            mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));   // the apply pipeline has a fixed scissor: binding it left the scissor undefined for the dynamic ones below
         }
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegetationDepthPipe.get());
         bindSets();

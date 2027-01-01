@@ -7,7 +7,7 @@ float3 propAddWindowEmission(float3 encodedColor, float3 emission) {
     return propEncodeColor(propDecodeColor(encodedColor) + emission);
 }
 // Reuse the legacy path's pool walk when blending authored coverage.
-float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, float3 poolLight, float kernelVar) {
+float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, bool stockAlphaLighting, float3 poolLight, float kernelVar) {
     if ((vMaterialFlags & 2u) != 0u)
         return propEncodeColor(s.emission) + vHighlight.rgb * vHighlight.a;   // window emission already carries the albedo
     // Night response shared by every static (fences, pads, buildings): only the pale albedos roll off, so pale cutout fences
@@ -34,7 +34,6 @@ float3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, fl
         + propDecodeColor(vHighlight.rgb);
     // A solid remake may replace stock alpha cards. Preserve their light floor
     // independently of coverage, without creating a redundant fringe draw.
-    bool stockAlphaLighting = uPropMaterials[uPacket.materialId].metadata.w != 0u;
     // At night the cutout floor (fences, walls: they glowed fully lit) and every other static prop share one dim floor, so
     // buildings read as shapes and fences stop glowing: one lighting model for all statics.
     float nightFloor = 0.06 * envAmbientKey();

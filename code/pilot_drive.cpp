@@ -9,6 +9,7 @@
 #include "pilot_targeting.h"
 #include "game_rules.h"
 #include "mission.h"
+#include "missiongui.h"
 #include "loadscreen.h"
 #include "pilot_hud_layout.h"
 #include "pilot_camera.h"
@@ -964,7 +965,8 @@ int drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float f
 		if (m->isDestroyed()) return "DEAD";
 		if (pl && pl->hasEjected()) return "EJECTED";
 		if (m->isDisabled()) return "DOWN";
-		return m != me ? lanceOrderTag(g.lanceMode) : "";
+		MechCand mc; mc.own = Commander::home && m->getCommanderId() == Commander::home->getId() && pl; mc.alive = true; mc.disabled = false;   // the order skips another commander's mech
+		return (m != me && takesLanceOrder(mc)) ? lanceOrderTag(g.lanceMode) : "";
 	};
 	float nameW = 0, pilotW = 0, tagW = 0;
 	int count = 0;
@@ -1048,6 +1050,7 @@ bool enabled() { return pilotAvailable(requested(), mc2::net::active()); }
 static bool s_netNoticePrevKey = false;
 static std::chrono::steady_clock::time_point s_netNoticeUntil{};
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+bool pilotDrives(const BattleMech* m) { return pilotDrives(isPossessed(m), g.view != View::Tactical); }
 // The possessed mech translates along the torso's ground heading (the camera's), not the legs': W goes where the view looks. Same Rotate() the legs vector uses.
 glm::vec3 moveVector(const BattleMech* m) {
 	glm::vec3 v(0.0f, -1.0f, 0.0f);
@@ -1232,7 +1235,7 @@ void sampleFrameInput() {
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
 	const bool pilotView = g.mech && g.view != View::Tactical;
-	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen, nx, ny);   // focus, menu, tactical: the baseline is dropped
+	const auto md = s_mouse.step(pilotView && !gos_WindowUnfocused() && !s_menuOpen && !(mission && mission->missionInterface && mission->missionInterface->isPaused()), nx, ny);   // focus, menu, pause, tactical: the baseline is dropped
 	g.mouseAccX += md.dx; g.mouseAccY += md.dy;
 	// The pad feeds relative deltas only. The absolute pointer above never sees them.
 	if (pilotView)
@@ -1481,7 +1484,6 @@ void simTickBegin() {
 	}
 	const int cockpitCap = g.mech ? coolCockpit(g.mech) : 0;
 	if (g.mech && g.view != View::Tactical) {
-		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
 		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
 		g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * mouse::pitchGain(g.mouseSens, g.invertY));
 		g.state.aimPitchDeg = camera::aimPitch(g.pitchNorm, g.view == View::Chase);
@@ -1694,7 +1696,7 @@ static void dumpBlocker(const BattleMech* cm, const glm::vec3& wanted, std::stri
 }
 
 void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
-	if (!isPossessed(m)) return;
+	if (!pilotDrives(m)) return;
 	static long s_n = 0;
 	if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n);
 	static long s_dumps = 0;
@@ -1703,7 +1705,7 @@ void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
 // WHAT: the stock collision response turns a light mech 'turnAround' degrees when its extent sphere meets a tree or terrain object (it lets the AI slide off). A pilot
 // steers himself, so the possessed mech is not turned: the deflection was the 75-degree heading snap with no blocker in sight. Also logs the collider.
 bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, float turnAround) {
-	if (!isPossessed(m) || !collider) return false;
+	if (!pilotDrives(m) || !collider) return false;
 	GameObject* o = const_cast<GameObject*>(collider);
 	const glm::vec3 p = o->getPosition();
 	const glm::vec3 mp = const_cast<BattleMech*>(m)->getPosition();
@@ -1713,7 +1715,7 @@ bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, floa
 }
 
 void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
-	if (!isPossessed(m)) return;
+	if (!pilotDrives(m)) return;
 	static long s_dumps = 0;
 	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "blocked"); }
 	g.collided = true;

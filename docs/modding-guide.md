@@ -38,7 +38,8 @@ There are three ways. They can be combined.
 | `set MC2_ACTIVE_MOD=<folder>` before `mc2.exe` | Makes that folder the active mod, the top layer. |
 | `set MC2_MOD_DEPS=<folder>,<folder>` before `mc2.exe` | Adds extra layers by folder name (not a path), separated by commas or semicolons, highest priority first. They go below the active mod's own `dependencies`. |
 
-A mod's `mod.json` may also carry an `"env"` object. When the mod is mounted, the game sets each `MC2_*` key in it, so a mod can switch on what it needs.
+A mod's `mod.json` may also carry an `"env"` object. When the mod is mounted, the game sets each `MC2_*` key in it, so a mod can switch on what it needs. Only these keys are taken: `MC2_UNIT_PROFILE_DATA`, `MC2_EQUIPMENT_ADD`,
+`MC2_EQUIPMENT_DEFINITION_SOURCE` and `MC2_UNIT_DEFINITION_SOURCE`. Any other key is ignored, named once in the log and in the MODS window.
 
 ## Unit and equipment switches
 
@@ -85,7 +86,6 @@ These developer toggles work with either Alt key while a mission runs. Apart fro
 | Alt+1 | Cement diagnostic view on terrain |
 | Alt+4 | Screen shadows: on, then debug colours, then off |
 | Alt+5 | HUD scale: 1.0, 0.90, 0.85, 0.80, back to 1.0 |
-| Alt+7 | Shorelines on or off |
 | Alt+8 | Terrain debug views (depth, colour map, blurred colour map, material weights, normal lighting, shadow factor, cloud factor, off) |
 | Alt+9 | Static-prop debug views (address gradient, address hash, white, colour only, texture only, highlight only, texture plus highlight, level-of-detail probe in magenta, normal) |
 | Alt+D | Debug draw calls |

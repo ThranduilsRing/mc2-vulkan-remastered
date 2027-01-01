@@ -2,6 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "menu_save.h"
 #include "Gates/gate_cold.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
@@ -36,6 +37,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mdspan>
+#include <set>
 #include <string_view>
 #include <tuple>
 
@@ -74,6 +76,9 @@ std::string status;
 mc2::missions::Mission saveMission;
 constexpr std::array<std::string_view, 4> missionExtensions{".fit", ".pak", "_ai.fit", "_specials.fit"};
 char saveAsName[80]{};
+bool confirmGrid = false, gridAsked = false, gridThenExit = false, confirmOpen = false;
+std::string openChoice, openRequested, replaceArmed;
+std::vector<std::string> openList;
 
 bool saveUnverified = false;
 bool hasEdits() { return document && (document->modified() || saveUnverified || todEdited || !sunEdits.empty()); }
@@ -215,10 +220,85 @@ bool sharedLight(const mc2::missions::Mission& target) {
 }
 // Save, but a shipped mission asks first (the Replace Campaign Mission popup); true = saved.
 bool saveAsked(const mc2::missions::Mission& target, bool thenExit) {
+    // Save does not rewrite the path grid yet: a map with moved buildings or changed ground asks first.
+    if (document && document->needsMapRebuild() && !std::exchange(gridAsked, false)) {
+        confirmGrid = true;
+        gridThenExit = thenExit;
+        return false;
+    }
     if (!replacesShippedMission(target) && !sharedLight(target)) return save(target);
     confirmStock = true;
     stockThenExit = thenExit;
     return false;
+}
+// The maps the editor can open: a FIT with its PAK in data/missions, from the install or the active mod (another mod's maps are not ours to save).
+// Finish or roll back every cut-off save of the player's own maps (data/missions of the install and of the active mod) before they are
+// listed or loaded. Returns the maps whose repair is still pending (another program holds the map, or a file would not move): only
+// those are refused, every other map opens as usual.
+std::vector<PendingMap> recoverMaps() {
+    const auto install = std::filesystem::current_path();
+    mc2::missions::Mission modMission;
+    modMission.name = "x";
+    modMission.modId = mc2::gate::str<"MC2_ACTIVE_MOD">();
+    std::vector<std::filesystem::path> directories{install / "data" / "missions"};
+    if (!modMission.modId.empty()) directories.push_back(mc2::missions::overridePath(install, modMission, ".fit").parent_path());
+    std::vector<PendingMap> pending;
+    bool touched = false;
+    for (const auto& directory : directories) {
+        const auto layer = directory == directories.front() ? PendingLayer::Install : PendingLayer::Mod;
+        std::set<std::string> stems;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto file = it->path().filename().string();
+            if (const auto at = file.find(".transaction."); at != file.npos && at > 0) stems.insert(file.substr(0, at));
+        }
+        for (const auto& stem : stems) {
+            touched = true;
+            if (!MissionDocument::recover(directory / (stem + ".fit"))) {
+                std::fprintf(stderr, "[EDITOR_RECOVER v1] %s still pending\n", stem.c_str());
+                pending.push_back({mc2::vfs::key(stem), layer});
+            }
+        }
+    }
+    if (touched) mc2::vfs::invalidate();
+    return pending;
+}
+// The one question "may this map open": a map name with an unfinished save is never opened, whoever serves it.
+bool mapPending(const std::vector<PendingMap>& pending, std::string_view name) {
+    return mapBlocked(pending, mc2::vfs::key(name));
+}
+std::vector<std::string> listMaps() {
+    recoverMaps();
+    std::vector<std::string> names;
+    std::set<std::string> fits;
+    const auto activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">();
+    constexpr std::string_view directory = "data/missions/";
+    for (const auto& entry : mc2::vfs::enumerate(directory, ".fit")) {
+        if (entry.provider == mc2::vfs::Provider::Mod && entry.mountName != activeMod) continue;
+        std::string stem = entry.key.substr(directory.size());
+        stem.resize(stem.size() - 4);
+        if (stem.empty() || stem.find('/') != stem.npos || stem == "mc2_editor_working") continue;
+        fits.insert(stem);
+        if (mc2::vfs::lookup(missionKey(stem, ".pak"))) names.push_back(stem);
+    }
+    // A companion (<map>_ai, <map>_specials) is not a map of its own while its map exists; with no such map it is a map named that way.
+    std::erase_if(names, [&](const std::string& n) {
+        for (const auto suffix : {std::string_view("_ai"), std::string_view("_specials")})
+            if (n.size() > suffix.size() && n.ends_with(suffix) && fits.contains(n.substr(0, n.size() - suffix.size()))) return true;
+        return false;
+    });
+    std::ranges::sort(names);
+    names.erase(std::ranges::unique(names).begin(), names.end());
+    return names;
+}
+// A map of the player's own: every copy of its FIT and PAK is a loose file (no pack, no mod), so Save As may replace it after one question.
+bool ownLooseMap(const mc2::missions::Mission& target) {
+    if (!target.modId.empty()) return false;
+    for (const auto* ext : {".fit", ".pak"}) {
+        const auto sources = mc2::vfs::candidates(missionKey(target.name, ext));
+        if (sources.empty() || !std::ranges::all_of(sources, [](const auto& s) { return s.provider == mc2::vfs::Provider::Loose; })) return false;
+    }
+    return true;
 }
 bool canRevert() {
     if (!saveMission.modId.empty()) return false;
@@ -243,7 +323,8 @@ void requestExit() {
 }
 // Tear the editor mission down and return to where the player came from.
 void leave() {
-    leaving = confirmExit = reload = revertRequested = false;
+    leaving = confirmExit = reload = revertRequested = confirmGrid = gridAsked = confirmOpen = false;
+    openRequested.clear(); openChoice.clear(); replaceArmed.clear();
     placementOpen = placementArmed = false;
     lightingOpen = lightingReload = false;
     placementEntry = nullptr;
@@ -994,6 +1075,11 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    if (mapPending(recoverMaps(), missionName)) {
+        status = "An earlier save of this map is still being finished; reopen the editor in a moment.";
+        document.reset();
+        return;
+    }
     mc2::vfs::invalidate();
     saveUnverified = false;
     todEdited = false;
@@ -1103,7 +1189,19 @@ void reloadScene(std::string_view name) {
 }
 }
 
+bool startBlocked(const char* mission) {
+    if (!GuiRuntime::IsEditorMode()) return false;
+    if (!mapPending(recoverMaps(), mission)) return false;
+    std::fprintf(stderr, "[EDITOR_ENTER v1] refused: the last save of %s is not finished\n", mission);
+    mc2::pendingSaveNotice = std::string("The last save of ") + mission + " is not finished. Another program may hold its files. Try again.";
+    GuiRuntime::SetEditorMode(false);
+    justStartMission = false;
+    if (defaultedMission) missionName[0] = 0;
+    return true;
+}
+
 void enter(bool menu) {
+    recoverMaps();   // repairs what it can; the map that will open is asked once its name is final (startBlocked)
     GuiRuntime::SetEditorMode(true);
     justStartMission = true;
     fromMenu = menu;
@@ -1151,6 +1249,18 @@ void tick() {
             std::fprintf(stderr, "[MISSION_REVERT v1] name=%s\n", name.c_str());
         }
     }
+    if (!openRequested.empty()) {
+        const auto name = std::exchange(openRequested, {});
+        reload = false;
+        if (nameConflict(name, false)) { status = "Open blocked: name conflicts with another mission."; return; }
+        if (mapPending(recoverMaps(), name)) { status = "Open blocked: an earlier save of a map is still being finished; try again."; return; }
+        history.reset(); document.reset(); selected = {};
+        areaPick = {}; waypointPick = {};
+        std::snprintf(missionName, sizeof(missionName), "%s", name.c_str());
+        reloadScene(name);
+        load();
+        if (document) status = "Opened " + name;
+    }
     mission->editorMode = true;
     turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
@@ -1177,7 +1287,7 @@ void tick() {
             std::filesystem::remove(std::filesystem::path(static_cast<const char*>(path)).concat(std::string(suffix) + ".fit"), ec);
             if (ec) { status = "Preview failed: cannot remove the old preview file."; return; }
         }
-        auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
+        auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {}, false, true);
         if (!saved) { status = saved.error().reason; return; }
         mc2::vfs::invalidate();
         reloadScene("mc2_editor_working");
@@ -1230,6 +1340,12 @@ void draw() {
             saveAsName[0] = 0;
             ImGui::OpenPopup("Save Mission As");
         }
+        ImGui::SameLine();
+        if (ImGui::Button("Open mission")) {
+            openList = listMaps();
+            openChoice.clear();
+            ImGui::OpenPopup("Open Mission");
+        }
         ImGui::BeginDisabled(!document || !canRevert());
         if (ImGui::Button("Revert to shipped")) ImGui::OpenPopup("Revert Mission?");
         ImGui::EndDisabled();
@@ -1242,14 +1358,39 @@ void draw() {
                 !isWindowsDeviceName(target.name) && target.name.find_first_not_of(
                 "abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
             const bool taken = valid && nameConflict(target.name, true);
+            const bool replaceable = taken && target.name != saveMission.name && ownLooseMap(target) && !nameConflict(target.name, false);
+            if (replaceArmed != target.name) replaceArmed.clear();
+            if (document && document->needsMapRebuild())
+                ImGui::TextWrapped("Buildings or ground changed: the saved map keeps its old path grid, so units may path through new buildings.");
             ImGui::BeginDisabled(!valid || taken);
             if (ImGui::Button("Save new mission") && save(target, true)) ImGui::CloseCurrentPopup();
             ImGui::EndDisabled();
-            if (taken) ImGui::TextUnformatted("This mission name is already in use.");
+            if (taken && !replaceable) ImGui::TextUnformatted("This mission name is already in use.");
+            if (replaceable) {
+                ImGui::TextWrapped("%s is a map of your own. Replacing it keeps its old files as .previous copies.", target.name.c_str());
+                if (replaceArmed != target.name) { if (ImGui::Button("Replace this map")) replaceArmed = target.name; }
+                else if (ImGui::Button(("Yes, replace " + target.name).c_str()) && save(target)) { replaceArmed.clear(); ImGui::CloseCurrentPopup(); }
+            }
             if (sharedLight(target))
                 ImGui::TextWrapped("The light is shared with mission %s: that mission changes too. Revert does not undo it.",
                     visualTuning_getActiveMission());
             ImGui::TextWrapped("%s", status.c_str());
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopupModal("Open Mission", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            if (openList.empty()) ImGui::TextUnformatted("No maps found in data/missions.");
+            if (ImGui::BeginChild("maps", ImVec2(320, 240), true)) {
+                for (const auto& name : openList)
+                    if (ImGui::Selectable(name.c_str(), name == openChoice)) openChoice = name;
+            }
+            ImGui::EndChild();
+            if (hasEdits()) ImGui::TextWrapped("You have unsaved edits: opening another map discards them.");
+            ImGui::BeginDisabled(openChoice.empty());
+            const std::string label = std::string(hasEdits() ? "Discard edits and open " : "Open ") + (openChoice.empty() ? "a map" : openChoice);
+            if (ImGui::Button(label.c_str())) { openRequested = openChoice; ImGui::CloseCurrentPopup(); }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
@@ -1270,6 +1411,22 @@ void draw() {
         if (ImGui::Button("Exit Editor")) requestExit();
     }
     ImGui::End();
+    if (confirmGrid) { ImGui::OpenPopup("Path Grid Not Updated"); confirmGrid = false; }
+    if (ImGui::BeginPopupModal("Path Grid Not Updated", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextWrapped("You moved buildings or changed the ground. Saving does not rewrite the path grid yet: in play, units plan paths "
+            "through new buildings and around removed ones.");
+        ImGui::TextUnformatted("Save anyway?");
+        if (ImGui::Button("Save anyway")) {
+            gridAsked = true;
+            const bool saved = saveAsked(saveMission, gridThenExit);
+            if (saved && gridThenExit) leaving = exitConfirmation.accept();
+            else if (!saved && gridThenExit && !confirmStock) exitConfirmation.cancel();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) { if (gridThenExit) exitConfirmation.cancel(); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
     if (confirmStock) { ImGui::OpenPopup("Replace Campaign Mission?"); confirmStock = false; }
     if (ImGui::BeginPopupModal("Replace Campaign Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (replacesShippedMission(saveMission))
@@ -1293,7 +1450,7 @@ void draw() {
         ImGui::TextUnformatted("Save changes before exiting?");
         if (ImGui::Button("Save and exit")) {
             if (saveAsked(saveMission, true)) leaving = exitConfirmation.accept();
-            if (leaving || confirmStock) ImGui::CloseCurrentPopup();
+            if (leaving || confirmStock || confirmGrid) ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
         if (ImGui::Button("Discard and exit")) {
@@ -1438,7 +1595,7 @@ void draw() {
             if (eye->pickTerrainRay(pickX, pickY, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
-            auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
+            auto* picked = pickGameplaySelection(pickX, pickY);
             EntityId hit{};
             for (const auto& [id, object] : objects) if (object == picked) { hit = {id}; break; }
             select(hit);

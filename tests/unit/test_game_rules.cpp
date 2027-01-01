@@ -1451,6 +1451,30 @@ TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on 
     CHECK(newCampaignStart(never, false, chosen).pilotOnly);
 }
 
+TEST_CASE("game rules: a start drops the add-ons that are not installed any more, and only those") {
+    GameRules r; r.mods = "compat-core,deleted-pack,@chosen-packs,kept-pack";
+    CHECK(dropUninstalledMods(r, [](const std::string& id) { return id != "deleted-pack"; }));
+    CHECK(r.mods == "compat-core,@chosen-packs,kept-pack");
+    CHECK_FALSE(dropUninstalledMods(r, [](const std::string&) { return true; }));
+    GameRules loaded; loaded.mods = "a,b";
+    CHECK(dropMods(loaded, {"b", "zzz"}));
+    CHECK(loaded.mods == "a");
+    GameRules only; only.mods = "deleted-pack";
+    CHECK(dropMods(only, {"deleted-pack"}));
+    CHECK(only.mods == "-");   // an emptied list stays an explicit choice, not "never chosen"
+    // A save's add-ons: a deleted folder is "gone" (the load decides), a present folder lacking a dependency refuses.
+    GameRules saved; saved.mods = "compat-core,deleted-pack,needs-dep,@x";
+    const auto needs = [](std::string_view id) { return id != "compat-core" && !id.starts_with('@'); };
+    const auto lacks = [](const std::string& id) { return id == "deleted-pack" ? id : id == "needs-dep" ? std::string("dep") : std::string(); };
+    const auto folderGone = [](const std::string& id) { return id == "deleted-pack"; };
+    auto check = checkRuleMods(saved, "", needs, lacks, folderGone);
+    CHECK(check.gone == std::vector<std::string>{"deleted-pack"});
+    CHECK(check.missing == "dep");
+    GameRules partial; partial.mods = "half-pack";   // folder there, payload incomplete: lacks() names the id, the folder is not gone
+    CHECK(checkRuleMods(partial, "", needs, [](const std::string& id) { return id; }, folderGone).missing == "half-pack");
+    CHECK(checkRuleMods(saved, "campaign-mod", needs, [](const std::string& id) { return id == "campaign-mod" ? id : std::string(); }, folderGone).missing == "campaign-mod");
+}
+
 // The screen objects require a window. Pin the actual input guards, as in
 // test_astra_purchase_pilot_flows.cpp, so these assertions also run on base.
 namespace {
@@ -1634,6 +1658,26 @@ TEST_CASE("974 pilot guard leaves both shared vehicle pilots assigned and out of
     CHECK_FALSE(mc2::pilotMayLeaveMech<Pilot974>(&automatic, &automatic));
 #endif
 }
+
+#if __has_include("pilot_drag_rule.h")
+TEST_CASE("1949 the open HIRE PILOTS panel owns the pointer over it: press, drag anchor and right click") {
+    CHECK(mc2::onOpenPanel(true, 200.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(true, 159.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(true, 200.f, 320.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK_FALSE(mc2::onOpenPanel(false, 200.f, 150.f, 160.f, 90.f, 480.f, 230.f));
+    CHECK(mc2::panelKeepsPointer(true, true, false, false));    // right click on the panel
+    CHECK(mc2::panelKeepsPointer(false, true, true, true));     // a drag that began on the panel
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, false));  // a drag that began elsewhere (pilot ghost, scroll thumb) crosses it
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, false, true));  // plain hover updates the screen
+    CHECK_FALSE(mc2::panelKeepsPointer(true, false, false, false)); // right click off the panel
+    // Click on the panel, then press the scroll thumb quickly: the second press is a double click without a click, and it began off the panel.
+    bool owner = mc2::pressOwner(true, false, true, false);
+    CHECK(owner);
+    CHECK(mc2::pressOwner(false, false, false, owner));   // held or dragged: unchanged
+    owner = mc2::pressOwner(false, true, false, owner);
+    CHECK_FALSE(mc2::panelKeepsPointer(false, true, true, owner));
+}
+#endif
 
 TEST_CASE("974 removing a roster pilot restores the automatic vehicle pilot immediately") {
     Pilot974 automatic{false}, normal{true};

@@ -6,6 +6,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -364,7 +365,17 @@ public:
     bool needsMapRebuild() const;
     bool modified() const;
     std::uint64_t revision() const { return revision_; }
-    std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly = false);
+    // preview = a throwaway scene copy: its previous files and journal are removed at once. A Save removes the previous set its own
+    // earlier Save left, never a copy that was there before this document saved.
+    std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log, bool createOnly = false, bool preview = false);
+    // Tests only: end save() as if the process died after this numbered step (1 = journal written ... 9 = journal committed); 0 = off.
+    static inline int saveCutAfter = 0;
+    // Tests only: end a repair after its verdict is written and before the journal is archived, as if the process died there.
+    static inline bool healCutBeforeArchive = false;
+    // The map's lock, as a save or repair holds it (null = another program holds it). Tests hold it to stand in for a running save.
+    static std::shared_ptr<void> lockMap(const std::filesystem::path& fit);
+    // Finish or roll back every save of this map that was cut off (what read and save do first); an error = one is still pending.
+    static std::expected<void, LoadError> recover(const std::filesystem::path& fit);
     static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:
@@ -384,6 +395,7 @@ private:
     std::unordered_map<std::string, std::unordered_map<std::string, NodeId>> index_;
     std::unordered_map<std::uint64_t, std::size_t> fieldIndex_;
     std::string mission_;
+    std::vector<std::filesystem::path> ownLeftovers_;
     std::size_t terrainSide_{};
     std::uint64_t revision_{};
     std::uint64_t nextEntityId_ = 1, nextNodeId_ = 2 * nodeLimit + 1;

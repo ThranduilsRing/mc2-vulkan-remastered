@@ -87,6 +87,8 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 inline bool pilotAvailable(bool gateOrOption, bool netMatch) { return gateOrOption && !netMatch; }
 // F8 belongs to the weapon view only when pilot mode is not asked for; in a match with pilot mode asked for it does nothing.
 inline bool f8TogglesWeaponView(bool shift, bool pilotRequested) { return shift || !pilotRequested; }   // Shift+F8 is always the weapon range rings
+// The player steers the mech (own movement, no brain): held AND a pilot view showing. In the tactical view a held mech is an ordinary unit (orders, return fire). Never true in a match: pilot mode is off there, so nothing is held.
+inline bool pilotDrives(bool held, bool pilotViewActive) { return held && pilotViewActive; }
 inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
 // The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
 inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }

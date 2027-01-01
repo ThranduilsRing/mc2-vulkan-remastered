@@ -2,6 +2,8 @@
 // The mission HUD canvas: a 16:9 block, bottom-anchored and horizontally centred on the part of the
 // window the player can see, plus the forward/inverse remap of surface points through it.
 // One source for the HUD draw remap, the HUD mouse inverse and the unit tests.
+// Every point the HUD draws AND every point a click is tested against goes through this file. A second formula for "where is the HUD"
+// anywhere else is a bug, even if it gives the same numbers today.
 // Screen-space overlays that track the raw mouse (drag-select box, cursor) stay in full-surface
 // space; chrome follows the canvas.
 #include <algorithm>

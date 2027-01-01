@@ -3235,6 +3235,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
           const VkSwapchainKHR sc = swapchain;
           const uint32_t idx = imageIndex;
           const auto out = s.wsiResult;
+          present_thread::setPresentParkedFlag(s.wsiPresent.parkedFlag());
           const auto state = s.wsiPresent.run([ctx, presentQueue, sem, sc, idx, out] {
               VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
               info.waitSemaphoreCount = 1;
@@ -3249,9 +3250,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
               s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
               noteWsiResult(s.lastWsiResult, "present");
               if (s.lastWsiResult == VK_SUCCESS || s.lastWsiResult == VK_SUBOPTIMAL_KHR) present_thread::notePresented();
-              present_thread::notePresentParked(false);
           } else {
-              present_thread::notePresentParked(true);
               plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
           }
       } }

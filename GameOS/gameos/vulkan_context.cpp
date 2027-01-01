@@ -100,7 +100,12 @@ std::unique_lock<std::timed_mutex> lockSubmit(std::timed_mutex& m) {
     auto deadline = std::chrono::steady_clock::now() + kSubmitHung;
     while (!lock.try_lock_for(std::chrono::milliseconds(2))) {
         if (pumpDepth < kMaxPumpDepth) { DepthGuard depth; present_thread::pumpWindowMessages(); }
-        if (std::chrono::steady_clock::now() < deadline) continue;
+        const auto now = std::chrono::steady_clock::now();
+        const bool parked = present_thread::presentParked();
+        if (!present_thread::detail::giveUp(now - (deadline - kSubmitHung), kSubmitHung, parked)) {
+            if (parked && now >= deadline) deadline = now + kSubmitHung;   // the driver holds the present: keep waiting, the game stands still
+            continue;
+        }
         present_thread::hungWait("submitMutex_ held past the hung threshold by the present worker");
         deadline = std::chrono::steady_clock::now() + kSubmitHung;
     }
@@ -753,6 +758,8 @@ bool VulkanContext::init(bool wantPresent) {
         }
         profileLog(profile::formatRtLine(caps, rtSel_));
         extDeny = mc2::gate::str<"MC2_VK_EXT_DENY">();
+        // Any selected part makes the instance again (second vkCreateInstance before the first shader job). That cost stays: see kExtDenyDefault.
+        if (extDeny.empty()) extDeny = profile::kExtDenyDefault;
         extSel_ = profile::selectExt(caps, extDeny);
         profileLog(profile::formatExtLine(caps, extSel_, extDeny));
         // Cache key: some drivers key their on-disk shader cache on the application and ignore the device config, so a run whose tier parts differ from
@@ -908,6 +915,8 @@ bool VulkanContext::init(bool wantPresent) {
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
         en12.shaderFloat16 = q12.shaderFloat16;
+        en12.shaderBufferInt64Atomics = q12.shaderBufferInt64Atomics;
+        leafAtomics_ = shaderInt64_ && q12.shaderBufferInt64Atomics;
         en12.separateDepthStencilLayouts = q12.separateDepthStencilLayouts;
         temporalFeatures_ = q.features.shaderInt16 && q11.storageBuffer16BitAccess && q11.uniformAndStorageBuffer16BitAccess &&
                             q12.shaderFloat16 && q12.separateDepthStencilLayouts;
@@ -1092,7 +1101,7 @@ bool VulkanContext::init(bool wantPresent) {
     ctxlog("queue family=%u graphics=0 present=%u (shared=%s)", gfxFamily_, qci.queueCount - 1,
            presentQueue_ == gfxQueue_ ? "yes" : "no");
     infra::init(device_, phys_, profile::extCacheKey(extSel_));   // the key in effect: extSel_ is cleared when the tier was dropped (cache_key_failed / device_create_failed)
-    infra::startWarmup(driverId_, shaderInt64_, enRq.rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">());   // the registry describes pipelines from this device's facts, then the workers start
+    infra::startWarmup(driverId_, shaderInt64_, enRq.rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">(), *this);   // the registry describes pipelines from this device's facts, then the workers start
 
     // ---- the graphics timeline (CompletionTracker's semaphore; the profile requires timeline semaphores) ----
     {
@@ -1433,7 +1442,7 @@ void VulkanContext::flushPrefixLocked(size_t count) const {
         r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE);
         // No later wait can complete reliably. Preserve the distinction between a lost device and a refused signal.
         infra::checkDeviceResult(r, "vkQueueSubmit2 (empty signal)");
-        if (r != VK_SUCCESS) mc2::fatalBackendFailure(("Vulkan timeline signal failed (VkResult=" + std::to_string(r) + ")").c_str());
+        if (r != VK_SUCCESS) mc2::fatalBackendFailure(("Vulkan timeline signal failed (VkResult=" + std::to_string(r) + ")").c_str(), nullptr, r == VK_ERROR_OUT_OF_DEVICE_MEMORY ? mc2::FatalKind::Memory : mc2::FatalKind::Stall);
     }
 }
 

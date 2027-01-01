@@ -6,6 +6,8 @@
 #include "mission_init_caps.h"
 #include "mission_commander_team.h"
 #include "mc2fmt.h"
+#include "package_chassis.h"
+#include "net/runtime.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
 using enum MissionLoadType;
@@ -246,6 +248,15 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			// appearance name when the pak lookup fails for a high ObjectNumber.
 			parts[i].csvFile[0] = 0;
 			missionFile->readIdString("CSVFile", parts[i].csvFile, sizeof(parts[i].csvFile) - 1);
+			// A package chassis' number is handed out at run time and shifts with the add-ons installed: the named file decides, the number only
+			// when no installed package chassis has that name (docs/howto/add-a-mech.md).
+			// Single player only: a match keeps the file number on every PC (the registry of a visitor may not know a host's pack yet).
+			if (!MPlayer && !mc2::net::active() && ObjectTypeManager::objectFile)
+			{
+				// The registry as ObjectTypeManager::load sees it (a left match leaves numbers of its own behind).
+				packageChassisEnsureRegistry(ObjectTypeManager::objectFile->getNumPackets(), ObjectTypeManager::bridgeTypeHandle);
+				parts[i].objNumber = static_cast<unsigned long>(mc2pkg::partObjNumber(packageChassisAll(), parts[i].csvFile, static_cast<long>(parts[i].objNumber)));
+			}
 
 			result = missionFile->readIdULong("VariantNumber", parts[i].variantNum);
 			if (result != NO_ERR)

@@ -11,6 +11,7 @@
 #include "../../GameAdapters/vegetation_hardsurface.h"
 #include "terrain_field_store.h"
 #include "../../GameAdapters/vegetation_population_cache.h"
+#include "terrain_surface_cook.h"
 
 namespace {
 struct MineVert { float pos[3]; float uv[2]; uint32_t layer; };
@@ -576,6 +577,9 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
                     if (allInside) { ++sidecarSuppressed; continue; }   // sidecar owns this tile's overlay
                 }
             }
+
+            if (mc2terrain::roadTiles.size() == plane && mc2terrain::roadTiles[idx0] == mc2terrain::RoadTile::Paved)
+                surfaceWords[plane + idx0] = mc2terrain::kRoadDecal | artLayer;
 
             // [TERRAIN_OVERLAY v1] decal_corner_probe — env-gated
             // (MC2_TERRAIN_INDIRECT_TRACE), first few cement tiles only,

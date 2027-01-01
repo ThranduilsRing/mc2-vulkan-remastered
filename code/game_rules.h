@@ -108,6 +108,40 @@ inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaig
     return start;
 }
 
+// Takes the add-on ids `gone` out of the rules' mod list. True when one was there.
+inline bool dropMods(GameRules& r, const std::vector<std::string>& gone) {
+    bool any = false;
+    for (const auto& id : gone) if (mc2::mods::selected(r.mods, id)) { mc2::mods::toggle(r.mods, id); any = true; }
+    if (any && r.mods.empty()) r.mods = "-";   // "" means no choice was ever made (a load would add the old auto-mounted packs); "-" is the explicit empty one
+    return any;
+}
+// What a save's recorded add-ons lack: `missing` refuses the load (the campaign's own mod, or an add-on whose folder is there but a
+// dependency is not), `gone` are add-ons of the rules whose folder is deleted (the load decides whether the company needed them).
+// `lacks(id)` names what the id needs that is not installed ("" = nothing); `needsFolder(id)` is false for ids that have no folder.
+struct RuleModsCheck { std::string missing; std::vector<std::string> gone; };
+// Only a folder that is not there at all is "gone" (`folderGone(id)`); a folder with an incomplete payload keeps the refusal.
+template <class NeedsFolder, class Lacks, class FolderGone>
+inline RuleModsCheck checkRuleMods(const GameRules& r, std::string_view layerMod, NeedsFolder&& needsFolder, Lacks&& lacks, FolderGone&& folderGone) {
+    RuleModsCheck out;
+    if (!layerMod.empty()) out.missing = lacks(std::string(layerMod));
+    for (const auto& id : mc2::mods::split(r.mods)) {
+        if (!out.missing.empty()) break;
+        if (!needsFolder(id)) continue;
+        const std::string what = lacks(id);
+        if (what.empty()) continue;
+        if (what == id && folderGone(id)) out.gone.push_back(id);
+        else out.missing = what;
+    }
+    return out;
+}
+// A campaign or a career never starts with an add-on that is not installed any more: `installed(id)` is false for a deleted one.
+template <class Installed>
+inline bool dropUninstalledMods(GameRules& r, Installed&& installed) {
+    std::vector<std::string> gone;
+    for (const auto& id : mc2::mods::split(r.mods)) if (!installed(id)) gone.push_back(id);
+    return dropMods(r, gone);
+}
+
 // Stock or mod campaign: judged from the mod the campaign's rules start from (a staged cross-mod pick, or the session layers ACCEPT mounts),
 // and only when none is known from the mounted mod. Empty mod id = stock.
 inline bool stockCampaignFor(const std::optional<std::string>& rulesMod, std::string_view mountedMod) {
@@ -676,5 +710,11 @@ inline bool campaignToggle(std::string_view id, bool launcher) { return g_publis
 // What a mission start publishes: the campaign / skirmish rules for a solo game, the defaults for any networked one (legacy MPlayer or the
 // lockstep mc2::net session): the wire carries no rules, so every peer must simulate the same ones.
 inline GameRules rulesToPublish(bool networked, const GameRules& g) { return networked ? GameRules{} : g; }
+
+// A ground vehicle fires from a weapon node only when the appearance gave one (node >= 0) that is not recycling. Node indices run after the smoke
+// nodes (2..5 for four weapon nodes), so no fixed upper bound: the appearance reports a non-node index as recycling for ever (9999).
+// A mech location (arm 5, leg 7, ...) aimed at a vehicle lands on one of its four sides (front, left, right, rear): no random draw, same on every peer.
+inline long vehicleHitSide(long location, long numLocations) { return location >= numLocations ? location % 4 : location; }
+inline bool vehicleMuzzleRefused(long node, float recycleTime) { return node < 0 || recycleTime > 0.0f; }
 
 }  // namespace mc2::rules

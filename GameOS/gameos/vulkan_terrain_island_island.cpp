@@ -405,9 +405,9 @@ void write_descriptors(TerrainIsland* s, int parity) {
         w[n].dstBinding = 18; w[n].descriptorCount = 1;
         w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &cdInfo; ++n;
     }
-    // AIRFIELD-WORN: binding 30, joints and cracks. The detail array stands in while there are none (bit 64 off: never read).
+    // The detail array stands in until the joint and crack layers are resident.
     const VkDescriptorImageInfo cracksInfo{s->concreteDetailSamp.get(),
-        s->airfieldCracksTexture && s->concreteDetailWorn ? s->airfieldCracksTexture.view() : s->concreteDetailTexture.view(),
+        s->airfieldCracksTexture ? s->airfieldCracksTexture.view() : s->concreteDetailTexture.view(),
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     if (s->concreteDetailSamp && s->concreteDetailTexture) {
         w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
@@ -1048,23 +1048,14 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         TerrainPipelineRecipe recipe{dev, vert.get(), frag.get(), layout.get(), env.sceneColor, env.sceneNormal, env.sceneDepth, csmDebug};
         recipe.cache = cache;
         recipe.planar = planar;
-        if (planar) {
-            describe("planar", recipe);
-            return;
-        }
+        // The colour variants carry the map's ground mask (constant 49), which only a mission knows; a registry entry
+        // with the default mask -1 matches no mission pipeline. Only the depth-only variants have no mask.
+        if (planar) return;
 
-        if (cache) out.push_back({"terrain", "cache-bake", describeTerrainCacheBake(bakeVert.get(), frag.get(), layout.get(), shaders)});
         recipe.depthEqual = mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();
-        describe(cache ? "main-baked" : "main-live", recipe);
-        if (sun) {
-            auto sunRecipe = recipe;
-            sunRecipe.frag = sunFrag.get();
-            describe(cache ? "sun-baked" : "sun-live", sunRecipe);
-        }
-        recipe.vert = skirtVert.get(); recipe.skirt = true;
-        describe(cache ? "skirt-baked" : "skirt-live", recipe);
         if (recipe.depthEqual) {
             recipe.depthEqual = false; recipe.depthOnly = true;
+            recipe.vert = skirtVert.get(); recipe.skirt = true;
             describe("skirt-depth", recipe);
             recipe.vert = vert.get(); recipe.skirt = false;
             describe("main-depth", recipe);

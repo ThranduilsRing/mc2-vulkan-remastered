@@ -218,13 +218,14 @@ TEST_CASE("net nat the meeting writes to the given addresses only, at most 8, ev
 }
 TEST_CASE("net nat the router port: failure is normal, removal happens once, the caller never waits") {
     struct Fake : PortBackend {
-        State s = State::Idle; int starts = 0, stops = 0; std::uint16_t port = 0;
+        State s = State::Idle; int starts = 0; int* stops; std::uint16_t port = 0;   // *stops outlives the mapper that owns this object
+        explicit Fake(int* stopCount) : stops(stopCount) {}
         void start(std::uint16_t p) override { ++starts; port = p; s = State::Pending; }
         State state() override { return s; }
         std::uint16_t externalPort() override { return 4000; }
-        void stop(std::uint32_t) override { ++stops; s = State::Idle; }
+        void stop(std::uint32_t) override { ++*stops; s = State::Idle; }
     };
-    auto fake = std::make_unique<Fake>(); auto* raw = fake.get();
+    int stops = 0; auto fake = std::make_unique<Fake>(&stops); auto* raw = fake.get();
     {
         PortMapper mapper(std::move(fake));
         CHECK(mapper.state() == PortBackend::State::Idle);
@@ -236,7 +237,7 @@ TEST_CASE("net nat the router port: failure is normal, removal happens once, the
         raw->s = PortBackend::State::Open;
         CHECK(mapper.externalPort() == 4000);
     }
-    CHECK(raw->stops == 1);
+    CHECK(stops == 1);
 }
 TEST_CASE("net nat a real pair on loopback meets, connects with ENet and keeps 900 steps identical; foreign packets change nothing") {
     const auto hostPort = freePort(); unsigned guestPort = freePort();

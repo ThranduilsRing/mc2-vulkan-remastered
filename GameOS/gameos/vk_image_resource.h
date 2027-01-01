@@ -42,7 +42,8 @@ struct VkImageResource {
 // partial resource is torn down internally before returning false).
 bool vkImageResourceCreate(VkImageResource* r, VkDevice device, VkPhysicalDevice phys,
                            uint32_t w, uint32_t h, VkFormat format,
-                           VkImageUsageFlags usage, std::string_view name = "targets.image");
+                           VkImageUsageFlags usage, std::string_view name = "targets.image",
+                           VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 
 void vkImageResourceDestroy(VkImageResource* r, VkDevice device);
 

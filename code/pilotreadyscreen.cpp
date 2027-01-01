@@ -514,8 +514,22 @@ void PilotReadyScreen::drawHirePanel()
 	hireHits.push_back( { X( panelX - 6 ), Y( panelY - 2 ), ( panelW + 12 ) * sx, panelH * sy, nullptr, 2 } );
 }
 
+bool PilotReadyScreen::pointerOnHirePanel( float logicalX, float logicalY ) const
+{
+	float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+	aObject::getCanvasTransform( csx, csy, cox, coy );
+	const float mx = cox + logicalX * csx, my = coy + logicalY * csy;
+	for ( const HireHit& h : hireHits )
+		if ( h.kind == 2 )
+			return mc2::onOpenPanel( hireOpen, mx, my, h.x, h.y, h.w, h.h );
+	return false;
+}
+
 bool PilotReadyScreen::updateHirePanel()
 {
+	// Kept from the press itself: a right press during a left drag moves the shared drag anchor.
+	leftPressOnHirePanel = mc2::pressOwner( userInput->isLeftClick(), userInput->isLeftDoubleClick(),
+		pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), leftPressOnHirePanel );
 	if ( hireHits.empty() )
 		return false;
 	float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
@@ -542,7 +556,9 @@ bool PilotReadyScreen::updateHirePanel()
 					endDrag( nullptr );
 				return true;
 			}
-			return false;
+			// A press-move, drag or right click on the open panel is the panel's, never the screen below it.
+			return mc2::panelKeepsPointer( userInput->isRightClick() && !userInput->isLeftDrag(),
+				pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ), userInput->isLeftDrag(), leftPressOnHirePanel );
 		}
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
@@ -601,13 +617,15 @@ void PilotReadyScreen::update()
 			else if ( pIcons[i].isSelected() )
 				oldSel = i;
 
-			bool bInside = pIcons[i].pointInside( userInput->getMouseX(), userInput->getMouseY() ); 
+			bool bInside = pIcons[i].pointInside( userInput->getMouseX(), userInput->getMouseY() )
+				&& !pointerOnHirePanel( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) );
 			if ( userInput->isRightClick() && bInside && pIcons[i].getMech() )
 			{
 				newRightSel = i;
 			}
 			else if ( input::capture::startsWidgetDrag(userInput->isLeftDrag(),
-				pIcons[i].pointInside(userInput->getMouseDragX(), userInput->getMouseDragY()))
+				pIcons[i].pointInside(userInput->getMouseDragX(), userInput->getMouseDragY())
+				&& !pointerOnHirePanel( static_cast<float>( userInput->getMouseDragX() ), static_cast<float>( userInput->getMouseDragY() ) ) )
 				&& pIcons[i].getMech() )
 			{
 				auto* pilot = pIcons[i].getMech()->getPilot();

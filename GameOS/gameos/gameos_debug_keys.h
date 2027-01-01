@@ -4,6 +4,8 @@
 
 namespace GuiRuntime { bool IsEditorMode(); }   // GuiRuntime/GuiRuntime.h: true in the editor (menu Editor button, --editor, editor exe)
 #include "Gates/own/MC2_DEBUG_KEYS.h"
+#include "Gates/render_options.h"
+#include "GuiRuntime/AutoQuality.h"
 
 namespace gosdebugkeys {
 
@@ -72,7 +74,8 @@ inline bool altKeyAllowed(unsigned key, bool shift, bool match, bool devKeys = t
 
 // May developer keys and windows act now? Yes with MC2_DEV=1 (our runs), with MC2_DEBUG_KEYS=1 (also in a player's run), or in the editor.
 // Alt+5 (the size of the bottom display) is the one key every player keeps; it does not ask.
-constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor) { return dev || debugKeys || editor; }
+// The Steam Deck never opens them, whatever else is set (owner 12-31: the triggers opened ImGui and it could not be closed); the editor keeps its keys.
+constexpr bool devKeysOn(bool dev, bool debugKeys, bool editor, bool steamDeck = false) { return editor || (!steamDeck && (dev || debugKeys)); }
 
 // The mission hotkey table: a row the Options screen cannot rebind (no description text) that has Alt, or that moves the sun light,
 // is a developer key and acts only with the switch. A rebindable player row stays whatever chord the player gave it, Alt included.
@@ -85,7 +88,8 @@ constexpr bool cameraDevKeyActs(bool ctrl, bool alt, bool shift, bool devKeys) {
 
 inline bool devKeysOn()
 {
-    return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), GuiRuntime::IsEditorMode());
+    return devKeysOn(mc2::gate::get<"MC2_DEV">(), mc2::gate::get<"MC2_DEBUG_KEYS">(), GuiRuntime::IsEditorMode(),
+                      mc2::options::autoquality::isSteamDeck(mc2::options::g_device));
 }
 
 }  // namespace gosdebugkeys

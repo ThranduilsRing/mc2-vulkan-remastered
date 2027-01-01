@@ -862,12 +862,21 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		mc2::fmt::print_err("[SAVE v2] event=reject reason=marks_section file={}\n", mc2::fmt::safe(loadFileName));
 		return true;
 	}
-	const bool homesValid = objectDecoded && mc2_saved_objects::checkHomes(loadFile, objectPacket,
+	long teamPacket = -1;
+	bool warriorsBad = false;
+	bool homesValid = objectDecoded && mc2_saved_objects::checkHomes(loadFile, objectPacket,
 		objectPacket + objects.maxObjects + 3,
-		f.sections.find(mc2::save::tagTeam) != nullptr, f.sections.find(mc2::save::tagCommander) != nullptr);
+		f.sections.find(mc2::save::tagTeam) != nullptr, f.sections.find(mc2::save::tagCommander) != nullptr, &teamPacket);
+	// The warrior packets follow the script packet and end at the team packet: same pre-teardown rule as team and commander.
+	if (homesValid) {
+		const auto script = savedScriptPacket(loadFile);
+		homesValid = script && mc2_saved_objects::checkWarriors(loadFile, *script + 1, teamPacket,
+			f.sections.find(mc2::save::tagWarriorStatic) != nullptr, f.sections.find(mc2::save::tagWarrior) != nullptr);
+		warriorsBad = !homesValid;
+	}
 	loadFile.seekPacket(currentPacket);
 	if (!homesValid) {
-		mc2::fmt::print_err("[SAVE v1] event=reject reason=home_identity file={}\n", mc2::fmt::safe(loadFileName));
+		mc2::fmt::print_err("[SAVE v1] event=reject reason={} file={}\n", warriorsBad ? "warrior_packets" : "home_identity", mc2::fmt::safe(loadFileName));
 		return true;
 	}
 	return false;

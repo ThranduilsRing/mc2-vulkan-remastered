@@ -28,9 +28,11 @@ inline const char* importInstallHelp(std::string_view launcher) {
 }
 inline ImportNotice importLaunchNotice(int code) {   // the program could not be started at all
     if (code == 0) return {};
+    if (code == 5)   // access denied: the log beside the game cannot be made
+        return {"The campaigns in your mods folder were not converted, because the converter could not be started: the game folder cannot be written.\nMove the game out of Program Files or run it as administrator.", false};
     return {std::string("The campaigns in your mods folder were not converted, because ") +
-            (code == 2 ? "Python was not found on this PC" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
-            ".\nIt needs Python 3.14 or newer with Pillow. After an install, start the game again.", true};
+            (code == 2 ? "Python was not found: the game's own Python (modkit\\python) is missing" : "the converter could not be started") +   // 2 = file not found, Windows and POSIX
+            ".\nExtract the update zip again into the game folder (or install Python 3.14 or newer with Pillow), then start the game again.", true};
 }
 inline ImportNotice importRunNotice(int code, std::string_view log) {   // it ran and gave up: the importer names the reason in its log
     if (code == 0) return {};
@@ -48,7 +50,7 @@ inline bool importSourceCandidate(const std::filesystem::path& source) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const std::string name = source.filename().string();
-    if (!fs::is_directory(source, ec) || name.empty() || name.front() == '.') return false;
+    if (!fs::is_directory(source, ec) || name.empty() || name.front() == '.' || name.front() == '_') return false;   // '_converting_*' is another importer's work folder
     if (fs::exists(source / "mod.json", ec) || fs::exists(source / ".campaign-import.json", ec)) return false;
     std::vector<fs::path> roots{source};
     for (fs::directory_iterator i(source, ec), end; !ec && i != end; i.increment(ec))

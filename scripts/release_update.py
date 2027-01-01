@@ -30,6 +30,7 @@ rung; a loose file on disk still wins over both):
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import io
 import json
@@ -40,8 +41,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 import zlib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -154,7 +157,9 @@ DROPPED_TREE_SUMS = (
 )
 DROPPED_UNREAD = {name.casefold() for name in ("shaders/vulkan/terrain_tier1_skirt.frag.spv", *DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
-PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-\d+\.\d+\.\d+\.zip")
+PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-(\d+)\.(\d+)\.(\d+)\.zip")
+# What mc2.exe carries (gameosmain.cpp kReleaseName), ended by a zero: the update helper looks for the same bytes (tools/mc2_updater/apply.h exeHasVersion).
+EXE_VERSION = re.compile(rb"MechCommander 2 Vulkan (\d+\.\d+\.\d+)\0")
 
 
 @dataclass(frozen=True)
@@ -163,6 +168,37 @@ class Member:
     size: int
     crc: int
     archive: Path | None = None
+
+
+_kept: dict | None = None   # during build and verify: path -> its one open ZipFile, and (path, "members") -> what update_members read
+
+
+@contextmanager
+def opened(path: Path):
+    """The archive, parsed once per build or verify: a base zip has 12,000 directory entries and about 2,000 members are read from it."""
+    if _kept is None:
+        with zipfile.ZipFile(path) as package:
+            yield package
+        return
+    if path not in _kept:
+        _kept[path] = zipfile.ZipFile(path)
+    yield _kept[path]
+
+
+def keeps_archives(step):
+    """Run a command with its archives kept open and its paks listed once. Input files must not change meanwhile."""
+    @functools.wraps(step)
+    def run(args):
+        global _kept
+        _kept = {}
+        try:
+            return step(args)
+        finally:
+            for kept in _kept.values():
+                if isinstance(kept, zipfile.ZipFile):
+                    kept.close()
+            _kept = None
+    return run
 
 
 def packable(name: str) -> bool:
@@ -235,6 +271,21 @@ def check_updates(args) -> None:
     for update in args.installed_update:
         if not PUBLISHED_UPDATE.fullmatch(update.name) or not update.is_file():
             raise SystemExit(f"[update] FAIL: --installed-update {update} is not a published update zip (mc2-update-X.Y.Z.zip)")
+    gaps = missing_updates(args.base_version, args.version, args.installed_update) if args.installed_update and hasattr(args, "version") else []
+    if gaps:
+        raise SystemExit(f"[update] FAIL: no --installed-update for {', '.join(gaps)}: name every published update since {args.base_version}")
+
+
+def missing_updates(base: str, version: str, updates) -> list[str]:
+    """The releases from the base up to the one before `version` that no named update stands for (within the base's X.Y line)."""
+    low, high = (re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", text) for text in (base, version))
+    if not low or not high:
+        return []
+    major, minor, first = map(int, low.groups())
+    named = {tuple(map(int, PUBLISHED_UPDATE.fullmatch(u.name).groups())) for u in updates}
+    same_line = (int(high[1]), int(high[2])) == (major, minor)
+    end = int(high[3]) if same_line else max((p for a, b, p in named if (a, b) == (major, minor)), default=first) + 1
+    return [f"{major}.{minor}.{patch}" for patch in range(first, end) if (major, minor, patch) not in named]
 
 
 def ways(updates) -> str:
@@ -275,7 +326,7 @@ def file_member(name: str, path: Path) -> Member:
 
 def read_member(member: Member) -> bytes:
     if member.archive.suffix == ".zip":
-        with zipfile.ZipFile(member.archive) as package:
+        with opened(member.archive) as package:
             return package.read(member.name)
     return member.archive.read_bytes()
 
@@ -484,12 +535,18 @@ def source_bytes(source) -> bytes:
     if isinstance(source, Path):
         return source.read_bytes()
     archive, name = source
-    with zipfile.ZipFile(archive) as package:
+    with opened(archive) as package:
         return package.read(name)
 
 
-def check_engine(engine: Path) -> str:
-    """The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
+def exe_version(data: bytes) -> str:
+    """The release version compiled into mc2.exe ("" without one)."""
+    found = EXE_VERSION.search(data)
+    return found[1].decode() if found else ""
+
+
+def check_engine(engine: Path, version: str) -> str:
+    """mc2.exe calls itself `version` (the in-game update refuses any other). The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
     import check_release_editor
     import exe_fingerprint
     for name in ENGINE_FILES:
@@ -499,6 +556,9 @@ def check_engine(engine: Path) -> str:
     game = exe_fingerprint.extract(engine / "mc2.exe")
     if game.get("dirty"):
         bad.append("mc2.exe was built from a dirty tree")
+    inside = exe_version((engine / "mc2.exe").read_bytes())
+    if inside != version:
+        bad.append(f"mc2.exe calls itself {inside or 'nothing'}, this update is {version}: set project(mc2 VERSION ...) in CMakeLists.txt and build again")
     if bad:
         raise SystemExit("[update] FAIL: " + "; ".join(bad))
     return game.get("sha", "")
@@ -522,14 +582,30 @@ def check_shaders(engine: Path, current: dict[str, Member]) -> list[str]:
 
 # ---------------------------------------------------------------------------------------------------------------- build
 
-def write_zip(path: Path, entries: dict[str, bytes | Path]) -> None:
+def write_zip(path: Path, entries: dict[str, bytes | Path], mode: str = "w") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=release_packer.LEVEL) as archive:
+    with zipfile.ZipFile(path, mode, compression=zipfile.ZIP_DEFLATED, compresslevel=release_packer.LEVEL) as archive:
         for name in sorted(entries):
             data = entries[name]
             info = release_packer.fixed_info(name)
             info.compress_level = release_packer.LEVEL
+            if name == EXTRAS_PAK:   # Zstandard entries: deflate gains 0.2 % and costs half a minute here and on every later read
+                info.compress_type = zipfile.ZIP_STORED
             archive.writestr(info, data if isinstance(data, bytes) else Path(data).read_bytes())
+
+
+def append_guides(path: Path, render) -> None:
+    """Add the guides, which quote the finished zip's size: the size is settled on the two small texts, so the big zip is written once."""
+    bare, size = path.stat().st_size, 0
+    for _ in range(6):
+        guides = render(size)
+        now = bare + sum(2 * len(name) + 30 + 46 + release_packer.deflated_size(release_packer.Entry(name, data=data)) for name, data in guides.items())
+        if now == size:
+            break
+        size = now
+    write_zip(path, guides, "a")
+    if path.stat().st_size != size:
+        raise SystemExit(f"[update] FAIL: the guides quote {size} bytes and the zip has {path.stat().st_size}")
 
 
 def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
@@ -542,7 +618,14 @@ def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
     return target
 
 
+@keeps_archives
 def build(args) -> int:
+    clock = [time.monotonic()]
+
+    def phase(name: str) -> None:
+        clock.append(time.monotonic())
+        print(f"[update] time {name}: {clock[-1] - clock[-2]:.1f} s", flush=True)
+
     check_updates(args)
     # --out loses its older update zips and SHA256SUMS.txt: never an input's folder.
     out = args.out.resolve()
@@ -560,12 +643,14 @@ def build(args) -> int:
     camp_now = {k: (m.size, m.crc) for k, m in index_zips(args.current, "mc2-campaigns-pt*.zip").items()}
     if camp_now and camp_now != camp_prior:
         raise SystemExit("[update] FAIL: the campaigns changed; the update ships no campaign content (use the previous campaign zips)")
-    sha = check_engine(args.engine)
+    sha = check_engine(args.engine, args.version)
     mismatched = check_shaders(args.engine, current)
     if mismatched:
         raise SystemExit(f"[update] FAIL: {len(mismatched)} shader file(s) of the engine build differ from the cut: {mismatched[:5]}")
     head = head_files(args.repo, current)
+    phase("read the inputs")
     plan = plan_update(prior, current, head, args.engine, args.installed_update)
+    phase("plan")
     if plan.changed_paks:
         raise SystemExit(f"[update] FAIL: these paks changed since the previous release and cannot ride in an update: {plan.changed_paks}")
     zip_name = f"{UPDATE_STEM}-{args.version}.zip"
@@ -579,17 +664,10 @@ def build(args) -> int:
         entries[UPDATE_NOTE] = (args.repo / "release" / UPDATE_NOTE_SOURCE).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         if extras is not None:
             entries[EXTRAS_PAK] = extras
-        # The guides quote the zip's size, which they change: render until the size stops moving.
-        size = 0
-        for _ in range(6):
-            guides = render_guides(args.repo, args.version, zip_name, size, args.base_url, args.base_version)
-            write_zip(scratch / zip_name, {**entries, **guides})
-            now = (scratch / zip_name).stat().st_size
-            if now == size:
-                break
-            size = now
-        else:
-            raise SystemExit("[update] FAIL: the guides did not settle on the zip size")
+        phase("extras pak and loose files")
+        write_zip(scratch / zip_name, {name: data for name, data in entries.items() if name not in GUIDES})
+        append_guides(scratch / zip_name, lambda size: render_guides(args.repo, args.version, zip_name, size, args.base_url, args.base_version))
+        phase("write the zip")
         # The guard copies each pak it reads to a temporary file: keep that copy beside the zip, off the system drive.
         saved, tempfile.tempdir = tempfile.tempdir, str(scratch)
         try:
@@ -598,10 +676,17 @@ def build(args) -> int:
             tempfile.tempdir = saved
         if findings:
             raise SystemExit("[update] FAIL: asset guard: " + "; ".join(findings))
+        phase("asset guard")
         args.out.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(scratch / zip_name, args.out / zip_name)
+        try:
+            os.replace(scratch / zip_name, args.out / zip_name)
+        except OSError:   # the scratch folder is on another drive
+            shutil.copyfile(scratch / zip_name, args.out / zip_name)
     release_packer.write_sums(args.out)
+    phase("sums")
+    compared = len(data_files(current, head))
     problems = verify_update(prior, current, args.out / zip_name, head, args.installed_update)
+    phase("verify")
     print(f"[update] {zip_name}: {(args.out / zip_name).stat().st_size} bytes, engine sha {sha[:12]}")
     print(f"[update] loose {len(plan.loose)} files, extras.mc2pak {len(plan.packed)} members "
           f"({extras_bytes} bytes), previous-release files not in this release: {len(plan.removed)}")
@@ -609,27 +694,34 @@ def build(args) -> int:
         print(f"[update]   not in this release (stays on disk for an existing install): {name}")
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)
-    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
-    return 1 if problems else 0
+    print(f"[update] verify ({ways(args.installed_update)}): {'FAIL ' + str(len(problems)) if problems or not compared else 'PASS'} "
+          f"({compared} files of the cut compared)")
+    return 1 if problems or not compared else 0
 
 
 # ---------------------------------------------------------------------------------------------------------------- verify
 
 def update_members(update: Path) -> dict[str, Member]:
-    """Everything an install holds after the update is extracted: loose members plus the extras pak's members (aliases resolved)."""
+    """Everything an install holds after the update is extracted: loose members plus the extras pak's members (aliases resolved).
+    During a build or verify each zip's pak is read once."""
+    if _kept is not None and (update, "members") in _kept:
+        return _kept[update, "members"]
     out: dict[str, Member] = {}
-    with zipfile.ZipFile(update) as package:
+    with opened(update) as package:
         for info in package.infolist():
             if info.is_dir():
                 continue
             out[info.filename.casefold()] = Member(info.filename, info.file_size, info.CRC, update)
             if info.filename == EXTRAS_PAK:
                 out.update(pak_members(package.read(info.filename)))
-    return {**{k: m for k, m in out.items() if m.archive is None}, **index_single_zip(update)}
+    members = {**{k: m for k, m in out.items() if m.archive is None}, **index_single_zip(update)}
+    if _kept is not None:
+        _kept[update, "members"] = members
+    return members
 
 
 def index_single_zip(path):
-    with zipfile.ZipFile(path) as archive:
+    with opened(path) as archive:
         return {i.filename.casefold(): Member(i.filename, i.file_size, i.CRC, path) for i in archive.infolist() if not i.is_dir()}
 
 
@@ -696,6 +788,7 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
     return problems
 
 
+@keeps_archives
 def cmd_verify(args) -> int:
     check_updates(args)
     prior = index_prior(args.prior)

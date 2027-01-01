@@ -25,9 +25,8 @@ struct Region { float cx, cy, cz, radius, maxSize; uint32_t first, count; };
 struct Field { std::vector<Instance> instances; std::vector<Region> regions; };
 
 // The pack: "STN1", mesh count, vertices, atlas words; count*3 meshes (mesh by mesh: near, mid, far); vertices; the atlas
-// (1024 and its mips). A vertex: position in widths (origin 30 % of the height above the lowest point), u, normal, v. The disc
-// of the foot is added behind the meshes.
-inline bool loadPack(const std::string& path, std::vector<Vertex>& verts, std::vector<Mesh>& meshes, std::vector<uint32_t>& atlas, Mesh& disc) {
+// (1024 and its mips). A vertex: position in widths (origin 30 % of the height above the lowest point), u, normal, v.
+inline bool loadPack(const std::string& path, std::vector<Vertex>& verts, std::vector<Mesh>& meshes, std::vector<uint32_t>& atlas) {
     constexpr uint32_t kAtlasWords = 1398101;   // 1024 x 1024 and its mips
     std::ifstream in(path, std::ios::binary);
     uint32_t head[4] = {};
@@ -42,19 +41,12 @@ inline bool loadPack(const std::string& path, std::vector<Vertex>& verts, std::v
     if (!in) return false;
     for (const Mesh& m : meshes)
         if (uint64_t(m.first) + m.count > verts.size()) return false;
-    disc = {static_cast<uint32_t>(verts.size()), 36, 0, 0};
-    for (int i = 0; i < 12; ++i) {
-        const float a = 6.2831853f * float(i) / 12.0f, b = 6.2831853f * float(i + 1) / 12.0f;
-        verts.push_back({{0, 0, 0}, 1, {0, 0, 1}, 0});
-        verts.push_back({{std::cos(a), std::sin(a), 0}, 0, {0, 0, 1}, 0});
-        verts.push_back({{std::cos(b), std::sin(b), 0}, 0, {0, 0, 1}, 0});
-    }
     return true;
 }
 
 // Built at load from each mesh's far level: its outermost points joined to 8 triangles (a little wider, to cover the same
-// ground), for stones of a few pixels; and a foot disc of half the triangles.
-inline void coarse(std::vector<Vertex>& verts, const std::vector<Mesh>& meshes, std::vector<Mesh>& tiny, Mesh& disc6) {
+// ground), for stones of a few pixels.
+inline void coarse(std::vector<Vertex>& verts, const std::vector<Mesh>& meshes, std::vector<Mesh>& tiny) {
     tiny.clear();
     for (size_t m = 0; m + 2 < meshes.size(); m += kLods) {
         const Mesh& src = meshes[m + 2];
@@ -76,12 +68,35 @@ inline void coarse(std::vector<Vertex>& verts, const std::vector<Mesh>& meshes, 
             verts.push_back(tip[4 + ((f >> 2) & 1)]);
         }
     }
-    disc6 = {static_cast<uint32_t>(verts.size()), 18, 0, 0};
-    for (int i = 0; i < 6; ++i) {
-        const float a = 6.2831853f * float(i) / 6.0f, b = 6.2831853f * float(i + 1) / 6.0f;
-        verts.push_back({{0, 0, 0}, 1, {0, 0, 1}, 0});
-        verts.push_back({{std::cos(a) * 1.05f, std::sin(a) * 1.05f, 0}, 0, {0, 0, 1}, 0});
-        verts.push_back({{std::cos(b) * 1.05f, std::sin(b) * 1.05f, 0}, 0, {0, 0, 1}, 0});
+}
+
+// What a stone does to the ground beside it, drawn as fans round its own outline (the widest point above the origin in each
+// direction): first the contact (all round, thin), then the shadow, which the vertex shader draws out away from the sun. p: outline
+// point and the stone's top; u: 0 in the middle, 1 on the outline; v: 0 contact, 1 shadow. Far stones have the shadow alone.
+inline void feet(std::vector<Vertex>& verts, const std::vector<Mesh>& meshes, std::vector<Mesh>& full, std::vector<Mesh>& distant) {
+    full.clear(); distant.clear();
+    for (size_t m = 0; m + 2 < meshes.size(); m += kLods) {
+        const Mesh src = meshes[m + 2];
+        const auto fans = [&](int sides, int from) {
+            std::vector<float> reach(size_t(sides), 0.05f);
+            for (int k = 0; k < sides; ++k) {
+                const float a = 6.2831853f * float(k) / float(sides), x = std::cos(a), y = std::sin(a);
+                for (uint32_t i = src.first; i < src.first + src.count; ++i)
+                    if (verts[i].p[2] >= 0) reach[size_t(k)] = std::max(reach[size_t(k)], verts[i].p[0] * x + verts[i].p[1] * y);
+            }
+            const Mesh made{static_cast<uint32_t>(verts.size()), uint32_t(3 * sides * (2 - from)), src.top, 0};
+            for (int part = from; part < 2; ++part)
+                for (int k = 0; k < sides; ++k) {
+                    verts.push_back({{0, 0, src.top}, 0, {0, 0, 1}, float(part)});
+                    for (const int c : {k, (k + 1) % sides}) {
+                        const float a = 6.2831853f * float(c) / float(sides);
+                        verts.push_back({{std::cos(a) * reach[size_t(c)], std::sin(a) * reach[size_t(c)], src.top}, 1, {0, 0, 1}, float(part)});
+                    }
+                }
+            return made;
+        };
+        full.push_back(fans(12, 0));
+        distant.push_back(fans(8, 1));
     }
 }
 

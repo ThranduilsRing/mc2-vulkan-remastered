@@ -29,6 +29,7 @@ void setCameraTime(float alpha, int pendingTicks);   // before the frame part: h
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
+bool pilotDrives(const BattleMech* m);   // isPossessed and a pilot view showing: the simulation places; on the tactical step the mech takes orders and fights on its own
 glm::vec3 moveVector(const BattleMech* m);   // translation direction of the possessed mech: the torso (camera) ground heading
 bool holdsBrake(const BattleMech* m);   // the appearance brake: on for every mech but a possessed one that is under throttle
 View view();
