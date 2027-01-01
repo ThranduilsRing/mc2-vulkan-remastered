@@ -2097,7 +2097,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                 const float dt = std::chrono::duration<float>(now - foot.last).count();
                 const auto track = anchored && entry.plants.contains(clip) ? &entry.plants.at(clip) : nullptr;
                 const bool lock = anchored && track && !track->feet.empty();
-                const float near = .15f * mc2mechscale::worldUnitsPerMetre;
+                const float standHeight = .15f * mc2mechscale::worldUnitsPerMetre;
                 for (int side = 0; side < 2; ++side) {
                     const int count = pose.soleCount[side];
                     if (count <= 0) continue;
@@ -2109,13 +2109,13 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     glm::vec3 world;
                     ground->world(ground->ctx, &model.x, &world.x);
                     bool planted = false;
-                    if (!lock && pose.loop && dt > 0 && dt < .5f && height <= near && foot.soleLow[side]) {
+                    if (!lock && pose.loop && dt > 0 && dt < .5f && height <= standHeight && foot.soleLow[side]) {
                         const float back = (foot.soleZ[side] - fore) / dt, speed = pose.groundSpeed;
                         planted = speed < .3f * mc2mechscale::worldUnitsPerMetre ? std::abs(back) < .3f * mc2mechscale::worldUnitsPerMetre
                                                                                  : back > .5f * speed && back < 1.5f * speed;
                     }
                     foot.soleZ[side] = fore;
-                    foot.soleLow[side] = height <= near;
+                    foot.soleLow[side] = height <= standHeight;
                     if (lock) {
                         const auto& contacts = track->contact;
                         const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
