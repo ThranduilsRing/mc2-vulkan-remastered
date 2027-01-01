@@ -1,32 +1,26 @@
 // VK-POST-SCREENFX-NATIVE-1 (rung 8.3, VK full-ownership ladder — .claude/VK-RUNG8-LADDER-1.md).
 //
-// CLOUD-SHADOW + SHORELINE-FOAM rendered natively by VK on the SHARED ENGINE
+// CLOUD-SHADOW rendered natively by VK on the SHARED ENGINE
 // VulkanContext, reading the shared scene GBuffer and multiplying into the
 // shared scene color0 IN PLACE — zero copies, zero CPU readbacks, no private
-// device (rung-8.1 fog / 8.2 SSAO pattern; both passes in ONE render pass /
-// ONE submit since they are adjacent in the GL endScene tail):
+// device (rung-8.1 fog / 8.2 SSAO pattern). The shoreline-foam pass that used
+// to share this render pass is gone: it never ran in a default install.
 //
 //   * cloud-shadow: samples the SHARED scene depth (depth-aspect view), fbm
 //     cloud factor from the reconstructed world position, multiplies
 //     (DST_COLOR/ZERO — GL's PostProcessCloudShadow Multiply row) into color0.
 //     Shader = shaders/vulkan/cloud_shadow.frag, a VERBATIM port of
 //     shaders/cloud.frag (glsl_port_diff pairs cloudShadowNoise/cloudShadowMain).
-//   * shoreline-foam: samples the SHARED scene normal (GBuffer1 — the .a water
-//     tag), brightens water pixels at the land boundary (multiply with >1
-//     values — GL's PostProcessShoreline Multiply row). Shader =
-//     shaders/vulkan/shoreline.frag, VERBATIM port of shaders/shoreline.frag
-//     (+ the noise.hglsl fbm it #includes; pairs shorelineNoise/shorelineMain).
 //
 // SCREEN-SHADOW (the third pass) is the receiver of the VK cascades: its inputs are the CSM cascade array and the full-map cascade the shadow island
 // produces (shaders/vulkan/screen_shadow_csm.frag), so it samples them with no GL round trip. It shades the object pixels the producing shaders do not
 // shade themselves (mech bodies in the shadows of the casters, props with the PropShadowReceive option); a frame whose cascades are not ready declines.
 //
-// GATES: master MC2_VK_POST_SCREENFX (a kill switch, on under the VK umbrella; =0 turns the VK passes off). Per-pass bisect sub-gates MC2_VK_POST_SCREENFX_CLOUD /
-// MC2_VK_POST_SCREENFX_SHORELINE: explicit 0 forces that pass back to GL,
+// GATES: master MC2_VK_POST_SCREENFX (a kill switch, on under the VK umbrella; =0 turns the VK passes off). Per-pass bisect sub-gate MC2_VK_POST_SCREENFX_CLOUD:
+// explicit 0 forces that pass back to GL,
 // unset/1 follows the master. Each pass additionally runs ONLY when its GL
-// body would run (cloud: enableCloudShadow_+sceneHasTerrain_+prog valid;
-// shoreline: shorelineEnabled_+sceneHasTerrain_+prog valid+!terrain-mask
-// suppression); ANY not-ready condition falls that pass through to the
+// body would run (cloud: enableCloudShadow_+sceneHasTerrain_+prog valid);
+// ANY not-ready condition falls that pass through to the
 // unchanged GL body (fail-soft, gate-OFF byte-identical).
 //
 // SYNC (8.2 SSAO pattern — three shared resources): per frame BeginFrame on
@@ -134,14 +128,12 @@ void vlog(const char* fmt, ...) {
 struct PostScreenFxHealth {
     int  runtimeGate   = 0;   // MC2_VK_POST_SCREENFX resolved ON
     int  cloudGate     = 0;   // sub-gate resolution (1 = pass may go native)
-    int  shoreGate     = 0;
     int  shadowGate    = 0;
     int  substrateLive = 0;   // shared color0 + normal + depth present at init
     int  directChain   = 1;   // direct-chain engaged
     unsigned long attempted   = 0;  // frames the native path was entered
     unsigned long usedVulkan  = 0;  // frames at least one pass rendered via VK
     unsigned long cloudFrames = 0;  // frames the cloud pass rendered via VK
-    unsigned long shoreFrames = 0;  // frames the shoreline pass rendered via VK
     unsigned long shadowFrames = 0; // frames the static-only screen-shadow pass rendered via VK
     unsigned long glSkipped   = 0;  // GL pass bodies skipped (1 per pass per frame)
     char fallbackReason[64]   = {0};
@@ -196,13 +188,6 @@ struct ScreenFxCloudParams {
 };
 static_assert(sizeof(ScreenFxCloudParams) == 1168, "ScreenFxCloudParams std140 offsets drifted");
 
-struct ScreenFxShoreParams {
-    float screenSize[2];     // off 0
-    float timeSec;           // off 8
-    float _pad0;             // off 12 (std140 rounds the block to 16)
-};
-static_assert(sizeof(ScreenFxShoreParams) == 16, "ScreenFxShoreParams std140 offsets drifted");
-
 struct ScreenFxShadowParams {
     float invViewProj[16], lightSpaceMatrix[16];
     int enableShadows, enableDynamicShadows;
@@ -241,11 +226,11 @@ struct gosPostProcess::VkPostScreenFx {
     // Host-written resources must follow the engine's two frames in flight.
     // A single set makes next-frame preparation wait for the previous GPU pass.
     struct Frame {
-        VkDescriptorSet cloudSet = VK_NULL_HANDLE, shoreSet = VK_NULL_HANDLE, shadowSet = VK_NULL_HANDLE;
+        VkDescriptorSet cloudSet = VK_NULL_HANDLE, shadowSet = VK_NULL_HANDLE;
         mc2vk::DescWriteStamp moverStamp{}, staticStamp{}, treeFreeStamp{};
-        VkCommandBuffer cbuf[2]{}; // shadow, then cloud/shoreline
+        VkCommandBuffer cbuf[2]{}; // shadow, then cloud
         mc2vk::OwnedCommandPool cpool[2];   // one pool per cb (the two are recorded and submitted at different points of the frame): vkResetCommandPool instead of per-cb reset
-        mc2vk::OwnedBuffer cloudUbo, shoreUbo, shadowUbo;
+        mc2vk::OwnedBuffer cloudUbo, shadowUbo;
         mc2vk::rt::RayQuerySet sunSet;
         uint64_t ticket[2]{};
     } frames[mc2vk::kMaxFramesInFlight];
@@ -257,17 +242,13 @@ struct gosPostProcess::VkPostScreenFx {
     mc2vk::OwnedRenderPass  rpass;                 // shared color0, LOAD/STORE layout-stable
     mc2vk::OwnedFramebuffer fb;
     mc2vk::OwnedDescriptorSetLayout cloudDsl;
-    mc2vk::OwnedDescriptorSetLayout shoreDsl;
     mc2vk::OwnedDescriptorSetLayout shadowDsl;
     mc2vk::OwnedDescriptorPool pool;
     mc2vk::OwnedPipelineLayout cloudPlayout;
-    mc2vk::OwnedPipelineLayout shorePlayout;
     mc2vk::OwnedPipelineLayout shadowPlayout;
     mc2vk::OwnedShaderModule cloudVert, cloudFrag;
-    mc2vk::OwnedShaderModule shoreVert, shoreFrag;
     mc2vk::OwnedShaderModule shadowVert, shadowFrag;
     mc2vk::OwnedPipeline    cloudPipe;
-    mc2vk::OwnedPipeline    shorePipe;
     mc2vk::OwnedPipeline    shadowPipe;
     mc2vk::OwnedShaderModule sunFrag;
     mc2vk::OwnedPipeline sunPipe;
@@ -395,7 +376,6 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
 
     for (auto& frame : s->frames) {
         if (!make_buffer(s, frame.cloudUbo, sizeof(ScreenFxCloudParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "screenfx.cloudUbo")) return false;
-        if (!make_buffer(s, frame.shoreUbo, sizeof(ScreenFxShoreParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "screenfx.shoreUbo")) return false;
         if (!make_buffer(s, frame.shadowUbo, sizeof(ScreenFxShadowParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "screenfx.shadowUbo")) return false;
     }
 
@@ -502,8 +482,6 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
 
     // Descriptor layouts / pool / sets.
     // Cloud (cloud_shadow.frag): 0=depth sampler, 1=UBO.
-    // Shore (shoreline.frag):    0=depth sampler (declared-unused, interface
-    //                            parity), 1=normal sampler, 2=UBO.
     {
         VkDescriptorSetLayoutBinding cloudBinds[2]{};
         cloudBinds[0].binding = 0; cloudBinds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -515,17 +493,6 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         lci.bindingCount = 2; lci.pBindings = cloudBinds;
         r = mc2vk::createChecked(s->cloudDsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(cloud) failed (%d).", static_cast<int>(r)); return false; }
-
-        VkDescriptorSetLayoutBinding shoreBinds[3]{};
-        shoreBinds[0].binding = 0; shoreBinds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        shoreBinds[0].descriptorCount = 1; shoreBinds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        shoreBinds[1].binding = 1; shoreBinds[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        shoreBinds[1].descriptorCount = 1; shoreBinds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        shoreBinds[2].binding = 2; shoreBinds[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        shoreBinds[2].descriptorCount = 1; shoreBinds[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        lci.bindingCount = 3; lci.pBindings = shoreBinds;
-        r = mc2vk::createChecked(s->shoreDsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); });
-        if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(shore) failed (%d).", static_cast<int>(r)); return false; }
 
         VkDescriptorSetLayoutBinding shadowBinds[7]{};
         shadowBinds[0].binding = 0; shadowBinds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -546,11 +513,11 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(shadow) failed (%d).", static_cast<int>(r)); return false; }
 
         VkDescriptorPoolSize sizes[2]{};
-        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 8 * mc2vk::kMaxFramesInFlight + 1;
-        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;
+        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 6 * mc2vk::kMaxFramesInFlight + 1;
+        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 3 * mc2vk::kMaxFramesInFlight + 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+        pci.maxSets = 2 * mc2vk::kMaxFramesInFlight + 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
         r = mc2vk::createChecked(s->pool, s->device, [&](auto* h) { return vkCreateDescriptorPool(s->device, &pci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorPool failed (%d).", static_cast<int>(r)); return false; }
     }
@@ -559,14 +526,10 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 1;
         const VkDescriptorSetLayout cloudDslHandle = s->cloudDsl.get();
-        const VkDescriptorSetLayout shoreDslHandle = s->shoreDsl.get();
         const VkDescriptorSetLayout shadowDslHandle = s->shadowDsl.get();
         dsai.pSetLayouts = &cloudDslHandle;
         r = MC2_VK_ALLOC_SETS(s->device, &dsai, &frame.cloudSet);
         if (r != VK_SUCCESS) { vlog("MC2_VK_ALLOC_SETS(cloud) failed (%d).", static_cast<int>(r)); return false; }
-        dsai.pSetLayouts = &shoreDslHandle;
-        r = MC2_VK_ALLOC_SETS(s->device, &dsai, &frame.shoreSet);
-        if (r != VK_SUCCESS) { vlog("MC2_VK_ALLOC_SETS(shore) failed (%d).", static_cast<int>(r)); return false; }
         dsai.pSetLayouts = &shadowDslHandle;
         r = MC2_VK_ALLOC_SETS(s->device, &dsai, &frame.shadowSet);
         if (r != VK_SUCCESS) { vlog("MC2_VK_ALLOC_SETS(shadow) failed (%d).", static_cast<int>(r)); return false; }
@@ -585,9 +548,8 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         staticShadowInfo.imageView = s->depthSampleView.get();
         staticShadowInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         VkDescriptorBufferInfo cloudUboInfo{ frame.cloudUbo.get(), 0, VK_WHOLE_SIZE };
-        VkDescriptorBufferInfo shoreUboInfo{ frame.shoreUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo shadowUboInfo{ frame.shadowUbo.get(), 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet writes[9]{};
+        VkWriteDescriptorSet writes[6]{};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.cloudSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -597,34 +559,22 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         writes[1].pBufferInfo = &cloudUboInfo;
         writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[2].dstSet = frame.shoreSet; writes[2].dstBinding = 0; writes[2].descriptorCount = 1;
+        writes[2].dstSet = frame.shadowSet; writes[2].dstBinding = 0; writes[2].descriptorCount = 1;
         writes[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[2].pImageInfo = &depthInfo;
         writes[3].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[3].dstSet = frame.shoreSet; writes[3].dstBinding = 1; writes[3].descriptorCount = 1;
+        writes[3].dstSet = frame.shadowSet; writes[3].dstBinding = 1; writes[3].descriptorCount = 1;
         writes[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[3].pImageInfo = &normalInfo;
         writes[4].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[4].dstSet = frame.shoreSet; writes[4].dstBinding = 2; writes[4].descriptorCount = 1;
-        writes[4].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        writes[4].pBufferInfo = &shoreUboInfo;
+        writes[4].dstSet = frame.shadowSet; writes[4].dstBinding = 2; writes[4].descriptorCount = 1;
+        writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[4].pImageInfo = &staticShadowInfo;
         writes[5].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[5].dstSet = frame.shadowSet; writes[5].dstBinding = 0; writes[5].descriptorCount = 1;
-        writes[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[5].pImageInfo = &depthInfo;
-        writes[6].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[6].dstSet = frame.shadowSet; writes[6].dstBinding = 1; writes[6].descriptorCount = 1;
-        writes[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[6].pImageInfo = &normalInfo;
-        writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[7].dstSet = frame.shadowSet; writes[7].dstBinding = 2; writes[7].descriptorCount = 1;
-        writes[7].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        writes[7].pImageInfo = &staticShadowInfo;
-        writes[8].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        writes[8].dstSet = frame.shadowSet; writes[8].dstBinding = 3; writes[8].descriptorCount = 1;
-        writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        writes[8].pBufferInfo = &shadowUboInfo;
-        vkUpdateDescriptorSets(s->device, 9, writes, 0, nullptr);
+        writes[5].dstSet = frame.shadowSet; writes[5].dstBinding = 3; writes[5].descriptorCount = 1;
+        writes[5].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[5].pBufferInfo = &shadowUboInfo;
+        vkUpdateDescriptorSets(s->device, 6, writes, 0, nullptr);
     }
 
     if (s->termReady) {   // the soften pass's set 1: the term target, written once (the image is the same every frame)
@@ -648,32 +598,26 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         }
     }
 
-    // Two pipelines — fullscreen tri, no vertex input, cull none, MULTIPLY
+    // Fullscreen tri, no vertex input, cull none, MULTIPLY
     // blend (DST_COLOR/ZERO color, DST_ALPHA/ZERO alpha — GL's
-    // glBlendFunc(GL_DST_COLOR, GL_ZERO) BLENDMODE-MULTIPLY-1 rows for BOTH
-    // the cloud and shoreline passes).
+    // glBlendFunc(GL_DST_COLOR, GL_ZERO) BLENDMODE-MULTIPLY-1 row for the
+    // cloud pass).
     {
         s->cloudVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->cloudFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "cloud_shadow.frag.spv"));
-        s->shoreVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
-        s->shoreFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shoreline.frag.spv"));
         s->shadowVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->shadowFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_csm.frag.spv"));
-        if (!s->cloudVert || !s->cloudFrag || !s->shoreVert || !s->shoreFrag ||
+        if (!s->cloudVert || !s->cloudFrag ||
             !s->shadowVert || !s->shadowFrag) {
             setFallback("spv_load_failed"); return false;
         }
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         const VkDescriptorSetLayout cloudDslForLayout = s->cloudDsl.get();
-        const VkDescriptorSetLayout shoreDslForLayout = s->shoreDsl.get();
         const VkDescriptorSetLayout shadowDslForLayout = s->shadowDsl.get();
         plci.setLayoutCount = 1; plci.pSetLayouts = &cloudDslForLayout;
         r = mc2vk::createChecked(s->cloudPlayout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreatePipelineLayout(cloud) failed (%d).", static_cast<int>(r)); return false; }
-        plci.pSetLayouts = &shoreDslForLayout;
-        r = mc2vk::createChecked(s->shorePlayout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); });
-        if (r != VK_SUCCESS) { vlog("vkCreatePipelineLayout(shore) failed (%d).", static_cast<int>(r)); return false; }
         plci.pSetLayouts = &shadowDslForLayout;
         VkDescriptorSetLayout sunLayouts[2] = {shadowDslForLayout, VK_NULL_HANDLE};
         auto& sunContext = mc2vk::getOrCreateEngineVulkanContext();
@@ -760,7 +704,6 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             return true;
         };
         if (!make_pipeline(s->cloudVert.get(), s->cloudFrag.get(), s->cloudPlayout.get(), s->cloudPipe, "screenfx.cloudPipe")) return false;
-        if (!make_pipeline(s->shoreVert.get(), s->shoreFrag.get(), s->shorePlayout.get(), s->shorePipe, "screenfx.shorePipe")) return false;
         if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowPipe, "screenfx.shadowPipe")) return false;
         s->softenFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_soften.frag.spv"));
         if (s->softenFrag && s->termReady) {
@@ -796,7 +739,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
 
     s->inited = true;
     setFallback("");
-    vlog("initialized %dx%d — NATIVE cloud-shadow + shoreline on the shared engine "
+    vlog("initialized %dx%d — NATIVE cloud-shadow on the shared engine "
          "context (samples shared depth+normal, multiplies into shared scene color0 "
          "in place; ZERO copies, ZERO readbacks, no private device).", w, h);
     return true;
@@ -813,7 +756,7 @@ void gosPostProcess::VkPostScreenFxDeleter::operator()(VkPostScreenFx* s) const 
 // ---------------------------------------------------------------------------
 // vkPostScreenFxNativeEnabled(): MC2_VK_POST_SCREENFX is its kill switch.
 // The per-pass sub-gates are resolved here too: the screen shadow is the receiver of the cascades (mech bodies in the shadows of the casters), and the
-// cloud and shoreline passes run only where the GL passes would.
+// cloud pass runs only where the GL pass would.
 // ---------------------------------------------------------------------------
 bool gosPostProcess::vkPostScreenFxNativeEnabled()
 {
@@ -823,11 +766,10 @@ bool gosPostProcess::vkPostScreenFxNativeEnabled()
         g_fx.runtimeGate = state;
         if (state == 1) {
             g_fx.cloudGate = mc2::gate::get<"MC2_VK_POST_SCREENFX_CLOUD">() ? 1 : 0;
-            g_fx.shoreGate = mc2::gate::get<"MC2_VK_POST_SCREENFX_SHORELINE">() ? 1 : 0;
             g_fx.shadowGate = mc2::gate::get<"MC2_VK_POST_SCREENFX_SHADOW">() ? 1 : 0;
             vlog("native screenfx gate ON "
-                 "(shadow=%d cloud=%d shoreline=%d; lazy init at the pass site; fail-soft to GL).",
-                 g_fx.shadowGate, g_fx.cloudGate, g_fx.shoreGate);
+                 "(shadow=%d cloud=%d; lazy init at the pass site; fail-soft to GL).",
+                 g_fx.shadowGate, g_fx.cloudGate);
         }
     }
     return state == 1;
@@ -1017,9 +959,8 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
 }
 
 // ---------------------------------------------------------------------------
-// runVkPostScreenFxNative(): render the armed subset of {cloud-shadow,
-// shoreline} natively in VK. Returns a bitmask (bit0 = cloud rendered, bit1 =
-// shoreline rendered); the caller skips exactly those GL pass bodies. ANY
+// runVkPostScreenFxNative(): render the cloud-shadow pass natively in VK when armed.
+// Returns a bitmask (bit0 = cloud rendered); the caller skips exactly that GL pass body. ANY
 // not-ready condition returns 0 and the unchanged GL chain runs (fail-soft).
 // ---------------------------------------------------------------------------
 unsigned gosPostProcess::runVkPostScreenFxNative()
@@ -1030,10 +971,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     const bool cloudReal = g_fx.cloudGate != 0
         && enableCloudShadow_ && sceneHasTerrain_ && cloudStrength_ > 0.f;   // zero strength darkens nothing: no cloud work
     const bool wantCloud = cloudReal || wantFow;
-    const bool wantShore = g_fx.shoreGate != 0
-        && shorelineEnabled_ && sceneHasTerrain_
-        && !shorelineSuppressedByTerrainMask_;
-    if (!wantCloud && !wantShore) return 0;
+    if (!wantCloud) return 0;
     if (width_ <= 0 || height_ <= 0) return 0;
 
     if (!vkPostScreenFx_) vkPostScreenFx_.reset(new VkPostScreenFx());
@@ -1120,19 +1058,6 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
             frame.cloudUbo.unmap();
         }
     }
-    if (wantShore) {
-        ScreenFxShoreParams p{};
-        p.screenSize[0] = static_cast<float>(width_);
-        p.screenSize[1] = static_cast<float>(height_);
-        p.timeSec = SmokeMode::fixedTimestepEnabled()
-                        ? static_cast<float>(SmokeMode::fixedClockSeconds())
-                        : static_cast<float>(SDL_GetTicks()) / 1000.0f;
-        void* m = nullptr;
-        if ((m = frame.shoreUbo.map()) != nullptr) {
-            std::memcpy(m, &p, sizeof(p));
-            frame.shoreUbo.unmap();
-        }
-    }
 
     // ---- Shared resource ownership (handoff mode, or direct-chain skip). ----
     // VK-RUNG8 item-4: direct-chain only — engage only when upstream is direct-chain,
@@ -1142,7 +1067,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     if (!cb) { setFallback("record_failed"); s->disabled = true; return 0; }
     mc2vk::postchain::addTicket(&frame.ticket[1]);
 
-    // Up to two multiply draws (GL order: cloud, shore) inside the chain's render pass.
+    // One multiply draw (cloud) inside the chain's render pass.
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
     {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.CloudShore");
@@ -1152,11 +1077,6 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->cloudPlayout.get(), 0, 1, &frame.cloudSet, 0, nullptr);
             vkCmdDraw(cb, 3, 1, 0, 0);
         }
-        if (wantShore) {
-            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shorePipe.get());
-            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shorePlayout.get(), 0, 1, &frame.shoreSet, 0, nullptr);
-            vkCmdDraw(cb, 3, 1, 0, 0);
-        }
         gpuScope.end();
     }
 
@@ -1164,7 +1084,6 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     ++g_fx.usedVulkan;
     unsigned mask = 0;
     if (wantCloud) { mask |= 1u; ++g_fx.cloudFrames; ++g_fx.glSkipped; }
-    if (wantShore) { mask |= 2u; ++g_fx.shoreFrames; ++g_fx.glSkipped; }
     return mask;
 }
 
@@ -1203,12 +1122,12 @@ void gosPostProcess::flushVkPostChain()
 void gosPostProcess::destroyVkPostScreenFxNative()
 {
     if (g_fx.runtimeGate) {
-        vlog("[HEALTH] runtime_gate=%d shadow_gate=%d cloud_gate=%d shore_gate=%d substrate_live=%d "
-             "attempted=%lu used_vulkan=%lu shadow_frames=%lu cloud_frames=%lu shore_frames=%lu "
+        vlog("[HEALTH] runtime_gate=%d shadow_gate=%d cloud_gate=%d substrate_live=%d "
+             "attempted=%lu used_vulkan=%lu shadow_frames=%lu cloud_frames=%lu "
              "direct_chain=%d gl_skipped=%lu fallback_reason=\"%s\" render_us_last=%.1f "
              "wait_us_last=%.1f wait_us_avg=%.1f wait_samples=%lu",
-             g_fx.runtimeGate, g_fx.shadowGate, g_fx.cloudGate, g_fx.shoreGate, g_fx.substrateLive,
-             g_fx.attempted, g_fx.usedVulkan, g_fx.shadowFrames, g_fx.cloudFrames, g_fx.shoreFrames,
+             g_fx.runtimeGate, g_fx.shadowGate, g_fx.cloudGate, g_fx.substrateLive,
+             g_fx.attempted, g_fx.usedVulkan, g_fx.shadowFrames, g_fx.cloudFrames,
              g_fx.directChain, g_fx.glSkipped, g_fx.fallbackReason, g_fx.renderUs,
              g_fx.waitUsLast,
              g_fx.waitSamples ? g_fx.waitUsAccum / static_cast<double>(g_fx.waitSamples) : 0.0,
@@ -1227,12 +1146,12 @@ extern "C" void mc2_vk_post_screenfx_native_health(
 {
     if (runtimeGate)    *runtimeGate = g_fx.runtimeGate;
     if (cloudGate)      *cloudGate = g_fx.cloudGate;
-    if (shoreGate)      *shoreGate = g_fx.shoreGate;
+    if (shoreGate)      *shoreGate = 0;   // the shoreline pass is gone; the receipt keeps its shape
     if (substrateLive)  *substrateLive = g_fx.substrateLive;
     if (attempted)      *attempted = g_fx.attempted;
     if (usedVulkan)     *usedVulkan = g_fx.usedVulkan;
     if (cloudFrames)    *cloudFrames = g_fx.cloudFrames;
-    if (shoreFrames)    *shoreFrames = g_fx.shoreFrames;
+    if (shoreFrames)    *shoreFrames = 0;
     if (glSkipped)      *glSkipped = g_fx.glSkipped;
     if (fallbackReason) *fallbackReason = g_fx.fallbackReason;
     if (renderUs)       *renderUs = g_fx.renderUs;

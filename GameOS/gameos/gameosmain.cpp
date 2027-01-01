@@ -237,9 +237,6 @@ static void handle_key_down( const SDL_KeyboardEvent* keysym ) {
             mc2::fmt::print_err("HUD Scale: {:.2f}\n", scale);
             break;
         }
-        case SDLK_7:
-            if (post) flip(post->shorelineEnabled_, "Shorelines", "ON", "OFF");
-            break;
         case SDLK_8: {
             const int mode = gosdebugkeys::nextSurfaceMode(gos_GetTerrainDebugMode());
             gos_SetTerrainDebugMode(static_cast<float>(mode));

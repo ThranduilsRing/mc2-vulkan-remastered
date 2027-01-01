@@ -36,10 +36,6 @@ struct EdgeFogParams {
 };
 static_assert(sizeof(EdgeFogParams) == 176, "EdgeFogParams std140 offsets drifted");
 
-// White shoreline foam (owner 11-28: "just turn off the seashore foam for now"): the screen-space shoreline pass and the
-// terrain foam band and swash sheet follow this; the water shader's twin is kShoreFoam in water_geom.frag. Wet sand stays.
-inline constexpr bool kShoreFoam = false;
-
 class gosPostProcess {
 public:
     gosPostProcess();
@@ -150,15 +146,6 @@ public:
     bool prevFrameHadTerrain_;  // for clear color: blue-grey in gameplay, black in menus
     void markTerrainDrawn() { sceneHasTerrain_ = true; }
 
-    // Shoreline
-    bool shorelineEnabled_;
-    // TERRAIN-SHORELINE-MASK-1 (recon landmine #6 "double-shore"): set every
-    // frame by the terrain chunk driver (gos_terrain_lod_chunk.cpp) to true
-    // when a terrain-side wet/foam shoreline mask is active (gate ON + sidecar
-    // loaded). The native shoreline pass yields when this is true so the screen-space
-    // foam halo and the new terrain-side band never brighten the seam twice.
-    bool shorelineSuppressedByTerrainMask_ = false;
-    void setShorelineSuppressedByTerrainMask(bool b) { shorelineSuppressedByTerrainMask_ = b; }
 
     // EDGE-FOG-1: world-space map-edge fog on geometry pixels.
     // Fades terrain/props/mechs near the map boundary into the cloud color.
@@ -226,10 +213,10 @@ public:
     // private device. Screen-shadow is NOT ported (its CSM cascade array has no
     // zero-copy VK producer until ladder rung 2 -- see the TU header). Gate
     // MC2_VK_POST_SCREENFX (a kill switch, on under the VK umbrella; =0 turns the VK passes off) + per-pass bisect
-    // sub-gates MC2_VK_POST_SCREENFX_CLOUD / _SHORELINE (explicit 0 forces that
-    // pass to GL). runVkPostScreenFxNative() returns a bitmask (bit0=cloud,
-    // bit1=shoreline rendered via VK) -- the caller skips EXACTLY those GL pass
-    // bodies; 0 -> the unchanged GL chain runs (fail-soft).
+    // sub-gates MC2_VK_POST_SCREENFX_CLOUD (explicit 0 forces that
+    // pass to GL). runVkPostScreenFxNative() returns a bitmask (bit0=cloud
+    // rendered via VK) -- the caller skips EXACTLY that GL pass
+    // body; 0 -> the unchanged GL chain runs (fail-soft).
     // destroyVkPostScreenFxNative(): torn down from destroyFBOs() (resize; the
     // shared GBuffer it borrows is rebuilt) and destroy(). Defined in
     // vulkan_post_screenfx_native.cpp (Vulkan renderer).

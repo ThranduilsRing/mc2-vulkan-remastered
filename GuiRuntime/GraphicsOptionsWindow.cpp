@@ -172,8 +172,6 @@ void draw() {
                 ImGui::RadioButton("Visualize##scr", &pp->screenShadowDebug_, 1);
                 ImGui::Unindent();
             }
-            ImGui::Separator();
-            ImGui::Checkbox("Shorelines", &pp->shorelineEnabled_);
         } else {
             ImGui::TextDisabled("(post-process system unavailable)");
         }

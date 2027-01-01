@@ -26,7 +26,7 @@ Source: `GuiRuntime/GraphicsOptionsWindow*.cpp`. The panel is a list of collapsi
 
 ### Post-Process section
 
-Exposure slider, the anti-aliasing mode (Off, SMAA 1x, FXAA, CMAA2, FSR 3.1 native AA), texture quality, and checkboxes for Shadows, Shadow Debug, Motion Vectors, Screen Shadows and Shorelines (some appear only when the feature is available). Switching AA off and the debug checkboxes on and off isolates whether an artifact comes from the scene pass or the composite.
+Exposure slider, the anti-aliasing mode (Off, SMAA 1x, FXAA, CMAA2, FSR 3.1 native AA), texture quality, and checkboxes for Shadows, Shadow Debug, Motion Vectors and Screen Shadows (some appear only when the feature is available). Switching AA off and the debug checkboxes on and off isolates whether an artifact comes from the scene pass or the composite.
 
 ### Terrain section
 

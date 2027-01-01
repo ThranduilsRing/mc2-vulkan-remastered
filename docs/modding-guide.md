@@ -85,7 +85,6 @@ These developer toggles work with either Alt key while a mission runs. Apart fro
 | Alt+1 | Cement diagnostic view on terrain |
 | Alt+4 | Screen shadows: on, then debug colours, then off |
 | Alt+5 | HUD scale: 1.0, 0.90, 0.85, 0.80, back to 1.0 |
-| Alt+7 | Shorelines on or off |
 | Alt+8 | Terrain debug views (depth, colour map, blurred colour map, material weights, normal lighting, shadow factor, cloud factor, off) |
 | Alt+9 | Static-prop debug views (address gradient, address hash, white, colour only, texture only, highlight only, texture plus highlight, level-of-detail probe in magenta, normal) |
 | Alt+D | Debug draw calls |
