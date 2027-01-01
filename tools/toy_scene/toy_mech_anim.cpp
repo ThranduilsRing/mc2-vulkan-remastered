@@ -660,7 +660,9 @@ const Step& stepAt(int tickIndex) {
 struct Snapshot {
     std::vector<uint8_t> bytes;
     std::vector<float> raw, published;   // x, y, z of every named node; published has the lift taken off, as the game hands it on
+    std::vector<float> joints;           // every simulation joint's matrix: a pack without a node map is compared too
 };
+constexpr size_t kJointValues = std::extent_v<decltype(mc2skel::GpuBone::m)>;
 
 // The archive section version of the animation state as the save writes it (the newest the loader accepts).
 std::optional<uint32_t> saveVersion() {
@@ -703,9 +705,11 @@ bool run(Player& p, const std::vector<std::string>& names, Draw draws, bool rest
     mc2::sim::ImportedAnimState sim, prev;
     float z = 0, heading = 0;
     int poisonJoint = -1;
-    if (poison && !names.empty()) {
-        const auto joint = e.nodeManifest.find(names.front());
-        for (size_t i = 0; joint != e.nodeManifest.end() && i < e.names.size(); ++i) if (e.names[i] == joint->second) poisonJoint = int(i);
+    if (poison) {
+        // The first named node whose joint the model has; a pack without a node map gets its first joint disturbed.
+        for (const auto& [name, joint] : e.nodeManifest)
+            for (size_t i = 0; poisonJoint < 0 && i < e.names.size(); ++i) if (e.names[i] == joint) poisonJoint = int(i);
+        if (names.empty() && !e.names.empty()) poisonJoint = 0;
         if (poisonJoint < 0) { error = "no joint to disturb"; return false; }
     }
     const float root[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
@@ -751,12 +755,14 @@ bool run(Player& p, const std::vector<std::string>& names, Draw draws, bool rest
         s.bytes = saved(sim, *version);
         if (s.bytes.empty()) { error = "the animation state did not save"; return false; }
         const float lift = mc2mechanim::ImportedGpuLift(key);
+        for (const auto& bone : e.actors[key].lastGlobals) s.joints.insert(s.joints.end(), std::begin(bone.m), std::end(bone.m));
         int rawFound = 0, publishedFound = 0;
         for (const auto& name : names) {
             float w[3]{};
             if (!mc2mechanim::GetImportedNodeWorld(key, p.model.get(), name.c_str(), root, w, false)) { ++result.stats.failedLookups; w[0] = w[1] = w[2] = 0; }
             else {
                 ++rawFound;
+                ++publishedFound;
                 if (i == 0) {
                     result.stats.weaponNodes += name.rfind("weapon", 0) == 0;
                     result.stats.hitsFound += name == "hit_left" || name == "hit_right";
@@ -766,7 +772,6 @@ bool run(Player& p, const std::vector<std::string>& names, Draw draws, bool rest
             // The game hands a node on with the lift taken off the height (Mech3DAppearance::getHitNodeLeft and the weapon nodes).
             const float out[3] = {w[0], w[1], w[2] - lift};
             s.published.insert(s.published.end(), out, out + 3);
-            ++publishedFound;
         }
         if (i == 0) { result.stats.rawFound = rawFound; result.stats.publishedFound = publishedFound; }
         result.ticks.push_back(std::move(s));
@@ -785,6 +790,9 @@ std::string firstDifference(const Snapshot& want, const Snapshot& got, const std
     for (const auto& [what, a, b] : {std::tuple{"node", &want.raw, &got.raw}, std::tuple{"published", &want.published, &got.published}})
         for (size_t i = 0; i < a->size() && i < b->size(); ++i)
             if (!sameBits((*a)[i], (*b)[i])) return std::string(what) + " " + names[i / 3] + "." + axis[i % 3] + ": " + check::number((*a)[i], 6) + " vs " + check::number((*b)[i], 6);
+    if (want.joints.size() != got.joints.size()) return "joints: " + std::to_string(want.joints.size()) + " values vs " + std::to_string(got.joints.size());
+    for (size_t i = 0; i < want.joints.size(); ++i)
+        if (!sameBits(want.joints[i], got.joints[i])) return "joint " + std::to_string(i / kJointValues) + " value " + std::to_string(i % kJointValues) + ": " + check::number(want.joints[i], 6) + " vs " + check::number(got.joints[i], 6);
     return {};
 }
 }  // namespace replay
@@ -893,7 +901,7 @@ int replayRun(const Options& o) {
     if (!replay::run(p, names, replay::Draw::Never, false, false, version, baseline, error)) { fail(error.c_str()); return 1; }
     bool ok = true;
     std::ostringstream table;
-    table << "# pack " << o.replay << "; save version " << *version << "; " << names.size() << " named nodes; " << replay::kTicks << " ticks; restore after tick " << replay::kRestoreAt
+    table << "# pack " << o.replay << "; save version " << *version << "; " << names.size() << " named nodes, " << baseline.ticks.front().joints.size() / replay::kJointValues << " joints; " << replay::kTicks << " ticks; restore after tick " << replay::kRestoreAt
           << (o.poison ? "; the draw disturbs a joint on purpose" : "") << "\n"
           << "draw\trestored\tticks_differ\tfailed_lookups\tweapon_nodes\thits\traw_nodes\tpublished_nodes\tfirst_difference\n";
     for (const auto draws : replay::kDraws)
@@ -907,7 +915,7 @@ int replayRun(const Options& o) {
                 if (r.stats.differing++ == 0) first = "tick " + std::to_string(i) + ": " + difference;
             }
             const auto& s = r.stats;
-            ok = ok && s.differing == 0 && s.failedLookups == 0 && s.weaponNodes > 0 && s.hitsFound == 2;
+            ok = ok && s.differing == 0 && s.failedLookups == 0 && s.weaponNodes > 0 && s.hitsFound == 2 && !baseline.ticks.front().joints.empty();
             table << replay::drawName(draws) << '\t' << (restore ? "yes" : "no") << '\t' << s.differing << " of " << replay::kTicks << '\t' << s.failedLookups << '\t' << s.weaponNodes
                   << '\t' << s.hitsFound << '\t' << s.rawFound << '\t' << s.publishedFound << '\t' << (first.empty() ? "-" : first) << '\n';
         }
@@ -939,6 +947,9 @@ int time40Run(const Options& o) {
         actors.push_back(std::make_unique<Actor>());
         actors.back()->type = types[pack].get();
     }
+    // Loading a pack may move the importer's entries, so the pointers are taken again once all packs are in.
+    for (auto& type : types)
+        for (auto& e : g_importedAnims) if (e.multi == type->model.get()) type->entry = &e;
     std::vector<double> milliseconds;
     unsigned stampNumber = 0;
     for (int i = 0; i < replay::kTicks; ++i) {
@@ -1213,6 +1224,8 @@ namespace toy_anim {
 bool configure(Options&, std::string&) { return false; }
 int start(const Options&, std::string) { return 1; }
 int checkAll(const Options&, const char*) { return 1; }
+int replayRun(const Options&) { return 1; }
+int time40Run(const Options&) { return 1; }
 void grid(std::vector<uint8_t>&, int&) {}
 void key(uint32_t) {}
 bool pose(int, toy_scene::OrbitCamera&, float) { return false; }
