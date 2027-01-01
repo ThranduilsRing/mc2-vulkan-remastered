@@ -36,6 +36,7 @@ GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
 COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
                   "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
 PERSONAL_USE = "Personal use, do not share."
+METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
 
 
 def allowed(path):
@@ -302,15 +303,28 @@ def material_defaults(env, game, work):
         params = json.loads(palette.read_text())[0]["Properties"]["CachedExpressionData"]["Parameters"]
         for info, value in zip(params["RuntimeEntries"]["ParameterInfos"], params["ScalarValues"]):
             defaults["S"].setdefault(info["Name"], value)
+    if not palette.is_file():
+        single_metal(defaults)   # no Shadow of Kerensky files: the base material's one metal stands for all eight
+        print("Metal colours are simplified: the Shadow of Kerensky files are not in this copy", flush=True)
     check_material_defaults(defaults)
     path = work / "material-defaults.json"
     path.write_text(json.dumps(defaults))
     env["MW5_MATERIAL_DEFAULTS"] = str(path)
 
 
+def single_metal(defaults):
+    """The base material has one metal: every metal of the eight-metal bake that is missing takes its roughness and metallic."""
+    scalars = defaults["S"]
+    one = {field: scalars.get("Metal" + field) for field in ("Roughness", "Metallic")}
+    if None in one.values():
+        return   # no single metal to use: check_material_defaults says what is missing
+    for metal in METALS:
+        for field, value in one.items():
+            scalars.setdefault(f"{metal} {field}", value)
+
+
 def check_material_defaults(defaults):
-    metals = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
-    missing = [m + " " + field for m in metals for field in ("Roughness", "Metallic")
+    missing = [m + " " + field for m in METALS for field in ("Roughness", "Metallic")
                if m + " " + field not in defaults["S"]]
     if missing:
         raise RuntimeError("Installed PaintedMetal_MTL is incompatible with the existing eight-metal bake; missing "
