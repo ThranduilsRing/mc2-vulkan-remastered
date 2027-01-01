@@ -297,6 +297,14 @@ TEST_CASE("background classification: only an unseen window skips present; focus
     CHECK(gos_BackgroundPauses(true, true));
 }
 
+// Trigger paths: GameOS/gameos/present_thread_wait.h, vulkan_context.cpp (lockSubmit).
+TEST_CASE("queue lock wait: a parked present never ends the game, an unparked 31 s wait does") {
+    CHECK(!d::giveUp(31s, 30s, true));
+    CHECK(!d::giveUp(3600s, 30s, true));
+    CHECK(d::giveUp(31s, 30s, false));
+    CHECK(!d::giveUp(29s, 30s, false));
+}
+
 // Trigger paths: GameOS/gameos/present_thread_wait.h, present_thread.h, engine_present_vk.cpp, vulkan_context.cpp.
 namespace {
 bool idleWithin(d::BoundedCall& call, std::chrono::milliseconds bound) {

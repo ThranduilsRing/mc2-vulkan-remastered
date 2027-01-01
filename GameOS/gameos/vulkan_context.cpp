@@ -100,7 +100,12 @@ std::unique_lock<std::timed_mutex> lockSubmit(std::timed_mutex& m) {
     auto deadline = std::chrono::steady_clock::now() + kSubmitHung;
     while (!lock.try_lock_for(std::chrono::milliseconds(2))) {
         if (pumpDepth < kMaxPumpDepth) { DepthGuard depth; present_thread::pumpWindowMessages(); }
-        if (std::chrono::steady_clock::now() < deadline) continue;
+        const auto now = std::chrono::steady_clock::now();
+        const bool parked = present_thread::presentParked();
+        if (!present_thread::detail::giveUp(now - (deadline - kSubmitHung), kSubmitHung, parked)) {
+            if (parked && now >= deadline) deadline = now + kSubmitHung;   // the driver holds the present: keep waiting, the game stands still
+            continue;
+        }
         present_thread::hungWait("submitMutex_ held past the hung threshold by the present worker");
         deadline = std::chrono::steady_clock::now() + kSubmitHung;
     }

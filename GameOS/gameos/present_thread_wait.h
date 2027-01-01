@@ -57,6 +57,10 @@ bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv
     return true;
 }
 
+// Main's wait for the queue lock (lockSubmit) ends the game only when the limit passed and no present call is parked in the driver: the
+// parked call holds the one queue lock and the driver may keep it past the limit (covered window, locked session, monitor off).
+constexpr bool giveUp(Clock::duration elapsed, Clock::duration limit, bool presentParked) { return elapsed >= limit && !presentParked; }
+
 // Present-start spacing for a cap, in the clock's own ticks: 144 fps is 6.944 ms, not the 6 ms that 1000/fps gives. 0 = uncapped.
 constexpr Clock::duration presentPeriod(int fps) {
     return fps > 0 ? std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(1'000'000'000LL / fps)) : Clock::duration::zero();
