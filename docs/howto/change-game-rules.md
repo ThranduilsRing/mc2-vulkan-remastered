@@ -115,11 +115,12 @@ Each mission prints the rules it runs under when it starts or loads:
 
 Read `salvage` and `cbillMultiplier` there. To see the player win, add `l GameRulesSalvage = 1` to `options.cfg`: the next mission prints `salvage=1 cbillMultiplier=150`. Without the mod and without that line the snapshot is `salvage=1 cbillMultiplier=100` and there is no `[MOD] rules:` line.
 
-From a source checkout, the test harness runs the same check. It stops on rules that are not the defaults unless told otherwise, because its baselines are recorded under the default rules:
+To run the same check, start the mission and read the log:
 
 ```
 set MC2_ACTIVE_MOD=howto-rules
-py -3 scripts/run_smoke.py --mission mc2_01 --allow-nondefault-rules --exe <game>/mc2.exe
+set MC2_LOG=1
+mc2.exe >stderr.log 2>&1
 ```
 
 ## Best practices

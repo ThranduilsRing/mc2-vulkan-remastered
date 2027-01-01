@@ -35,6 +35,27 @@ TEST_CASE("surface asset: explicit wire roundtrip and unique store versions") {
     CHECK(first.surfaceVersion() > version);
 }
 
+TEST_CASE("surface asset: the small copy kept after the upload gives the same ground materials")
+{
+    mc2terrain::SurfaceAsset full;
+    full.width = full.height = 2048;
+    full.sourceHash = 42;
+    full.macroColor.resize(2048u * 2048u);
+    for (size_t i = 0; i < full.macroColor.size(); ++i)
+        full.macroColor[i] = {static_cast<float>(i * 7 % 251) / 251.0f, static_cast<float>(i * 13 % 241) / 241.0f, static_cast<float>(i * 29 % 239) / 239.0f, 1};
+    const std::vector<float> types(4, 3.0f);
+    const auto materials = [&types](const mc2terrain::SurfaceAsset& s) { return mc2terrain::cookSurfaceMaterials(s, types, 2, {}, 0, 1024, 1024); };
+    const auto before = materials(full);
+    REQUIRE_FALSE(before.empty());
+    mc2terrain::TerrainFieldStore store;
+    REQUIRE(store.setSurfaceAsset(full, 42));
+    const auto version = store.surfaceVersion();
+    store.keepMaterialSamples();
+    CHECK(store.surfaceAsset().macroColor.size() == 1024u * 1024u);
+    CHECK(store.surfaceVersion() == version);
+    CHECK((materials(store.surfaceAsset()) == before));
+}
+
 TEST_CASE("surface asset: stale truncated oversized corrupt replacements preserve active bytes and version") {
     const auto asset = sampleSurface();
     const auto good = mc2terrain::encodeSurfaceAsset(asset);

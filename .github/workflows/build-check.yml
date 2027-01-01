@@ -18,7 +18,7 @@ permissions:
   contents: read
 concurrency:
   group: build-check-${{ github.event_name == 'schedule' && 'weekly' || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 900M

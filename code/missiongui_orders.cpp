@@ -333,8 +333,11 @@ int MissionInterfaceManager::stopJump()
 	return 1;
 
 }
-void MissionInterfaceManager::doJump()
+void MissionInterfaceManager::doJump(const glm::vec3& at)
 {
+	// The point asked for, not the ground under the cursor: a right click on the small map carries its own point.
+	const glm::vec3 savedPos = wPos;
+	wPos = at;
 	bool passable = 0;
 
 	if ( !target )
@@ -378,9 +381,9 @@ void MissionInterfaceManager::doJump()
 		userInput->setMouseCursor(mState_DONT);
 		soundSystem->playDigitalSample( INVALID_GUI );
 	}
-	
+	wPos = savedPos;
 }
-		
+
 int MissionInterfaceManager::fireFromCurrentPos()
 {
 	if ( !controlGui.getFireFromCurrentPos() )
@@ -1274,7 +1277,7 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 	TacticalOrder tacOrder;
 	if ( controlGui.getJump() )
 	{
-		doJump();
+		doJump(pos);
 		return;
 	}
 	else

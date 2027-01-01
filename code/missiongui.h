@@ -28,6 +28,7 @@
 #include <memory>
 #include <span>
 #include "order_menu.h"
+#include "wasd_layout.h"
 namespace mc2::render_view { struct HudSnapshot; }
 //--------------------------------------------------------------------------------------
 // Include Files
@@ -88,6 +89,7 @@ class MissionInterfaceManager
 	// Essentially, this is the iface of MechCommander 2
 
 public:
+	static void syncWasdLayout();		// applies the WasdLayout option to commands[] (the hotkeys page calls it too)
 
 	using COMMAND = int (MissionInterfaceManager::*)(void);
 
@@ -104,6 +106,8 @@ public:
 
 	static Command*		getCommands() { return commands; }
 	static long*		getOldKeys() { return OldKeys; }
+	static mc2::wasdkeys::KeyTable keyTable();		// the live keys as one value; change that, then setKeyTable
+	static void setKeyTable( const mc2::wasdkeys::KeyTable& table );
 	static std::array<long, MAX_COMMAND + 1> wasdKeys() {
 		std::array<long, MAX_COMMAND + 1> keys;
 		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;
@@ -129,7 +133,6 @@ public:
 		static Command		commands[MAX_COMMAND];
 		static long			OldKeys[MAX_COMMAND];
 		static bool			wasdMoved[MAX_COMMAND];	// commands the WASD layout moved off their stock key (code/wasd_layout.h)
-		static void			syncWasdLayout();		// applies the WasdLayout option to commands[]
 		int					wasdPan();				// W/A/S/D pan; true if a pan key acted
 
 		long terrainLineChanged;
@@ -523,7 +526,7 @@ public:
 
 		void doAttack(long rangeOverride = -1);   // -1: each mover's own attackRange; the range hotkeys pass their FireRangeType
 		void issueAttack(GameObject& tgt, std::span<Mover* const> recipients, long rangeOverride); // -1: each mover's own attackRange (classic); else a FireRangeType (order menu)
-		void doJump();
+		void doJump(const glm::vec3& at);
 		void doGuardTower();
 		
 		void doSalvage();

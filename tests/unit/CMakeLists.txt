@@ -152,6 +152,7 @@ add_executable(mc2_tests
     test_pilot_kill_result.cpp
     test_soft_splash.cpp
     test_salvo_roll.cpp
+    test_weaponbolt.cpp  # 2195: bolt point fallbacks (no target, no point, mech without appearance)
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_vk_device_pick.cpp   # OPT-08: saved-UUID device pick precedence
     test_display_pick.cpp     # OPT-08: saved Monitor name -> display
@@ -914,6 +915,7 @@ target_sources(mc2_tests PRIVATE
     test_save_identity.cpp
     test_warrior_archive.cpp
     test_object_value_codec.cpp
+    test_save_other_systems.cpp  # save and network numbers are the same on every system (fixtures read on Windows, record byte sizes)
     ${MC2_WORKTREE_ROOT}/code/save_sections.cpp
     ${MC2_WORKTREE_ROOT}/code/mover_dynamics_init.cpp
     test_abl_outarrays.cpp
@@ -998,6 +1000,7 @@ target_sources(mc2_tests PRIVATE test_warrior_queue_markers.cpp)
 # B7o.6a/6b: TG_ShapeRec transfer (reset fields), parent rebuild after detach and compaction; since 6b the record owns its node
 target_sources(mc2_tests PRIVATE test_tg_shape_rec_transfer.cpp)
 target_sources(mc2_tests PRIVATE test_empty_triangles.cpp)
+target_sources(mc2_tests PRIVATE test_vertex_pool.cpp)
 # B7 proof gap: GameObject zero-fill against a poisoned operator new (header-only, code/object_zero_new.h)
 target_sources(mc2_tests PRIVATE test_object_zero_new.cpp)
 
@@ -1160,6 +1163,9 @@ endforeach()
 target_sources(mc2_tests PRIVATE test_layout_index.cpp test_broken_mod_files.cpp)
 set_source_files_properties(test_layout_index.cpp test_broken_mod_files.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(broken_mod_stop_line GameOS/gameos/gameos_debugging.cpp
+    "// STOP_LINE_BEGIN" "// STOP_LINE_END")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/broken_mod_stop_line.inc" CONTENT "${broken_mod_stop_line}")
 mc2_height_slice(broken_mod_validate_scene mclib/assimp_importer.cpp
     "bool ValidateScene(" "std::optional<const aiNode*> FindNodeForMesh(")
 mc2_height_slice(broken_mod_shared_layout gui/logisticsscreen.cpp
@@ -1522,6 +1528,7 @@ target_sources(mc2_tests PRIVATE test_water_depth.cpp)
 set_source_files_properties(test_water_depth.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_tgl_registry.cpp)
 target_sources(mc2_tests PRIVATE test_content_error.cpp ${MC2_WORKTREE_ROOT}/mclib/content_error.cpp)
+target_sources(mc2_tests PRIVATE test_content_limit.cpp)  # limit(): in range, below, above, message; counts read through FitIniFile::open(buffer, length)
 
 # Repair deployment: use the production slot acquisition and sensor removal,
 # with only the engine services replaced by device-free seams.
@@ -1606,7 +1613,7 @@ mc2_height_slice(objective_capnum code/objective.cpp "objective_status_type CCap
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_capnum.inc" CONTENT "${objective_capnum}")
 mc2_height_slice(objective_mover_marks code/mover.h "unsigned char saveMarkBits (void) const {" "// MC2_DIAG_TAGS=CONTACT_VIS")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_marks.inc" CONTENT "${objective_mover_marks}")
-target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_brain_abl_objective_guards.cpp)
+target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_brain_abl_objective_guards.cpp test_withdraw_rule.cpp)
 set_source_files_properties(test_brain_abl_objective_guards.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_mission_results_gate.cpp test_pilot_camera.cpp test_pilot_drive_core.cpp test_static_footprint.cpp test_lod_pop_census.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp)
 
@@ -1819,6 +1826,9 @@ if(MC2_UNIT_ONLY_SOURCES)
         # test_preferences.cpp defines gos_UnattendedRunRequested, which the archive's prefs_io needs.
         list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_preferences.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
+    endif()
+    if("test_save_other_systems.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+        list(APPEND MC2_UNIT_ONLY_SOURCES test_object_value_codec.cpp)   # it holds the mover init stubs the record codecs link against
     endif()
     if("test_object_value_codec.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         # The codec archive pulls tick_commit; its device-free texture seam lives here.

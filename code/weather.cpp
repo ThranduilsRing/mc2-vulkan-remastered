@@ -12,6 +12,7 @@
 #ifndef WEATHER_H
 #include"weather.h"
 #include "sim_overlap.h"
+#include "content_limit.h"
 #endif
 
 #ifndef GAMESOUND_H
@@ -111,7 +112,7 @@ void Weather::load (FitIniFile *missionFile)
 		if (result != NO_ERR)
 			totalRainDrops = 500;
 			
-		totalRainDrops = std::min<DWORD>(totalRainDrops, 500);
+		totalRainDrops = mc2::content::limit<DWORD>(totalRainDrops, 0, 500, mc2::content::Kind::MissionData, missionFile->getFilename(), "MaxRainDrops");
 			
 		result = missionFile->readIdFloat("StartingRainLevel",rainLevel);
 		if (result != NO_ERR)
@@ -152,7 +153,7 @@ void Weather::init (FitIniFilePtr missionFile)
 		if (result != NO_ERR)
 			totalRainDrops = 500;
 			
-		totalRainDrops = std::min<DWORD>(totalRainDrops, 500);
+		totalRainDrops = mc2::content::limit<DWORD>(totalRainDrops, 0, 500, mc2::content::Kind::MissionData, missionFile->getFilename(), "MaxRainDrops");
 			
 		result = missionFile->readIdFloat("StartingRainLevel",rainLevel);
 		if (result != NO_ERR)

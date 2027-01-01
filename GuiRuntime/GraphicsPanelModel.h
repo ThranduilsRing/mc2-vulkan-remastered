@@ -256,6 +256,24 @@ inline void resetAdvanced(RenderOptions& r) {
     }
 }
 
+// DEFAULT on the main page, before the card's preset: every Quality and Effects row and every Classic look member back to the shipped
+// default, so the preset lands on a clean slate (the presets themselves set only part of them). Rows the screen hides stay as saved.
+inline void resetQualityEffects(RenderOptions& r) {
+    const RenderOptions d;
+    for (const Row& row : kRows) {
+        if (row.section != Section::Quality && row.section != Section::Effects) continue;
+        if (rowUnavailable(row.key, true, 1)) continue;
+        if (row.rb) r.*row.rb = d.*row.rb;
+        if (row.ri) r.*row.ri = d.*row.ri;
+        if (row.rf) r.*row.rf = d.*row.rf;
+    }
+    for (const ClassicEntry& e : kClassicLook) {
+        if (e.b) r.*e.b = d.*e.b;
+        else if (e.i) r.*e.i = d.*e.i;
+        else if (e.f) r.*e.f = d.*e.f;
+    }
+}
+
 // DEFAULT on the CONTROLS page: the Pilot, Camera and Game rows back to the shipped defaults.
 inline void resetControls(RenderOptions& r) {
     const RenderOptions d;
@@ -332,6 +350,7 @@ enum class Applies { Now, Accept, NextMission, Restart };
 inline constexpr Applies rowApplies(const Row& row, int from, int to) {
     const std::string_view k = row.key;
     if (k == "ShadowQuality") return (from == 0 || to == 0) ? Applies::Restart : Applies::Now;
+    if (k == "BaseQuality") return ((from < 2) != (to < 2)) ? Applies::Restart : Applies::Now;   // the lean paths read the applied value, latched at start
     if (k == "StockOverlayConcrete" || k == "RemasteredBuildings" || k == "MenuStyle" || k == "RestoredLeaves") return Applies::Restart;   // (the Video card and Monitor pickers are drawn by the screen and tag themselves Restart)
     if (k == "TextureQuality" || k == "UpdatedTrees" || k == "CameraView") return Applies::NextMission;
     if (k == "ScrollSpeedMult" || k == "ZoomSpeedMult" || k == "RotateSpeedMult" || k == "Grass" || k == "GroundPebbles" || k == "GroundGrass" || k == "MaxZoomOut" || k == "ColourGrade") return Applies::NextMission;

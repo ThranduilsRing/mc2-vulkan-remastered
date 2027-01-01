@@ -116,10 +116,11 @@ set MC2_LOG_FILE_RESOLVE=1
 mc2.exe >stderr.log 2>&1
 ```
 
-The main menu plays the two-note tone instead of the stock loop. Start Howto Ridge (see [add-a-campaign.md](add-a-campaign.md)) and the chime plays as the mission begins. From a source checkout the test harness starts the mission directly:
+The main menu plays the two-note tone instead of the stock loop. Start Howto Ridge (see [add-a-campaign.md](add-a-campaign.md)) and the chime plays as the mission begins. To check the log, start the mission and read it:
 
 ```
-py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-mission --duration 20
+set MC2_LOG=1
+mc2.exe >stderr.log 2>&1
 ```
 
 ## How it works

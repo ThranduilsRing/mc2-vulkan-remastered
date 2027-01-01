@@ -34,11 +34,13 @@
       "glass": "/Game/Objects/Mechs/Atlas/Model/Cockpit/Atlas_CockpitGlass_STM"
     },
     "weapons": {
-      "Weapon_Mech_AS7_Torso_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Left_MH1_Missile10_SKM",
+      "Weapon_Mech_AS7_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Center_EH1_Laser_SKM",
+      "Weapon_Mech_AS7_Torso_Center_EH2_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Center_EH2_Laser_SKM",
       "Weapon_Mech_AS7_Torso_Right_BH1_AC20_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Right_BH1_AC20_SKM",
-      "Weapon_Mech_AS7_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Forearm_Left_EH1_Laser_SKM",
       "Weapon_Mech_AS7_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Forearm_Right_EH1_Laser_SKM",
-      "Weapon_Mech_AS7_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Center_EH1_Laser_SKM"
+      "Weapon_Mech_AS7_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_AS7_Torso_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Left_MH1_Missile10_SKM",
+      "Weapon_Mech_AS7_Torso_Left_MH2_Missile6_SKM": "/Game/Objects/Mechs/Atlas/Model/Weapons/Weapon_Mech_AS7_Torso_Left_MH2_Missile6_SKM"
     }
   },
   "clips": {
@@ -181,6 +183,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "AS7-D",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_Laser", "Torso_Center_EH1_Laser", "Torso_Center_EH2_Laser", "Torso_Left_MH1_Missile10", "Torso_Left_MH2_Missile6", "Torso_Right_BH1_AC20"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -223,6 +228,24 @@
       "mesh": "Weapon_Mech_AS7_Torso_Center_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_AS7_Torso_Center_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_AS7_Torso_Left_MH2_Missile6_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
       "fires": [
         "Fire00"
       ]

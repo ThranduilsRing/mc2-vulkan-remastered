@@ -33,9 +33,10 @@
       "hull": "/Game/Objects/Mechs/Crab/Model/Body/CRB_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_CRB_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_CRB_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Head_EH1_Laser_SKM",
+      "Weapon_Mech_CRB_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Torso_Center_EH1_Laser_SKM",
       "Weapon_Mech_CRB_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Forearm_Right_EH1_Laser_SKM",
-      "Weapon_Mech_CRB_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Torso_Center_EH1_Laser_SKM"
+      "Weapon_Mech_CRB_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Crab/Model/Weapons/Weapon_Mech_CRB_Forearm_Left_EH1_Laser_SKM"
     }
   },
   "clips": {
@@ -178,6 +179,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "CRB-20",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_Laser", "Head_EH1_Laser", "Torso_Center_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -202,6 +206,15 @@
       "mesh": "Weapon_Mech_CRB_Torso_Center_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_CRB_Head_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

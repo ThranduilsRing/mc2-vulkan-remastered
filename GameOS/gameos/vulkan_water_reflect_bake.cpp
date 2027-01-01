@@ -264,10 +264,13 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(b.size) * b.size * 8;
     if (dump && !readback.createHostWritable(s->allocator, s->device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, "water.bake.readback")) return false;
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
-    bool recorded = true;
-    if (!mc2vk::submitOneShot(ctx, [&](VkCommandBuffer cb) {
+    // Recorded into the frame's own batch, never waited for: queue order puts it ahead of this frame's water, the barriers below order it after
+    // the older frames that still sample the images, and the terrain/prop uploads live in the frame slot. Waiting here held the main thread until
+    // every queued frame had finished (Steam Deck, mission 3: one 57 ms frame a second). Only the diagnostic dump, which reads back, still waits.
+    const bool wasReady = b.ready;
+    const auto recordBake = [&ctx, &b, terrain, props, dump, wasReady, readbackBuffer = readback.get()](VkCommandBuffer cb) {
         MC2_VK_GPU_SCOPE(scope, cb, "VKIsl.Water.Bake");
-        if (b.timed) {
+        if (dump && b.timed) {
             vkCmdResetQueryPool(cb, b.queries.get(), 0, 2);
             vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, b.queries.get(), 0);
         }
@@ -276,15 +279,15 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
                 from, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
                 to, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
         };
-        transition(b.color.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, b.ready ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        transition(b.depth.get(), VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, b.ready ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        transition(b.color.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, wasReady ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        transition(b.depth.get(), VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, wasReady ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         const VkClearDepthStencilValue zero{0, 0};
         const VkImageSubresourceRange depthRange{VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
         vkCmdClearDepthStencilImage(cb, b.depth.get(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &depthRange);
         transition(b.depth.get(), VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-        recorded = terrain && terrain(cb) && (!props || props(cb));
+        const bool recorded = terrain && terrain(cb) && (!props || props(cb));
         transition(b.depth.get(), VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
-        transition(b.height.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, b.levels, b.ready ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+        transition(b.height.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, b.levels, wasReady ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, b.pipe.get());
         for (int i = 0; i < b.levels; ++i) {
             const int size = (std::max)(1, b.size >> i);
@@ -293,17 +296,32 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
             transition(b.height.get(), VK_IMAGE_ASPECT_COLOR_BIT, i, 1, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
         }
         transition(b.color.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, dump ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL);
-        if (b.timed) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, b.queries.get(), 1);
+        if (dump && b.timed) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, b.queries.get(), 1);
         if (dump) {
             VkBufferImageCopy copy{}; copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
             copy.imageExtent = {static_cast<uint32_t>(b.size), static_cast<uint32_t>(b.size), 1};
-            vkCmdCopyImageToBuffer(cb, b.color.get(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.get(), 1, &copy);
+            vkCmdCopyImageToBuffer(cb, b.color.get(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readbackBuffer, 1, &copy);
             transition(b.color.get(), VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
         }
-    }, "water reflection bake") || !recorded) return false;
-    double ms = -1.0;   // untimed: the log line only; the bake never fails over timing
+        return recorded;
+    };
+    if (dump) {
+        bool recorded = false;
+        if (!mc2vk::submitOneShot(ctx, [&](VkCommandBuffer cb) { recorded = recordBake(cb); }, "water reflection bake") || !recorded) return false;
+    } else {
+        // A recorded island begins and ends its own command buffer (the one-shot did it above).
+        auto record = [recordBake](VkCommandBuffer cb) -> bool {
+            VkCommandBufferBeginInfo bi{};
+            bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO; bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+            const bool recorded = recordBake(cb);
+            return vkEndCommandBuffer(cb) == VK_SUCCESS && recorded;
+        };
+        if (ctx.submitRecorded(std::move(record), [&b](bool ok) { b.ready = ok; }, nullptr) != VK_SUCCESS) return false;   // ready only once the recording ended well: bind_reflect_bake keeps the stand-in until then; not ready, the next frame bakes again
+    }
+    double ms = -1.0;   // only the dump run is timed here (the pass list has VKIsl.Water.Bake); the bake never fails over timing
     uint64_t timestamps[2]{};
-    if (b.timed && mc2vk::infra::queryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+    if (dump && b.timed && mc2vk::infra::queryPoolResults(s->device, b.queries.get(), 0, 2, sizeof(timestamps), timestamps, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
         VkPhysicalDeviceProperties properties{}; vkGetPhysicalDeviceProperties(s->phys, &properties);
         ms = static_cast<double>((timestamps[1] - timestamps[0]) & b.timeMask) * properties.limits.timestampPeriod / 1.0e6;
     }
@@ -325,7 +343,7 @@ bool prepare_reflect_bake(WaterIsland* s, float water) {
             std::fclose(file);
         } else return false;
     }
-    b.key = key; b.light = light; b.water = water; b.ready = true;
+    b.key = key; b.light = light; b.water = water; if (dump) b.ready = true;   // the recorded path sets it in done()
     b.content = content; b.bakedRgb = rgb; b.scale = {1, 1, 1}; b.lastBake = now;
     return true;
 }

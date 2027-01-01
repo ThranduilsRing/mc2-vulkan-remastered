@@ -126,6 +126,16 @@ int CPrefs::load(mc2::czstring name) {
             const auto device = mc2::earlycfg::stringValue(*raw);
             if (device.size() < sizeof(audioDevice)) std::memcpy(audioDevice, device.c_str(), device.size() + 1);
         }
+        // A text key whose value holds a double quote (a name typed with one) is read as AudioDevice is: to the last quote of the line.
+        mc2::options::forEachPreference(static_cast<mc2::options::Preferences&>(*this), [&](const auto& key, auto& value, char) {
+            using T = std::remove_cvref_t<decltype(value)>;
+            if constexpr (std::is_array_v<T> && std::rank_v<T> == 1 && std::is_same_v<std::remove_extent_t<T>, char>) {
+                const auto raw = mc2::options::cfg::get(sourceText_, key);
+                std::string text;
+                if (!raw || !mc2::options::unquotedText(*raw, text)) return;   // not stringValue: a typed "-" is a name, not the empty mark
+                if (text.size() < sizeof(T)) std::memcpy(value, text.c_str(), text.size() + 1);
+            }
+        });
         mc2::rules::loadCfgText(gameRules, sourceText_);
 #ifndef VIEWER
         loadPreferenceHotKeys(file);
@@ -194,6 +204,10 @@ void CPrefs::autoPickGraphics() {
         if (!cfg::get(sourceText_, "UseNonWeaponEffects")) useNonWeaponEffects = t.nonWeaponFx;
         if (!cfg::get(sourceText_, "HighObjectDetail")) useHighObjectDetail = t.highObjectDetail;
         aq::g_chosen = {true, pick};
+        // The card's own pick is the start value, not a change in the running game: only the first load of the real prefs latches it
+        // (a draft such as OrgPrefs, opened from the Options screen, and a later reload must not move the applied value).
+        static bool s_latched = false;
+        if (this == &prefs && !s_latched) { s_latched = true; mc2::options::g_appliedBaseQuality = render.baseQuality; }
     }
     if (!report || !(mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("AUTO_QUALITY"))) return;
     s_logged = true;

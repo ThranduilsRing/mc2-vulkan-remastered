@@ -36,7 +36,14 @@
     },
     "weapons": {
       "Weapon_Mech_DWF_Forearm_Left_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Forearm_Left_EH1_PPC_SKM",
+      "Weapon_Mech_DWF_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_DWF_Torso_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Left_EH2_Laser_SKM",
+      "Weapon_Mech_DWF_Forearm_Right_MH1_Missile20_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Forearm_Right_MH1_Missile20_SKM",
+      "Weapon_Mech_DWF_Forearm_Left_MH1_Missile20_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Forearm_Left_MH1_Missile20_SKM",
       "Weapon_Mech_DWF_Forearm_Right_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_DWF_Torso_Right_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Right_EH1_PPC_SKM",
+      "Weapon_Mech_DWF_Head_MH1_Narc1_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Head_MH1_Narc1_SKM",
+      "Weapon_Mech_DWF_Torso_Left_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Left_EH3_Laser_SKM",
       "Weapon_Mech_DWF_Torso_Right_BH1_UAC5_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Right_BH1_UAC5_SKM",
       "Weapon_Mech_DWF_Torso_Left_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/DireWolf/Model/Weapons/Weapon_Mech_DWF_Torso_Left_MH1_Missile10_SKM"
     }
@@ -181,6 +188,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "DWF-P",
+  "variant_weapons": ["Forearm_Left_EH1_PPC", "Forearm_Left_MH1_Missile20", "Forearm_Right_EH1_PPC", "Forearm_Right_MH1_Missile20", "Head_MH1_Narc1", "Torso_Left_EH1_Laser", "Torso_Left_EH2_Laser", "Torso_Left_EH3_Laser", "Torso_Right_EH1_PPC"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -214,6 +224,69 @@
       "mesh": "Weapon_Mech_DWF_Torso_Left_MH1_Missile10_SKM",
       "bone": "Torso_Pitch",
       "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_DWF_Torso_Left_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_DWF_Torso_Left_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_DWF_Forearm_Right_MH1_Missile20_SKM",
+      "bone": "Forearm_Right",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_DWF_Forearm_Left_MH1_Missile20_SKM",
+      "bone": "Forearm_Left",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_8",
+      "mesh": "Weapon_Mech_DWF_Torso_Right_EH1_PPC_SKM",
+      "bone": "Torso_Pitch",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_9",
+      "mesh": "Weapon_Mech_DWF_Head_MH1_Narc1_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_10",
+      "mesh": "Weapon_Mech_DWF_Torso_Left_EH3_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

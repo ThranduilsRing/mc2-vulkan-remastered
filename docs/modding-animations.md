@@ -178,7 +178,7 @@ A bad entry is skipped and the rest still load; nothing here stops a mission fro
 
 ## Verification
 
-- Offline at release 0.1.3 code: `scripts/tests/test_mod_chassis.py` passes (13 tests), which covers `gltf_to_agl.py` through the add-a-mech chassis builder. The exporter help is quoted from the script.
+- Offline at release 0.1.3 code: the chassis builder tests (source repository only) pass (13 tests), which covers `gltf_to_agl.py` through the add-a-mech chassis builder. The exporter help is quoted from the script.
 - Read in code only: the load order, the `.ase`/`.agl` rule, the `data/tgl/` binary lookup, the manifest fields and the log lines.
 - Not run for this page: a clip swap in game, by name or by `anims.json`.
 

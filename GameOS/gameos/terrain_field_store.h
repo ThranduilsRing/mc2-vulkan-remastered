@@ -155,6 +155,7 @@ public:
 
     bool setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource);
     bool loadSurfaceAsset(std::span<const uint8_t> bytes, uint64_t expectedSource);
+    void keepMaterialSamples();   // once the colours are packed for the card: the full float picture (256 MB at 4096) goes, the materials read the same texels
     void clearSurfaceAsset();
     const SurfaceAsset& surfaceAsset() const { return surfaceAsset_; }
     uint64_t surfaceVersion() const { return surfaceVersion_; }

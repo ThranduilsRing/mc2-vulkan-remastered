@@ -11,6 +11,24 @@ WEAPONS = dict(zip(
      "LRM_LRM15", "LRM_LRM20", "SRM_SRM2", "SRM_SRM4", "SRM_SRM6", "MachineGun_MachineGun", "Flamer_Flamer")))
 
 
+def weapons(family):
+    """[(location, BattleTech weapon id)] of the chassis' first variant, in the order its mounts are numbered."""
+    reviewed = C.RECIPES / f"{family}.json"
+    if reviewed.is_file():
+        items = C.load_json(reviewed)["mechdefs"][0]["inventory"]
+        return [(i["MountedLocation"], i["ComponentDefID"]) for i in items if i["ComponentDefID"].startswith("Weapon_")]
+    row = C.load_json(C.DATA / "roster.json").get(family)
+    return [(LOC[region], f"Weapon_{WEAPONS[alias]}_0-STOCK") for region, _, names in
+            (group.partition(":") for group in (row[2] if row else "").split()) for alias in names.split(",")]
+
+
+def socket_names(family, conversions):
+    """{location: [one weapon node per weapon]}; one per location where the conversion found no muzzle points."""
+    points = conversions / family / "muzzles.json"
+    found = C.load_json(points) if points.is_file() else {}
+    return {loc: [f"weapon_{loc.lower()}{n or ''}" for n in [0, *range(2, len(found.get(loc, [])) + 1)]] for loc in LOC.values()}
+
+
 def recipes(conversions):
     rows = C.load_json(C.DATA / "roster.json")
     manifest = C.load_json(conversions / "conversions_manifest.json")
@@ -55,7 +73,7 @@ def recipes(conversions):
                        "mc2": {"stem": f"bt2018_{family}", "grid": {"width": 6, "height": 6},
                                "regions": {"LeftArm": [0, 0, 2, 4], "RightArm": [4, 0, 2, 4],
                                            "LeftTorso": [0, 4, 2, 2], "RightTorso": [4, 4, 2, 2], "CenterTorso": [2, 0, 2, 6]},
-                               "sockets": {loc: ["weapon_" + loc.lower()] for loc in LOC.values()},
+                               "sockets": socket_names(family, conversions),
                                "model": {"source_glb": source["glb"], "package_json": f"{family}/bt2018_mech_package.json",
                                          "textures": [f"{family}/{source['tga']}"], "pack_path": f"bt2018/{family}", "host_ini": "madcat"},
                                "ui": {"host_icon_index": 13, "host_little_icon": f"bt2018_{family}",

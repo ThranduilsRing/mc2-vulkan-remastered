@@ -619,7 +619,7 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			target = nullptr;
 			jump();
 			if (controlGui.getJump() && canJumpToWPos()) {
-				doJump();
+				doJump(wPos);
 				result = "ok";
 			} else {
 				result = "blocked";

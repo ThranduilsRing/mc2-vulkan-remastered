@@ -556,12 +556,6 @@ def parse_fit_blocks(text):
     return blocks
 
 
-# The Catapult's rig has no forearms or shoulder bones the game can find: its launchers sit on the torso joint.
-RIG_POINTS = {"bt2018:catapult": {
-    "weapon_leftarm": (0.045, 0.035, 0.03), "weapon_rightarm": (-0.045, 0.035, 0.03),
-    "weapon_lefttorso": (0.018, 0.008, 0.038), "weapon_righttorso": (-0.018, 0.008, 0.038)}}
-
-
 def emit_package_json(base_package: dict, recipe, socket_offsets: dict | None = None) -> dict:
     """Model package sidecar: the converted model's node manifest plus every socket this chassis names."""
     pkg = copy.deepcopy(base_package)
@@ -575,9 +569,6 @@ def emit_package_json(base_package: dict, recipe, socket_offsets: dict | None = 
                 else:
                     raise ProfileError(f"socket {s} has no joint in the model package node manifest")
     pkg["chassisId"] = recipe["chassis_id"]
-    if points := RIG_POINTS.get(recipe["chassis_id"]):
-        nodes.update({k: "j_Spine2" for k in points})
-        socket_offsets = {**(socket_offsets or {}), **points}
     pkg["clips"] = {"showcase": recipe["mc2"].get("showcase_clip", "atlas_moveCoreIdle")}
     if socket_offsets:
         # P10: muzzle points in each socket joint's local frame (sockets.py); "x y z" strings keep the

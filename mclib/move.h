@@ -1577,6 +1577,25 @@ class GlobalMap {
 
 		void setAreaOwnerWID (long area, long objWID);
 
+		// A gate's areas must be of type gate for the path search to look at their owner; maps imported without the type get it here.
+		void setAreaType (long area, AreaType areaType) {
+			if ((area < 0) || (area >= numAreas))
+				return;
+			GlobalMapArea& a = areas[area];
+			if (a.type == areaType)
+				return;
+			a.type = areaType;
+			if (areaType != AREA_TYPE_GATE)
+				return;
+			// Link costs were baked for a plain area at build time (a blocked gate sector reads 9999): give them the fixed gate cost
+			// (calcLinkCost), so openArea restores a usable cost.
+			for (long d = 0; d < a.numDoors; d++) {
+				const auto& info = areas_doors[area][d];
+				for (long j = 0; j < doors[info.doorIndex].numLinks[info.doorSide]; j++)
+					doors_links[info.doorIndex][info.doorSide][j].openCost = 10;
+			}
+		}
+
 		void setGoalDoor (long goalArea);
 
 		void resetGoalDoor (long goalArea);

@@ -36,6 +36,22 @@ GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
 COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
                   "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
 PERSONAL_USE = "Personal use, do not share."
+# The DLCs as the shop writes them; the pak holds each as /Game/DLC<n>. Whether a player owns one is not in any file: the importer only
+# sees whether its files are there.
+MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Heavy Metal", 4: "Rise of Rasalhague",
+                 5: "Tactical Ops", 6: "Attack of the Clones", 7: "Shadow of Kerensky"}
+# Chassis of the MW5 pak with a body mesh and no recipe of ours (the 31 of the 17b report).
+MW5_NO_RECIPE = ("annihilator", "banshee", "battlemaster", "blackknight", "cataphract", "enforcer", "grasshopper", "griffin", "kingcrab",
+                 "kintaro", "mauler", "nightstar", "phoenixhawk", "spider", "stalker", "thunderbolt", "trebuchet", "wolverine",
+                 "charger", "corsair", "dervish", "hatamotochi", "marauderii", "hatchetman", "roughneck", "bullshark",
+                 "firemoth", "hellbringer", "mistlynx", "nova", "viper")
+# BattleTech roster mechs whose bundles only a DLC carries.
+BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclops", "flea", "hatchetman", "javelin", "phoenixhawk",
+               "raven", "rifleman", "vulcan")
+WINDOWS_ONLY = "MechWarrior 5: Windows only"   # its extractor and UE Viewer are Windows programs
+BT_LEFT_OUT = "left out: needs Flashpoint / Urban Warfare / Heavy Metal"
+LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fault
+METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
 
 
 def allowed(path):
@@ -139,7 +155,7 @@ def run(cmd, log, env=None, ok=(0,)):
 KTX_HOW = ("You need the free program KTX-Software (version 4.4 or newer) from Khronos. Download and install it from "
            "https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 , then start the import again. "
            "Nothing was imported and your game is unchanged.")
-KTX_FOLDERS = [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
+KTX_FOLDERS = [ROOT / "bin/ktx.exe"] + [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
                (("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(v)]   # the installer's usual places
 DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
 
@@ -199,7 +215,9 @@ def requirements(kinds):
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
     rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
-    if "mw5" in kinds:
+    if unreal and os.name != "nt":
+        rows.append((WINDOWS_ONLY, unreal, None, WINDOWS_ONLY))
+    elif "mw5" in kinds:
         idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
         if idle_helper.is_file():
             rows.append(("Python package psutil", ("mw5",), importlib.util.find_spec("psutil") and "installed",
@@ -207,7 +225,7 @@ def requirements(kinds):
         rows.append(("UE Viewer (umodel_64)", ("mw5",),
                      tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"]),
                      "Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)"))
-    if unreal:
+    if unreal and os.name == "nt":
         rows.append((".NET 8 SDK (dotnet)", unreal, dotnet_sdk(), DOTNET_HOW))
     return rows
 
@@ -255,7 +273,7 @@ def preflight(games, work):
     if found.get("UE Viewer (umodel_64)"):
         env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
-        if found[".NET 8 SDK (dotnet)"]:
+        if found.get(".NET 8 SDK (dotnet)"):
             try:
                 run(["dotnet", "build", ROOT / "tools/mw5_kit/extract/Mw5Extract.csproj", "-c", "Release",
                      "--artifacts-path", work / "dotnet", "-p:RestoreLockedMode=true"],   # restore the shipped lock file; never rewrite it in the kit
@@ -302,15 +320,28 @@ def material_defaults(env, game, work):
         params = json.loads(palette.read_text())[0]["Properties"]["CachedExpressionData"]["Parameters"]
         for info, value in zip(params["RuntimeEntries"]["ParameterInfos"], params["ScalarValues"]):
             defaults["S"].setdefault(info["Name"], value)
+    if not palette.is_file():
+        single_metal(defaults)   # no Shadow of Kerensky files: the base material's one metal stands for all eight
+        print("Metal colours are simplified: the Shadow of Kerensky files are not in this copy", flush=True)
     check_material_defaults(defaults)
     path = work / "material-defaults.json"
     path.write_text(json.dumps(defaults))
     env["MW5_MATERIAL_DEFAULTS"] = str(path)
 
 
+def single_metal(defaults):
+    """The base material has one metal: every metal of the eight-metal bake that is missing takes its roughness and metallic."""
+    scalars = defaults["S"]
+    one = {field: scalars.get("Metal" + field) for field in ("Roughness", "Metallic")}
+    if None in one.values():
+        return   # no single metal to use: check_material_defaults says what is missing
+    for metal in METALS:
+        for field, value in one.items():
+            scalars.setdefault(f"{metal} {field}", value)
+
+
 def check_material_defaults(defaults):
-    metals = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
-    missing = [m + " " + field for m in metals for field in ("Roughness", "Metallic")
+    missing = [m + " " + field for m in METALS for field in ("Roughness", "Metallic")
                if m + " " + field not in defaults["S"]]
     if missing:
         raise RuntimeError("Installed PaintedMetal_MTL is incompatible with the existing eight-metal bake; missing "
@@ -377,21 +408,54 @@ def publish_mw5(pack, target, log):
             raise
 
 
-def mercs(game, install, work, env, recipes, report):
+def recipe_dlcs(recipe):
+    """The DLC numbers whose files a recipe reads."""
+    return {int(n) for n in re.findall(r"/Game/DLC(\d+)/", json.dumps(recipe))}
+
+
+def missing_dlcs(env, game, work, recipes):
+    """DLC numbers whose files this copy lacks: one probe package per DLC the recipes name, read before any work starts."""
+    probes = {}
+    for _, recipe in recipes:
+        for path, n in re.findall(r'"(/Game/DLC(\d+)/[^"]*)"', json.dumps(recipe)):
+            probes.setdefault(int(n), path.split(".")[0])
+    if not probes:
+        return set()
+    out = work / "dlc-probe"
+    try:
+        extract(env, game, "mw5", {"mesh": "", "packages": list(probes.values())}, out, work)
+        failed = {row["asset"] for row in json.loads((out / "bridge.json").read_text())}
+    except (OSError, ValueError, RuntimeError, KeyError):
+        return set()   # no answer is no claim: the mechs are tried and fail with their own text
+    return {n for n, path in probes.items() if path in failed}
+
+
+def left_out(recipe, missing):
+    """The one line for a mech whose DLC files are not in this copy, or None."""
+    gone = sorted(recipe_dlcs(recipe) & missing)
+    return "left out: needs the DLC " + " and ".join(MW5_DLC_NAMES.get(n, f"DLC{n}") for n in gone) if gone else None
+
+
+def mercs(game, install, work, env, recipes, report, paint="camo"):
     env = dict(env, MW5_INSTALL=str(game))
+    recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
+    missing = missing_dlcs(env, game, work, recipes)
+    for _, recipe in recipes:
+        if left_out(recipe, missing):
+            report.append(("mw5", recipe["family"], LEFT, left_out(recipe, missing)))
+    recipes = [(p, r) for p, r in recipes if not left_out(r, missing)]
     material_defaults(env, game, work)
     stage = work / "base"
     base_install(install, stage)
-    for recipe_path, recipe in recipes:
-        if recipe.get("game", "mw5") != "mw5":
-            continue
+    for number, (recipe_path, recipe) in enumerate(recipes, 1):
         name = recipe["family"]
+        print(f"[{number} of {len(recipes)}] {name}", flush=True)
         dest = work / name
         dest.mkdir()
         pack = stage / "mods/mw5_mechs"
         try:
             run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
-                 "--work", dest, "--install", stage], dest / "build.log", env)
+                 "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
             validate(pack)
             publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             report.append(("mw5", name, "PASS", str(dest / "build.log")))
@@ -464,7 +528,14 @@ def battletech(game, install, work, env, names, report):
     conv.mkdir()
     tex.mkdir()
     rows = []
-    for name in dict.fromkeys(["atlas", *names]):
+    gone = [n for n in names if n in BT_DLC_ONLY and not (bundles / f"chrprfmech_{n}base-001").exists()]   # before any work
+    report += [("bt", n, LEFT, BT_LEFT_OUT) for n in gone]
+    names = [n for n in names if n not in gone]
+    if not names:
+        return
+    todo = list(dict.fromkeys(["atlas", *names]))
+    for number, name in enumerate(todo, 1):
+        print(f"[{number} of {len(todo)}] {name}", flush=True)
         try:
             bundle = bundles / f"chrprfmech_{name}base-001"
             row = convert_bundle(bundle, name, conv, dump)
@@ -530,6 +601,8 @@ def main(argv=None):
         parser.add_argument("--" + kind, type=Path, help=argparse.SUPPRESS if kind == "clans" else
                             f"your {GAME_NAMES[kind]} game folder (found by itself if left out)")
     parser.add_argument("--only", default="", help="comma-separated mech names, for example atlas")
+    parser.add_argument("--paint", choices=("camo", "mw5"), default="camo",
+                        help="MechWarrior 5 mechs: camo (every mech in one camouflage palette, the default) or mw5 (each chassis' own colours)")
     parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -573,7 +646,8 @@ def main(argv=None):
         recipes = [(p, r) for p, r in recipes if r["family"] in only]
         bt_names = [n for n in bt_names if n in only]
     else:
-        print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
+        if sys.stdout.isatty():   # a window reads the run's lines: the hint is for a person at a terminal
+            print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
     env, errors = preflight(games, work)
     if "bt" in games and any(e.startswith(KTX_HOW[:40]) for e in errors["bt"]):
         print(KTX_HOW, flush=True)   # before any work: no half-finished mod
@@ -584,13 +658,16 @@ def main(argv=None):
         names = bt_names if kind == "bt" else [r["family"] for _, r in game_recipes]
         if not names:
             continue
+        if errors[kind] and kind == "mw5" and os.name != "nt":
+            report.append((kind, "(all)", "SKIP", WINDOWS_ONLY))   # one line, not one per mech
+            continue
         dest = work / kind
         dest.mkdir()
         try:
             if errors[kind]:
                 raise RuntimeError("; ".join(errors[kind]))
             if kind == "mw5":
-                mercs(game, install, dest, env, game_recipes, report)
+                mercs(game, install, dest, env, game_recipes, report, args.paint)
             elif kind == "clans":
                 clans(game, dest, env, game_recipes, report)
             else:
@@ -610,7 +687,9 @@ def main(argv=None):
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)
     if any(r[2] == "PASS" for r in report):
         print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
-    return int(any(r[2] == "FAIL" for r in report) or not any(r[2] == "PASS" for r in report))
+    if "mw5" in games and not only:
+        print("MechWarrior 5 chassis in your game that this kit has no recipe for yet: " + ", ".join(MW5_NO_RECIPE), flush=True)
+    return int(any(r[2] == "FAIL" for r in report) or not any(r[2] in ("PASS", LEFT) for r in report))   # only left-out mechs missing is good
 
 
 if __name__ == "__main__":

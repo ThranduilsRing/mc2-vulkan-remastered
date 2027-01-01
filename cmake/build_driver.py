@@ -29,7 +29,8 @@ def configure_args(root, src, tree, preset):
         # Apple clang as in tools/farm/mac_farm_job.sh: a Homebrew cmake does not find the SDK's libc++ headers by itself
         sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=True).stdout.strip()   # background-launch: allow macOS only
         return ["-S", str(src), "-B", str(tree), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
-                f"-DCMAKE_CXX_FLAGS=-isystem {sdk}/usr/include/c++/v1", f"-DCMAKE_OBJCXX_FLAGS=-isystem {sdk}/usr/include/c++/v1"]
+                f"-DCMAKE_CXX_FLAGS=-isystem {sdk}/usr/include/c++/v1", f"-DCMAKE_OBJCXX_FLAGS=-isystem {sdk}/usr/include/c++/v1",
+                "-DCMAKE_EXE_LINKER_FLAGS="]   # said aloud: no cached -fuse-ld=lld from the Linux row can come back
     if preset is None and os.name != "nt":
         # Linux box: Ninja rejects -A; same toolchain as tools/box_run.py's configure
         return ["-S", str(src), "-B", str(tree), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",

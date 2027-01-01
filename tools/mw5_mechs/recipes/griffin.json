@@ -1,0 +1,198 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "griffin",
+  "chassis_id": "mw5:griffin",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Griffin/Model/Body/Griffin_SKM.Griffin_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Griffin/Animation/GRF_Stand_ANI.GRF_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Griffin/Animation/GRF_WalkForward_Straight_ANI.GRF_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Griffin/Animation/GRF_RunForward_Straight_ANI.GRF_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Griffin/Animation/GRF_WalkBackward_Straight_ANI.GRF_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Griffin/Animation/GRF_WalkForward_LeftLimp_ANI.GRF_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Griffin/Animation/GRF_WalkForward_RightLimp_ANI.GRF_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Griffin/Animation/GRF_Stand_Turn_Left_ANI.GRF_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Griffin/Animation/GRF_Stand_Turn_Right_ANI.GRF_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Griffin/Animation/GRF_Jumpjetting_Neutral_ANI.GRF_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Griffin/Animation/GRF_Falling_ANI.GRF_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Griffin/Animation/GRF_Crouch_ANI.GRF_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Griffin/Model/Body/Materials/Griffin_MTI.Griffin_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Griffin/Model/Body/Materials/Textures/Griffin_Body_Default_MSK.Griffin_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Griffin/Model/Body/Materials/Textures/Griffin_Body_NRM.Griffin_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Griffin/Model/Body/GRF_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Griffin/Model/Cockpit/Griffin_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_GRF_Torso_Right_MH1_Missile10_SKM": "/Game/Objects/Mechs/Griffin/Model/Weapons/Weapon_Mech_GRF_Torso_Right_MH1_Missile10_SKM",
+      "Weapon_Mech_GRF_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Griffin/Model/Weapons/Weapon_Mech_GRF_Forearm_Right_EH1_PPC_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "griffin_moveCoreIdle",
+    "WalkForward_Straight": "griffin_moveCoreWalkFwd",
+    "RunForward_Straight": "griffin_moveCoreRunFwd",
+    "WalkBackward_Straight": "griffin_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "griffin_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "griffin_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "griffin_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "griffin_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "griffin_moveJumpUpIdle"
+  },
+  "grounding": {
+    "griffin_moveCoreIdle": "feet",
+    "griffin_moveCoreWalkFwd": "feet",
+    "griffin_moveCoreRunFwd": "feet",
+    "griffin_moveCoreWalkBwd": "feet",
+    "griffin_moveCoreWalkLimpFwdLeft": "feet",
+    "griffin_moveCoreWalkLimpFwdRight": "feet",
+    "griffin_moveCoreTurnLeftIdle": "feet",
+    "griffin_moveCoreTurnRightIdle": "feet",
+    "griffin_hitReactKnockdownInpl": "body",
+    "griffin_downedIdle": "body",
+    "griffin_deathKnockdown": "body",
+    "griffin_deathIdle": "body",
+    "griffin_downedGetup": "body"
+  },
+  "hold_clips": {
+    "griffin_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "griffin_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "griffin_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "griffin_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "griffin_downedGetup": [
+      "Stand",
+      0
+    ],
+    "griffin_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "griffin_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "griffin_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "griffin_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "griffin_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "griffin_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "GRF_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_griffin",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "griffin",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Griffin_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "GRF-1N",
+  "variant_weapons": ["Forearm_Right_EH1_PPC", "Torso_Right_MH1_Missile10"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_GRF_Torso_Right_MH1_Missile10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_GRF_Forearm_Right_EH1_PPC_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

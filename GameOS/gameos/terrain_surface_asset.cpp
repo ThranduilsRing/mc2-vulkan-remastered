@@ -127,14 +127,13 @@ bool storeCachedSurfaceAsset(std::string_view dir, const SurfaceAsset& asset) {
 namespace {
 // Separate kind/version from the float cook. Encoding changes must bump this magic.
 constexpr uint32_t kPackedMagic = 0x31415350; // PSA1
-constexpr uint32_t materialSide(uint32_t side) { return std::min(side, 1024u); }
+constexpr uint32_t materialSide(uint32_t side) { return std::min(side, kMaterialSide); }
 constexpr uint64_t kPackedMaxBytes = kHeaderBytes + static_cast<uint64_t>(SurfaceAsset::kMaxSide) * SurfaceAsset::kMaxSide * 4 +
     kHeaderBytes + static_cast<uint64_t>(materialSide(SurfaceAsset::kMaxSide)) * materialSide(SurfaceAsset::kMaxSide) * kPixelBytes;
 constexpr mc2cache::CacheKind kPackedKind{"macro-packed-", ".tsp", 6, kPackedMaxBytes};
 }
 
-bool storeCachedPackedSurface(std::string_view dir, const SurfaceAsset& surface, bool srgb, std::span<const uint8_t> rgba) {
-    if (!validSurfaceAsset(surface, surface.sourceHash) || rgba.size() != static_cast<uint64_t>(surface.width) * surface.height * 4) return false;
+SurfaceAsset materialSamples(const SurfaceAsset& surface) {
     SurfaceAsset materials;
     materials.width = materialSide(surface.width); materials.height = materialSide(surface.height);
     materials.sourceHash = surface.sourceHash;
@@ -147,6 +146,12 @@ bool storeCachedPackedSurface(std::string_view dir, const SurfaceAsset& surface,
             static_cast<size_t>(std::min(static_cast<uint32_t>(v * surface.height), surface.height - 1)) * surface.width +
             std::min(static_cast<uint32_t>(u * surface.width), surface.width - 1)];
     }
+    return materials;
+}
+
+bool storeCachedPackedSurface(std::string_view dir, const SurfaceAsset& surface, bool srgb, std::span<const uint8_t> rgba) {
+    if (!validSurfaceAsset(surface, surface.sourceHash) || rgba.size() != static_cast<uint64_t>(surface.width) * surface.height * 4) return false;
+    const SurfaceAsset materials = materialSamples(surface);
     const auto floats = encodeSurfaceAsset(materials);
     std::vector<uint8_t> bytes;
     bytes.reserve(kHeaderBytes + rgba.size() + floats.size());

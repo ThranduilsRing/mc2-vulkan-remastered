@@ -81,6 +81,7 @@ struct PatchMesh {
     mc2vk::OwnedBuffer ibo;
     uint32_t      indexCount = 0;
     std::vector<uint16_t> idx; int mx = 0, my = 0;   // MC2_TERRAIN_LEAN: the indices as uploaded, mesh quads per axis (empty: not sortable)
+    uint64_t      build = 0;    // names these indices: unique per built mesh, so a copy made from them knows when they are replaced
     int           denseD = 0;   // TERRAIN-CLIFF-DISPLACE S1: visualMode-3 subdivision (0 = not a dense mesh)
 };
 

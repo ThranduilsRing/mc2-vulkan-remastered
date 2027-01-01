@@ -33,9 +33,11 @@
       "hull": "/Game/Objects/Mechs/Jenner/Model/Body/JR7_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_JR7_Torso_Center_MH1_Missile4_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Torso_Center_MH1_Missile4_SKM",
+      "Weapon_Mech_JR7_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_JR7_Forearm_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Forearm_Right_EH2_Laser_SKM",
       "Weapon_Mech_JR7_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Forearm_Left_EH1_Laser_SKM",
-      "Weapon_Mech_JR7_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Forearm_Right_EH1_Laser_SKM"
+      "Weapon_Mech_JR7_Forearm_Left_EH2_Laser_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_JR7_Torso_Center_MH1_Missile4_SKM": "/Game/Objects/Mechs/Jenner/Model/Weapons/Weapon_Mech_JR7_Torso_Center_MH1_Missile4_SKM"
     }
   },
   "clips": {
@@ -178,6 +180,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "JR7-F",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_EH2_Laser", "Forearm_Right_EH1_Laser", "Forearm_Right_EH2_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -202,6 +207,24 @@
       "mesh": "Weapon_Mech_JR7_Forearm_Right_EH1_Laser_SKM",
       "bone": "Forearm_Right",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_JR7_Forearm_Right_EH2_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_JR7_Forearm_Left_EH2_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

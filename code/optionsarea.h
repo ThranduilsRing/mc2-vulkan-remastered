@@ -19,6 +19,7 @@ OptionsArea.h			: Interface for the OptionsArea component.
 #include "mc2_czstring.h"
 #include "../GuiRuntime/GraphicsPanelModel.h"
 #include <memory>
+#include "wasd_layout.h"
 #include"alistbox.h"
 #include"attributemeter.h"
 
@@ -199,8 +200,8 @@ public:
 		void end() override;
 		void reset(bool bUseOld);
 		bool isShowingDialog() const { return bShowDlg; }
-		std::vector<std::pair<int, long>> draftKeys() const;   // command and key of every row, as edited
-		void restoreDraftKeys( const std::vector<std::pair<int, long>>& draft );   // a failed ACCEPT: put the edited rows back on the rebuilt list
+		mc2::wasdkeys::KeyTable draftKeys() const { return draft; }   // the whole table as edited
+		void restoreDraftKeys( const mc2::wasdkeys::KeyTable& edited );   // a failed ACCEPT: put the edited draft back on the rebuilt list
 
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -210,6 +211,10 @@ private:
 	static int makeInputKeyString( long& hotKey, char* buffer );
 
 	void refreshHotKeyList();
+	void followWasdLayout();	// the rows follow a WASD layout change made since the list was built, keeping the keys the player set
+	void rebindRow( long index, long key );	// the player's choice for a row, a swap included
+	mc2::wasdkeys::KeyTable draft;	// the whole table being edited; ACCEPT makes it the mission's table, the rows only show it
+	void showDraft();
 
 	aListBox		hotKeyList;
 	bool			bShowDlg;
@@ -242,6 +247,7 @@ public:
 
 	SimpleCamera	camera;
 	long aiChoice = 0;
+	long aiShownAtBegin = 0;	// what begin() showed: ACCEPT writes the remembered AI only when it was changed
 	bool colorPanelOpen = false;
 	bool colorLegacyHidden = false;
 	bool colorHexEditing = false;

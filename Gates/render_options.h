@@ -533,7 +533,10 @@ inline int textureTier() { return resolveTextureTier(current().textureQuality, g
 // from Low only applies after a restart, so the lean paths key on this applied value, not the requested one.
 inline int g_appliedShadowQuality = -1;
 inline int costShadowQuality() { return g_appliedShadowQuality >= 0 ? g_appliedShadowQuality : current().shadowQuality; }
-inline bool lowCost() { return current().baseQuality < 2 || costShadowQuality() == 0; }
+// The base quality the renderer was built with (-1: not yet): latched with the shadow quality, so the Low preset or the Rendering budget row cannot flip the lean paths in a running game.
+inline int g_appliedBaseQuality = -1;
+inline int costBaseQuality() { return g_appliedBaseQuality >= 0 ? g_appliedBaseQuality : current().baseQuality; }
+inline bool lowCost() { return costBaseQuality() < 2 || costShadowQuality() == 0; }
 // The device alone, whatever the settings: such a card never gets the full ground without a hand-set switch.
 inline bool leanDevice() {
     const auto& d = g_device;

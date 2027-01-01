@@ -97,7 +97,7 @@ mc2.exe -mission mc2_01
   }
   ```
 
-  A panel that players can switch off needs its own gate row (see `Gates/README.md`, then `py -3 tools/gate_gen.py --write`).
+  A panel that players can switch off needs its own gate row (see `Gates/README.md`).
 
 ## Check it worked
 

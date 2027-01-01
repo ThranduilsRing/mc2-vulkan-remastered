@@ -616,6 +616,9 @@ void __stdcall DoGameLogic()
 			if (mc2::net::leaveQuestion.takeLeave())
 				mc2::net::leaveMatch();	// into the handler below, outside any tick
 
+			static bool s_keptForResult = false;   // the finished campaign's mission stands for its own result page
+			if (s_keptForResult && (!mission || !mission->isActive()))
+				s_keptForResult = false;
 			static bool s_optionsAsked = false;
 			const bool optionsAsked = bInvokeOptionsScreenFlag
 				|| (userInput->getKeyDown(KEY_O) && userInput->ctrl() && !userInput->alt() && !userInput->shift());
@@ -642,7 +645,7 @@ void __stdcall DoGameLogic()
 				}
 			}
 			else
-			if (mission && options.runMission)
+			if (mission && options.runMission && mc2::net::missionUpdates(s_keptForResult, mission->isActive()))
 			{
 				game_editor::tick();
 				long result = mission->update();
@@ -694,7 +697,9 @@ void __stdcall DoGameLogic()
 					if ( mc2::net::destroyAfterResult( origin, LogisticsData::instance->campaignOver(), MPlayer != nullptr, LogisticsData::instance->isSingleMission() ) ) {
 						mission->destroy();
 					}
-	
+					else
+						s_keptForResult = true;
+
 					for (long i = 0; i < 3; i++) {
 						DebugGameObject[i] = nullptr;
 						DebugWindow[i + 1]->clear();

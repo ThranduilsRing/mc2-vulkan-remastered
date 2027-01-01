@@ -1,0 +1,300 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "nova",
+  "chassis_id": "mw5:nova",
+  "requires_dlc": true,
+  "extraction": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Nova_SKM.Nova_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Stand_ANI.NVA_Stand_ANI",
+      "WalkForward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_WalkForward_Straight_ANI.NVA_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_RunForward_Straight_ANI.NVA_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_WalkBackward_Straight_ANI.NVA_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_WalkForward_LeftLimp_ANI.NVA_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_WalkForward_RightLimp_ANI.NVA_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Stand_Turn_Left_ANI.NVA_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Stand_Turn_Right_ANI.NVA_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Jumpjetting_Neutral_ANI.NVA_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Falling_ANI.NVA_Falling_ANI",
+      "Crouch": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Animation/NVA_Crouch_ANI.NVA_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/DLC7/Objects/Mechs/CLANS/_Common/ClanMech_BaseMech_MTI.ClanMech_BaseMech_MTI",
+      "/Game/DLC7/Objects/Mechs/CLANS/_Common/SkinMaterials/ClanMech_Default_MTI.ClanMech_Default_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Textures/Nova_Body_Default_MSK.Nova_Body_Default_MSK",
+      "normal": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Textures/Nova_Body_NRM.Nova_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR",
+      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Textures/Nova_body_metalID.Nova_body_metalID",
+      "wear": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Textures/Nova_Body_Wear_MSK.Nova_Body_Wear_MSK"
+    },
+    "cockpit": {
+      "hull": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/NVA_TP_Cockpit_DM0_STM",
+      "glass": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Cockpit/Nova_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_NVA_Forearm_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH3_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_EH4_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH4_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_EH5_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH5_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Left_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Left_EH6_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH2_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM",
+      "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Weapons/Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "nova_moveCoreIdle",
+    "WalkForward_Straight": "nova_moveCoreWalkFwd",
+    "RunForward_Straight": "nova_moveCoreRunFwd",
+    "WalkBackward_Straight": "nova_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "nova_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "nova_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "nova_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "nova_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "nova_moveJumpUpIdle"
+  },
+  "grounding": {
+    "nova_moveCoreIdle": "feet",
+    "nova_moveCoreWalkFwd": "feet",
+    "nova_moveCoreRunFwd": "feet",
+    "nova_moveCoreWalkBwd": "feet",
+    "nova_moveCoreWalkLimpFwdLeft": "feet",
+    "nova_moveCoreWalkLimpFwdRight": "feet",
+    "nova_moveCoreTurnLeftIdle": "feet",
+    "nova_moveCoreTurnRightIdle": "feet",
+    "nova_hitReactKnockdownInpl": "body",
+    "nova_downedIdle": "body",
+    "nova_deathKnockdown": "body",
+    "nova_deathIdle": "body",
+    "nova_downedGetup": "body"
+  },
+  "hold_clips": {
+    "nova_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "nova_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "nova_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "nova_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "nova_downedGetup": [
+      "Stand",
+      0
+    ],
+    "nova_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "nova_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "nova_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "nova_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "nova_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "nova_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "NVA_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_nova",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "nova",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Nova_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "NVA-PRIME",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_EH2_Laser", "Forearm_Left_EH3_Laser", "Forearm_Left_EH4_Laser", "Forearm_Left_EH5_Laser", "Forearm_Left_EH6_Laser", "Forearm_Right_EH1_Laser", "Forearm_Right_EH2_Laser", "Forearm_Right_EH3_Laser", "Forearm_Right_EH4_Laser", "Forearm_Right_EH5_Laser", "Forearm_Right_EH6_Laser"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH1_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH2_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH3_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH4_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH5_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_NVA_Forearm_Left_EH6_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH1_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH2_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_8",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH3_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_9",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH4_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_10",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH5_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_11",
+      "mesh": "Weapon_Mech_NVA_Forearm_Right_EH6_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

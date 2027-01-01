@@ -60,6 +60,7 @@ inline ShadowQualityState& shadowQualityState() {
     static ShadowQualityState state=[] {
         const int option=mc2::options::current().shadowQuality;
         mc2::options::g_appliedShadowQuality=option;
+        mc2::options::g_appliedBaseQuality=mc2::options::current().baseQuality;
         return ShadowQualityState{option,resolveShadowQuality(option),0};
     }();
     return state;

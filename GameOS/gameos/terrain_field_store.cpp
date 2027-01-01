@@ -399,6 +399,11 @@ bool TerrainFieldStore::loadSurfaceAsset(std::span<const uint8_t> bytes, uint64_
     return setSurfaceAsset(std::move(*candidate), expectedSource);
 }
 
+void TerrainFieldStore::keepMaterialSamples() {
+    if (surfaceAsset_.width <= kMaterialSide && surfaceAsset_.height <= kMaterialSide) return;
+    surfaceAsset_ = materialSamples(surfaceAsset_);   // same version: the material bytes made from it are the same
+}
+
 void TerrainFieldStore::clearSurfaceAsset() {
     surfaceAsset_ = {};
     surfaceVersion_ = nextVersion();

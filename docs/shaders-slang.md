@@ -1,15 +1,14 @@
 # Writing shaders in Slang
 
-Owner ruling 2026-10-17: new shaders are Slang. Existing GLSL migrates later (VK-path only; GL is
-being deleted). Toolchain: `slangc` from the Vulkan SDK (same source as glslangValidator and
+Every shader is Slang (229 sources; 1 GLSL file is left). Toolchain: `slangc` from the Vulkan SDK (same source as glslangValidator and
 spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/SLANG_VERSION`
 (2026.8); the version used is recorded in `spirv_package.json` under `tools.slangc`.
 
 ## Add a shader
 1. Write `shaders/vulkan/<name>.<stage>.slang` (stage = `vert`, `frag` or `comp`). The CMake
-   bake and `tools/check_vk_shaders.py` discover these files automatically and compile `main`,
+   bake discovers these files automatically and compiles `main`,
    with a `[shader("vertex"|"fragment"|"compute")]` attribute. CMake emits the runtime path
-   `build*/shaders/vulkan/<name>.<stage>.spv`; a GLSL/Slang output collision is an error.
+   `build*/shaders/vulkan/<name>.<stage>.spv`.
    Both slangc and spirv-cross are required when Slang sources exist; the version pin applies.
 2. Add a pilot to `tools/shader_offline_build/pilots.json` pointing the stage at the `.slang`
    file (see `scripts/tests/fixtures/slang/pilots.json`). Optional keys: `entries`
@@ -19,14 +18,14 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
    Variant `defines` are passed as `-DNAME` / `-DNAME=value`, without shell expansion.
 3. Build: `py -3 tools/shader_offline_build/build_variants.py` (`--check` verifies without
    writing). Output: `shaders/spv/<base>.<stage>.<variant>.<id>.spv`, sidecar JSON (with
-   `language: "slang"`), `spirv_index.json` and `spirv_package.json`, same layout as GLSL.
+   `language: "slang"`), `spirv_index.json` and `spirv_package.json`.
    `scripts/check_shader_interface.py` (contract row `shader_interface`) detects stale artifacts.
 
 ## Conventions shared with the GLSL
 - Target is SPIR-V 1.5 (`-profile spirv_1_5`, `tools/shader_offline_build/slang_compile.py`),
   matching `glslangValidator -V --target-env vulkan1.2`.
 - Always give explicit `[[vk::binding(binding, set)]]` on every resource. Use set 0 unless the
-  pipeline layout (`check-vk-pipeline-layout.py` (removed 2026-12-23), `docs/render-binding-registry.md`)
+  pipeline layout (`docs/render-binding-registry.md`)
   says otherwise. Do not rely on slangc's inferred bindings.
 - UBO = `ConstantBuffer<T>` (std140); SSBO = `StructuredBuffer` / `RWStructuredBuffer`
   (std430). Keep C++ mirrors in sync through `gpu_abi` (`tools/gpu_abi_gen.py`) like GLSL

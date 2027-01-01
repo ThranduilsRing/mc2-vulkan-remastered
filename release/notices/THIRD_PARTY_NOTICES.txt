@@ -426,6 +426,10 @@ Original rights and notices continue to apply.
 The bundled community campaigns are included with attribution to their makers;
 the Omnitech content by Magic is included with Magic's permission.
 
+KTX-Software v4.4.2 (modkit/bin/ktx.exe, ktx.dll)
+Apache-2.0, copyright The Khronos Group Inc. Source: https://github.com/KhronosGroup/KTX-Software/tree/v4.4.2
+Shipped as two files in the modkit folder; the importer packs the textures of a player's own games with it. Licence text: modkit/bin/LICENSE-KTX-Software.txt.
+
 CUE4Parse v1.2.2 / CUE4Parse-Conversion v1.2.1
 Apache-2.0, copyright FabianFG and contributors. Source: https://github.com/FabianFG/CUE4Parse/tree/v1.2.2 (commit 920dc1682278d70ee738383b6fbd3a1e9b7523ea)
 Not vendored: NuGet-restored with exact pins and packages.lock.json by the optional MW5 extractor in tools/mw5_kit/ (code only; the player supplies their own MW5 install and Oodle). A distributed built extractor must also carry the Apache-2.0 text and its transitive package licences.

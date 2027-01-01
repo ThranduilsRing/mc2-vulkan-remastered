@@ -47,8 +47,10 @@ def write_glb(path, doc, binary):
                           + struct.pack('<II', len(binary), 0x004e4942) + binary)
 
 # New chassis inherit the nearest-tonnage MC2 variant, including its lab grid.
-TONNAGE = dict(champion=60, crusader=65, direwolf=100, executioner=95,
-               gargoyle=80, longbow=85, puma=35, warhawk=85)
+TONNAGE = dict(dervish=55, champion=60, crusader=65, direwolf=100, executioner=95,
+               gargoyle=80, longbow=85, puma=35, warhawk=85,
+               corsair=40, hatamotochi=35, marauderii=100, mauler=90, nightstar=95, roughneck=70, firemoth=20,
+               hellbringer=65, mistlynx=25, nova=50, viper=40)
 DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadowcat',
               centurion='enfield', champion='vulture', cicada='shayu', commando='anubis',
               crab='hunchback', crusader='catapult', direwolf='atlas', dragon='vulture',
@@ -56,7 +58,14 @@ DONORS = dict(archer='thor', assassin='shayu', awesome='zeus', blackjack='shadow
               javelin='uller', jenner='cougar', locust='werewolf', longbow='cyclops',
               marauder='madcat', orion='laohu', panther='hollander', puma='cougar',
               quickdraw='vulture', rifleman='vulture', shadowhawk='ryoken', victor='zeus',
-              vindicator='shadowcat', vulcan='shayu', warhammer='thor', warhawk='zeus')
+              vindicator='shadowcat', vulcan='shayu', warhammer='thor', warhawk='zeus',
+              annihilator='atlas', banshee='bloodasp', battlemaster='zeus', blackknight='madcat', cataphract='thor',
+              dervish='ryoken', enforcer='enfield', grasshopper='thor', griffin='menshen', hatchetman='shadowcat',
+              kingcrab='atlas',
+              corsair='shayu', hatamotochi='cougar', kintaro='menshen', marauderii='atlas', mauler='cyclops', nightstar='atlas',
+              phoenixhawk='shadowcat', roughneck='thor', spider='werewolf', stalker='zeus', thunderbolt='catapult',
+              trebuchet='enfield', wolverine='ryoken', firemoth='uller', hellbringer='jaegermech', mistlynx='flea',
+              nova='starslayer', viper='shayu')
 
 
 # Pack string slots in authored order: a family keeps its IDs whichever recipes a kit ships. Append new families.
@@ -65,7 +74,11 @@ SLOTS = ('archer', 'assassin', 'atlas', 'awesome', 'blackjack', 'catapult', 'cen
          'gargoyle', 'highlander', 'hunchback', 'jagermech', 'javelin', 'jenner', 'kitfox', 'locust', 'longbow',
          'maddog', 'marauder', 'orion', 'panther', 'puma', 'quickdraw', 'raven', 'rifleman', 'shadowcat',
          'shadowhawk', 'stormcrow', 'summoner', 'timberwolf', 'urbanmech', 'vehicles', 'victor', 'vindicator',
-         'vulcan', 'warhammer', 'warhawk', 'wolfhound', 'zeus')
+         'vulcan', 'warhammer', 'warhawk', 'wolfhound', 'zeus',
+         'annihilator', 'banshee', 'battlemaster', 'blackknight', 'cataphract', 'dervish', 'enforcer', 'grasshopper',
+         'griffin', 'hatchetman', 'kingcrab',
+         'corsair', 'hatamotochi', 'kintaro', 'marauderii', 'mauler', 'nightstar', 'phoenixhawk', 'roughneck', 'spider',
+         'stalker', 'thunderbolt', 'trebuchet', 'wolverine', 'firemoth', 'hellbringer', 'mistlynx', 'nova', 'viper')
 
 
 def string_ids(family):

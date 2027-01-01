@@ -279,18 +279,19 @@ long Gate::update (void)
 	}
 	
 	// NULL guards — mod content with bail'd GlobalMap[1] would crash here.
-	for (long i = 0; i < numSubAreas0; i++) {
-		if (GlobalMoveMap[0]) GlobalMoveMap[0]->setAreaOwnerWID(subAreas0[i], getWatchID());
-		if (GlobalMoveMap[1]) GlobalMoveMap[1]->setAreaOwnerWID(subAreas1[i], getWatchID());
-		if (status == OBJECT_STATUS_DESTROYED) {
-			if (GlobalMoveMap[0]) GlobalMoveMap[0]->setAreaTeamID(subAreas0[i], -1);
-			if (GlobalMoveMap[1]) GlobalMoveMap[1]->setAreaTeamID(subAreas1[i], -1);
-			}
-		else {
-			if (GlobalMoveMap[0]) GlobalMoveMap[0]->setAreaTeamID(subAreas0[i], teamId);
-			if (GlobalMoveMap[1]) GlobalMoveMap[1]->setAreaTeamID(subAreas1[i], teamId);
+	const char areaTeam = (status == OBJECT_STATUS_DESTROYED) ? static_cast<char>(-1) : static_cast<char>(teamId);
+	if (GlobalMoveMap[0])
+		for (long i = 0; i < numSubAreas0; i++) {
+			GlobalMoveMap[0]->setAreaOwnerWID(subAreas0[i], getWatchID());
+			GlobalMoveMap[0]->setAreaType(subAreas0[i], AREA_TYPE_GATE);
+			GlobalMoveMap[0]->setAreaTeamID(subAreas0[i], areaTeam);
 		}
-	}
+	if (GlobalMoveMap[1])
+		for (long i = 0; i < numSubAreas1; i++) {
+			GlobalMoveMap[1]->setAreaOwnerWID(subAreas1[i], getWatchID());
+			GlobalMoveMap[1]->setAreaType(subAreas1[i], AREA_TYPE_GATE);
+			GlobalMoveMap[1]->setAreaTeamID(subAreas1[i], areaTeam);
+		}
 
 	//We can call update multiple times now since a gate will be updated
 	//every frame regardless AND it could also be near where the camera is looking!	

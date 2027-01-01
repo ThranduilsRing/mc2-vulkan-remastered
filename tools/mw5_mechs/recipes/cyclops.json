@@ -36,9 +36,10 @@
     },
     "weapons": {
       "Weapon_Mech_CP_Torso_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Torso_Left_MH1_Missile10_SKM",
-      "Weapon_Mech_CP_Torso_Right_BH1_AC5_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Torso_Right_BH1_AC5_SKM",
-      "Weapon_Mech_CP_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Head_EH1_Laser_SKM",
-      "Weapon_Mech_CP_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Forearm_Right_EH1_Laser_SKM"
+      "Weapon_Mech_CP_Torso_Center_MH1_Missile4_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Torso_Center_MH1_Missile4_SKM",
+      "Weapon_Mech_CP_Torso_Right_BH1_AC10_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Torso_Right_BH1_AC10_SKM",
+      "Weapon_Mech_CP_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_CP_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Cyclops/Model/Weapons/Weapon_Mech_CP_Head_EH1_Laser_SKM"
     }
   },
   "clips": {
@@ -181,21 +182,15 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "CP-10-P",
+  "variant_weapons": ["Forearm_Right_EH1_Laser", "Torso_Center_MH1_Missile4", "Torso_Left_MH1_Missile10", "Torso_Right_BH1_AC10"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
       "mesh": "Weapon_Mech_CP_Torso_Left_MH1_Missile10_SKM",
       "bone": "Torso_Pitch",
       "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_1",
-      "mesh": "Weapon_Mech_CP_Torso_Right_BH1_AC5_SKM",
-      "bone": "Torso_Pitch",
-      "type": 2,
       "fires": [
         "Fire00"
       ]
@@ -214,6 +209,24 @@
       "mesh": "Weapon_Mech_CP_Forearm_Right_EH1_Laser_SKM",
       "bone": "Forearm_Right",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_CP_Torso_Center_MH1_Missile4_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_CP_Torso_Right_BH1_AC10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

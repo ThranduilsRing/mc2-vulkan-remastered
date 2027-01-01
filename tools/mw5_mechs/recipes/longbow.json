@@ -2,7 +2,7 @@
   "schema": "mw5-mech-recipe/1",
   "family": "longbow",
   "chassis_id": "mw5:longbow",
-  "requires_dlc": false,
+  "requires_dlc": true,
   "extraction": {
     "mesh": "/Game/DLC5/Objects/Mechs/Longbow/Model/Body/Longbow_SKM.Longbow_SKM",
     "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
@@ -32,10 +32,14 @@
       "hull": "/Game/DLC5/Objects/Mechs/Longbow/Model/Body/LGB_TP_Cockpit_DM0_STM"
     },
     "weapons": {
+      "Weapon_Mech_LGB_Head_EH1_Laser_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Head_EH1_Laser_SKM",
       "Weapon_Mech_LGB_Torso_Left_EH1_Laser_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Left_EH1_Laser_SKM",
-      "Weapon_Mech_LGB_Torso_Right_MH1_Missile20_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Right_MH1_Missile20_SKM",
+      "Weapon_Mech_LGB_Torso_Left_MH1_Missile10_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Left_MH1_Missile10_SKM",
       "Weapon_Mech_LGB_Torso_Center_EH1_Laser_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Center_EH1_Laser_SKM",
-      "Weapon_Mech_LGB_Head_EH1_Laser_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Head_EH1_Laser_SKM"
+      "Weapon_Mech_LGB_Torso_Right_EH1_Laser_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_LGB_Torso_Right_MH1_Missile10_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Torso_Right_MH1_Missile10_SKM",
+      "Weapon_Mech_LGB_Upperarm_Right_MH1_Missile15_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Upperarm_Right_MH1_Missile15_SKM",
+      "Weapon_Mech_LGB_Upperarm_Left_MH1_Missile15_SKM": "/Game/DLC5/Objects/Mechs/Longbow/Model/Weapons/Weapon_Mech_LGB_Upperarm_Left_MH1_Missile15_SKM"
     }
   },
   "clips": {
@@ -181,21 +185,15 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "LGB-HS",
+  "variant_weapons": ["Head_EH1_Laser", "Torso_Center_EH1_Laser", "Torso_Left_EH1_Laser", "Torso_Left_MH1_Missile10", "Torso_Right_EH1_Laser", "Torso_Right_MH1_Missile10", "Upperarm_Left_MH1_Missile15", "Upperarm_Right_MH1_Missile15"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
       "mesh": "Weapon_Mech_LGB_Torso_Left_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 5,
-      "fires": [
-        "Fire00"
-      ]
-    },
-    {
-      "node": "weapon_1",
-      "mesh": "Weapon_Mech_LGB_Torso_Right_MH1_Missile20_SKM",
-      "bone": "Torso_Pitch",
-      "type": 1,
       "fires": [
         "Fire00"
       ]
@@ -214,6 +212,51 @@
       "mesh": "Weapon_Mech_LGB_Head_EH1_Laser_SKM",
       "bone": "Torso_Pitch",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_LGB_Torso_Left_MH1_Missile10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_LGB_Torso_Right_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_LGB_Torso_Right_MH1_Missile10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_LGB_Upperarm_Right_MH1_Missile15_SKM",
+      "bone": "Upperarm_Right",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_8",
+      "mesh": "Weapon_Mech_LGB_Upperarm_Left_MH1_Missile15_SKM",
+      "bone": "Upperarm_Left",
+      "type": 1,
       "fires": [
         "Fire00"
       ]

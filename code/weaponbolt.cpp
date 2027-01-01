@@ -1,4 +1,5 @@
 #include "tick_commit.h"
+#include "weaponbolt_point.h"
 //---------------------------------------------------------------------------
 //
 // weaponbolt.cpp -- File contains the WeaponBolt Object code
@@ -735,8 +736,7 @@ void WeaponBolt::Load (WeaponBoltData *data, GameObjectWatchID savedAimedTarget)
 	targetHotSpot = data->targetHotSpot;
 
 	// A sight-point marker keeps a zero endpoint for a live shot aimed at the origin; a retired bolt saved it as "absent".
-	if ((targetHotSpot != mc2::pilot::kSightPoint || !getExists()) && (data->targetPosition.x == data->targetPosition.y) &&
-		(data->targetPosition.x == data->targetPosition.z))
+	if (mc2::bolt_point::loadsAsAbsent(targetHotSpot == mc2::pilot::kSightPoint, getExists(), data->targetPosition))
 		targetPosition = nullptr;
 	else
 	{

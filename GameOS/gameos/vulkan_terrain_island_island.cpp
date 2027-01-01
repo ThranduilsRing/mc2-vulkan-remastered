@@ -140,6 +140,8 @@ const PatchMesh* getOrBuildPatch(TerrainIsland* s, int qcX, int qcY, int lodStep
       if (vmaMapMemory(s->allocator, pm.ibo.allocation(), &p) == VK_SUCCESS) {
           std::memcpy(p, indices.data(), static_cast<size_t>(iboBytes)); vmaUnmapMemory(s->allocator, pm.ibo.allocation()); } }
 
+    static uint64_t s_builds = 0;
+    pm.build = ++s_builds;
     pm.idx = std::move(indices); pm.mx = static_cast<int>(quadsX); pm.my = static_cast<int>(quadsY);
     if (fine) return &(s->diagPatchCache[dkey] = std::move(pm));
     return &(cache[key] = std::move(pm));

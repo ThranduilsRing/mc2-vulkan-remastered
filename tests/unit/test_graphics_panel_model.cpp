@@ -186,6 +186,27 @@ TEST_CASE("graphics panel/ADVANCED DEFAULT resets only the advanced rows") {
     CHECK(gp::detectPreset(r, t) == gp::Preset::Low);   // the main page's preset is untouched
 }
 
+TEST_CASE("graphics panel/main DEFAULT returns every quality and effect row and the classic look members") {
+    const mo::RenderOptions d;
+    mo::RenderOptions r; gp::Toggles t;
+    gp::applyClassicLook(r);
+    r.screenBrightness = -2.f; r.drawDistance = 2;
+    for (const auto& row : gp::kRows) {   // every Quality and Effects row moved off its default
+        if (row.section != gp::Section::Quality && row.section != gp::Section::Effects) continue;
+        if (row.rb) r.*row.rb = !(d.*row.rb);
+        if (row.ri) r.*row.ri = d.*row.ri == row.first ? row.first + 1 : row.first;
+    }
+    gp::resetQualityEffects(r);
+    for (const auto& row : gp::kRows) {
+        if (row.section != gp::Section::Quality && row.section != gp::Section::Effects) continue;
+        INFO(row.key);
+        if (row.rb) CHECK(r.*row.rb == d.*row.rb);
+        if (row.ri) CHECK(r.*row.ri == d.*row.ri);
+    }
+    CHECK(r.screenBrightness == d.screenBrightness); CHECK(r.drawDistance == d.drawDistance);
+    CHECK(r.proceduralBeams == d.proceduralBeams); CHECK(r.shorelineLook == d.shorelineLook); CHECK(r.updatedTrees == d.updatedTrees);
+}
+
 TEST_CASE("graphics panel/Pilot camera row: Pilot section, three views, default over the shoulder, persisted") {
     const gp::Row* found = nullptr;
     for (const auto& row : gp::kRows) if (std::strcmp(row.key, "PilotCamera") == 0) found = &row;

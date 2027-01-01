@@ -41,6 +41,26 @@ void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args)
     emitText(line);
 }
 
+// STOP_LINE_BEGIN
+// "STOP: <message with value>" plus a newline into line; false (line empty) when there is no message.
+bool formatStopLine(char* line, size_t capacity, mc2::czstring Message, mc2::czstring value)
+{
+    line[0] = '\0';
+    if (!Message || !*Message)
+        return false;
+    std::snprintf(line, capacity, "STOP: ");
+    const size_t used = std::strlen(line);
+    std::snprintf(line + used, capacity - used, Message, value ? value : "");
+    size_t length = std::strlen(line);
+    if (length + 1 >= capacity)
+        length = capacity - 2;
+    if (line[length - 1] != '\n')
+        line[length++] = '\n';
+    line[length] = '\0';
+    return true;
+}
+// STOP_LINE_END
+
 } // namespace
 
 auto __cdecl InternalFunctionStop(const char* fmt, ...) -> int
@@ -54,7 +74,14 @@ auto __cdecl InternalFunctionStop(const char* fmt, ...) -> int
 
 int __cdecl InternalFunctionStop(mc2::czstring Message, mc2::czstring value)
 {
-    std::fprintf(stderr, Message, value);
+    char line[kLineCapacity] = {};
+    if (formatStopLine(line, sizeof line, Message, value))
+    {
+        std::fputs(line, stderr);   // the captured log is stderr; the debugger sink below is extra on Windows
+#ifndef LINUX_BUILD
+        emitText(line);
+#endif
+    }
     return kBreakIntoDebugger;
 }
 

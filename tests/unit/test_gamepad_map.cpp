@@ -310,6 +310,21 @@ TEST_CASE("gamepad saved TAKE and saved old tactical actions keep sharing a butt
     CHECK(o.key[SDL_SCANCODE_F8]);
 }
 
+TEST_CASE("gamepad a rebind the page accepts loads back as shown and never takes the menu button") {
+    using namespace gos::gamepad;
+    for (int a = 0; a < kActionCount; ++a)
+        for (int s = 0; s < kSourceCount; ++s) {
+            Bindings b = kDefaultBindings;
+            if (rebindConflict(b, a, s) || tacticalConflict(b, a, s) || (a == kTakeMech && !takeMechTacticalEligible(b, s))) continue;
+            b.src[static_cast<size_t>(a)] = s;
+            INFO(kActionTokens[a] << "=" << kSourceTokens[s]);
+            CHECK(parseBindings(formatBindings(b)) == b);
+            CHECK(b.src[kMenu] >= 0);
+        }
+    CHECK(rebindConflict(kDefaultBindings, kFire3, kSrcStart));
+    CHECK(parseBindings("FIRE3=START").src[kMenu] == kSrcStart);
+}
+
 TEST_CASE("gamepad camera pan and rotate press the player's rebound camera keys") {
     using namespace gos::gamepad;
     State s; s.connected = true; s.buttons = BTN_LB; s.ly = 1.f; Synth o;

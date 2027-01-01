@@ -7,6 +7,7 @@
 #include "package_chassis.h"
 #include "unit_name_slot.h"
 #include <algorithm>
+#include <string>
 #include <utility>
 
 
@@ -566,8 +567,12 @@ long BattleMech::init (FitIniFile* mechFile) {
 	if (result != NO_ERR)
 		return(result);
 
-	if ((numOther + numWeapons + numAmmos) > MAX_MOVER_INVENTORY_ITEMS)
-		Fatal(numOther + numWeapons + numAmmos, " Battlemech.init: too many inventory items ");
+	if (!mc2::mech_load::inventoryCountsFit(numOther, numWeapons, numAmmos)) {
+		mc2::content::error(mc2::content::Kind::ObjectType, mechFile->getFilename(),
+			"NumOther + NumWeapons + NumAmmo = " + std::to_string(numOther + numWeapons + numAmmos) + " is more than the " +
+			std::to_string(mc2::mech_load::kInventoryCapacity) + " inventory places; the mech is not loaded");
+		return(-1);
+	}
 
 	numAntiMissileSystems = 0;
 

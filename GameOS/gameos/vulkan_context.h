@@ -192,6 +192,7 @@ public:
     // Device-local memory as VMA sees it, summed over the device-local heaps: the OS budget, the process usage and the bytes handed out by
     // allocations. With VK_EXT_memory_budget enabled (requested whenever the device has it) the budget and usage are the OS's numbers; without
     // it they are VMA's own estimate. False when no allocator is live.
+    uint64_t hostMemoryUsage() const;   // bytes in heaps that are not device-local (staging, readback); 0 without a device
     bool deviceLocalMemory(uint64_t& budgetBytes, uint64_t& usageBytes, uint64_t& allocatedBytes) const;
 
     // The ring of per-frame LightsData buffers the mech and color-prop islands share. It lives here because it belongs to no island: destroy() frees it

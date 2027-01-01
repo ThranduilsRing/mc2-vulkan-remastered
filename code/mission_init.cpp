@@ -1,6 +1,7 @@
 #include "brain_execution_policy.h"
 #include "game_rules.h"
 #include "content_error.h"
+#include "content_limit.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/gos_hdri.h"
@@ -590,10 +591,7 @@ void Mission::initTeamsAndCommanders(MissionLoadType loadType, glm::vec3* dropZo
 			numParts = 0;
 		}
 		// A file-supplied count must not loop billions of failed seeks or overflow partName.
-		if (numParts > 4096) {
-			mc2::content::error(mc2::content::Kind::MissionData, missionFileName, "NumParts out of range; clamped to 4096");
-			numParts = 4096;
-		}
+		numParts = mc2::content::limit<unsigned long>(numParts, 0, 4096, mc2::content::Kind::MissionData, missionFileName, "NumParts");
 		if (numParts)
 			for (int i = 1; i < static_cast<long>(numParts + 1); i++) {
 				char partName[12];
@@ -834,6 +832,8 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 
 	if (MPlayer) {
 		result = missionFile->readIdULong("NumRandomRPbuildings", MPlayer->numRandomResourceBuildings);
+		if (result == NO_ERR)
+			MPlayer->numRandomResourceBuildings = mc2::content::limit<unsigned long>(MPlayer->numRandomResourceBuildings, 0, 4096, mc2::content::Kind::MissionData, missionFile->getFilename(), "NumRandomRPbuildings");
 	}
 
 	{ ZoneScopedN("Mission::init Footprints"); Footprints::init(); }

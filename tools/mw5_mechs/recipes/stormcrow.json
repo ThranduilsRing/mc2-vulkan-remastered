@@ -38,7 +38,10 @@
     },
     "weapons": {
       "Weapon_Mech_SCR_Forearm_Right_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_SCR_Forearm_Right_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Forearm_Right_EH2_Laser_SKM",
       "Weapon_Mech_SCR_Forearm_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_SCR_Forearm_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Forearm_Left_EH2_Laser_SKM",
+      "Weapon_Mech_SCR_Head_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Head_EH1_Laser_SKM",
       "Weapon_Mech_SCR_Torso_Left_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Torso_Left_MH1_Missile10_SKM",
       "Weapon_Mech_SCR_Torso_Right_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Weapons/Weapon_Mech_SCR_Torso_Right_MH1_Missile10_SKM"
     }
@@ -183,6 +186,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "SCR-PRIME",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Left_EH2_Laser", "Forearm_Right_EH1_Laser", "Forearm_Right_EH2_Laser", "Head_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -205,7 +211,7 @@
     {
       "node": "weapon_2",
       "mesh": "Weapon_Mech_SCR_Torso_Left_MH1_Missile10_SKM",
-      "bone": "Torso_Pitch",
+      "bone": "Cockpit",
       "type": 1,
       "fires": [
         "Fire00"
@@ -214,8 +220,35 @@
     {
       "node": "weapon_3",
       "mesh": "Weapon_Mech_SCR_Torso_Right_MH1_Missile10_SKM",
-      "bone": "Torso_Pitch",
+      "bone": "Cockpit",
       "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_SCR_Forearm_Right_EH2_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_SCR_Forearm_Left_EH2_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_SCR_Head_EH1_Laser_SKM",
+      "bone": "Cockpit",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

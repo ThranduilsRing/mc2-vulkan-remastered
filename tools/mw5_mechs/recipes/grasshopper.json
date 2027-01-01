@@ -1,0 +1,238 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "grasshopper",
+  "chassis_id": "mw5:grasshopper",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Grasshopper/Model/Body/Grasshopper_SKM.Grasshopper_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Stand_ANI.GHR_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_WalkForward_Straight_ANI.GHR_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_RunForward_Straight_ANI.GHR_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_WalkBackward_Straight_ANI.GHR_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_WalkForward_LeftLimp_ANI.GHR_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_WalkForward_RightLimp_ANI.GHR_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Stand_Turn_Left_ANI.GHR_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Stand_Turn_Right_ANI.GHR_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Jumpjetting_Neutral_ANI.GHR_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Falling_ANI.GHR_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Grasshopper/Animation/GHR_Crouch_ANI.GHR_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Grasshopper/Model/Body/Materials/Grasshopper_MTI.Grasshopper_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Grasshopper/Model/Body/Materials/Textures/Grasshopper_Body_Default_MSK.Grasshopper_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Grasshopper/Model/Body/Materials/Textures/Grasshopper_Body_NRM.Grasshopper_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Grasshopper/Model/Body/GHR_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Grasshopper/Model/Cockpit/Grasshopper_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_GHR_Head_MH1_Missile5_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Head_MH1_Missile5_SKM",
+      "Weapon_Mech_GHR_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_GHR_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Torso_Center_EH1_Laser_SKM",
+      "Weapon_Mech_GHR_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_GHR_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Forearm_Right_EH1_Laser_SKM",
+      "Weapon_Mech_GHR_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Grasshopper/Model/Weapons/Weapon_Mech_GHR_Forearm_Left_EH1_Laser_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "grasshopper_moveCoreIdle",
+    "WalkForward_Straight": "grasshopper_moveCoreWalkFwd",
+    "RunForward_Straight": "grasshopper_moveCoreRunFwd",
+    "WalkBackward_Straight": "grasshopper_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "grasshopper_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "grasshopper_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "grasshopper_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "grasshopper_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "grasshopper_moveJumpUpIdle"
+  },
+  "grounding": {
+    "grasshopper_moveCoreIdle": "feet",
+    "grasshopper_moveCoreWalkFwd": "feet",
+    "grasshopper_moveCoreRunFwd": "feet",
+    "grasshopper_moveCoreWalkBwd": "feet",
+    "grasshopper_moveCoreWalkLimpFwdLeft": "feet",
+    "grasshopper_moveCoreWalkLimpFwdRight": "feet",
+    "grasshopper_moveCoreTurnLeftIdle": "feet",
+    "grasshopper_moveCoreTurnRightIdle": "feet",
+    "grasshopper_hitReactKnockdownInpl": "body",
+    "grasshopper_downedIdle": "body",
+    "grasshopper_deathKnockdown": "body",
+    "grasshopper_deathIdle": "body",
+    "grasshopper_downedGetup": "body"
+  },
+  "hold_clips": {
+    "grasshopper_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "grasshopper_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "grasshopper_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "grasshopper_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "grasshopper_downedGetup": [
+      "Stand",
+      0
+    ],
+    "grasshopper_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "grasshopper_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "grasshopper_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "grasshopper_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "grasshopper_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "grasshopper_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "GHR_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_grasshopper",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "grasshopper",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Grasshopper_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "GHR-5H",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_Laser", "Head_MH1_Missile5", "Torso_Center_EH1_Laser", "Torso_Left_EH1_Laser", "Torso_Right_EH1_Laser"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_GHR_Head_MH1_Missile5_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_GHR_Torso_Left_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_GHR_Torso_Center_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_GHR_Torso_Right_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_GHR_Forearm_Right_EH1_Laser_SKM",
+      "bone": "Forearm_Right",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_GHR_Forearm_Left_EH1_Laser_SKM",
+      "bone": "Forearm_Left",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

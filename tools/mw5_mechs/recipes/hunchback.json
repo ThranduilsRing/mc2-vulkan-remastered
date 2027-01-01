@@ -34,11 +34,11 @@
       "glass": "/Game/Objects/Mechs/Hunchback/Model/Cockpit/Hunchback_CockpitGlass_STM"
     },
     "weapons": {
+      "Weapon_Mech_HBK_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Torso_Left_MH1_Missile6_SKM",
       "Weapon_Mech_HBK_Forearm_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Forearm_Right_EH1_Laser_SKM",
       "Weapon_Mech_HBK_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Forearm_Left_EH1_Laser_SKM",
       "Weapon_Mech_HBK_Torso_Right_BH1_AC20_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Torso_Right_BH1_AC20_SKM",
-      "Weapon_Mech_HBK_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Head_EH1_Laser_SKM",
-      "Weapon_Mech_HBK_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Torso_Left_MH1_Missile6_SKM"
+      "Weapon_Mech_HBK_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Hunchback/Model/Weapons/Weapon_Mech_HBK_Head_EH1_Laser_SKM"
     }
   },
   "clips": {
@@ -180,6 +180,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "HBK-VEST",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_Laser", "Head_EH1_Laser", "Torso_Left_MH1_Missile6", "Torso_Right_BH1_AC20"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",

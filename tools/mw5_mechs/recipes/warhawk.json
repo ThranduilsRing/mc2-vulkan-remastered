@@ -36,7 +36,10 @@
     },
     "weapons": {
       "Weapon_Mech_WHK_Forearm_Left_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Forearm_Left_EH1_PPC_SKM",
+      "Weapon_Mech_WHK_Forearm_Left_EH2_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Forearm_Left_EH2_PPC_SKM",
+      "Weapon_Mech_WHK_Forearm_Right_EH2_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Forearm_Right_EH2_PPC_SKM",
       "Weapon_Mech_WHK_Forearm_Right_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_WHK_Forearm_Left_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Forearm_Left_MH1_Missile10_SKM",
       "Weapon_Mech_WHK_Torso_Center_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Torso_Center_EH1_PPC_SKM",
       "Weapon_Mech_WHK_Torso_Right_MH1_Missile10_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Warhawk/Model/Weapons/Weapon_Mech_WHK_Torso_Right_MH1_Missile10_SKM"
     }
@@ -181,6 +184,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "WHK-PRIME",
+  "variant_weapons": ["Forearm_Left_EH1_PPC", "Forearm_Left_EH2_PPC", "Forearm_Left_MH1_Missile10", "Forearm_Right_EH1_PPC", "Forearm_Right_EH2_PPC"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -213,6 +219,33 @@
       "node": "weapon_3",
       "mesh": "Weapon_Mech_WHK_Torso_Right_MH1_Missile10_SKM",
       "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_WHK_Forearm_Left_EH2_PPC_SKM",
+      "bone": "Forearm_Left",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_WHK_Forearm_Right_EH2_PPC_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_WHK_Forearm_Left_MH1_Missile10_SKM",
+      "bone": "Forearm_Left",
       "type": 1,
       "fires": [
         "Fire00"

@@ -178,6 +178,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "COM-2D",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_MH1_Missile4", "Torso_Center_MH1_Missile6"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",

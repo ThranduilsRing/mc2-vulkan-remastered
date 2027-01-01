@@ -303,7 +303,7 @@
    "campaign_uses": 0,
    "mw5": "battlemaster",
    "mw5_object": "/Game/Objects/Mechs/Battlemaster/Model/Body/Battlemaster_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "blackjack",
@@ -447,7 +447,7 @@
    "campaign_uses": 0,
    "mw5": "dervish",
    "mw5_object": "/Game/DLC1/Objects/Mechs/Dervish/Model/Body/Dervish_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "direwolf",
@@ -479,7 +479,7 @@
    "campaign_uses": 0,
    "mw5": "enforcer",
    "mw5_object": "/Game/Objects/Mechs/Enforcer/Model/Body/Enforcer_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "executioner",
@@ -511,7 +511,7 @@
    "campaign_uses": 0,
    "mw5": "firemoth",
    "mw5_object": "/Game/DLC7/Objects/Mechs/CLANS/FireMoth/Model/Body/Firemoth_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "firestarter",
@@ -719,7 +719,7 @@
    "campaign_uses": 0,
    "mw5": "hellbringer",
    "mw5_object": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Hellbringer_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "longbow",
@@ -783,7 +783,7 @@
    "campaign_uses": 0,
    "mw5": "mauler",
    "mw5_object": "/Game/Objects/Mechs/Mauler/Model/Body/Mauler_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "mistlynx",
@@ -791,7 +791,7 @@
    "campaign_uses": 0,
    "mw5": "mistlynx",
    "mw5_object": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Mistlynx_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "naga",
@@ -807,7 +807,7 @@
    "campaign_uses": 0,
    "mw5": "nova",
    "mw5_object": "/Game/DLC7/Objects/Mechs/CLANS/Nova/Model/Body/Nova_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "nova1",
@@ -959,7 +959,7 @@
    "campaign_uses": 0,
    "mw5": "stalker",
    "mw5_object": "/Game/Objects/Mechs/Stalker/Model/Body/Stalker_SKM",
-   "status": "recipe-needed"
+   "status": "done"
   },
   {
    "mc2": "stinger",
@@ -1136,6 +1136,190 @@
    "mw5": null,
    "mw5_object": null,
    "status": "no-mw5-asset"
+  },
+  {
+   "mc2": "annihilator",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "annihilator",
+   "mw5_object": "/Game/Objects/Mechs/Annihilator/Model/Body/Annihilator_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "banshee",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "banshee",
+   "mw5_object": "/Game/Objects/Mechs/Banshee/Model/Body/Banshee_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "blackknight",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "blackknight",
+   "mw5_object": "/Game/Objects/Mechs/Blackknight/Model/Body/Blackknight_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "cataphract",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "cataphract",
+   "mw5_object": "/Game/Objects/Mechs/Cataphract/Model/Body/Cataphract_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "grasshopper",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "grasshopper",
+   "mw5_object": "/Game/Objects/Mechs/Grasshopper/Model/Body/Grasshopper_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "griffin",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "griffin",
+   "mw5_object": "/Game/Objects/Mechs/Griffin/Model/Body/Griffin_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "hatchetman",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "hatchetman",
+   "mw5_object": "/Game/DLC3/Objects/Mechs/Hatchetman/Model/Body/Hatchetman_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "kingcrab",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "kingcrab",
+   "mw5_object": "/Game/Objects/Mechs/Kingcrab/Model/Body/Kingcrab_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "charger",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "charger",
+   "mw5_object": "/Game/DLC1/Objects/Mechs/Charger/Model/Body/Charger_SKM",
+   "status": "recipe-needed"
+  },
+  {
+   "mc2": "atlasii",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "atlasii",
+   "mw5_object": "/Game/DLC7/Objects/Mechs/AtlasII/Model/Body/AtlasII_SKM",
+   "status": "recipe-needed"
+  },
+  {
+   "mc2": "bullshark",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "bullshark",
+   "mw5_object": "/Game/DLC7/Objects/Mechs/Bullshark/Model/Body/Bullshark_SKM",
+   "status": "recipe-needed"
+  },
+  {
+   "mc2": "corsair",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "corsair",
+   "mw5_object": "/Game/DLC1/Objects/Mechs/Corsair/Model/Body/Corsair_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "hatamotochi",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "hatamotochi",
+   "mw5_object": "/Game/DLC1/Objects/Mechs/Hatamotochi/Model/Body/Hatamotochi_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "kintaro",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "kintaro",
+   "mw5_object": "/Game/Objects/Mechs/Kintaro/Model/Body/Kintaro_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "marauderii",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "marauderii",
+   "mw5_object": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Marauderii_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "nightstar",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "nightstar",
+   "mw5_object": "/Game/Objects/Mechs/Nightstar/Model/Body/Nightstar_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "phoenixhawk",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "phoenixhawk",
+   "mw5_object": "/Game/Objects/Mechs/Phoenixhawk/Model/Body/Phoenixhawk_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "roughneck",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "roughneck",
+   "mw5_object": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/Roughneck_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "spider",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "spider",
+   "mw5_object": "/Game/Objects/Mechs/Spider/Model/Body/Spider_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "thunderbolt",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "thunderbolt",
+   "mw5_object": "/Game/Objects/Mechs/Thunderbolt/Model/Body/Thunderbolt_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "trebuchet",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "trebuchet",
+   "mw5_object": "/Game/Objects/Mechs/Trebuchet/Model/Body/Trebuchet_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "wolverine",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "wolverine",
+   "mw5_object": "/Game/Objects/Mechs/Wolverine/Model/Body/Wolverine_SKM",
+   "status": "done"
+  },
+  {
+   "mc2": "viper",
+   "stock": false,
+   "campaign_uses": 0,
+   "mw5": "viper",
+   "mw5_object": "/Game/DLC7/Objects/Mechs/CLANS/Viper/Model/Body/Viper_SKM",
+   "status": "done"
   }
  ]
 }

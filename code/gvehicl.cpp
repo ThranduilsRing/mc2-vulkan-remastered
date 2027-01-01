@@ -7,6 +7,8 @@
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "mech_load_bounds.h"
+#include "content_error.h"
+#include <string>
 #include "gvehicl_internal.h"
 #include "unit_name_slot.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -830,8 +832,12 @@ long GroundVehicle::init (FitIniFile* vehicleFile)
 		return(result);
 
 	// Declared counts index the fixed inventory array below; a modded profile must not exceed it.
-	if (!mc2::mech_load::inventoryCountsFit(numOther, numWeapons, numAmmos))
+	if (!mc2::mech_load::inventoryCountsFit(numOther, numWeapons, numAmmos)) {
+		mc2::content::error(mc2::content::Kind::ObjectType, vehicleFile->getFilename(),
+			"NumOther + NumWeapons + NumAmmo = " + std::to_string(numOther + numWeapons + numAmmos) + " is more than the " +
+			std::to_string(mc2::mech_load::kInventoryCapacity) + " inventory places; the vehicle is not loaded");
 		return(-1);
+	}
 
 	//--------------------------------------------------------
 	// Read in the vehicle's non-weapon/non-ammo components...

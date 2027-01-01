@@ -25,6 +25,7 @@
 
 #ifndef HEAP_H
 #include"heap.h"
+#include"content_limit.h"
 #endif
 
 #include<gameos.hpp>
@@ -49,6 +50,7 @@ void initColorTables (void)
 
 	result = colorFile.readIdLong("NumTables",numColorRGBTables);
 	gosASSERT(result == NO_ERR);
+	numColorRGBTables = mc2::content::limit<long>(numColorRGBTables, 0, 1024, mc2::content::Kind::Texture, static_cast<const char*>(colorPath), "NumTables");
 
 	colorRGBLookup = static_cast<DWORD **>(std::malloc(sizeof(DWORD *) * numColorRGBTables));
 	gosASSERT(colorRGBLookup != nullptr);

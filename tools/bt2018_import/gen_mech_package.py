@@ -95,6 +95,11 @@ def main():
                 if n.name:
                     joints.add(n.name)
         nodes = dict(DEFAULT_NODES)
+        points = os.path.join(args.conversions, bt, "muzzles.json")
+        if os.path.isfile(points):   # the weapon parts' own fire points: the bone each weapon hangs on
+            with open(points, encoding="utf-8") as f:
+                for loc, rows in json.load(f).items():
+                    nodes.update({f"weapon_{loc.lower()}{n if n > 1 else ''}": r["joint"] for n, r in enumerate(rows, 1)})
         missing = sorted({j for j in nodes.values() if j not in joints})
         if missing:
             total_missing += 1

@@ -96,9 +96,15 @@ class gos_VERTEXManager
 	//-------------
 	protected:
 
-		void* storage = nullptr;
-		long						totalVertices;		//Total number of vertices in pool.
-		long						currentVertex;		//Pointer to next available vertex in pool.
+		// Storage grows in chunks as a frame needs them and is kept for the next frames. One block of the full capacity
+		// (32 million vertices, 977 MB) was booked against the page file in every mission, while a frame fills a few MB of it.
+		static constexpr long kChunkVertices = 65536;	// 2 MB
+		struct Chunk { std::unique_ptr<gos_VERTEX[], decltype(&std::free)> vertices; long capacity; };
+		std::vector<Chunk>			chunks;				//Blocks handed out stay where they are: a chunk never moves or shrinks.
+		size_t						chunkIndex = 0;		//Chunk being filled.
+		long						chunkUsed = 0;		//Vertices handed out of that chunk.
+		long						totalVertices;		//Most vertices one frame may take.
+		long						currentVertex;		//Vertices handed out this frame.
 
 	//Member Functions
 	//-----------------
@@ -106,10 +112,8 @@ class gos_VERTEXManager
 
 		void init (void)
 		{
-			storage = nullptr;
-
 			totalVertices = 0;
-			currentVertex = 0;
+			reset();
 		}
 
 		gos_VERTEXManager (void)
@@ -119,8 +123,7 @@ class gos_VERTEXManager
 
 		void destroy (void)
 		{
-			std::free(storage);
-			storage = nullptr;
+			std::vector<Chunk>().swap(chunks);
 			reset();
 			totalVertices = 0;
 		}
@@ -133,11 +136,7 @@ class gos_VERTEXManager
 		void init (long maxVertices)
 		{
 			destroy();
-			// a failed allocation leaves zero capacity: getVertexBlock then returns nullptr
-			if (maxVertices > 0)
-				storage = std::calloc(static_cast<size_t>(maxVertices), sizeof(gos_VERTEX));
-			if (storage)
-				totalVertices = maxVertices;
+			totalVertices = std::max(maxVertices, 0L);
 		}
 
 		gos_VERTEX *getVertexBlock(long numVertices)
@@ -145,7 +144,7 @@ class gos_VERTEXManager
 			// TXMMGR-BOUNDS-HARDEN-1: check capacity BEFORE advancing the cursor.
 			// Was: advance then gosASSERT (stripped in RelWithDebInfo) → returned a
 			// pointer past the committed heap and kept incrementing → OOB write.
-			if (numVertices < 0 || currentVertex + numVertices > totalVertices)
+			if (numVertices < 0 || numVertices > totalVertices - currentVertex || !makeRoom(numVertices))
 			{
 				g_txmmgr_vertex_block_exhausted.fetch_add(1, std::memory_order_relaxed);
 				if (g_txmmgrBoundsTrace)
@@ -153,15 +152,40 @@ class gos_VERTEXManager
 							mc2::fmt::as_long(numVertices), mc2::fmt::as_long(currentVertex), mc2::fmt::as_long(totalVertices));
 				return nullptr;
 			}
-			gos_VERTEX *start = reinterpret_cast<gos_VERTEX *>(storage);
-			start = &(start[currentVertex]);
+			gos_VERTEX *start = chunks[chunkIndex].vertices.get() + chunkUsed;
+			chunkUsed += numVertices;
 			currentVertex += numVertices;
 			return start;
+		}
+
+		// Makes the current chunk one with room for numVertices in a row; false when the memory for a new one is not there.
+		bool makeRoom(long numVertices)
+		{
+			while (chunkIndex < chunks.size() && chunks[chunkIndex].capacity - chunkUsed < numVertices) { ++chunkIndex; chunkUsed = 0; }
+			if (chunkIndex < chunks.size()) return true;
+			// Rounded up to a power of two: a batch that grows a little every frame makes geometric, not linear, pool growth.
+			long capacity = kChunkVertices;
+			while (capacity < numVertices) capacity *= 2;
+			auto* fresh = static_cast<gos_VERTEX *>(std::calloc(static_cast<size_t>(capacity), sizeof(gos_VERTEX)));
+			if (!fresh) return false;
+			std::unique_ptr<gos_VERTEX[], decltype(&std::free)> owned(fresh, &std::free);
+			try { chunks.push_back({std::move(owned), capacity}); }
+			catch (const std::bad_alloc&) { return false; }
+			return true;
+		}
+
+		size_t storageBytes() const
+		{
+			size_t bytes = 0;
+			for (const auto& chunk : chunks) bytes += static_cast<size_t>(chunk.capacity) * sizeof(gos_VERTEX);
+			return bytes;
 		}
 
 		void reset (void)
 		{
 			currentVertex = 0;
+			chunkIndex = 0;
+			chunkUsed = 0;
 		}
 };
 struct TG_HWLightsData;

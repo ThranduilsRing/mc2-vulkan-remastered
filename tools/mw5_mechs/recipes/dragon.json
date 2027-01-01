@@ -33,10 +33,12 @@
       "hull": "/Game/Objects/Mechs/Dragon/Model/Body/DRG_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_DRG_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Forearm_Right_EH1_PPC_SKM",
-      "Weapon_Mech_DRG_Torso_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Torso_Left_BH1_AC5_SKM",
+      "Weapon_Mech_DRG_Torso_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Torso_Left_EH1_Laser_SKM",
       "Weapon_Mech_DRG_Torso_Center_MH1_Missile10_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Torso_Center_MH1_Missile10_SKM",
-      "Weapon_Mech_DRG_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Forearm_Left_EH1_Laser_SKM"
+      "Weapon_Mech_DRG_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_DRG_Forearm_Right_EH1_PPC_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_DRG_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Forearm_Left_EH1_Laser_SKM",
+      "Weapon_Mech_DRG_Torso_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Dragon/Model/Weapons/Weapon_Mech_DRG_Torso_Left_BH1_AC5_SKM"
     }
   },
   "clips": {
@@ -179,6 +181,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "DRG-1G",
+  "variant_weapons": ["Forearm_Left_EH1_Laser", "Forearm_Right_EH1_PPC", "Torso_Center_MH1_Missile10", "Torso_Left_EH1_Laser", "Torso_Right_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -212,6 +217,24 @@
       "mesh": "Weapon_Mech_DRG_Forearm_Left_EH1_Laser_SKM",
       "bone": "Forearm_Left",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_DRG_Torso_Left_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_DRG_Torso_Right_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
       "fires": [
         "Fire00"
       ]

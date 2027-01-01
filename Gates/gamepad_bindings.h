@@ -93,6 +93,14 @@ inline bool tacticalConflict(const Bindings& b, int action, int source) {
     return false;
 }
 
+// True when another action that shares a mode with `action` (pilot, tactical, menu) already holds `source`: a rebind onto it would
+// silently unbind that action when the text is parsed, so the options page refuses it.
+inline bool rebindConflict(const Bindings& b, int action, int source) {
+    for (int i = 0; i < kActionCount; ++i)
+        if (i != action && (actionModes(i) & actionModes(action)) && b.src[static_cast<size_t>(i)] == source) return true;
+    return false;
+}
+
 // "FIRE1=X;VIEW=B": only the actions that differ from the defaults. Empty text = the defaults; an unknown action or button is skipped.
 inline Bindings parseBindings(std::string_view text) {
     Bindings b;
@@ -113,9 +121,9 @@ inline Bindings parseBindings(std::string_view text) {
         if (saved[static_cast<size_t>(a)] && !(actionModes(a) & 2u)) continue;
         for (int o = 0; o < kActionCount; ++o) {
             if (!saved[static_cast<size_t>(o)] || a == o) continue;
-            if (saved[static_cast<size_t>(a)] && a != kSelect && (o > a || !(actionModes(o) & 2u))) continue;
-            if (a == kSelect) {
-                // The primary menu click is never lost to a saved action on its button (an older TACTSEL=A save): the saved one gives way.
+            if (saved[static_cast<size_t>(a)] && a != kSelect && a != kMenu && (o > a || !(actionModes(o) & 2u))) continue;
+            if (a == kSelect || a == kMenu) {
+                // The primary menu click and the pause button are never lost to a saved action on their button (an older TACTSEL=A save): the saved one gives way.
                 if (b.src[static_cast<size_t>(o)] == b.src[static_cast<size_t>(a)] && (actionModes(a) & actionModes(o)) != 0) {
                     b.src[static_cast<size_t>(o)] = -1;
                 }

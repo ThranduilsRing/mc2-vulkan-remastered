@@ -267,3 +267,10 @@ TEST_CASE("terrain_spec/lean a removed static gives its quads back and touches o
     CHECK_FALSE(lean::windowDiffers(with, without, quads, 8, 8, 8, 8));
     CHECK_FALSE(lean::windowDiffers(with, without, quads, -16, 0, 8, 8));   // off the map
 }
+TEST_CASE("terrain_spec/lean indices copied from one map's patch mesh are not taken for the next map's") {
+    vk_terrain_detail::lean::MeshCopy copy;
+    CHECK_FALSE(copy.of(1, 38400));   // nothing copied yet
+    copy = {1, 38400};
+    CHECK(copy.of(1, 38400));
+    CHECK_FALSE(copy.of(2, 38400));   // same block, same count, other diagonals: the striped ground of a campaign's later missions
+}

@@ -35,9 +35,11 @@
       "glass": "/Game/Objects/Mechs/Highlander/Model/Cockpit/Highlander_CockpitGlass_STM"
     },
     "weapons": {
-      "Weapon_Mech_HGN_Torso_Left_MH1_Missile10_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Torso_Left_MH1_Missile10_SKM",
-      "Weapon_Mech_HGN_Forearm_Right_BH1_Gauss_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Forearm_Right_BH1_Gauss_SKM",
+      "Weapon_Mech_HGN_Torso_Left_MH1_Missile20_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Torso_Left_MH1_Missile20_SKM",
       "Weapon_Mech_HGN_Torso_Right_EH1_Laser_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Torso_Right_EH1_Laser_SKM",
+      "Weapon_Mech_HGN_Torso_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Torso_Right_EH2_Laser_SKM",
+      "Weapon_Mech_HGN_Forearm_Right_BH1_Gauss_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Forearm_Right_BH1_Gauss_SKM",
+      "Weapon_Mech_HGN_Forearm_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Forearm_Left_MH1_Missile6_SKM",
       "Weapon_Mech_HGN_Forearm_Left_EH1_Laser_SKM": "/Game/Objects/Mechs/Highlander/Model/Weapons/Weapon_Mech_HGN_Forearm_Left_EH1_Laser_SKM"
     }
   },
@@ -181,16 +183,10 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "HGN-732",
+  "variant_weapons": ["Forearm_Left_MH1_Missile6", "Forearm_Right_BH1_Gauss", "Torso_Left_MH1_Missile20", "Torso_Right_EH1_Laser", "Torso_Right_EH2_Laser"],
+  "left_out": {},
   "loadout": [
-    {
-      "node": "weapon_0",
-      "mesh": "Weapon_Mech_HGN_Torso_Left_MH1_Missile10_SKM",
-      "bone": "Torso_Pitch",
-      "type": 1,
-      "fires": [
-        "Fire00"
-      ]
-    },
     {
       "node": "weapon_1",
       "mesh": "Weapon_Mech_HGN_Forearm_Right_BH1_Gauss_SKM",
@@ -214,6 +210,33 @@
       "mesh": "Weapon_Mech_HGN_Forearm_Left_EH1_Laser_SKM",
       "bone": "Forearm_Left",
       "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_HGN_Torso_Left_MH1_Missile20_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_HGN_Torso_Right_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_HGN_Forearm_Left_MH1_Missile6_SKM",
+      "bone": "Forearm_Left",
+      "type": 1,
       "fires": [
         "Fire00"
       ]

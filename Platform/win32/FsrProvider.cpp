@@ -36,6 +36,10 @@ constexpr RenderCore::UpscalerQualityMode kFsrModes[] = {
 constexpr RenderCore::UpscalerCaps kFsrCaps{kFsrModes, static_cast<int>(std::size(kFsrModes)),
                                             RenderCore::MotionVectorUnits::RenderPixels, {1.0f, 1.0f}, true, false};
 
+// FidelityFX looks its entry points up by name: its shader modules go through the engine's hooked pointer too (profile::stampShaderConfig).
+PFN_vkVoidFunction VKAPI_PTR stampedDeviceProcAddr(VkDevice device, const char* name) {
+    return std::string_view(name) == "vkCreateShaderModule" ? reinterpret_cast<PFN_vkVoidFunction>(vkCreateShaderModule) : vkGetDeviceProcAddr(device, name);
+}
 bool createUpscaleContext(const ffxFunctions& fns, VulkanContext& c, uint32_t renderW, uint32_t renderH,
                           uint32_t displayW, uint32_t displayH, ffxContext* out, bool depthReversed = true,
                           bool depthInfinite = false) {
@@ -43,7 +47,7 @@ bool createUpscaleContext(const ffxFunctions& fns, VulkanContext& c, uint32_t re
     backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK;
     backend.vkDevice = c.device();
     backend.vkPhysicalDevice = c.physicalDevice();
-    backend.vkDeviceProcAddr = vkGetDeviceProcAddr;
+    backend.vkDeviceProcAddr = stampedDeviceProcAddr;
     ffxCreateContextDescUpscale up{};
     up.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
     up.header.pNext = &backend.header;

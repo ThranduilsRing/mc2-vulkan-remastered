@@ -9,7 +9,9 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <climits>
 #include <set>
+#include <string>
 #include <string_view>
+#include <vector>
 #include "game_rules.h"
 #include "brain_execution_policy.h"
 #include "Gates/gate_cold.h"
@@ -256,6 +258,23 @@ static void logAblFunctionTableCapacity (void)
 	crashbundle_append(_cbbuf);
 	fflush(stdout);
 }
+
+// `mc2 --dump-script-commands`: while scriptCommandNotes is set, every registration below is also noted (name, order, letters).
+namespace {
+struct CommandNote { std::string name, params, result; bool order; };
+std::vector<CommandNote>* scriptCommandNotes = nullptr;
+
+void noteCommand (const char* name, bool isOrder, const char* params, const char* result) {
+	if (scriptCommandNotes)
+		scriptCommandNotes->push_back({name, params ? params : "", result ? result : "", isOrder});
+}
+
+void addCommand (const char* name, bool isOrder, const char* params, const char* result, void (*callback)(void)) {
+	noteCommand(name, isOrder, params, result);
+	ABLi_addFunction(name, isOrder, params, result, callback);
+}
+}
+#define ABLi_addFunction(...) addCommand(__VA_ARGS__)
 
 // Item 1173: a script steers how ONE unit fights (docs/modding/abl-script-functions.md). Registration order is state: append only.
 void addUnitSteeringFunctions (void) {
@@ -643,6 +662,7 @@ void initABL (void) {
 
 	// Append only. MC2X names are fallbacks, even for level-zero mission variables.
 	auto mc2x = [](const char* name, const char* args, const char* result, void (*callback)()) {
+		noteCommand(name, false, args, result);
 		enterStandardRoutine(name, -1, false, args, result, callback, true);
 	};
 	mc2x("mapsize", nullptr, "i", [] { ABLi_pushInteger(Terrain::realVerticesMapSide); });
@@ -690,4 +710,40 @@ void closeABL (void) {
 
 	// ABLi_close hands back every block of the environment (its pools are freed last).
 	ABLi_close();
+}
+
+// The Markdown rows of the script command page: registers the table as a mission start does, notes each entry, closes again.
+void dumpScriptCommands (void) {
+
+	std::vector<CommandNote> notes;
+	scriptCommandNotes = &notes;
+	initABL();
+	scriptCommandNotes = nullptr;
+	closeABL();
+
+	auto spell = [](char letter) -> const char* {
+		switch (letter) {
+			case 'c': return "char";
+			case 'i': return "integer";
+			case 'r': return "real";
+			case 'b': return "boolean";
+			case '*': return "integer or real";
+			case 'C': return "char[]";
+			case 'I': return "integer[]";
+			case 'R': return "real[]";
+			case 'B': return "boolean[]";
+			case 'v': return "real variable";
+			default: return "any";
+		}
+	};
+	std::string text = "| Command | Parameters | Returns | Order |\n|---|---|---|---|\n";
+	for (const CommandNote& note : notes) {
+		std::string params;
+		for (char letter : note.params)
+			params += (params.empty() ? "" : ", ") + std::string(spell(letter));
+		const char* result = note.result.empty() ? "nothing" : (note.result == "r" ? "real" : note.result == "b" ? "boolean" : "integer");
+		text += "| `" + note.name + "` | " + (params.empty() ? "none" : params) + " | " + result + " | " + (note.order ? "yes" : "no") + " |\n";
+	}
+	fwrite(text.data(), 1, text.size(), stdout);
+	fflush(stdout);
 }

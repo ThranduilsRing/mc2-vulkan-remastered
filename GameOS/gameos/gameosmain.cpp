@@ -760,6 +760,7 @@ static void mission_phase_unload()
 extern "C" void mission_phase_begin()
 {
     mission_phase_unload();   // a load that began without a clean end (a failed load, a multiplayer drop) leaves nothing behind either
+    mc2::gpumem::logMission("load_start");   // the menu's share, or what the mission before left behind
     if (SmokeMode::state().enabled)
         if (const int hold = mc2::gate::get<"MC2_SMOKE_MISSION_HOLD_SECS">(); hold > 0) SDL_Delay(static_cast<Uint32>(hold) * 1000u);
     mc2::vfs::reportPakIo("before_mission");   // everything since process start (startup, menus, earlier loads)
@@ -1443,6 +1444,7 @@ int gameos_main(int argc, char** argv)
 				if (mc2_diag::tagRequested("WARMUP")) mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_frames ? mc2::warmup::g_minMs : 0.0, wallMs, hadOverlay ? 1 : 0);
 				mc2::warmup::finish();
 				warmupProbe("finish");
+				mc2::gpumem::logMission("mission_start");
 			}
 		}
 		// S9D: pin the per-frame animation clock too. frameRate feeds

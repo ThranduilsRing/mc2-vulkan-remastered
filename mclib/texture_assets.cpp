@@ -325,7 +325,8 @@ static bool staleLooseCook(File& original, File& cooked, mc2::czstring source, m
     return stale;
 }
 
-static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool prefer, RenderCore::KtxImage& out, std::string* resolvedProvider = nullptr)
+// shareParsed: leave a copy for the next load of this content in the mission. Off for a caller that loads its file once and owns the result.
+static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool prefer, RenderCore::KtxImage& out, std::string* resolvedProvider = nullptr, bool shareParsed = true)
 {
     ZoneScopedN("TextureSource.Cooked.Total");
     File cooked;
@@ -392,7 +393,7 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
     auto parsed = [&] { ZoneScopedN("TextureSource.Cooked.Parse"); MC2_LOAD_SCOPE("TextureSource.Cooked.Parse"); return RenderCore::ktxParse(bytes); }();
     if (!parsed.image) return false;
     out = std::move(*parsed.image);
-    { ZoneScopedN("TextureSource.Cooked.Publish"); MC2_LOAD_SCOPE("TextureSource.Cooked.Publish");
+    if (shareParsed) { ZoneScopedN("TextureSource.Cooked.Publish"); MC2_LOAD_SCOPE("TextureSource.Cooked.Publish");
       service.cacheCooked(key, std::make_shared<const RenderCore::KtxImage>(out)); }
     return true;
 }
@@ -443,7 +444,9 @@ std::optional<RenderCore::KtxImage> loadCookedSidecar(std::string_view source) {
     if (source.empty()) return std::nullopt;
     const std::string name(source);
     RenderCore::KtxImage out;
-    if (!txmLoadCooked(name.c_str(), sidecarPath(name).c_str(), true, out)) return std::nullopt;
+    // Ground layers, litter and sky: each is read once a mission and is 22 to 132 MB. Kept for a second load they held 650 MB until the mission's end;
+    // a hit never saved the file read, only the parse.
+    if (!txmLoadCooked(name.c_str(), sidecarPath(name).c_str(), true, out, nullptr, false)) return std::nullopt;
     return out;
 }
 

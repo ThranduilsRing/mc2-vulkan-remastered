@@ -93,7 +93,7 @@ l IconY=1
 
 ### `FireExecutor` vocabulary
 
-From `_fire_executor` in `tools/unit_converter/equipment_extract.py`:
+The tokens the game accepts:
 
 | Token | Used for |
 |---|---|
@@ -110,7 +110,7 @@ From `_fire_executor` in `tools/unit_converter/equipment_extract.py`:
 
 ## Offline validation
 
-The validator `mc2_modlint` checks a small facts file (not the `.fit`) with the same coherence rules the game uses. It is built from the source repository as part of the unit-test targets (`tests/unit/CMakeLists.txt`); the release does not ship it. Its input schema is the header comment of `tools/mc2_modlint/modlint_equipment_input.h`. The example's facts file, `examples/mods/sample_equipment/modlint/hot_medium_laser.facts.json`, begins:
+The validator `mc2_modlint` checks a small facts file (not the `.fit`) with the same coherence rules the game uses. It is built from the source repository as part of the unit-test targets (`tests/unit/CMakeLists.txt`); the release does not ship it. The example's facts file, `examples/mods/sample_equipment/modlint/hot_medium_laser.facts.json`, begins:
 
 ```json
 {
@@ -173,7 +173,7 @@ TODO(screenshot): the mech lab component list showing "Hot Medium Laser" with th
 ## Verification
 
 - Read in code at this release: every field in the table, both switches and the `capabilities` route, the file name rule, the `[EQUIP-ADD]` messages.
-- Offline: `tools/unit_converter/test_example_mods_roundtrip.py` passes (5 passed, 4 skipped); the C++ unit test `tests/unit/test_equipment_add_fill.cpp` covers the fill rules.
+- Offline: the example-mod round-trip test passes (5 passed, 4 skipped; source repository only); the C++ unit test `tests/unit/test_equipment_add_fill.cpp` covers the fill rules.
 - Not checked for this page: the example in a running game (the mech lab row and buying it).
 
 ## Related

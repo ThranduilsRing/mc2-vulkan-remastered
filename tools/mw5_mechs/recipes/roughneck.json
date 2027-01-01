@@ -1,0 +1,218 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "roughneck",
+  "chassis_id": "mw5:roughneck",
+  "requires_dlc": true,
+  "extraction": {
+    "mesh": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/Roughneck_SKM.Roughneck_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Stand_ANI.RGH_Stand_ANI",
+      "WalkForward_Straight": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_WalkForward_Straight_ANI.RGH_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_RunForward_Straight_ANI.RGH_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_WalkBackward_Straight_ANI.RGH_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_WalkForward_LeftLimp_ANI.RGH_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_WalkForward_RightLimp_ANI.RGH_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Stand_Turn_Left_ANI.RGH_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Stand_Turn_Right_ANI.RGH_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Jumpjetting_Neutral_ANI.RGH_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Falling_ANI.RGH_Falling_ANI",
+      "Crouch": "/Game/DLC6/Objects/Mechs/Roughneck/Animation/RGH_Crouch_ANI.RGH_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/Materials/Roughneck_MTI.Roughneck_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/Materials/Textures/Roughneck_Body_Default_MSK.Roughneck_Body_Default_MSK",
+      "normal": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/Materials/Textures/Roughneck_Body_NRM.Roughneck_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Body/RGH_TP_Cockpit_DM0_STM",
+      "glass": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Cockpit/Roughneck_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_RGH_Head_EH1_Laser_SKM": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Weapons/Weapon_Mech_RGH_Head_EH1_Laser_SKM",
+      "Weapon_Mech_RGH_Torso_Left_MH1_Missile4_SKM": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Weapons/Weapon_Mech_RGH_Torso_Left_MH1_Missile4_SKM",
+      "Weapon_Mech_RGH_Torso_Left_MH2_Missile4_SKM": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Weapons/Weapon_Mech_RGH_Torso_Left_MH2_Missile4_SKM",
+      "Weapon_Mech_RGH_Torso_Right_BH1_AC10_SKM": "/Game/DLC6/Objects/Mechs/Roughneck/Model/Weapons/Weapon_Mech_RGH_Torso_Right_BH1_AC10_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "roughneck_moveCoreIdle",
+    "WalkForward_Straight": "roughneck_moveCoreWalkFwd",
+    "RunForward_Straight": "roughneck_moveCoreRunFwd",
+    "WalkBackward_Straight": "roughneck_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "roughneck_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "roughneck_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "roughneck_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "roughneck_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "roughneck_moveJumpUpIdle"
+  },
+  "grounding": {
+    "roughneck_moveCoreIdle": "feet",
+    "roughneck_moveCoreWalkFwd": "feet",
+    "roughneck_moveCoreRunFwd": "feet",
+    "roughneck_moveCoreWalkBwd": "feet",
+    "roughneck_moveCoreWalkLimpFwdLeft": "feet",
+    "roughneck_moveCoreWalkLimpFwdRight": "feet",
+    "roughneck_moveCoreTurnLeftIdle": "feet",
+    "roughneck_moveCoreTurnRightIdle": "feet",
+    "roughneck_hitReactKnockdownInpl": "body",
+    "roughneck_downedIdle": "body",
+    "roughneck_deathKnockdown": "body",
+    "roughneck_deathIdle": "body",
+    "roughneck_downedGetup": "body"
+  },
+  "hold_clips": {
+    "roughneck_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "roughneck_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "roughneck_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "roughneck_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "roughneck_downedGetup": [
+      "Stand",
+      0
+    ],
+    "roughneck_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "roughneck_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "roughneck_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "roughneck_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "roughneck_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "roughneck_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "RGH_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_roughneck",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "roughneck",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Roughneck_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "LDK-X1A",
+  "variant_weapons": ["Forearm_Left_BH1_Lightrifle_Burst", "Forearm_Right_BH1_Lightrifle_Burst", "Head_EH1_Laser", "Torso_Left_MH1_Missile4", "Torso_Left_MH2_Missile4", "Torso_Right_BH1_AC10", "Torso_Right_BH2_Lightrifle_Burst"],
+  "left_out": {"Torso_Right_BH2_Lightrifle_Burst": "no part for Lightrifle_Burst at Torso_Right_BH2_lightrifle in the game's visuals", "Forearm_Right_BH1_Lightrifle_Burst": "no part for Lightrifle_Burst at Forearm_Right_BH1_lightrifle in the game's visuals", "Forearm_Left_BH1_Lightrifle_Burst": "no part for Lightrifle_Burst at Forearm_Left_BH1_lightrifle in the game's visuals"},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_RGH_Head_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_RGH_Torso_Left_MH1_Missile4_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_RGH_Torso_Left_MH2_Missile4_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_RGH_Torso_Right_BH1_AC10_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

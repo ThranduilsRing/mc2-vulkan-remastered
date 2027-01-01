@@ -121,12 +121,16 @@ TEST_CASE("pilot pivot: the presented torso heading stays on the aim while the l
 	CHECK(lerpAngleDeg(350.0f, 10.0f, 0.5f) == doctest::Approx(360.0f));   // 20 deg the short way round; not normalized, callers sum it
 }
 
-TEST_CASE("presentation blends a reversed clip downward and never across its loop wrap") {
-	CHECK(framesBlend(5.0f, 6.5f, false));      // forward: upward
-	CHECK_FALSE(framesBlend(30.0f, 0.2f, false));
-	CHECK(framesBlend(30.0f, 29.0f, true));     // reversed: downward
-	CHECK_FALSE(framesBlend(0.0f, 30.0f, true));   // the wrap of a reversed loop: a blend would sweep the whole cycle in one tick
-	CHECK_FALSE(framesBlend(12.0f, 12.0f, true));
+TEST_CASE("presentation blends a clip over its loop's end, the short way round") {
+	struct { float from, to; bool reverse; float t, want; } rows[] = {
+		{5.0f, 6.5f, false, 0.5f, 5.75f}, {30.0f, 29.0f, true, 0.5f, 29.5f}, {12.0f, 12.0f, true, 0.5f, 12.0f},
+		{191.0f, 3.0f, false, 0.5f, 195.0f}, {195.0f, 7.0f, false, 0.5f, 3.0f}, {3.0f, 191.0f, true, 0.5f, 195.0f},
+		{100.0f, 0.0f, false, 0.5f, 0.0f}};   // a restart from the middle: the tick's own frame
+	for (const auto& r : rows) CHECK(blendFrame(r.from, r.to, 196.0f, r.reverse, r.t) == doctest::Approx(r.want));
+	CHECK(blendFrame(195.0f, 1.0f, 196.0f, false, 0.5f) == 0.0f);      // exactly the end is frame 0
+	CHECK(blendFrame(0.0f, 195.0f, 196.0f, true, 1e-7f) == 0.0f);      // and so is a hair before it, by rounding
+	CHECK(blendFrame(195.5f, 195.0f, 196.0f, false, 0.5f) == 195.0f);  // a clip held at its last frame stays there
+	CHECK(blendFrame(30.0f, 0.2f, 0.0f, false, 0.5f) == doctest::Approx(0.2f));   // no cycle known: the tick's own frame
 }
 
 TEST_CASE("pilot torso twist stays inside the limits") {

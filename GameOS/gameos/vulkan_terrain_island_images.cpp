@@ -400,6 +400,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                     MC2_LOAD_SCOPE("io.terrain.storePackedSurface");
                     mc2terrain::storeCachedPackedSurface(cacheDir, surface, input.srgb, upload);
                 }
+                fields->keepMaterialSamples();   // `surface` is the small copy from here on
                 const auto uploadStart = std::chrono::steady_clock::now();
                 MC2_LOAD_SCOPE("upload.terrain.macroSurface");
                 if (upload_colormap_image(s, input.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM, uploadWidth, uploadHeight,

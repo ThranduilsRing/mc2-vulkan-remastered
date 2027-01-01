@@ -1,0 +1,260 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "hellbringer",
+  "chassis_id": "mw5:hellbringer",
+  "requires_dlc": true,
+  "extraction": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Hellbringer_SKM.Hellbringer_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Stand_ANI.HBR_Stand_ANI",
+      "WalkForward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_WalkForward_Straight_ANI.HBR_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_RunForward_Straight_ANI.HBR_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_WalkBackward_Straight_ANI.HBR_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_WalkForward_LeftLimp_ANI.HBR_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_WalkForward_RightLimp_ANI.HBR_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Stand_Turn_Left_ANI.HBR_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Stand_Turn_Right_ANI.HBR_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Jumpjetting_Neutral_ANI.HBR_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Falling_ANI.HBR_Falling_ANI",
+      "Crouch": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Animation/HBR_Crouch_ANI.HBR_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/DLC7/Objects/Mechs/CLANS/_Common/ClanMech_BaseMech_MTI.ClanMech_BaseMech_MTI",
+      "/Game/DLC7/Objects/Mechs/CLANS/_Common/SkinMaterials/ClanMech_Default_MTI.ClanMech_Default_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Textures/Hellbringer_Body_Default_MSK.Hellbringer_Body_Default_MSK",
+      "normal": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Textures/Hellbringer_Body_NRM.Hellbringer_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR",
+      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Textures/Hellbringer_body_metalID.Hellbringer_body_metalID",
+      "wear": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/Textures/Hellbringer_Body_Wear_MSK.Hellbringer_Body_Wear_MSK"
+    },
+    "cockpit": {
+      "hull": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Body/HBR_TP_Cockpit_DM0_STM",
+      "glass": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Cockpit/Hellbringer_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_HBR_Forearm_Right_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Forearm_Right_EH1_PPC_SKM",
+      "Weapon_Mech_HBR_Forearm_Left_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Forearm_Left_EH1_PPC_SKM",
+      "Weapon_Mech_HBR_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_HBR_Torso_Left_EH2_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Left_EH2_Laser_SKM",
+      "Weapon_Mech_HBR_Torso_Left_EH3_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Left_EH3_Laser_SKM",
+      "Weapon_Mech_HBR_Torso_Right_MH1_Missile6_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_MH1_Missile6_SKM",
+      "Weapon_Mech_HBR_Torso_Right_BH1_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BH1_MG_SKM",
+      "Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Hellbringer/Model/Weapons/Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "hellbringer_moveCoreIdle",
+    "WalkForward_Straight": "hellbringer_moveCoreWalkFwd",
+    "RunForward_Straight": "hellbringer_moveCoreRunFwd",
+    "WalkBackward_Straight": "hellbringer_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "hellbringer_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "hellbringer_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "hellbringer_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "hellbringer_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "hellbringer_moveJumpUpIdle"
+  },
+  "grounding": {
+    "hellbringer_moveCoreIdle": "feet",
+    "hellbringer_moveCoreWalkFwd": "feet",
+    "hellbringer_moveCoreRunFwd": "feet",
+    "hellbringer_moveCoreWalkBwd": "feet",
+    "hellbringer_moveCoreWalkLimpFwdLeft": "feet",
+    "hellbringer_moveCoreWalkLimpFwdRight": "feet",
+    "hellbringer_moveCoreTurnLeftIdle": "feet",
+    "hellbringer_moveCoreTurnRightIdle": "feet",
+    "hellbringer_hitReactKnockdownInpl": "body",
+    "hellbringer_downedIdle": "body",
+    "hellbringer_deathKnockdown": "body",
+    "hellbringer_deathIdle": "body",
+    "hellbringer_downedGetup": "body"
+  },
+  "hold_clips": {
+    "hellbringer_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "hellbringer_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "hellbringer_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "hellbringer_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "hellbringer_downedGetup": [
+      "Stand",
+      0
+    ],
+    "hellbringer_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "hellbringer_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "hellbringer_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "hellbringer_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "hellbringer_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "hellbringer_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "HBR_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_hellbringer",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "hellbringer",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Hellbringer_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "HBR-PRIME",
+  "variant_weapons": ["Forearm_Left_EH1_PPC", "Forearm_Right_EH1_PPC", "Head_AH1_C-AntiMissileSystem", "Torso_Left_EH1_Laser", "Torso_Left_EH2_Laser", "Torso_Left_EH3_Laser", "Torso_Right_BH1_MG", "Torso_Right_BH2_MG", "Torso_Right_MH1_Missile6"],
+  "left_out": {"Head_AH1_C-AntiMissileSystem": "no part for C-AntiMissileSystem at Head_AH1 in the game's visuals"},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_HBR_Forearm_Right_EH1_PPC_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_HBR_Forearm_Left_EH1_PPC_SKM",
+      "bone": "Forearm_Left",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_HBR_Torso_Left_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_3",
+      "mesh": "Weapon_Mech_HBR_Torso_Left_EH2_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_HBR_Torso_Left_EH3_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_HBR_Torso_Right_MH1_Missile6_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_HBR_Torso_Right_BH1_MG_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_HBR_Torso_Right_BH2_MG_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}

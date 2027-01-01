@@ -35,9 +35,11 @@
       "hull": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Body/EXE_TP_Cockpit_DM0_STM"
     },
     "weapons": {
+      "Weapon_Mech_EXE_Forearm_Left_MH1_Missile20_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Forearm_Left_MH1_Missile20_SKM",
+      "Weapon_Mech_EXE_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Torso_Left_EH1_Laser_SKM",
+      "Weapon_Mech_EXE_Forearm_Right_BH1_UAC20_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Forearm_Right_BH1_UAC20_SKM",
       "Weapon_Mech_EXE_Forearm_Left_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Forearm_Left_EH1_PPC_SKM",
       "Weapon_Mech_EXE_Forearm_Right_EH1_PPC_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Forearm_Right_EH1_PPC_SKM",
-      "Weapon_Mech_EXE_Torso_Left_EH1_Laser_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Torso_Left_EH1_Laser_SKM",
       "Weapon_Mech_EXE_Torso_Right_MH1_Missile20_SKM": "/Game/DLC7/Objects/Mechs/CLANS/Executioner/Model/Weapons/Weapon_Mech_EXE_Torso_Right_MH1_Missile20_SKM"
     }
   },
@@ -181,6 +183,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "EXE-C",
+  "variant_weapons": ["Forearm_Left_MH1_Missile20", "Forearm_Right_BH1_UAC20", "Torso_Left_EH1_Laser"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -214,6 +219,24 @@
       "mesh": "Weapon_Mech_EXE_Torso_Right_MH1_Missile20_SKM",
       "bone": "Torso_Pitch",
       "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_EXE_Forearm_Left_MH1_Missile20_SKM",
+      "bone": "Forearm_Left",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_EXE_Forearm_Right_BH1_UAC20_SKM",
+      "bone": "Forearm_Right",
+      "type": 2,
       "fires": [
         "Fire00"
       ]

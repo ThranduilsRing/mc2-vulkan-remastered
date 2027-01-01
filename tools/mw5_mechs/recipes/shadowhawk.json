@@ -33,9 +33,9 @@
       "hull": "/Game/Objects/Mechs/Shadowhawk/Model/Body/SHD_TP_Cockpit_DM0_STM"
     },
     "weapons": {
+      "Weapon_Mech_SHD_Head_MH1_Missile2_SKM": "/Game/Objects/Mechs/Shadowhawk/Model/Weapons/Weapon_Mech_SHD_Head_MH1_Missile2_SKM",
       "Weapon_Mech_SHD_Torso_Left_BH1_AC5_SKM": "/Game/Objects/Mechs/Shadowhawk/Model/Weapons/Weapon_Mech_SHD_Torso_Left_BH1_AC5_SKM",
       "Weapon_Mech_SHD_Torso_Right_MH1_Missile5_SKM": "/Game/Objects/Mechs/Shadowhawk/Model/Weapons/Weapon_Mech_SHD_Torso_Right_MH1_Missile5_SKM",
-      "Weapon_Mech_SHD_Head_MH1_Missile2_SKM": "/Game/Objects/Mechs/Shadowhawk/Model/Weapons/Weapon_Mech_SHD_Head_MH1_Missile2_SKM",
       "Weapon_Mech_SHD_Forearm_Right_EH2_Laser_SKM": "/Game/Objects/Mechs/Shadowhawk/Model/Weapons/Weapon_Mech_SHD_Forearm_Right_EH2_Laser_SKM"
     }
   },
@@ -179,6 +179,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "SHD-2P",
+  "variant_weapons": ["Forearm_Right_EH1_Laser", "Head_MH1_Missile2", "Torso_Left_BH1_AC5", "Torso_Right_MH1_Missile5"],
+  "left_out": {"Forearm_Right_EH1_Laser": "the game names this part but does not ship it; our Forearm_Right_EH2_Laser stays"},
   "loadout": [
     {
       "node": "weapon_0",

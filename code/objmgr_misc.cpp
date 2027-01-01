@@ -565,11 +565,11 @@ void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
 	auto& animation = appearance->unitAnim();
 	mc2::sim::presentImportedAnimation(prev.previousAnimation.imported, animation.imported, s_presentationAlpha);
 	if (animation.currentGestureId == prev.previousAnimation.currentGestureId) {
-		// The animation frame blends between the tick-start and tick-end frame; at a reversed clip's loop wrap the tick's own
-		// frame is presented (see framesBlend). The torso twist blends like the legs do: with the tick's own twist the drawn
+		// The animation frame blends between the tick-start and tick-end frame, over the loop's end too (see blendFrame). The torso twist blends like the legs do: with the tick's own twist the drawn
 		// torso heading sawtoothed by the leg turn on every tick while the legs swept smoothly.
-		if (mc2::pilot::framesBlend(prev.previousAnimation.currentFrame, animation.currentFrame, animation.inReverse))
-			animation.currentFrame = prev.previousAnimation.currentFrame + (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
+		const float frames = object->getObjectClass() == BATTLEMECH
+			? static_cast<Mech3DAppearance*>(appearance)->getNumFramesInGesture(static_cast<unsigned long>(animation.currentGestureId)) : 0.0f;
+		animation.currentFrame = mc2::pilot::blendFrame(prev.previousAnimation.currentFrame, animation.currentFrame, frames, animation.inReverse, s_presentationAlpha);
 	}
 	// The torso blends on a gesture change too: a leg turn that starts from rest changes the gesture (stand to walk) on the same tick the legs begin to turn, and the torso's
 	// counter-rotation then stepped by a whole tick of leg turn in one frame.

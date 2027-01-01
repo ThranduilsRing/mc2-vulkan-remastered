@@ -2,6 +2,7 @@
 #include "Gates/gate_cold.h"
 #include "mc2_czstring.h"
 #include "utils/mc2log.h"
+#include "content_limit.h"
 //---------------------------------------------------------------------------
 //
 // MechCommander 2
@@ -153,6 +154,7 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName, bool mc1)
 			source.readIdChar( "HotSpotX", mouseHS[i][0] );
 			source.readIdChar( "HotSpotY", mouseHS[i][1] );
 			source.readIdULong( "NumFrames", numFrames[i] );
+			numFrames[i] = mc2::content::limit<unsigned long>(numFrames[i], 0, 256, mc2::content::Kind::Texture, static_cast<const char*>(cursorName), "NumFrames");
 			source.readIdFloat( "FrameLength", frameLengths[i] );
 		}
 

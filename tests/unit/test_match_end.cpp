@@ -1,8 +1,25 @@
 // 219: the end of a network match (code/net/match_end.h).
 #include "doctest.h"
 #include "net/match_end.h"
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 using namespace mc2::net;
+
+namespace {
+std::string readSource(const char* relative) {
+    std::ifstream in(std::filesystem::path(MC2_REPO_ROOT) / relative, std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    std::string out;
+    for (char c : all.str())
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') out += c;   // whitespace-free, so a pin survives reformatting
+    return out;
+}
+bool has(const std::string& src, const char* pin) { return src.find(pin) != std::string::npos; }
+}
 
 TEST_CASE("match end: the result waits for both games, a lost link or exactly five seconds") {
     CHECK_FALSE(endWaitDone(false, false, 4999));
@@ -43,6 +60,32 @@ TEST_CASE("match end: a match is torn down after its result, also with a finishe
     CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, false, false, false));
     CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, true, false));
     CHECK(destroyAfterResult(MissionOrigin::SinglePlayer, true, false, true));
+}
+TEST_CASE("match end: a kept mission is not updated while its own result page is up (MC1, MW4), one result per mission") {
+    // Own page: the finished campaign's mission is kept (destroyAfterResult false) and stands still while the page is up.
+    const bool ownPage = !destroyAfterResult(MissionOrigin::SinglePlayer, true, false, false);
+    CHECK(ownPage);
+    CHECK_FALSE(missionUpdates(ownPage, true));
+    CHECK(missionUpdates(ownPage, false));   // closeCampaign() took it down: nothing left to hold
+    // No own page (stock final video, or any other win): the mission is gone or runs as before.
+    CHECK(missionUpdates(!destroyAfterResult(MissionOrigin::SinglePlayer, false, false, false), true));
+    // A lobby match is torn down, never kept.
+    CHECK(missionUpdates(!destroyAfterResult(MissionOrigin::Lobby, true, false, false), true));
+}
+TEST_CASE("match end: the game calls the holds (source pins: frame gate, paid once, release when the page closes by Load or New; MW4 shares the page path)") {
+    const std::string frame = readSource("code/mechcmd2_frame.cpp");
+    CHECK(has(frame, "options.runMission&&mc2::net::missionUpdates(s_keptForResult,mission->isActive())"));
+    CHECK(has(frame, "elses_keptForResult=true;"));
+    CHECK(has(readSource("code/logisticsdata_save.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return;"));
+    CHECK(has(readSource("code/campaign_extra.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return0;"));
+    // The page closed without closeCampaign (Load, New campaign): the kept mission goes down before end() and the next mission.
+    CHECK(has(readSource("code/logistics.cpp"), "if(!MPlayer&&mission&&mission->isActive())mission->destroy();missionResults->end();"));
+    // MW4's own page (begin() branch) leaves the same kept mission in log_RESULTS, so it takes the same gate and release.
+    CHECK(has(readSource("code/missionresults.cpp"), "begin();afterWin=false;"));
+}
+TEST_CASE("match end: the last mission of a finished campaign is paid once") {
+    CHECK(completionPays(false));
+    CHECK_FALSE(completionPays(true));   // setMissionCompleted and dropBonus on the repeat
 }
 TEST_CASE("match end: after a lobby start a later solo mission does not quit the game") {
     CHECK_FALSE(justStartMissionAfterStart(true));   // the lobby start

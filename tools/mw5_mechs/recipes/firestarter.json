@@ -33,10 +33,14 @@
       "hull": "/Game/Objects/Mechs/Firestarter/Model/Body/FS9_TP_Cockpit_DM0_STM"
     },
     "weapons": {
-      "Weapon_Mech_FS9_Forearm_Left_EH1_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Left_EH1_Flamer_SKM",
-      "Weapon_Mech_FS9_Forearm_Right_EH1_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Right_EH1_Flamer_SKM",
       "Weapon_Mech_FS9_Torso_Left_BH1_MG_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Torso_Left_BH1_MG_SKM",
-      "Weapon_Mech_FS9_Torso_Center_EH1_Laser_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Torso_Center_EH1_Laser_SKM"
+      "Weapon_Mech_FS9_Torso_Left_BH2_MG_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Torso_Left_BH2_MG_SKM",
+      "Weapon_Mech_FS9_Torso_Right_BH1_MG_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Torso_Right_BH1_MG_SKM",
+      "Weapon_Mech_FS9_Torso_Right_BH2_MG_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Torso_Right_BH2_MG_SKM",
+      "Weapon_Mech_FS9_Forearm_Right_EH1_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Right_EH1_Flamer_SKM",
+      "Weapon_Mech_FS9_Forearm_Right_EH2_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Right_EH2_Flamer_SKM",
+      "Weapon_Mech_FS9_Forearm_Left_EH1_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Left_EH1_Flamer_SKM",
+      "Weapon_Mech_FS9_Forearm_Left_EH2_Flamer_SKM": "/Game/Objects/Mechs/Firestarter/Model/Weapons/Weapon_Mech_FS9_Forearm_Left_EH2_Flamer_SKM"
     }
   },
   "clips": {
@@ -179,6 +183,9 @@
     "name": "MechWarrior 5 mechs (personal use)",
     "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
   },
+  "variant": "FS9-E",
+  "variant_weapons": ["Forearm_Left_EH1_Flamer", "Forearm_Left_EH2_Flamer", "Forearm_Right_EH1_Flamer", "Forearm_Right_EH2_Flamer", "Torso_Left_BH1_MG", "Torso_Left_BH2_MG", "Torso_Right_BH1_MG", "Torso_Right_BH2_MG"],
+  "left_out": {},
   "loadout": [
     {
       "node": "weapon_0",
@@ -208,9 +215,45 @@
       ]
     },
     {
-      "node": "weapon_3",
-      "mesh": "Weapon_Mech_FS9_Torso_Center_EH1_Laser_SKM",
+      "node": "weapon_4",
+      "mesh": "Weapon_Mech_FS9_Torso_Left_BH2_MG_SKM",
       "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_5",
+      "mesh": "Weapon_Mech_FS9_Torso_Right_BH1_MG_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_6",
+      "mesh": "Weapon_Mech_FS9_Torso_Right_BH2_MG_SKM",
+      "bone": "Torso_Pitch",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_7",
+      "mesh": "Weapon_Mech_FS9_Forearm_Right_EH2_Flamer_SKM",
+      "bone": "Forearm_Right",
+      "type": 5,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_8",
+      "mesh": "Weapon_Mech_FS9_Forearm_Left_EH2_Flamer_SKM",
+      "bone": "Forearm_Left",
       "type": 5,
       "fires": [
         "Fire00"

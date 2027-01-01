@@ -36,8 +36,8 @@ This page is the short map of how one frame is drawn: the passes in order, the f
 |---|---|
 | `code/gamecam.cpp` | The pass order above and the camera and light uniforms |
 | `mclib/vk_scene_renderer.cpp` | The flush gate: `renderLists()`, the draw arrays, the shadow pre-pass |
-| `GameOS/gameos/gameos_graphics.cpp` | Renderer start-up and glue; mesh, water, terrain, shadow and HUD draws are in the `gameos_graphics_*.cpp` files beside it |
-| `GameOS/gameos/gos_postprocess.cpp` | Post-process core; each pass is in a `gos_postprocess_*.cpp` file |
+| `GameOS/gameos/gameos_graphics.cpp` | Renderer start-up and glue; mesh, water, terrain, shadow and HUD draws are in the `GameOS/gameos/gameos_graphics_*.cpp` files beside it |
+| `GameOS/gameos/gos_postprocess.cpp` | Post-process core; each pass is in a `GameOS/gameos/gos_postprocess_*.cpp` file |
 | `mclib/terrain.cpp` | Terrain `render()` and which terrain quads are drawn |
 | `mclib/mech3d.cpp` | Mech appearance on the engine side |
 | `GameOS/gameos/gos_static_prop_batcher.cpp` | The GPU batcher for static props and mechs |
@@ -45,18 +45,18 @@ This page is the short map of how one frame is drawn: the passes in order, the f
 
 ## Shader map
 
-Shaders live in `shaders/vulkan/`, as GLSL and Slang, and compile to SPIR-V in `shaders/spv/`. Shared code is in `shaders/include/` (`.hglsl`) and `shaders/vulkan/include/` (`.glsl`, `.slang`).
+Shaders live in `shaders/vulkan/`, as Slang (`*.slang`; the names in the table below are the files), and compile to SPIR-V in `shaders/spv/`. Shared code is in `shaders/include/` (`.hglsl`) and `shaders/vulkan/include/` (`.glsl`, `.slang`).
 
 | Subsystem | Shaders in `shaders/vulkan/` |
 |---|---|
-| Terrain | `terrain_tier1.vert/.frag`, `terrain_tier1_skirt.vert`, `terrain_decal_tier1.*`, `terrain_overlay_tier1.*`, `terrain_lighting.comp.slang` |
-| Shadows | `shadow_terrain_static.vert`, `shadow_prop.*`, `shadow_mech.*`, `cloud_shadow.*`, `screen_shadow_csm.*` |
+| Terrain | `terrain_tier1.vert.slang`, `terrain_tier1.frag.slang`, `terrain_tier1_skirt.vert.slang`, `terrain_decal_tier1.*`, `terrain_overlay_tier1.*`, `terrain_lighting.comp.slang` |
+| Shadows | `shadow_terrain_static.vert.slang`, `shadow_prop.*`, `shadow_mech.*`, `cloud_shadow.*`, `screen_shadow_csm.*` |
 | Static props | `color_prop_tier1.*`, `color_prop_cull.comp`, `legacy_shape_tier1.*` |
 | Mechs | `mech_tier1.*`, `mech_depth.*`, `mech_skin.comp` |
 | Water | `water_geom.*`, `shoreline.*`, `water_*.comp.slang` |
 | Particles and vegetation | `vfx_particle.*`, `vfx_vegetation.*`, `vegetation_*.comp` |
-| Sky and fog | `hdri_sky.*`, `edge_fog.*`, `fog_oob.*`, `valley_fog.frag`, `volumetric_fog.*` |
-| Post-process and anti-aliasing | `fullscreen_tri.vert`, `postprocess_visual.frag`, `aa_fxaa.frag`, `aa_smaa_*.frag`, `present_encode.frag` |
+| Sky and fog | `hdri_sky.*`, `edge_fog.*`, `fog_oob.*`, `valley_fog.frag.slang`, `volumetric_fog.*` |
+| Post-process and anti-aliasing | `fullscreen_tri.vert.slang`, `postprocess_visual.frag.slang`, `aa_fxaa.frag.slang`, `aa_smaa_*.frag.slang`, `present_encode.frag.slang` |
 | HUD | `hud_color.*`, `hud_tex.*` |
 | Debug lines | none: drawn on the ImGui overlay, projected to the window, not depth-tested |
 
@@ -75,8 +75,8 @@ Shared include files:
 1. Pick the submission space. Geometry displaced like the legacy water goes in projected space; everything else in the world goes in world space.
 2. Add the shaders in `shaders/vulkan/`. Use the frame and environment uniform blocks in `shaders/vulkan/include/` for the camera.
 3. Queue the draws in `GameCamera::render()`: before the flush gate, or after it if they need the finished depth.
-4. If the change is risky, add an `MC2_*` kill-switch that defaults on. Follow the checklist in [tier1_env_vars.md](../tier1_env_vars.md#adding-a-new-mc2_-gate-checklist): add the row to `Gates/gate_rows_*.inc`, give a renderer feature an `order` so it appears in the read-only **Renderer Features** panel, then run `py -3 tools/gate_gen.py --sync-verified` and `py -3 tools/gate_gen.py --check`. Gates are read at start-up.
-5. Run the tier-1 smoke test before you merge: `py -3 scripts/run_smoke.py --tier tier1 --duration 30`.
+4. If the change is risky, add an `MC2_*` kill-switch that defaults on. Follow the checklist in [tier1_env_vars.md](../tier1_env_vars.md#adding-a-new-mc2_-gate-checklist): add the row to `Gates/gate_rows_*.inc`, give a renderer feature an `order` so it appears in the read-only **Renderer Features** panel, and ask the maintainers to regenerate the gate tables. Gates are read at start-up.
+5. Before you merge, start a mission and read the log for errors.
 
 ## Examples
 
