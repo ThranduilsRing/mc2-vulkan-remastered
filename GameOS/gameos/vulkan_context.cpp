@@ -1156,7 +1156,7 @@ bool VulkanContext::init(bool wantPresent) {
         aci.physicalDevice = phys_;
         aci.device = device_;
         aci.instance = instance_;
-        aci.preferredLargeHeapBlockSize = 256ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
+        aci.preferredLargeHeapBlockSize = 128ull * 1024 * 1024;   // default 256 MB left ~350 MB empty in half-used blocks; larger single images get memory of their own
         VmaDeviceMemoryCallbacks blockCbs{onBlockMade, onBlockFreed, nullptr};
         aci.pDeviceMemoryCallbacks = &blockCbs;
         aci.vulkanApiVersion = caps.usableApi();   // never above what the device or the instance was created for
@@ -1907,7 +1907,7 @@ void VulkanContext::reserveSpareHostBlock() {
     // The pins live from here to the mission's end (releaseSpareHostBlock): the engine allocates from VMA's default pools, so only a live buffer
     // in the default pool's own block keeps that block (and its mapping) for the buffers that follow; a custom pool would reserve a block nothing allocates from.
     releaseSpareHostBlock();
-    constexpr VkDeviceSize kBytes = 100ull * 1024 * 1024;
+    constexpr VkDeviceSize kBytes = 30ull * 1024 * 1024;
     constexpr VkDeviceSize kHeapRoom = 600ull * 1024 * 1024;   // free heap room required, independent of the pin size
     constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     VkPhysicalDeviceMemoryProperties memProps{};
