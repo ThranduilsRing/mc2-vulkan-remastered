@@ -2830,9 +2830,11 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
             // a line that reads as IF / ELSE / ENDIF / LET in any case or form is never dropped: its branch would join the one before it
             std::string lower = word;
             for (char& c : lower) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-            const bool controlLike = !why.empty() || lower == "if" || lower == "else" || lower == "elseif" || lower == "endif" || lower == "let";
+            // (a line with a brace, `} ELSE {` of some other block, is not one of ours)
+            const bool controlLike = text.find('{') == std::string::npos && (!why.empty() || lower == "if" || lower == "else" || lower == "elseif" || lower == "endif" || lower == "let");
             if (strict || controlLike) {
                 refuseLine(why.empty() ? "unknown line" : why);
+                if (controlLike) specials.back().state = SpecialState::Refused;   // also in a lenient file
             } else if (droppedLines++ == 0) {
                 firstDroppedLine = lineNo;
             }
