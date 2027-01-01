@@ -42,6 +42,11 @@ std::string readCandidate(const mc2::vfs::Entry& c, const std::string& key) {
         std::ifstream in(c.physicalPath, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in), {});
     }
+    if (c.provider == mc2::vfs::Provider::Fst) {
+        // a copy under an overlay is read from its archive, not through the winner
+        const auto bytes = ReadArchiveBytes(key.c_str(), 1u << 20);
+        return std::string(bytes.begin(), bytes.end());
+    }
     return c.source.authorityRank == 0 ? readText(key) : std::string();
 }
 
@@ -101,15 +106,16 @@ void build() {
         stem.resize(stem.size() - 4);
         std::optional<Source> source;
         float tons = 0;
-        // The first copy that carries a chassis header decides, so an overlay of variants only (or a stock table that is
-        // no chassis) never stands for the mech under it.
+        // Only a stock or compat copy that carries a chassis header says what the mech is: a mod's copy on top (a variant
+        // overlay, or its own chassis of the same name) never hides the stock mech under it, and a stock table that is no
+        // chassis is no body.
+        std::vector<CsvCopy> copies;
         for (const auto& c : mc2::vfs::candidates(entry.key)) {
-            const std::string text = readCandidate(c, entry.key);
-            int house = -1;
-            if (!chassisCsv(text, house, tons)) continue;
-            source = csvSource(house, c.provider != mc2::vfs::Provider::Mod, mc2::mods::stockCompatModels(true, c.mountName));
-            break;
+            const bool compat = mc2::mods::stockCompatModels(true, c.mountName);
+            if (c.provider == mc2::vfs::Provider::Mod && !compat) continue;   // never read a copy that cannot count
+            copies.push_back({c.provider != mc2::vfs::Provider::Mod, compat, readCandidate(c, entry.key)});
         }
+        source = csvBodySource(copies, tons);
         if (!source || have(g_table, stem)) continue;
         g_table.push_back({*source, stem, canonOf(names, stem), tons});
     }

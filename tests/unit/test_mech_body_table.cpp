@@ -116,6 +116,16 @@ TEST_CASE("catalogue excludes non-chassis CSVs and reads the object class like t
     CHECK(!chassisCsv("Variant,Name\nAtlas,x\n", house, tons));   // a variant-only overlay
     CHECK(chassisCsv("HouseID,-1\nMechName,Tank,,Tonnage,20\n", house, tons));
     CHECK(house == -1);   // a vehicle: csvSource refuses it
+    const std::string atlas = "HouseID,105\nMechName,Atlas,,Tonnage,100\nDescIndex,1\n";
+    const std::string variants = "Variant,Name\nAtlas,x\n";
+    const std::string tank = "HouseID,-1\nMechName,Tank,,Tonnage,20\n";
+    // a mod's own header on top must not hide the stock mech; a variant-only or stock-vehicle stack is no body
+    CHECK(csvBodySource({{false, false, "HouseID,1\nMechName,Atlas,,Tonnage,100\n"}, {true, false, atlas}}, tons) == Source::Original);
+    CHECK(csvBodySource({{false, false, variants}, {true, false, atlas}}, tons) == Source::Original);
+    CHECK(tons == 100.0f);
+    CHECK(csvBodySource({{false, false, variants}, {true, false, tank}}, tons) == std::nullopt);
+    CHECK(csvBodySource({{true, false, "Component,Name\nAC2,x\n"}}, tons) == std::nullopt);
+    CHECK(csvBodySource({{false, true, atlas}}, tons) == Source::Community);
     CHECK(packageObjectType(true, false, 0) == 2);   // block without ObjectTypeNum
     CHECK(packageObjectType(false, false, 0) == 2);  // no block
     CHECK(packageObjectType(true, true, 3) == 3);

@@ -210,6 +210,23 @@ inline std::optional<Source> csvSource(int house, bool fromBase, bool compatMoun
     return fromBase ? std::optional<Source>(Source::Original) : std::nullopt;
 }
 
+struct CsvCopy {
+    bool fromBase = false;
+    bool compat = false;
+    std::string text;
+};
+
+// The copies of one csv, winner first. The first stock or compat copy with a chassis header says what the mech is; a
+// copy on top that only overlays variants, or brings another house, does not hide it.
+inline std::optional<Source> csvBodySource(const std::vector<CsvCopy>& copies, float& tons) {
+    for (const CsvCopy& c : copies) {
+        int house = -1;
+        if (!chassisCsv(c.text, house, tons)) continue;
+        if (const auto s = csvSource(house, c.fromBase, c.compat)) return s;
+    }
+    return std::nullopt;
+}
+
 struct Want {
     int part = 0;
     const Body* body = nullptr;   // nullptr: stays
