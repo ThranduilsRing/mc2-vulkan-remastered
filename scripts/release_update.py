@@ -154,7 +154,9 @@ DROPPED_TREE_SUMS = (
 )
 DROPPED_UNREAD = {name.casefold() for name in ("shaders/vulkan/terrain_tier1_skirt.frag.spv", *DROPPED_SHADER_SOURCES, *DROPPED_SPV_PACKAGE, *DROPPED_TREE_SUMS)}
 PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
-PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-\d+\.\d+\.\d+\.zip")
+PUBLISHED_UPDATE = re.compile(rf"{UPDATE_STEM}-(\d+)\.(\d+)\.(\d+)\.zip")
+# What mc2.exe carries (gameosmain.cpp kReleaseName), ended by a zero: the update helper looks for the same bytes (tools/mc2_updater/apply.h exeHasVersion).
+EXE_VERSION = re.compile(rb"MechCommander 2 Vulkan (\d+\.\d+\.\d+)\0")
 
 
 @dataclass(frozen=True)
@@ -235,6 +237,21 @@ def check_updates(args) -> None:
     for update in args.installed_update:
         if not PUBLISHED_UPDATE.fullmatch(update.name) or not update.is_file():
             raise SystemExit(f"[update] FAIL: --installed-update {update} is not a published update zip (mc2-update-X.Y.Z.zip)")
+    gaps = missing_updates(args.base_version, args.version, args.installed_update) if args.installed_update and hasattr(args, "version") else []
+    if gaps:
+        raise SystemExit(f"[update] FAIL: no --installed-update for {', '.join(gaps)}: name every published update since {args.base_version}")
+
+
+def missing_updates(base: str, version: str, updates) -> list[str]:
+    """The releases from the base up to the one before `version` that no named update stands for (within the base's X.Y line)."""
+    low, high = (re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", text) for text in (base, version))
+    if not low or not high:
+        return []
+    major, minor, first = map(int, low.groups())
+    named = {tuple(map(int, PUBLISHED_UPDATE.fullmatch(u.name).groups())) for u in updates}
+    same_line = (int(high[1]), int(high[2])) == (major, minor)
+    end = int(high[3]) if same_line else max((p for a, b, p in named if (a, b) == (major, minor)), default=first) + 1
+    return [f"{major}.{minor}.{patch}" for patch in range(first, end) if (major, minor, patch) not in named]
 
 
 def ways(updates) -> str:
@@ -488,8 +505,14 @@ def source_bytes(source) -> bytes:
         return package.read(name)
 
 
-def check_engine(engine: Path) -> str:
-    """The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
+def exe_version(data: bytes) -> str:
+    """The release version compiled into mc2.exe ("" without one)."""
+    found = EXE_VERSION.search(data)
+    return found[1].decode() if found else ""
+
+
+def check_engine(engine: Path, version: str) -> str:
+    """mc2.exe calls itself `version` (the in-game update refuses any other). The engine exes are all there; mc2.exe and the editor carry one clean build fingerprint, the other staged exes are the release tree's own build; returns the sha."""
     import check_release_editor
     import exe_fingerprint
     for name in ENGINE_FILES:
@@ -499,6 +522,9 @@ def check_engine(engine: Path) -> str:
     game = exe_fingerprint.extract(engine / "mc2.exe")
     if game.get("dirty"):
         bad.append("mc2.exe was built from a dirty tree")
+    inside = exe_version((engine / "mc2.exe").read_bytes())
+    if inside != version:
+        bad.append(f"mc2.exe calls itself {inside or 'nothing'}, this update is {version}: set project(mc2 VERSION ...) in CMakeLists.txt and build again")
     if bad:
         raise SystemExit("[update] FAIL: " + "; ".join(bad))
     return game.get("sha", "")
@@ -560,7 +586,7 @@ def build(args) -> int:
     camp_now = {k: (m.size, m.crc) for k, m in index_zips(args.current, "mc2-campaigns-pt*.zip").items()}
     if camp_now and camp_now != camp_prior:
         raise SystemExit("[update] FAIL: the campaigns changed; the update ships no campaign content (use the previous campaign zips)")
-    sha = check_engine(args.engine)
+    sha = check_engine(args.engine, args.version)
     mismatched = check_shaders(args.engine, current)
     if mismatched:
         raise SystemExit(f"[update] FAIL: {len(mismatched)} shader file(s) of the engine build differ from the cut: {mismatched[:5]}")
