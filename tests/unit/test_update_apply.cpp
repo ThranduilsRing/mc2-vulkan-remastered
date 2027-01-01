@@ -933,10 +933,10 @@ TEST_CASE("updater: finish() with a record folder that cannot be asked about doe
     j.finished = false;
     fs::remove_all(work / "records-before");
     const std::string dir = (game / ".mc2-factory").string();
-    REQUIRE(std::system(("icacls \"" + dir + "\" /deny *S-1-1-0:(OI)(CI)(F) /T >nul 2>&1").c_str()) == 0);
+    REQUIRE(std::system(("icacls \"" + dir + "\" /deny *S-1-1-0:(OI)(CI)(RX) >nul 2>&1").c_str()) == 0);
     bool threw = false, ended = true;
     try { ended = finish(o, j); } catch (const std::exception&) { threw = true; }
-    std::system(("icacls \"" + dir + "\" /remove:d *S-1-1-0 /T >nul 2>&1").c_str());
+    std::system(("icacls \"" + dir + "\" /remove:d *S-1-1-0 >nul 2>&1").c_str());
     CHECK_FALSE(threw);
     CHECK_FALSE(ended);
     fs::remove_all(game);
