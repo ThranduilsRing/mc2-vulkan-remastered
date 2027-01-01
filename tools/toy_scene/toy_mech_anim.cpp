@@ -663,6 +663,7 @@ std::vector<fs::path> packsIn(const std::string& root, bool& readable) {
     return files;
 }
 }  // namespace check
+} // namespace
 
 int checkAll(const Options& o, const char* argv0) {
     using clock = std::chrono::steady_clock;
