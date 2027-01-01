@@ -483,7 +483,7 @@ TEST_CASE("mission runner: the cases of its review") {
         CHECK(occurrences(again, "[BRAIN_PATROL_START]") == 0);  // the first one already did
     }
 
-    SUBCASE("unit events follow source alarm order") {
+    SUBCASE("unit events follow source alarm order") {   // stored with the alarm codes the alarms carry
         Pilot pilot;
         Seated seat(pilot, 4);
         brainStoreEvent(&pilot.runtime, techscript::alarmEventBit(PILOT_ALARM_HIT_BY_WEAPONFIRE), 2, PILOT_ALARM_HIT_BY_WEAPONFIRE);
