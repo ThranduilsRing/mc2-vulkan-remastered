@@ -69,7 +69,7 @@ const BridgeRow kFakeRows[] = {
     {"getarmorpts", "i", 'i', BridgeClass::Read, 0, 0, {0, 0, 0}},
     {"getid", "", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
     {"setintegermemory", "ii", 0, BridgeClass::Self, 0, 0, {0, 0, 0}},   // queued: writes mem[] when commitBrainIntents runs it
-    {"getintegermemory", "i", 'i', BridgeClass::Read, 0, 0, {0, 0, 0}},
+    {"getintegermemory", "i", 'i', BridgeClass::ReadSelf, 0, 0, {0, 0, 0}},
 };
 int mem[8];
 }  // namespace
@@ -93,7 +93,7 @@ Outcome bridgePrepare(const char* line, const BridgeCaller& who, BridgeCall& cal
     const char* args = std::strpbrk(line, " 	");
     if (args) std::sscanf(args, "%d %d", &call.value[0], &call.value[1]);
     if (row->cls == BridgeClass::Self) return Outcome::Queue;
-    return row->cls == BridgeClass::Read && who.afterQueued ? Outcome::Queue : Outcome::RunNow;
+    return who.unit && who.afterQueued ? Outcome::Queue : Outcome::RunNow;   // as the real bridge: every unit call after a queued one
 }
 BridgeResult bridgeRun(const BridgeCall& call, MechWarrior*) {
     BridgeResult r;

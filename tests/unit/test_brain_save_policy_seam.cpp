@@ -380,7 +380,7 @@ TEST_CASE("BRN1 version 2 runtime loads with 8 waits and 16 marks") {
     full->waitStateCount = 8;
     full->flowFiredCount = 16;
     for (int i = 0; i < 8; ++i) { full->waitStates[i].verbIndex = static_cast<uint16_t>(i + 1); full->waitStates[i].deadlineMs = 100u + i; }
-    for (int i = 0; i < 16; ++i) full->flowFiredIdx[i] = static_cast<decltype(full->flowFiredIdx[0])>(40 + i);
+    for (int i = 0; i < 16; ++i) full->flowFiredIdx[i] = static_cast<uint16_t>(40 + i);
     mc2::save::Archive v2;
     mc2::save::serializeBrainRuntimeAt(v2, *full, 2);
     REQUIRE(v2.good());
