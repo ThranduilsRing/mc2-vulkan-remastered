@@ -974,6 +974,8 @@ target_sources(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/code/sim_rng.cpp
     ${MC2_WORKTREE_ROOT}/code/tactical_order_queue.cpp
 )
+target_sources(mc2_tests PRIVATE test_agent_observation.cpp ${MC2_WORKTREE_ROOT}/code/agent_observation.cpp)
+set_source_files_properties(${MC2_WORKTREE_ROOT}/code/agent_observation.cpp PROPERTIES COMPILE_DEFINITIONS MC2_AGENT_OBSERVATION_PURE)
 set_source_files_properties(test_mission_order_ingress.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${MC2_WORKTREE_ROOT}/gui;${MC2_WORKTREE_ROOT}/netlib;${MC2_WORKTREE_ROOT}/3rdparty/tracy")
 # The Part fixtures compile the same leaf sources as the engine.

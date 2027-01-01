@@ -2,6 +2,7 @@
 // Declared in missiongui.h; shared names in missiongui_internal.h.
 #include "missiongui_internal.h"
 #include "mc2fmt.h"
+#include "agent_observation.h"
 #include "../GameAdapters/StaticPropRenderAdapter.h"
 
 // RENDERER-INPUT-READBACK-1 verbs (light_row, draw_path, shadow_feed, ground, pixel). Returns true when a verb of this group matched.
@@ -27,6 +28,22 @@ bool MissionInterfaceManager::uiCmdProbe(UiCmdCtx& c)
 	// oversight: a second env gate in front of a read-only verb behind an
 	// already-gated channel buys no safety and adds one more
 	// documented-vs-actual default that can drift out of truth.
+	// observe <commanderId> fair|full -- what one side may know, as one JSON record in the ack. Read-only.
+	// While a battle is being recorded the channel refuses unknown verbs (command_replay.h, fail closed); this verb
+	// is not admitted there yet, so it cannot be used during recording.
+	if (line.compare(0, 8, "observe ") == 0) {
+		char* end = nullptr;
+		const long cid = strtol(line.c_str() + 8, &end, 10);
+		const std::string mode = (end && end != line.c_str() + 8) ? std::string(end) : std::string();
+		Observation ob;
+		if ((mode != " fair" && mode != " full") || !observe(cid, mode == " fair", ob)) {
+			result = "blocked"; note = "observe <commanderId> fair|full (commander must exist)";
+		} else {
+			extra = json(ob);
+			result = "ok";
+		}
+		return true;
+	}
 	if (line.compare(0, 10, "list_appr ") == 0) {
 		// list_appr <tree|generic|building> -- every terrain object, building and turret whose appearance is that class
 		// (`list buildings` hides Tree and Generic ones). Read-only; finds draw-record census coverage and select-object targets.
