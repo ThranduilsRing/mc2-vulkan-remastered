@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include "../mclib/math/sim_math.h"
 
 namespace mc2::combat {
 
@@ -81,7 +82,9 @@ inline ScatterOffset scatterOffset(int i)
     constexpr float kGolden = 2.39996323f;
     const float radius = 6.0f + 8.0f * static_cast<float>(i % 8) / 7.0f;
     const float angle = kGolden * static_cast<float>(i + 1);
-    return {radius * std::cos(angle), radius * std::sin(angle)};
+    // Simulation maths, not the system's cosf/sinf: the offset is added to a hashed target point, and two systems (or one
+    // Windows build under another C runtime) may round those differently in the last bit. The unit test pins all 38 values.
+    return {radius * mc2::sim::math::cos(angle), radius * mc2::sim::math::sin(angle)};
 }
 
 } // namespace mc2::combat

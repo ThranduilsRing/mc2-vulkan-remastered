@@ -1,6 +1,7 @@
 // Trigger paths: mclib/math/, mclib/mathfunc.*, 3rdparty/detmath/.
 // Golden bits from 100-decimal mpmath 1.3.0, independently rounded to binary32.
 #include "math/sim_math.h"
+#include "math/sim_fp_state.h"
 #include "math/mc2_xform.h"
 #include "mathfunc.h"
 #include "dstd.h"
@@ -114,4 +115,25 @@ TEST_CASE("sim math gameplay call sites") {
     CHECK(bits(v.x) == bits(sine)); CHECK(bits(v.y) == bits(cosine));
     CHECK(v.z == 7.0f);
     CHECK(bits(v2.x) == bits(sine)); CHECK(bits(v2.y) == bits(cosine));
+}
+
+// C03 (review 2b L2): the step puts the floating-point state back, whatever another program left behind.
+TEST_CASE("sim fp state: the step entry restores round-to-nearest and gradual underflow, and says when it had to") {
+    mc2::sim::math::pinSimFpState();                // whatever an earlier case left
+    CHECK_FALSE(mc2::sim::math::pinSimFpState());   // the default state needs no change
+#if defined(__SSE2__) || defined(_M_X64)
+    for (const unsigned int spoiled : {0x2000u, 0x4000u, 0x6000u, 0x8000u, 0x0040u, 0x8040u}) {   // round down, up, toward zero, FZ, DAZ, both
+        CAPTURE(spoiled);
+        _mm_setcsr(0x1F80u | spoiled);
+        CHECK(mc2::sim::math::pinSimFpState());
+        CHECK((_mm_getcsr() & ~0x3Fu) == 0x1F80u);
+        CHECK_FALSE(mc2::sim::math::pinSimFpState());
+    }
+#else
+    std::fesetround(FE_UPWARD);
+    CHECK(mc2::sim::math::pinSimFpState());
+    CHECK(std::fegetround() == FE_TONEAREST);
+#endif
+    volatile float one = 1.0f, three = 3.0f;
+    CHECK(std::bit_cast<std::uint32_t>(one / three) == 0x3eaaaaabu);   // nearest, not 0x3eaaaaaa
 }

@@ -103,7 +103,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1):
 			// alternatives-prep pass; NumParts promised this Part block.
 			MC2_VERIFY(result == NO_ERR, "Mission::init: mission .fit missing [%s] block (alt-prep pass)", partName);
-			unsigned long squadNum;
+			unsigned long squadNum = 0;   // a part without squadNum: the Apple readIdULong leaves the variable alone (inifile_read.cpp)
 			result = missionFile->readIdULong("squadNum", squadNum);
 			long squadIndex = 0;
 			for (squadIndex = 0; squadIndex < numSquads; squadIndex++)
@@ -190,7 +190,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			// anything else in...
 			bool usingAlternate = false;
 			unsigned long realPilot = 0;
-			unsigned long squadNum;
+			unsigned long squadNum = 0;   // as above: never stack garbage, on any system
 			result = missionFile->readIdULong("squadNum", squadNum);
 			parts[i].squadId = squadNum;
 			long squadIndex = 0;

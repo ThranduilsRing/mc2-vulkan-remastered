@@ -64,6 +64,25 @@ TEST_CASE("salvo roll/scatter offsets are fixed and inside the 6..14 unit ring")
     }
 }
 
+// C03 (review 2b L1): the offsets of a rack of up to 19 missed missiles, as bit patterns. The same row must pass on every system
+// and compiler that is to play with the others: it is part of the cross-system proof, so never re-record it for one system.
+TEST_CASE("salvo roll/scatter offsets have the same bits on every system")
+{
+    static constexpr std::uint32_t want[19][2] = {
+        {0xc08d9327u, 0x4081b1b4u}, {0x3f1fdd25u, 0xc0e3b23du}, {0x40a152c5u, 0x40d26ae0u}, {0xc1148d13u, 0xbfd2365au},
+        {0x410eb715u, 0xc0b59146u}, {0xc042a0dau, 0x413500aeu}, {0xc0bda172u, 0xc1368f8du}, {0x41526874u, 0x4099ae56u},
+        {0xc0b1796cu, 0x40128492u}, {0x4041c20cu, 0xc0cf0667u}, {0x401eb4c3u, 0x40fcfd62u}, {0xc1028600u, 0xc0974804u},
+        {0x4125329au, 0xc0114636u}, {0xc0d79742u, 0x41195416u}, {0xbfd37e94u, 0xc14c022du}, {0x412b4816u, 0x41105b1bu},
+        {0xc0bfd606u, 0x3e7ddd54u}, {0x40a2049au, 0xc0a13adau}, {0xbec3f402u, 0x41046e10u},
+    };
+    for (int i = 0; i < 19; ++i) {
+        CAPTURE(i);
+        const auto offset = scatterOffset(i);
+        CHECK(std::bit_cast<std::uint32_t>(offset.x) == want[i][0]);
+        CHECK(std::bit_cast<std::uint32_t>(offset.y) == want[i][1]);
+    }
+}
+
 TEST_CASE("salvo roll/a rolled miss never reconnects to the target, even when its miss point has no line of sight")
 {
     using mc2::combat::SalvoRoute;

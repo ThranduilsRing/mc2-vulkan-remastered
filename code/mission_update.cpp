@@ -30,6 +30,7 @@
 #include "autosave.h"
 #include "sim_render_hooks.h"
 #include "../mclib/unit_animation_tick.h"
+#include "../mclib/math/sim_fp_state.h"
 #include "Gates/own/MC2_SOAK_SCRIPTED_RESULTS.h"
 #include "Gates/own/MC2_SOAK_LOSE_MISSION.h"
 
@@ -1254,6 +1255,13 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	std::optional<mc2::battlebench::Tick> benchTick;   // one battle-bench sample per sim tick
 	if (runSim)
 	{
+		// The step computes under one floating-point state on every PC (sim_fp_state.h). Said once: it names a program that
+		// changes the state behind the game's back, which a player with desync stops needs to know.
+		static bool fpStateReported = false;
+		if (mc2::sim::math::pinSimFpState() && !fpStateReported) {
+			fpStateReported = true;
+			mc2::fmt::print_err("[SIM_FP v1] event=state_restored turn={} (another program changed the rounding mode or flush-to-zero)\n", static_cast<int>(turn));
+		}
 		benchTick.emplace();
 		mc2BattleBenchObserve();
 		mc2MoverBudgetFixtureTick(static_cast<unsigned>(turn));
