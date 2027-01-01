@@ -2,6 +2,7 @@
 // GL-free unit tests for RenderCore substrate invariants.
 // No game startup, no GL context, no asset loading required.
 #include "doctest.h"
+#include <vector>
 #include "Gates/gate_name.h"
 #include "RenderResourceRegistry.h"
 #include "frame_graph_validate.h"       // kExternalResources drift guard
@@ -520,7 +521,7 @@ TEST_CASE("RenderPassContract: 6 new lanes resolve to contract rows with current
 }
 
 TEST_CASE("RenderPassContract: kFramePassOrder lists every real id exactly once, no None") {
-    int counts[12] = {0};  // index by RenderPassId value (1..11)
+    std::vector<int> counts(kRenderPassIdCount + 1, 0);  // index by RenderPassId value (1..kRenderPassIdCount)
     for (int i = 0; i < kFramePassOrderCount; ++i) {
         uint32_t v = static_cast<uint32_t>(kFramePassOrder[i]);
         CHECK(v != static_cast<uint32_t>(RenderPassId::None));
