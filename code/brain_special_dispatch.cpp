@@ -3380,7 +3380,7 @@ bool parseBrainSpecialBody(mc2::czstring missionName, BrainSpecialBody& outBody,
     // Try raw brace-block scanner first.
     // CALL-CHAIN-1A: outIndex forwarded (may be nullptr if caller doesn't need it).
     std::string chosenKey;  // BRAINSPECIAL-VARIANTOF-1: entry-body key for post-resolve re-sync
-    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, outTriggers);
+    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, true, outTriggers);
 
     if (!ok) {
         // No TechSpecial brace blocks found — try legacy bracket-form fallback.
@@ -3499,7 +3499,7 @@ bool parseBrainSpecialBodyFromPath(mc2::czstring fitPath, BrainSpecialBody& outB
     bool haveGlobal = parseGlobalSpecials(fitPath, gIndex);
 
     std::string chosenKey;  // BRAINSPECIAL-VARIANTOF-1
-    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, outTriggers);
+    bool ok = parseBrainSpecialBody_RawScan(fitPath, outBody, outIndex, &chosenKey, true, outTriggers);
     if (!ok) {
         std::fprintf(stderr, "[BRAIN_DISPATCH_RAW] no TechSpecial blocks in %s — trying FitIni fallback\n", fitPath);
         std::fflush(stderr);
