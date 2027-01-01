@@ -283,7 +283,7 @@ inline bool setBytes(Block& b, std::string_view key, std::span<const unsigned ch
 inline std::optional<std::vector<unsigned char>> bytes(const Block& b, std::string_view key) {
     const auto once = [&](std::string_view name) { return std::count_if(b.rows.begin(), b.rows.end(), [&](const auto& row) { return row.first == name; }) == 1; };
     const long len = number(b, std::string(key) + "Len", -1), rows = number(b, std::string(key) + "Rows", -1);
-    if (!once(std::string(key) + "Len") || !once(std::string(key) + "Rows") || len < 0 || rows < 0 || rows > static_cast<long>(maxBlockRows) ||
+    if (!once(std::string(key) + "Len") || !once(std::string(key) + "Rows") || len < 0 || rows < 0 || rows > static_cast<long>(maxBlockRows) || len > static_cast<long>(maxBlockRows * maxChunkChars / 2) ||
         static_cast<std::size_t>(rows) != (static_cast<std::size_t>(len) * 2 + maxChunkChars - 1) / maxChunkChars ||
         std::count_if(b.rows.begin(), b.rows.end(), [&](const auto& row) { return isChunkKey(row.first, key, false); }) != rows) return std::nullopt;
     std::vector<unsigned char> out;

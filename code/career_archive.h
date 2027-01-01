@@ -85,7 +85,7 @@ template<class File> bool write(File& file, const State& state) {
     if (!valid(state)) return false;
     if (!state.blocks.empty()) {
         Measure size;
-        if (!emit(size, state) || size.bytes + 2 > maxRawBytes) return false;   // + the blank line the next header (or FITend) begins with
+        if (!emit(size, state) || size.bytes > maxRawBytes) return false;
     }
     return emit(file, state);
 }
@@ -98,6 +98,7 @@ template<class File> std::optional<std::string> captureRaw(File& file, const cha
 // fields are exactly the ones the counts declare.
 inline bool blockLinesOk(std::string_view body, const State& v) {
     if (body.size() > maxRawBytes) return false;
+    constexpr const char* ws = " \t\v\f\r";   // what the FIT lookup skips (isspace) between a name and its '='
     std::set<std::string> seen;
     std::size_t blockIds = 0;
     const auto lower = [](std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
@@ -106,21 +107,21 @@ inline bool blockLinesOk(std::string_view body, const State& v) {
         if (end == std::string_view::npos) end = body.size();
         std::string line = lower(std::string(body.substr(at, end - at)));
         at = end + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
         const bool number = line.starts_with("l "), str = line.starts_with("st ");
         if (!number && !str) continue;
-        std::size_t p = line.find_first_not_of(' ', number ? 2 : 3);
+        std::size_t p = line.find_first_not_of(ws, number ? 2 : 3);
         if (p == std::string::npos) continue;
-        const std::size_t idEnd = line.find_first_of(" =", p);
+        const std::size_t idEnd = line.find_first_of(" \t\v\f\r=", p);
         if (idEnd == std::string::npos) continue;
         const std::string id = line.substr(p, idEnd - p);
-        p = line.find_first_not_of(' ', idEnd);
+        p = line.find_first_not_of(ws, idEnd);
         if (p == std::string::npos || line[p] != '=') continue;
         if (!seen.insert(id).second) return false;
         if (!id.starts_with("block")) continue;
         ++blockIds;
         if (number) {
-            const std::size_t from = line.find_first_not_of(' ', p + 1);
+            const std::size_t from = line.find_first_not_of(ws, p + 1);
             long n = 0;
             if (from == std::string::npos) return false;
             const auto r = std::from_chars(line.data() + from, line.data() + line.size(), n);
@@ -202,6 +203,9 @@ template<class File> Read read(File& file, State& state) {
         }
         // An inactive company is saved as nothing, so blocks it carries would be dropped by the next save: kept raw instead.
         if (!v.active() && !v.blocks.empty()) return Read::bad;
+        // The writer's own size of this state, so what loads can be saved again (the text may be more compact than what write() makes of it).
+        Measure size;
+        if (!emit(size, v) || size.bytes > maxRawBytes) return Read::bad;
         const auto body = captureRaw(file);
         if (!body || !blockLinesOk(*body, v)) return Read::bad;
     }

@@ -158,6 +158,8 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         {"case variant", replaceOnce(good, "st Block1V0 = \"three\"\r\n", "st Block1V0 = \"three\"\r\nst BLOCK1v0 = \"zz\"\r\n")},
         {"partly numeric count", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 2x")},
         {"underdeclared rows", replaceOnce(good, "l Block0Rows = 2", "l Block0Rows = 1")},
+        {"duplicate behind a tab", replaceOnce(good, "st Block0V0 = \"one\"\r\n", "st Block0V0 \t= \"one\"\r\nst Block0V0 = \"two\"\r\n")},
+        {"bad count behind a tab", replaceOnce(good, "l BlockCount = 2", "l BlockCount \t= 2x")},
         {"underdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 1")},
         {"overdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 3")},
         {"field after the end", replaceOnce(good, "l Block1Rows = 1\r\n", "") + "l Block1Rows = 1\r\n"},
@@ -179,31 +181,35 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
 }
 
 TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
-    for (const std::size_t target : {maxRawBytes - 2, maxRawBytes - 13}) {   // + the blank line the next section's header starts with
+    for (const std::size_t target : {maxRawBytes, maxRawBytes - 1, maxRawBytes - 2}) {
         CAPTURE(target);
+        const bool after = target == maxRawBytes - 2;   // the game writes [Career] last; a section behind it adds a blank line to the body
+        const std::size_t end = target + (after ? 2 : 0);
         std::string pad;
         const State s = sized(target, &pad);
         REQUIRE(valid(s));
         const auto bytes = build("lim", [&](FitIniFile& f) {
             REQUIRE(save(f, s, "") == Save::wrote);
-            f.writeBlock("After"); f.writeIdLong("X", 1);   // the limit holds with another section behind the block
+            if (after) { f.writeBlock("After"); f.writeIdLong("X", 1); }
         });
-        REQUIRE(bodySize(bytes, "[After]") == target + 2);
+        REQUIRE(bodySize(bytes, after ? "[After]" : "FITend") == end);
         State back;
         withFile("limr", bytes, [&](FitIniFile& f) {
             REQUIRE(read(f, back) == Read::ok);
-            const auto raw = captureRaw(f);
-            REQUIRE(raw);
-            CHECK(raw->size() == target + 2);
+            CHECK(captureRaw(f)->size() == end);
         });
-        if (target == maxRawBytes - 2) {
-            // One byte more, every field still valid: the reader refuses it and the writer does too.
-            State over = s;
+        CHECK(saved("limw", back) != "");
+        if (target == maxRawBytes) {
+            State over = s;   // one byte more, every field still valid
             over.blocks.back().rows.back().second += 'p';
             CHECK(valid(over));
-            CHECK(saved("limw", over, Save::io_error).find("[Career]") == std::string::npos);
+            CHECK(saved("limo", over, Save::io_error).find("[Career]") == std::string::npos);
             State refused; refused.company = "untouched";
-            withFile("limo", replaceOnce(bytes, pad, pad + "p"), [&](FitIniFile& f) { CHECK(read(f, refused) == Read::bad); });
+            const auto big = replaceOnce(bytes, pad, pad + "p");
+            // Two spaces fewer in the file: within the bound as text, not as the writer would write it.
+            const auto compact = replaceOnce(replaceOnce(bytes, pad, pad + "pp"), "l Phase = 1", "l Phase=1");
+            for (const auto& file : {big, compact})
+                withFile("limx", file, [&](FitIniFile& f) { CHECK(read(f, refused) == Read::bad); });
             CHECK(refused.company == "untouched");
         }
     }
