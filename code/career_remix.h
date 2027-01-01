@@ -19,7 +19,8 @@ namespace mc2::career {
 
 inline constexpr std::uint16_t plannerVersion = 1;
 
-// Above this many combinations the search stops being exhaustive and the answer says "best found".
+// Above this many combinations the search stops being exhaustive and the answer says "best found". The bound keeps the
+// mission-start pause to a few milliseconds; 64 passes of the fallback search cap its work well past any real lance.
 inline constexpr std::uint64_t exhaustiveBudget = 200000;
 
 // A mech the caller could mount in place of a part. The caller fills the two refusal flags from the engine's own fallbacks:
@@ -59,12 +60,16 @@ struct Row {
 
 struct Plan {
     std::vector<Row> rows;
-    std::int64_t fixedBv = 0, eligibleBv = 0, reinforcementBv = 0, unknownBv = 0;
+    std::int64_t fixedBv = 0, eligibleBv = 0, reinforcementBv = 0;
+    std::uint32_t unknownParts = 0;   // enemy parts with no battle value: their share is unknown, not zero
     std::int64_t targetBv = 0, achievedBv = 0, error = 0;   // target and achieved count the known force only
     bool exhaustive = false;          // the whole space was checked: "closest possible"; otherwise "best found"
     bool partial = false;             // some battle value is unknown, so the percent is of the known part only
     std::uint16_t version = plannerVersion;
-    const char* label() const { return exhaustive ? "closest possible" : "best found"; }
+    std::string label() const {
+        std::string s = exhaustive ? "closest possible" : "best found";
+        return partial ? s + " (known part only)" : s;
+    }
 };
 
 namespace detail {
@@ -125,7 +130,7 @@ inline Plan plan(const std::vector<PlanUnit>& units, const std::vector<Candidate
 
     std::vector<Slot> slots;
     for (const PlanUnit* p : order) {
-        if (!p->battleValueKnown) { out.partial = true; continue; }
+        if (!p->battleValueKnown) { out.partial = true; ++out.unknownParts; continue; }
         const std::int64_t bv = p->battleValue;
         if (p->dormantReinforcement) { out.reinforcementBv += bv; continue; }
         if (!isEligible(*p)) { out.fixedBv += bv; continue; }

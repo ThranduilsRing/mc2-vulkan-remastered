@@ -97,8 +97,8 @@ TEST_CASE("Career remix: a search past the budget says best found") {
     fixture(8, 8, units, cs);
     const Plan p = plan(units, cs, 70);
     CHECK_FALSE(p.exhaustive);
-    CHECK(std::string(p.label()) == "best found");
-    CHECK(p.error <= std::llabs(totalOf(units) - p.targetBv));
+    CHECK(p.label() == "best found");
+    CHECK(p.error < std::llabs(totalOf(units) - p.targetBv));
 }
 
 TEST_CASE("Career remix: 100 percent is an empty plan") {
@@ -136,6 +136,12 @@ TEST_CASE("Career remix: unknown battle value is reported apart and marks the pl
     units[1].battleValueKnown = false;
     const Plan p = plan(units, cs, 150);
     CHECK(p.partial);
+    CHECK(p.unknownParts == 1);
+    CHECK(p.label() == "closest possible (known part only)");
+    units[1].dormantReinforcement = true;
+    CHECK(plan(units, cs, 100).unknownParts == 1);
+    for (PlanUnit& u : units) u.battleValueKnown = false;
+    CHECK(plan(units, cs, 150).unknownParts == units.size());
     for (const Row& r : p.rows) CHECK(r.part != units[1].unit.part);
 }
 
