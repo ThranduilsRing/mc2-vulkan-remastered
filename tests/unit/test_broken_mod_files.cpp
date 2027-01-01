@@ -363,23 +363,18 @@ namespace mc2 { using czstring = const char*; }
 TEST_CASE("broken mod STOP with a value is one complete STOP line, or nothing") {
     char line[1024];
     CHECK(formatStopLine(line, sizeof line, "Campaign %s cannot start", "x.fit"));
-    CHECK(std::string(line) == "STOP: Campaign x.fit cannot start
-");
-    CHECK(formatStopLine(line, sizeof line, "ends here
-", "ignored"));
-    CHECK(std::string(line) == "STOP: ends here
-");
+    CHECK(std::string(line) == "STOP: Campaign x.fit cannot start\n");
+    CHECK(formatStopLine(line, sizeof line, "ends here\n", "ignored"));
+    CHECK(std::string(line) == "STOP: ends here\n");
     CHECK(formatStopLine(line, sizeof line, "%s", nullptr));
-    CHECK(std::string(line) == "STOP: 
-");
+    CHECK(std::string(line) == "STOP: \n");
     CHECK(!formatStopLine(line, sizeof line, "", "x"));
     CHECK(!formatStopLine(line, sizeof line, nullptr, "x"));
-    CHECK(line[0] == ' ');
+    CHECK(line[0] == '\0');
     const std::string longText(2000, 'a');
     CHECK(formatStopLine(line, sizeof line, "%s", longText.c_str()));
     CHECK(std::strlen(line) == sizeof line - 1);
-    CHECK(line[sizeof line - 2] == '
-');
+    CHECK(line[sizeof line - 2] == '\n');
 }
 }
 } // namespace
