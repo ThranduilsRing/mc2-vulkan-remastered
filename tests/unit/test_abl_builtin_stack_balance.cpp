@@ -1096,7 +1096,7 @@ TEST_CASE("ABL command page: the names between the markers are the names in the 
 	CHECK(listed == registered);
 }
 
-TEST_CASE("ABL command page: the splice keeps the page's line endings and refuses a page without both markers")
+TEST_CASE("export accepts LF and CRLF markers: the splice keeps the page's line endings and refuses a page without both markers")
 {
 	const std::string lf = "a\n<!-- script-commands:begin -->\nold\n<!-- script-commands:end -->\nz\n";
 	CHECK(*mc2::spliceCommandTable(lf, "x\ny\n") == "a\n<!-- script-commands:begin -->\nx\ny\n<!-- script-commands:end -->\nz\n");
