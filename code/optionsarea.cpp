@@ -3051,21 +3051,16 @@ void OptionsHotKeys::followWasdLayout()
 {
 	const bool on = mc2::options::current().wasdLayout;
 	layoutShown = on;
-	MissionInterfaceManager::syncWasdLayout();
-	std::array<long, MAX_COMMAND> keys{};
 	const auto* cmds = MissionInterfaceManager::getCommands();
+	std::array<long, MAX_COMMAND> before{};
 	for ( int c = 0; c < MAX_COMMAND; ++c )
-		keys[c] = cmds[c].key;
+		before[c] = cmds[c].key;
+	MissionInterfaceManager::syncWasdLayout();	// the dispatch rule: it moves only what it moved itself, never a key the player chose
 	for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
 	{
 		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-		keys[item->getCommand()] = item->getHotKey();
-	}
-	mc2::wasdkeys::follow( keys, on );
-	for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
-	{
-		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-		const long key = keys[item->getCommand()];
+		const int c = item->getCommand();
+		const long key = mc2::wasdkeys::followShown( item->getHotKey(), before[c], cmds[c].key );
 		if ( key == item->getHotKey() )
 			continue;
 		char keysString[128] = {};

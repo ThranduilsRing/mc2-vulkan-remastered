@@ -51,16 +51,9 @@ inline void sync(std::span<long> keys, std::span<bool> moved, bool on) {
 	}
 }
 
-// A shown key list (by command) follows a layout change made after it was built: only a key that is exactly the stock key (layout on) or
-// exactly the moved key (layout off) changes, and only onto a free key, so a binding the player set stays as it is.
-inline void follow(std::span<long> keys, bool on) {
-	const int n = static_cast<int>(keys.size());
-	for (const Remap& r : kRemaps) {
-		if (r.cmd >= n) continue;
-		if (on && keys[r.cmd] == r.stock && !keyTaken(keys, r.wasd)) keys[r.cmd] = r.wasd;
-		else if (!on && keys[r.cmd] == r.wasd && !keyTaken(keys, r.stock)) keys[r.cmd] = r.stock;
-	}
-}
+// A shown key follows a layout change by the dispatch rule (sync, which remembers what it moved): a row still holding the key the
+// command had before the change takes the key it has after; a row the player edited keeps its key.
+inline long followShown(long shown, long before, long after) { return shown == before ? after : shown; }
 
 // Restore the stock key only if it is still free.
 inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {

@@ -176,15 +176,20 @@ TEST_CASE("wasd layout: a shown list follows a layout toggle to the keys the mis
 	const Table t = stockTable();
 	using namespace mc2::wasdkeys;
 	std::vector<char> moved(t.keys.size(), 0);
-	const auto dispatched = layout(t.keys, moved, true);
 	auto shown = t.keys;                         // built with the layout off
-	follow(shown, true);
+	const auto dispatched = layout(t.keys, moved, true);
+	for (size_t i = 0; i < shown.size(); ++i) shown[i] = followShown(shown[i], t.keys[i], dispatched[i]);
 	CHECK(shown == dispatched);
-	follow(shown, false);
+	const auto back = layout(dispatched, moved, false);
+	for (size_t i = 0; i < shown.size(); ++i) shown[i] = followShown(shown[i], dispatched[i], back[i]);
 	CHECK(shown == t.keys);
-	auto mine = t.keys; mine[kShortAttack] = 'T';   // a deliberate rebind stays through both toggles
-	follow(mine, true);  CHECK(mine[kShortAttack] == 'T');
-	follow(mine, false); CHECK(mine[kShortAttack] == 'T');
+	// A player's own Z (the layout never moved it, so the turn-off leaves it) stays Z in the shown list, as the mission dispatches it.
+	auto own = t.keys; own[kShortAttack] = 'Z';
+	std::vector<char> m2(own.size(), 0);
+	const auto on2 = layout(own, m2, true);
+	const auto off2 = layout(on2, m2, false);
+	CHECK(followShown('Z', on2[kShortAttack], off2[kShortAttack]) == 'Z');
+	CHECK(followShown('T', t.keys[kShortAttack], dispatched[kShortAttack]) == 'T');   // an edited row keeps its key
 }
 
 TEST_CASE("wasd layout: a key the page cannot show or swap is reserved") {
