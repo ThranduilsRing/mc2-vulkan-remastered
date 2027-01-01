@@ -383,20 +383,15 @@ Source measureSource(const ImportedAnimEntry& e, std::string_view clip) {
     std::vector<std::vector<Swing>> feet(2);
     for (int side = 0; side < 2; ++side)
         for (int i = 0; i < n; ++i) {
-            float low = 1e30f, high = -1e30f, z = 0;
-            for (const auto& p : pts[side][size_t(i)]) { low = std::min(low, p.y + lift); high = std::max(high, p.y + lift); z += p.z; }
-            const int count = int(pts[side][size_t(i)].size());
-            if (!count) { s.error = "no sole points"; return s; }
-            feet[side].push_back({z / count, low});
-            (void)high;
+            float low = 1e30f, z = 0;
+            for (const auto& p : pts[side][size_t(i)]) if (p.y + lift < low) { low = p.y + lift; z = p.z; }
+            if (pts[side][size_t(i)].empty()) { s.error = "no sole points"; return s; }
+            feet[side].push_back({z, low});
         }
+    // The foot is on the ground while its lowest sole point is within the flat limit (a run never sets the whole sole down).
     std::vector<bool> flatFrame[2];
     for (int side = 0; side < 2; ++side)
-        for (int i = 0; i < n; ++i) {
-            float high = -1e30f;
-            for (const auto& p : pts[side][size_t(i)]) high = std::max(high, p.y + lift);
-            flatFrame[side].push_back(high <= flat && feet[side][size_t(i)].h > -1e20f);
-        }
+        for (int i = 0; i < n; ++i) flatFrame[side].push_back(feet[side][size_t(i)].h <= flat);
     for (int side = 0; side < 2; ++side)
         for (int i = 0; i < n; ++i) {
             const int j = (i + 1) % n;
