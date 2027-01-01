@@ -333,6 +333,10 @@ void PauseWindow::update()
 			keyFocus = mc2::menufocus::navigate( items, keyFocus, key );
 		if ( keyFocus >= buttonCount || ( keyFocus >= 0 && !items[keyFocus].enabled ) )
 			keyFocus = -1;
+		// Claim every navigation key held this frame before any action can close the menu: the hotkey rows read the latch, so a Tab pressed in
+		// the frame Enter resumes is still the menu's.
+		for ( const gosEnum_KeyIndex k : { KEY_TAB, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_RETURN, KEY_SPACE } )
+			mc2::menufocus::keyStaysOwned( k, true, gos_GetKeyStatus( k ) != KEY_FREE );
 		const int act = mc2::menufocus::activation( keyFocus, gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED, gos_GetKeyStatus( KEY_SPACE ) == KEY_RELEASED );
 		if ( keyFocus >= 0 && buttons[keyFocus].state != ControlButton::PRESSED )
 			buttons[keyFocus].makeAmbiguous( true );

@@ -225,4 +225,8 @@ TEST_CASE("menu focus/a key the pause menu took stays the menu's until it comes 
     CHECK(mf::keyStaysOwned(kKey, false, true));        // the menu closed, the key is still held: no camera scroll
     CHECK_FALSE(mf::keyStaysOwned(kKey, false, false)); // released
     CHECK_FALSE(mf::keyStaysOwned(kKey, false, true));  // the next press belongs to the mission
+    // The menu's own update runs first and Enter resumes: the menu claims the Tab held in that frame, then the mission's row sees the menu closed.
+    CHECK(mf::keyStaysOwned(kKey, true, true));
+    CHECK(mf::keyStaysOwned(kKey, false, true));
+    CHECK_FALSE(mf::keyStaysOwned(kKey, false, false));
 }
