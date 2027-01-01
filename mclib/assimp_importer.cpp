@@ -903,6 +903,14 @@ namespace {
 // listOfTypeVertices, so it cannot be per-actor without per-instance vertex buffers.)
 struct ActorAnimState : mc2::sim::ImportedAnimState {
     mc2clip::DrawClock visual;
+    unsigned tick = 0, cut = 0;              // ticks so far, and cuts among them (see beginHold)
+    float cutAge = 0, cutFade = 0;           // seconds since the last cut, and how long its fade takes
+    struct Hold {                            // of a drawn actor: what it showed last, and what the running cut fades from
+        std::vector<mc2skel::GpuBone> shown, from;
+        std::optional<float> lift, liftFrom;
+        unsigned tick = 0, cut = 0;
+        float in = 1;
+    } hold;
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
@@ -1859,18 +1867,10 @@ static void rebakeImportedPresentation(ImportedAnimEntry& e, const std::vector<m
 }
 
 namespace {
-// How much of the pose stands by a rule (on its feet, on its body) while one clip fades into another: each clip keeps its own.
-template<class Rule>
-float standingShare(const ImportedAnimEntry& e, const ActorAnimState& s, const Rule& rule) {
-    const float now = rule(mc2clip::groundingRole(e.groundingRoles, s.activeClip)) ? 1.0f : 0.0f;
-    if (s.previousClip.empty()) return now;
-    const float was = rule(mc2clip::groundingRole(e.groundingRoles, s.previousClip)) ? 1.0f : 0.0f;
-    return std::lerp(was, now, std::clamp(s.fadeTimeSec / mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f));
-}
 void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
                       std::vector<mc2skel::GpuBone>& globals, unsigned frameStamp,
-                     const mc2mechanim::VisualGround* ground = nullptr, bool allowLock = true, bool outgoing = false) {
-    if (mc2clip::groundingRole(e.groundingRoles, outgoing ? s.previousClip : s.activeClip) == "feet") {
+                     const mc2mechanim::VisualGround* ground = nullptr, bool allowLock = true) {
+    if (mc2clip::groundingRole(e.groundingRoles, s.activeClip) == "feet") {
         ZoneScopedN("Mech.FootLockIK");
         thread_local std::vector<glm::mat4> pose;
         pose.resize(globals.size());
@@ -1951,18 +1951,27 @@ void groundLoop(const ImportedAnimEntry& e, std::vector<mc2skel::GpuBone>& globa
             for (int c = 0; c < 4; ++c) globals[b].m[r * 4 + c] = pose[b][c][r];
 }
 
-// The pose of the clip state on its ground. While one clip fades into another that stands differently (a hit, a fall, the walk
-// after it) the grounding passes over with the pose: the outgoing clip keeps the one it had.
+// A cut (a hit, a fall, a stop, or the walk after one of them) changes the grounding and the foot lock with the clip. What was
+// drawn of that pose last stays and fades out over the new clip: no cut can move a foot in one picture.
+void beginHold(ActorAnimState& s) {
+    auto& h = s.hold;
+    if (h.cut != s.cut) {
+        const bool seen = s.tick - h.tick <= 6;   // a mech that was not drawn for 0.2 s has nothing to go on from
+        h.from = seen ? h.shown : decltype(h.from){};
+        h.liftFrom = seen ? h.lift : std::optional<float>{};
+        h.cut = s.cut;
+    }
+    h.tick = s.tick;
+    h.in = s.cutFade > 0 ? std::clamp((s.cutAge - (1 - s.presentAlpha) * s.visual.tickSec) / s.cutFade, 0.0f, 1.0f) : 1.0f;
+}
+
+// The pose of the clip state on its ground.
 bool solvedPose(const ImportedAnimEntry& e, ActorAnimState& s, std::vector<mc2skel::GpuBone>& out, const mc2skel::LocalRotation& twist,
                 const mc2mechanim::VisualGround* ground) {
     if (!evaluateEntryActorClip(e, s, out, &twist)) return false;
-    const float feet = standingShare(e, s, [](std::string_view role) { return role == "feet"; });
-    const bool active = mc2clip::groundingRole(e.groundingRoles, s.activeClip) == "feet";
-    thread_local std::vector<mc2skel::GpuBone> free;
-    const bool passing = feet != (active ? 1.0f : 0.0f);
-    if (passing) free = out;
-    groundActorPose(e, s, out, s.lastFrame, ground, active, !active && passing);
-    if (passing) mixBones(out, free, feet);
+    groundActorPose(e, s, out, s.lastFrame, ground);
+    if (s.hold.in < 1 && s.hold.from.size() == out.size()) mixBones(out, s.hold.from, s.hold.in);
+    s.hold.shown = out;
     return true;
 }
 
@@ -1996,8 +2005,7 @@ void fadeLeftLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::
 // stays on or above the visual surface under itself, against the surface under the root.
 float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
                      const std::vector<mc2skel::GpuBone>& globals, const mc2mechanim::VisualGround& ground) {
-    const float share = standingShare(e, s, [](std::string_view role) { return role == "body"; });
-    if (!(share > 0)) return 0.0f;
+    if (mc2clip::groundingRole(e.groundingRoles, s.activeClip) != "body") return 0.0f;
     aiVector3D low[4];
     int count = 0;
     groundLift(e, globals, low, 4, &count);
@@ -2006,7 +2014,7 @@ float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
         offset[i] = ground.under(ground.ctx, &low[i].x);
         height[i] = low[i].y - low[0].y;
     }
-    return share * mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
+    return s.hold.in * mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
 }
 }
 
@@ -2020,15 +2028,23 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
         const auto found = entry.actors.find(source);
         if (found != entry.actors.end()) {
             const auto& [foundKey, foundState] = *found;
-            entry.actors[destination] = foundState;
             auto& draw = entry.actors[destination];
+            auto hold = std::move(draw.hold);
+            draw = foundState;
+            draw.hold = std::move(hold);
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
+            beginHold(draw);
+            const auto heldLift = [&] {   // the height passes over with the pose
+                if (draw.hold.in < 1 && draw.hold.liftFrom) draw.gpuLift = std::lerp(*draw.hold.liftFrom, draw.gpuLift, draw.hold.in);
+                draw.hold.lift = draw.gpuLift;
+            };
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
             if (poseLoop(entry, draw, twist, ground)) {
                 if (entry.gpuMode) {
                     buildGpuModelDelta(entry, draw, draw.lastGlobals);
-                    draw.gpuLift = entry.restLift;
+                    if (!entry.grounding.legs[0].sole.empty() && !entry.grounding.legs[1].sole.empty()) draw.gpuLift = entry.restLift;
+                    heldLift();
                 } else rebakeImportedPresentation(entry, draw.lastGlobals);
                 continue;
             }
@@ -2292,6 +2308,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     // re-sample the pose at the frozen clipTimeSec. This re-bakes the SAME pose every
     // paused frame (geometry/skinning still runs) instead of striding in place.
     if (!advanceClock) s.visual.tick(s.visual.gait, 0);
+    else { ++s.tick; s.cutAge += dt; }
     auto* preview = motion.preview ? mc2mechanim::previewAnimation : nullptr;
     bool adopted = false;
     mc2ground::AnchorStep bodyStep;   // this tick's body travel and turn, in the clip's frame: carries the planted feet
@@ -2395,6 +2412,11 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                     }
                     const float phase = solved ? mc2ground::adoptionPhase(std::get<1>(*plant), feet) : -1.0f;
                     if (phase >= 0.0f) entry = phase * *nd;
+                }
+                if (c.immediate || mc2clip::groundingRole(e.groundingRoles, c.clip) != mc2clip::groundingRole(e.groundingRoles, s.activeClip)) {
+                    ++s.cut;
+                    s.cutAge = 0;
+                    s.cutFade = mc2clip::fadeDuration(s.activeClip, c.clip);
                 }
                 beginEntryFade(e, s);
                 adopted = true;
@@ -2538,8 +2560,8 @@ void buildGpuModelDelta(const ImportedAnimEntry& e, ActorAnimState& s,
     // Falls are played rotation-only, which drops their pelvis descent, so they are
     // grounded per frame instead: BT lowers the pelvis at runtime with GrounderIK too.
     const bool legsSolved = !e.grounding.legs[0].sole.empty() && !e.grounding.legs[1].sole.empty();
-    const float perFrame = standingShare(e, s, [&](std::string_view role) { return mc2clip::liftFollowsPose(role, legsSolved); });
-    s.gpuLift = perFrame > 0 ? std::lerp(e.restLift, groundLift(e, globals), perFrame) : e.restLift;
+    const bool perFrame = mc2clip::liftFollowsPose(mc2clip::groundingRole(e.groundingRoles, s.activeClip), legsSolved);
+    s.gpuLift = perFrame ? groundLift(e, globals) : e.restLift;
 }
 } // namespace
 
