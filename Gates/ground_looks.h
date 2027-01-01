@@ -37,6 +37,8 @@ enum class Result { Ok, Pending, Latched, Blocked };
 // Distinct frames the rebuilt ground must still be drawn on its settled pipeline before the new look is on screen; the terrain draw counts it down.
 inline std::atomic<int> g_awaitFrames{0};
 inline constexpr int kSettleFrames = 4;
+inline std::atomic<int> g_awaitCap{0};   // drawn frames after which the wait ends whatever the pipeline does
+inline constexpr int kCapFrames = 600;
 inline bool known(std::string_view name) {
     for (const char* n : kTable) if (detail::equalsNoCase(name, n)) return true;
     return false;
@@ -50,7 +52,7 @@ inline Result prepare(std::string_view name, std::string_view value) {
     if (value == "1" && !loadWornLook()) return Result::Latched;   // the layers were never loaded
     const bool before = wornLook();
     g_wornOverride = restore ? -1 : (value == "1" ? 1 : 0);
-    if (wornLook() != before) g_awaitFrames = kSettleFrames;
+    if (wornLook() != before) { g_awaitCap = kCapFrames; g_awaitFrames = kSettleFrames; }
     return g_awaitFrames > 0 ? Result::Pending : Result::Ok;
 }
 // What the game reads after the change.

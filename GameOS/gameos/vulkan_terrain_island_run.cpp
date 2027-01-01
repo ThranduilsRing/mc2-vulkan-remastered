@@ -1695,10 +1695,14 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
              patchCount, drawn, skirtDrawn);
         s_firstOk = true;
     }
-    // The test channel answers a look change once the rebuilt ground has been drawn on its settled specialized pipeline for several distinct frames.
-    if (static uint32_t s_awaitFrame = ~0u; !supplied && variant && !variants.compiling() && mc2::options::tunelook::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
+    // The test channel answers a look change once the rebuilt ground has been drawn on its settled pipeline for several distinct frames. Settled
+    // also means no specialized pipeline is coming (switched off, key not specializable, compile failed); a frame cap ends the wait on a busy pool.
+    namespace tl = mc2::options::tunelook;
+    if (static uint32_t s_awaitFrame = ~0u; !supplied && tl::g_awaitFrames > 0 && s_awaitFrame != g_mc2RenderFrame) {
         s_awaitFrame = g_mc2RenderFrame;
-        --mc2::options::tunelook::g_awaitFrames;
+        const bool settled = !variants.compiling() && (variant || variants.failed() || !specKey.valid() || !mc2::gate::get<"MC2_TERRAIN_SPEC">());
+        if (settled) --tl::g_awaitFrames;
+        if (--tl::g_awaitCap <= 0) tl::g_awaitFrames = 0;
     }
     if (perf) {
         // [VK_TERRAIN_PERF] — water-style per-frame us breakdown (MC2_VK_TERRAIN_PERF).
