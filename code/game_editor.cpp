@@ -776,7 +776,7 @@ void draw() {
             ImGui::EndPopup();
         }
         if (ImGui::BeginPopupModal("Revert Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("Remove the loose mission files and discard unsaved edits?");
+            ImGui::TextUnformatted("Remove the loose mission files and discard unsaved edits? Climate and weather files stay.");
             if (ImGui::Button("Revert")) { revertRequested = true; ImGui::CloseCurrentPopup(); }
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();

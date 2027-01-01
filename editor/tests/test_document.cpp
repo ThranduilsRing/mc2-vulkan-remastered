@@ -500,7 +500,7 @@ TEST_CASE("document/painted plants, climate and weather go through undo, Save, S
     REQUIRE(document->save(dir / "b", {}));
     CHECK_FALSE(fs::exists(file("b")));   // back to automatic everywhere: no file
     REQUIRE(MissionDocument::revertOverride(dir / "a.fit"));
-    CHECK_FALSE(fs::exists(file("a")));
+    CHECK(fs::exists(file("a")) == (kind != Companion::plants));   // Revert leaves the climate and weather files: a shipped one is not ours to delete
     CHECK_FALSE(history.setCompanion(kind, std::string(companionByteLimit[kindIndex] + 1, 'x')));
     fs::remove_all(dir);
   }
@@ -728,6 +728,45 @@ TEST_CASE("document/a preview leaves no copies and a save keeps only its own new
     CHECK(fs::exists(dir / "map.fit.previous.1"));
     CHECK(countNamed(dir, ".previous.") == 1 + 2);
     CHECK(countNamed(dir, ".transaction.") == 1);
+    fs::remove_all(dir);
+}
+
+TEST_CASE("document/companion publication failure restores the complete destination")
+{
+    namespace fs = std::filesystem;
+    const auto text = [](const fs::path& path) { std::ifstream in(path, std::ios::binary); return std::string(std::istreambuf_iterator<char>{in}, {}); };
+    auto doc = MissionDocument::decode(fixtureFit(), fixturePak(), "companions", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    const auto dir = saveScratch("companions");
+    REQUIRE(history.setCompanion(Companion::weather, "{\"a\":1}"));
+    REQUIRE(doc->save(dir / "m", {}));
+    const auto before = text(dir / "m.fit");
+    REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+    REQUIRE(history.setCompanion(Companion::weather, "{\"a\":2}"));
+    {   // a companion that cannot be replaced fails the Save before anything is committed
+        fs::create_directories(dir / "n.biome.fit" / "x");
+        REQUIRE(history.setCompanion(Companion::biome, "x"));
+        CHECK_FALSE(doc->save(dir / "n", {}));
+        CHECK_FALSE(fs::exists(dir / "n.fit"));
+        CHECK(countNamed(dir, ".stage.") == 0);
+        fs::remove_all(dir / "n.biome.fit");
+        REQUIRE(history.setCompanion(Companion::biome, {}));
+    }
+#ifdef _WIN32
+    {   // a rename that fails after the commit: the map is saved, the old file stays, the next Save writes it again
+        std::ifstream hold(dir / "m.weather.json");
+        const auto saved = doc->save(dir / "m", {});
+        REQUIRE_FALSE(saved);
+        CHECK(saved.error().reason.find("m.weather.json") != std::string::npos);
+        CHECK(text(dir / "m.fit") != before);
+        CHECK(text(dir / "m.weather.json") == "{\"a\":1}");
+        CHECK(countNamed(dir, ".stage.") == 0);
+    }
+    REQUIRE(doc->save(dir / "m", {}));
+    CHECK(text(dir / "m.weather.json") == "{\"a\":2}");
+    CHECK(countNamed(dir, "m.weather.json.previous.") == 1);
+#endif
     fs::remove_all(dir);
 }
 
