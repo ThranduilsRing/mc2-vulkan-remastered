@@ -107,7 +107,6 @@ inline void hudInversePoint(float& x, float& y, float sw, float sh, float s) {
     const float drawnTop = hudRenderedBandTop(sh, s);
     const float authoredTop = sh * 0.60f;
     if (y < drawnTop) {
-        if (y >= authoredTop) y = authoredTop - 1.0f;
         return;
     }
     x = hudAnchorInverse(x, sw * 0.5f, s);
