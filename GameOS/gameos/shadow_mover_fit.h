@@ -21,7 +21,7 @@ inline float moverSunAngularRadiusDeg(float sharpness) {
     return deg[i] + (deg[i + 1] - deg[i]) * (s - static_cast<float>(i));
 }
 struct MoverSphere { Vec3 center; float radius; };
-// Coverage grid side. shaders/vulkan/include/terrain/mover_shadow.slang hardcodes 120 / 119 / 120.0 and uvec4 coverage[900] (= side^2 / 16 uvec4);
+// Coverage grid side. shaders/vulkan/terrain/mover_shadow.slang hardcodes 120 / 119 / 120.0 and uvec4 coverage[900] (= side^2 / 16 uvec4);
 // nothing checks those literals against this constant: change all together.
 inline constexpr int kMoverCoverageSide = 120;
 struct alignas(16) MoverShadowFrame {
