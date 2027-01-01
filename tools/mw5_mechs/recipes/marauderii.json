@@ -21,11 +21,11 @@
     },
     "materials": [
       "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
-      "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Materials/marauderii_MTI.marauderii_MTI"
+      "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Materials/Marauderii_MTI.Marauderii_MTI"
     ],
     "textures": {
       "mask": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Materials/Textures/Marauderii_Body_Default_MSK.Marauderii_Body_Default_MSK",
-      "normal": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Materials/Textures/marauderii_Body_NRM.marauderii_Body_NRM",
+      "normal": "/Game/DLC1/Objects/Mechs/Marauderii/Model/Body/Materials/Textures/Marauderii_Body_NRM.Marauderii_Body_NRM",
       "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
       "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
       "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
@@ -43,73 +43,73 @@
     }
   },
   "clips": {
-    "Stand": "marauderii_moveCoreIdle",
-    "WalkForward_Straight": "marauderii_moveCoreWalkFwd",
-    "RunForward_Straight": "marauderii_moveCoreRunFwd",
-    "WalkBackward_Straight": "marauderii_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "marauderii_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "marauderii_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "marauderii_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "marauderii_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "marauderii_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "marauderii_moveCoreIdle": "feet",
-    "marauderii_moveCoreWalkFwd": "feet",
-    "marauderii_moveCoreRunFwd": "feet",
-    "marauderii_moveCoreWalkBwd": "feet",
-    "marauderii_moveCoreWalkLimpFwdLeft": "feet",
-    "marauderii_moveCoreWalkLimpFwdRight": "feet",
-    "marauderii_moveCoreTurnLeftIdle": "feet",
-    "marauderii_moveCoreTurnRightIdle": "feet",
-    "marauderii_hitReactKnockdownInpl": "body",
-    "marauderii_downedIdle": "body",
-    "marauderii_deathKnockdown": "body",
-    "marauderii_deathIdle": "body",
-    "marauderii_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "marauderii_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "marauderii_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "marauderii_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "marauderii_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "marauderii_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "marauderii_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "marauderii_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "marauderii_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "marauderii_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "marauderii_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "marauderii_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]

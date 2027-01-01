@@ -24,13 +24,13 @@
       "/Game/DLC7/Objects/Mechs/CLANS/_Common/SkinMaterials/ClanMech_Default_MTI.ClanMech_Default_MTI"
     ],
     "textures": {
-      "mask": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/MistLynx_Body_Default_MSK.MistLynx_Body_Default_MSK",
-      "normal": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/MistLynx_Body_NRM.MistLynx_Body_NRM",
+      "mask": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_Default_MSK.Mistlynx_Body_Default_MSK",
+      "normal": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_NRM.Mistlynx_Body_NRM",
       "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
       "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
       "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR",
-      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/MistLynx_body_metalID.MistLynx_body_metalID",
-      "wear": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/MistLynx_Body_Wear_MSK.MistLynx_Body_Wear_MSK"
+      "metal_id": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_MetalID.Mistlynx_Body_MetalID",
+      "wear": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/Textures/Mistlynx_Body_Wear_MSK.Mistlynx_Body_Wear_MSK"
     },
     "cockpit": {
       "hull": "/Game/DLC7/Objects/Mechs/CLANS/MistLynx/Model/Body/MLX_TP_Cockpit_DM0_STM",
@@ -44,73 +44,73 @@
     }
   },
   "clips": {
-    "Stand": "mistlynx_moveCoreIdle",
-    "WalkForward_Straight": "mistlynx_moveCoreWalkFwd",
-    "RunForward_Straight": "mistlynx_moveCoreRunFwd",
-    "WalkBackward_Straight": "mistlynx_moveCoreWalkBwd",
-    "WalkForward_LeftLimp": "mistlynx_moveCoreWalkLimpFwdLeft",
-    "WalkForward_RightLimp": "mistlynx_moveCoreWalkLimpFwdRight",
-    "Stand_Turn_Left": "mistlynx_moveCoreTurnLeftIdle",
-    "Stand_Turn_Right": "mistlynx_moveCoreTurnRightIdle",
-    "Jumpjetting_Neutral": "mistlynx_moveJumpUpIdle"
+    "Stand": "atlas_moveCoreIdle",
+    "WalkForward_Straight": "atlas_moveCoreWalkFwd",
+    "RunForward_Straight": "atlas_moveCoreRunFwd",
+    "WalkBackward_Straight": "atlas_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "atlas_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "atlas_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "atlas_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "atlas_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "atlas_moveJumpUpIdle"
   },
   "grounding": {
-    "mistlynx_moveCoreIdle": "feet",
-    "mistlynx_moveCoreWalkFwd": "feet",
-    "mistlynx_moveCoreRunFwd": "feet",
-    "mistlynx_moveCoreWalkBwd": "feet",
-    "mistlynx_moveCoreWalkLimpFwdLeft": "feet",
-    "mistlynx_moveCoreWalkLimpFwdRight": "feet",
-    "mistlynx_moveCoreTurnLeftIdle": "feet",
-    "mistlynx_moveCoreTurnRightIdle": "feet",
-    "mistlynx_hitReactKnockdownInpl": "body",
-    "mistlynx_downedIdle": "body",
-    "mistlynx_deathKnockdown": "body",
-    "mistlynx_deathIdle": "body",
-    "mistlynx_downedGetup": "body"
+    "atlas_moveCoreIdle": "feet",
+    "atlas_moveCoreWalkFwd": "feet",
+    "atlas_moveCoreRunFwd": "feet",
+    "atlas_moveCoreWalkBwd": "feet",
+    "atlas_moveCoreWalkLimpFwdLeft": "feet",
+    "atlas_moveCoreWalkLimpFwdRight": "feet",
+    "atlas_moveCoreTurnLeftIdle": "feet",
+    "atlas_moveCoreTurnRightIdle": "feet",
+    "atlas_hitReactKnockdownInpl": "body",
+    "atlas_downedIdle": "body",
+    "atlas_deathKnockdown": "body",
+    "atlas_deathIdle": "body",
+    "atlas_downedGetup": "body"
   },
   "hold_clips": {
-    "mistlynx_hitReactKnockdownInpl": [
+    "atlas_hitReactKnockdownInpl": [
       "Falling",
       -1
     ],
-    "mistlynx_downedIdle": [
+    "atlas_downedIdle": [
       "Falling",
       -1
     ],
-    "mistlynx_deathKnockdown": [
+    "atlas_deathKnockdown": [
       "Falling",
       -1
     ],
-    "mistlynx_deathIdle": [
+    "atlas_deathIdle": [
       "Falling",
       -1
     ],
-    "mistlynx_downedGetup": [
+    "atlas_downedGetup": [
       "Stand",
       0
     ],
-    "mistlynx_hitReactLgtFwd": [
+    "atlas_hitReactLgtFwd": [
       "Stand",
       0
     ],
-    "mistlynx_hitReactLgtBwd": [
+    "atlas_hitReactLgtBwd": [
       "Stand",
       0
     ],
-    "mistlynx_hitReactLgtLeft": [
+    "atlas_hitReactLgtLeft": [
       "Stand",
       0
     ],
-    "mistlynx_hitReactLgtRight": [
+    "atlas_hitReactLgtRight": [
       "Stand",
       0
     ],
-    "mistlynx_moveJumpUpStart": [
+    "atlas_moveJumpUpStart": [
       "Crouch",
       0
     ],
-    "mistlynx_moveJumpDownLand": [
+    "atlas_moveJumpDownLand": [
       "Crouch",
       -1
     ]
