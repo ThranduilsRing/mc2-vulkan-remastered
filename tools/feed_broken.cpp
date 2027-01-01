@@ -8,11 +8,14 @@
 #include "packet.h"
 #include "file.h"
 #include "../GuiRuntime/ModsModel.h"
+#include <windows.h>
 #include "abl.h"
 #include "ablmc2_internal.h"
-#include "gosfxheaders.hpp"
+#include "gosfx/gosfxheaders.hpp"
 #include "Gates/gate_cold.h"
 #include "mlr/mlr.hpp"
+#include "mlr/gosimagepool.hpp"
+#include "mlr/mlrtexturepool.hpp"
 #include "save_archive.h"
 #include <cstdint>
 #include <span>
@@ -64,7 +67,15 @@ void keep(const char* kind)
 	}
 	std::fprintf(stderr, "[FEED] %s in reader %s, %s: %s (%zu bytes)\n", kind, g_reader.c_str(), f ? "input kept" : "INPUT NOT KEPT", path.c_str(), g_case.size());
 }
-void onCrash(int) { keep("crash"); std::_Exit(3); }
+// The stack at the fault as offsets into this exe (resolve with llvm-symbolizer and the build's .pdb): a finding names its place without a debugger.
+void printStack()
+{
+	void* frames[32];
+	const USHORT n = CaptureStackBackTrace(0, 32, frames, nullptr);
+	const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleA(nullptr));
+	for (USHORT i = 0; i < n; ++i) std::fprintf(stderr, "[FEED]   frame %u: exe+0x%llx\n", static_cast<unsigned>(i), static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(frames[i]) - base));
+}
+void onCrash(int) { keep("crash"); printStack(); std::_Exit(3); }
 
 // ---- the readers: each takes one input and does what the game does with such a file ----
 void readFit(const Bytes& in)
@@ -159,6 +170,8 @@ void readFx(const Bytes& in)
 		Stuff::InitializeClasses();
 		MidLevelRenderer::InitializeClasses(64 * 1024, 16 * 1024, 1024, 4096, true);
 		gosFX::InitializeClasses();
+		// A texture-bearing effect state asks the pool, which the game has before it reads mc2.fx (mechcmd2.cpp, InitializeGameEngine).
+		MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR));
 		classes = true;
 	}
 	Bytes data = in;   // the library reads in place; a copy keeps g_case whole for the crash handler
