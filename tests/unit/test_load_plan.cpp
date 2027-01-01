@@ -66,6 +66,7 @@ TEST_CASE("load plan: reset after a failed load starts again at 0; presented val
     Bar b; b.begin(0);
     markAll(b, 8);
     b.draw(10); b.presented(10);
+    b.mark(kPlan[8].name, 20);
     b.draw(60); b.presented(60);
     const BarStats s = b.finish(500);
     CHECK(s.presents == 2);

@@ -2,7 +2,7 @@
 //
 // WHAT: the twelve phase marks in load order, each weighted by what it costs in a warm load, and a Bar that turns marks plus a true inner count
 // (render prewarm families, shader pipelines once their total is known) into one never-falling fraction.
-// WHY: loadProgress steers the doors and their sound and reaches 100 before the last, longest phase, so it cannot be a bar value.
+// WHY: the door-steering counter reaches 100 before the last, longest phase, so it cannot be a bar value.
 // Single-threaded (window thread) and Vulkan-free so tests/unit can drive it.
 #pragma once
 
