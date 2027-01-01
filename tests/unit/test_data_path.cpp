@@ -248,10 +248,8 @@ TEST_CASE("data_path/stock message: an update zip alone or base part 1 alone nam
     CHECK(mc2::platform::MissingStockFiles(part1.root).size() == 2); // data/tgl/128 or loose.mc2pak, and sound.mc2pak: the part-2 content
 }
 
-// 2280: every file that the data names exists with the same letter case (Linux and Mac find a wrong case first).
-namespace {
+namespace {   // 2280: every file the data names exists with the same letter case
 enum class NameFound { Exact, OtherCase, Missing };
-
 std::string lowered(std::string s)
 {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -310,17 +308,11 @@ std::vector<std::string> fileNamesIn(const std::string& text, bool csv)
     return out;
 }
 
-// False when the stream stopped before its end (a read error), not only when it cannot be opened.
 bool readAll(std::istream& in, std::string& text)
 {
     char block[4096];
     while (in.read(block, sizeof block) || in.gcount() > 0) text.append(block, static_cast<size_t>(in.gcount()));
     return in.eof() && !in.bad();
-}
-bool readWhole(const fs::path& path, std::string& text)
-{
-    std::ifstream in(path, std::ios::binary);
-    return in.is_open() && readAll(in, text);
 }
 struct BreaksAfterOneByte : std::streambuf {
     int_type underflow() override { if (sent++) throw std::ios_base::failure("read error"); ch = 'x'; setg(&ch, &ch, &ch + 1); return 'x'; }
@@ -357,8 +349,7 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "mcui_high4.PNG") == NameFound::OtherCase);
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
-    std::string text;
-    BreaksAfterOneByte broken;
+    std::string text;   BreaksAfterOneByte broken;
     std::istream stream(&broken);
     CHECK_FALSE(readAll(stream, text));   // a read that fails in the middle of a file
     std::istringstream whole("complete");
@@ -378,7 +369,8 @@ TEST_CASE("data_path/2280: every file the tracked .fit and .csv under data/defs 
         const std::string ext = lowered(file.substr(file.rfind('.') + 1));
         if (ext != "fit" && ext != "csv") continue;
         std::string text;
-        REQUIRE_MESSAGE(readWhole(fs::path(root) / file, text), "tracked file cannot be read completely: ", file);
+        std::ifstream in(fs::path(root) / file, std::ios::binary);
+        REQUIRE_MESSAGE((in.is_open() && readAll(in, text)),"tracked file cannot be read completely: ", file);
         const std::string dir = file.substr(0, file.rfind('/'));
         for (const auto& name : fileNamesIn(text, ext == "csv")) {
             ++walked;

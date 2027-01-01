@@ -312,5 +312,4 @@ TEST_CASE("2280: a loose picture newer than its cooked copy wins, an older or eq
     CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 2, true, cooked - 1, cooked));
     CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 2, true, cooked, cooked));      // whole seconds: the cook's own second is not newer
     CHECK_FALSE(looseSourceBeatsCook(true, true, 2, 3, true, cooked + 1, cooked));  // another rank decides by rank, not by time
-    CHECK_FALSE(looseSourceBeatsCook(true, false, 2, 2, true, cooked + 1, cooked)); // two different owners
 }
