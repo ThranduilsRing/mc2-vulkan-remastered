@@ -1095,7 +1095,7 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/gosfx counts: debris count: good, 
     }
 }
 
-TEST_CASE("effect file: an event count larger than the bytes left is refused") {
+TEST_CASE("vfx_bounds/effect file: an event count larger than the bytes left is refused") {
     constexpr std::size_t eventBytes = sizeof(float) + 2 * sizeof(unsigned) + 12 * sizeof(float);
     constexpr unsigned events = 10;
     constexpr std::size_t left = eventBytes * events;
