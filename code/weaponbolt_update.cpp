@@ -563,6 +563,7 @@ void WeaponBolt::updatePresentation()
 	};
 	if (!presentationStarted) {
 		presentationStarted = true;
+		muzzleStartTime = scenarioTime;
 		createPresentationResources();
 		start(gosEffect, visualPosition);
 		start(muzzleEffect, hardpoint);
@@ -622,6 +623,8 @@ void WeaponBolt::updatePresentation()
 		}
    	}
 	
+	if (muzzleEffect && muzzleFlashOver(weaponEffects->GetEffectMuzzleFlashName(effectId), scenarioTime - muzzleStartTime))
+		mc2::tick::releaseEffect(muzzleEffect);
    	if (muzzleEffect && muzzleEffect->IsExecuted())
    	{
 		// The bolt's own position freezes when gameplay retires it; the flash keeps following the gun.

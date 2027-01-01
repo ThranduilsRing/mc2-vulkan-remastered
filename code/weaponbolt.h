@@ -475,6 +475,7 @@ class WeaponBolt : public GameObject
         int salvoPlace = 0;
         int salvoSize = 0;
 		bool presentationStarted = false;
+		double muzzleStartTime = 0.0;              // scenarioTime at the first presentation frame (render only; not saved)
 		bool presentationImpactStarted = false;
 		glm::vec3 visualPosition = glm::vec3(0.0f);
 		glm::vec3 launchPoint = glm::vec3(0.0f);   // the drawn hardpoint at the frame the rocket first drew (render only; not saved)
