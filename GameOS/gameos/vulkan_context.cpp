@@ -758,9 +758,8 @@ bool VulkanContext::init(bool wantPresent) {
         }
         profileLog(profile::formatRtLine(caps, rtSel_));
         extDeny = mc2::gate::str<"MC2_VK_EXT_DENY">();
-        // No island consumes an optional part yet, and any selected part makes the instance again (second vkCreateInstance before the
-        // first shader job). An unset knob denies all; a test run that wants the tier sets any other list, e.g. MC2_VK_EXT_DENY=none.
-        if (extDeny.empty()) extDeny = "all";
+        // Any selected part makes the instance again (second vkCreateInstance before the first shader job). That cost stays: see kExtDenyDefault.
+        if (extDeny.empty()) extDeny = profile::kExtDenyDefault;
         extSel_ = profile::selectExt(caps, extDeny);
         profileLog(profile::formatExtLine(caps, extSel_, extDeny));
         // Cache key: some drivers key their on-disk shader cache on the application and ignore the device config, so a run whose tier parts differ from
