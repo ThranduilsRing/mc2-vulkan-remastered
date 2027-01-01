@@ -1793,6 +1793,18 @@ bool VulkanContext::deviceLocalMemory(uint64_t& budgetBytes, uint64_t& usageByte
     return true;
 }
 
+uint64_t VulkanContext::hostMemoryUsage() const {
+    if (!allocator_ || phys_ == VK_NULL_HANDLE) return 0;
+    VkPhysicalDeviceMemoryProperties mp{};
+    vkGetPhysicalDeviceMemoryProperties(phys_, &mp);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
+    vmaGetHeapBudgets(allocator_, budgets);
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < mp.memoryHeapCount; ++i)
+        if (!(mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) bytes += budgets[i].usage;
+    return bytes;
+}
+
 void VulkanContext::logHealth() const {
     std::fprintf(stderr,
                  "[VK_ENGINE_CONTEXT] created=%d attempted=%d device_name=\"%s\" "

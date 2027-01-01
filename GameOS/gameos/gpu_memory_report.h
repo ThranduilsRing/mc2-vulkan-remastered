@@ -41,6 +41,14 @@ std::string toJson(const Snapshot& s);
 // Print the line when the smoke harness or MC2_DIAG_VERBOSE asked for diagnostics (a player's console stays quiet).
 void log(std::string_view phase);
 
+// What a running mission may hold of the PC's memory, MiB, without the card's own share (see logMission).
+inline constexpr int64_t kMissionOwnLimitMb = 3800;
+
+// One `[MEM v1]` line per mission, once its picture runs: what the process has booked (commit_mb), split into the card's memory, which Windows drivers
+// book a second time as ours (gpu_mb), the driver's host memory (gpu_host_mb), the engine heap (heap_mb) and the rest (other_mb: driver, libraries,
+// stacks). own_mb = commit_mb - gpu_mb is held against kMissionOwnLimitMb: over=1 turns tests/player_path/new_campaign.pp red.
+void logMission(std::string_view phase);
+
 // Release retired mission resources before rebuilding the map; returns released bytes.
 uint64_t drainRetired(std::string_view why);
 

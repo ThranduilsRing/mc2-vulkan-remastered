@@ -115,6 +115,10 @@
       "status": "keep",
       "reason": "GameOS/gameos/vulkan_context.cpp prints once per start that the extension tier cache key was put in VkApplicationInfo (or could not be, or the retry without the tier made the instance again with key 0); the receipt that tier and plain configs never share a driver shader-cache key."
     },
+    "MEM v1": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gpu_memory_report.cpp logMission(): two lines per mission (load start, first picture) with the process memory by group. tests/player_path/new_campaign.pp is red on over=1; a player's log must show what the game held when a PC runs out of memory."
+    },
     "VRAM v1": {
       "status": "keep",
       "reason": "scripts/smoke_lib/vram.py parses the load_end / run_end GPU-memory lines into the smoke report and the perf baseline. GameOS/gameos/gpu_memory_report.cpp prints them only when the smoke harness or MC2_DIAG_VERBOSE asked for diagnostics (log() returns early otherwise), so a player's console stays quiet; this check grades a smoke log, which is why it sees the tag."

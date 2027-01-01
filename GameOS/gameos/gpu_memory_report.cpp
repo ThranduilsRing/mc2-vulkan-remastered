@@ -1,6 +1,7 @@
 #include "Platform/Memory.hpp"
 // GameOS/gameos/gpu_memory_report.cpp -- see gpu_memory_report.h.
 #include "gpu_memory_report.h"
+#include "mc2_alloc_backend.h"
 #include "battle_bench.h"
 
 #include "gos_profiler.h"          // TracyPlot
@@ -146,6 +147,23 @@ void log(std::string_view phase) {
     const std::string line = format(phase, snapshot);
     std::printf("%s\n", line.c_str());
     std::fflush(stdout);
+}
+
+void logMission(std::string_view phase) {
+    const auto process = mc2::platform::QueryProcessMemory();
+    const auto mib = [](int64_t bytes) { return bytes < 0 ? kUnavailable : bytes / (1024 * 1024); };
+    int64_t gpu = 0, host = 0;
+#ifdef MC2_VULKAN
+    if (auto* ctx = mc2vk::engineVulkanContextIfValid()) {
+        uint64_t budget = 0, usage = 0, allocated = 0;
+        if (ctx->deviceLocalMemory(budget, usage, allocated)) gpu = static_cast<int64_t>(usage);
+        host = static_cast<int64_t>(ctx->hostMemoryUsage());
+    }
+#endif
+    const int64_t commit = static_cast<int64_t>(process.pagefile), heap = mc2a_committed(), own = commit - gpu;
+    mc2::fmt::print_out("[MEM v1] phase={} commit_mb={} ws_mb={} peak_ws_mb={} own_mb={} gpu_mb={} gpu_host_mb={} heap_mb={} other_mb={} limit_mb={} over={}\n", phase,
+        mib(commit), mib(static_cast<int64_t>(process.workingSet)), mib(static_cast<int64_t>(process.peakWorkingSet)), mib(own), mib(gpu), mib(host), mib(heap),
+        mib(own - host - (heap > 0 ? heap : 0)), kMissionOwnLimitMb, mib(own) > kMissionOwnLimitMb ? 1 : 0);
 }
 
 void finish() {

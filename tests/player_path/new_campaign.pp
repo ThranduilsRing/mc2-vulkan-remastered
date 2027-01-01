@@ -10,6 +10,9 @@
 #! differ pan_a pan_b 0.05
 #! expect \[LOGISTICS_START v1\] campaign=\S+ mission=mc2_01 cbills=80000 owned=0 logistics=0
 #! forbid smoke mode active
+# Memory of our own (without the card's share) within the limit in GameOS/gameos/gpu_memory_report.h
+#! expect \[MEM v1\] phase=mission_start
+#! forbid \[MEM v1\] .* over=1
 wait 150
 key SPACE
 wait 1400
