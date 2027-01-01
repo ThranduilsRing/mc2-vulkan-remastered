@@ -50,6 +50,9 @@ struct Workspace {
     bool anyMixed = false;                   // the window holds both signs
 };
 
+// Stack arrays of the distance transform (edt1d: v, z; edt2d: f, d), live beside the Workspace.
+constexpr size_t kTransformLocals = kWin * sizeof(int) * 3 + (kWin + 1) * sizeof(float);
+
 namespace detail {
 
 constexpr int kFar = 1023;  // a column with no source: squared, still far past the band
@@ -279,7 +282,7 @@ template <class Level, class Info>
 Field build(int side, Level&& level, Info&& info) {
     Field f;
     f.side = side;
-    f.peakScratchBytes = sizeof(Workspace);
+    f.peakScratchBytes = sizeof(Workspace) + kTransformLocals;
     auto ws = std::make_unique<Workspace>();
 
     // Per tile and plane, 4 bytes far below the records: which of the nine places a neighbour's window takes from
@@ -289,7 +292,7 @@ Field build(int side, Level&& level, Info&& info) {
     // Only tile rows ty-1, ty and ty+1 are held, so this scratch grows with the map side, not its area.
     const size_t tiles = size_t(side) * side, rowLen = 2 * size_t(side);
     std::vector<detail::Seen> rows(3 * rowLen);
-    f.peakScratchBytes += rows.size() * sizeof(detail::Seen) + kBlockBytes;
+    f.peakScratchBytes += rows.size() * sizeof(detail::Seen);
     auto seenAt = [&](int tx, int ty, int plane) -> detail::Seen& { return rows[(ty % 3) * rowLen + 2 * tx + plane]; };
     constexpr int kEdge[4] = {0, kSearch + 1, kTile - kSearch - 1, kTile};
     uint16_t groupBits[3][3];
@@ -366,6 +369,7 @@ Field build(int side, Level&& level, Info&& info) {
         if (count > kMaxBlocks) { f.overflow = true; return f; }
     }
 
+    f.peakScratchBytes += kBlockBytes;  // the quantised block, live only from here on
     f.records.assign(2 * tiles, 0);
     f.blocks.reserve(size_t(count) * kBlockBytes);
     uint8_t bytes[kBlockBytes];

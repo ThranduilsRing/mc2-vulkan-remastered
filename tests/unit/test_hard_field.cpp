@@ -187,8 +187,7 @@ TEST_CASE("hard field: cost, determinism") {
     std::printf("hard field t13 %d edge tiles: %.1f ms, %zu bytes, scratch %zu bytes, blocks %u\n", chosen, ms,
                 f.records.size() * 4 + f.blocks.size(), f.peakScratchBytes, f.realBlocks());
     // The aim is 80 ms; 280 ms measured on a busy PC. 400 guards against a regression, the aim stays open.
-    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024 && f.peakScratchBytes >= sizeof(Workspace) + 3 * 2 * side * sizeof(detail::Seen)));
-    // Same input twice, and the same content with the real blocks stored in reverse order.
+    CHECK((f.realBlocks() == unsigned(chosen) && ms <= 400.0 && f.peakScratchBytes <= 64 * 1024 && f.peakScratchBytes == sizeof(Workspace) + kTransformLocals + 3 * 2 * side * sizeof(detail::Seen) + kBlockBytes));
     Field r = f;
     const uint32_t count = r.realBlocks();
     for (uint32_t i = 0; i < count; ++i)
