@@ -40,6 +40,15 @@ bool anyChunkInView(const float* m, const Chunks& chunks, float elevation, float
     return false;
 }
 
+// Diagnostic kind of a tile in view: Wet = wet itself; Neighbour* = flagged wet only because a neighbour is, Low or High by its lowest
+// ground against kHighMargin above the highest swell (`dryAbove`). Counted only; nothing is skipped by it.
+enum class TileKind { Wet, NeighbourLow, NeighbourHigh };
+inline constexpr float kHighMargin = 8.0f;
+inline TileKind tileKind(bool neighbourOnly, float lowestGround, float dryAbove) {
+    if (!neighbourOnly) return TileKind::Wet;
+    return lowestGround >= dryAbove + kHighMargin ? TileKind::NeighbourHigh : TileKind::NeighbourLow;
+}
+
 // True when any map vertex is under water (MapData::calcWater bit 0: elevation < [Water] Elevation). A map whose
 // water level lies below all its terrain is dry: the original game drew no water on it, so the shallow band up to
 // waterElevation (+ShallowDepth) must not admit submerged-sand or visual-wet water either (DarkRain torrin: water

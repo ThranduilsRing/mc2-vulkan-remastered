@@ -144,7 +144,9 @@ struct VkNativeInputs {
 bool GetVkNativeInputs(VkNativeInputs& out);
 // Current-camera, conservative water visibility. Static chunk bounds only;
 // no GPU readback, previous-frame visibility, or reflection history.
-bool NativeWaterInFrustum(const VkNativeInputs& frame, bool shoreFieldActive, float* ndcBounds = nullptr);
+// counts (optional, diagnostics): visits every tile behind the answer and sums them by kind; the answer and bounds do not change.
+struct WaveCounts { uint32_t wet = 0, neighbourLow = 0, neighbourHigh = 0; };
+bool NativeWaterInFrustum(const VkNativeInputs& frame, bool shoreFieldActive, float* ndcBounds = nullptr, WaveCounts* counts = nullptr);
 // MC2_DIAG_VERBOSE: the tile that made the last NativeWaterInFrustum call true (chunk, recipe, lowest corner height, waterBits, visual-wet flag).
 struct WaterHit { uint32_t chunk, recipe, waterBits; float minElev; bool visualWet, field; };
 const WaterHit& LastWaterHit();

@@ -625,6 +625,8 @@ static int run_water(
     bool reflectThisFrame=false;
     bool waterInView=true;
     bool waveInView=true;
+    WaterStream::WaveCounts waveCounts{};
+    bool waveCountsShown=false;
     {
     ZoneScopedN("VKIsl.Water.Feed");   // VK-ISLAND-TRACY-1: recipe/thin/UBO staging (steps 1-3)
     // ---- 1) Upload recipe SSBO once (mission-static), into device-local memory (the cull compute reads it every frame). ----
@@ -727,7 +729,8 @@ static int run_water(
         // Conservative superset of the GPU cull: false means it admits no water triangle. Also bounds the live reflection walk.
         waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
         // Per-tile boxes at the wave height: false means no water tile is in view, so the wave pass is skipped (debug/profile/patch stay unsure).
-        const bool nativeInView = !patchLighting && s->mapHasWater && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
+        const bool nativeInView = !patchLighting && s->mapHasWater && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds,mc2DiagVerbose() ? &waveCounts : nullptr);
+        waveCountsShown = !patchLighting && s->mapHasWater;
         waveInView = patchLighting || gos_GetWaterFsDebugMode() != 0 || profileMode >= 0 || nativeInView;
         if (waveInView && mc2DiagVerbose()) {   // why the waves are computed this frame: the reader, or the first tile that counts as seen
             const auto& hit = WaterStream::LastWaterHit();
@@ -855,6 +858,9 @@ static int run_water(
     }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
     prepare_wave_field(s, par, uboSpan.buffer, ground->visualWaterEligible, waveInView, *reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
+    if (mc2DiagVerbose() && waveCountsShown)   // the dispatch after quality, variety and pipeline, with the tiles in view
+        mc2::fmt::print_err("[WATER_WAVES v1] tiles wet={:d} neighbourLow={:d} neighbourHigh={:d} wanted={:d} dispatch={:d}\n", mc2::fmt::as_u32(waveCounts.wet),
+            mc2::fmt::as_u32(waveCounts.neighbourLow), mc2::fmt::as_u32(waveCounts.neighbourHigh), mc2::fmt::as_i32(waveInView ? 1 : 0), mc2::fmt::as_i32(s->waveFieldOn ? 1 : 0));
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); mc2_hitch2::Scope hsRb("water.reflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
     if (!bakeOk) setFallback("reflection_bake_failed");

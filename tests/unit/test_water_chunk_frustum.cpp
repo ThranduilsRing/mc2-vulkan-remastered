@@ -97,3 +97,10 @@ TEST_CASE("water: a map whose water level is below all its terrain is dry (DarkR
     CHECK(wf::anyWaterVertex(wet));
     CHECK_FALSE(wf::anyWaterVertex(std::span{wet, size_t{0}}));
 }
+
+TEST_CASE("water counts: a tile wet by its own heights is Wet, a neighbour-only one is Low or High by its ground") {
+    const float dryAbove = 1.25f * (0.9f + 0.5f);
+    CHECK(wf::tileKind(false, 17.65f, dryAbove) == wf::TileKind::Wet);
+    CHECK(wf::tileKind(true, 17.65f, dryAbove) == wf::TileKind::NeighbourHigh);
+    CHECK(wf::tileKind(true, 2.0f, dryAbove) == wf::TileKind::NeighbourLow);
+}

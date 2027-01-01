@@ -94,6 +94,9 @@ float EffShoreExt(float baseAlphaDepth) {
 namespace {
 
 std::vector<WaterRecipe> g_recipes;
+// Beside each recipe, for the diagnostic counts only: the lowest ground under the tile and whether only a neighbour made it wet.
+struct RecipeDry { float fineMin; bool neighbourOnly; };
+std::vector<RecipeDry> g_recipeDry;
 // Static 16-cell water chunks make the reflection's empty-view test cheap.
 // Only candidate chunks visit recipes, and the first visible triangle wins.
 struct WaterVisibilityChunk {
@@ -230,6 +233,7 @@ void Reset() {
     g_waterChunks.clear();
     g_waterChunkMapSide=0;
     g_recipes.clear();
+    g_recipeDry.clear();
     g_recipes.shrink_to_fit();
     g_vertexNumToRecipe.clear();
     g_ready = false;
@@ -253,6 +257,7 @@ void Build() {
     g_waterChunks.clear();
     g_waterChunkMapSide=0;
     g_recipes.clear();
+    g_recipeDry.clear();
     g_vertexNumToRecipe.clear();
     g_ready = false;
 
@@ -371,6 +376,7 @@ void Build() {
             uint32_t flags = 0;
             if (isBottomLeft)         flags |= kFlagBitUvModeBottomLeft;
             if (has_terrainTextures2) flags |= kFlagBitHasDetail;
+            float lowest = std::min({p0.elevation, p1.elevation, p2.elevation, p3.elevation});
             if (hasFine) {
                 float fineMin = std::numeric_limits<float>::max();
                 // Static minimum, including the cliff filter's two-texel support.
@@ -381,6 +387,7 @@ void Build() {
                     fineMin = std::min(fineMin, fields->visualHeight()[static_cast<size_t>(fy) * fineSide + fx]);
                 }
                 fineMin = std::min({fineMin, p0.elevation, p1.elevation, p2.elevation, p3.elevation});
+                lowest = fineMin;
                 if (fineMin < Terrain::waterElevation) flags |= kFlagBitVisualWet;
             }
             r.flags = flags;
@@ -399,6 +406,7 @@ void Build() {
 
             const uint32_t recipeIdx = static_cast<uint32_t>(g_recipes.size());
             g_recipes.push_back(r);
+            g_recipeDry.push_back({lowest, false});
             g_vertexNumToRecipe.emplace(static_cast<uint32_t>((mx + my * mapSide)), recipeIdx);
         }
     }
@@ -420,7 +428,10 @@ void Build() {
                 const long nx = x + dx, ny = y + dy;
                 if (nx >= 0 && ny >= 0 && nx < side1 && ny < side1 && wet[static_cast<size_t>(ny * side1 + nx)]) { nearWet = true; break; }
             }
-            if (nearWet) g_recipes[static_cast<size_t>(y * side1 + x)].flags |= kFlagBitVisualWet;
+            if (nearWet) {
+                g_recipes[static_cast<size_t>(y * side1 + x)].flags |= kFlagBitVisualWet;
+                g_recipeDry[static_cast<size_t>(y * side1 + x)].neighbourOnly = true;
+            }
         }
     }
 
@@ -515,8 +526,9 @@ bool AnyWaterChunkInFrustum(const VkNativeInputs& f) {
 static WaterHit g_lastWaterHit{};
 const WaterHit& LastWaterHit() { return g_lastWaterHit; }
 
-bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float* ndcBounds) {
+bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float* ndcBounds, WaveCounts* counts) {
     bool found=false;
+    if (counts) *counts={};
     g_lastWaterHit={};
     if (ndcBounds) { ndcBounds[0]=ndcBounds[1]=1; ndcBounds[2]=ndcBounds[3]=-1; }
     if (!f.mapSide) return false;
@@ -557,6 +569,11 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
             ndcBounds[0]=std::min(ndcBounds[0],cx); ndcBounds[1]=std::min(ndcBounds[1],cy);
             ndcBounds[2]=std::max(ndcBounds[2],cx); ndcBounds[3]=std::max(ndcBounds[3],cy);
         }
+        const auto tally=[&](uint32_t id) {
+            if (id>=g_recipeDry.size()) return;
+            const auto kind=mc2::waterfrustum::tileKind(g_recipeDry[id].neighbourOnly,g_recipeDry[id].fineMin,dryAbove);
+            ++(kind==mc2::waterfrustum::TileKind::Wet ? counts->wet : kind==mc2::waterfrustum::TileKind::NeighbourLow ? counts->neighbourLow : counts->neighbourHigh);
+        };
         for (uint32_t id:chunk.recipes) {
             const auto& r=g_recipes[id];
             if (field && !g_fieldWetRecipes[id]) continue;
@@ -570,9 +587,12 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
                 if (dryOutside) continue;
                 if (trace) std::fprintf(stderr,"[WATER_VIS v1] wet_recipe=%u bounds=%.1f/%.1f/%.1f/%.1f\n",id,
                     static_cast<double>(box[0]),static_cast<double>(box[1]),static_cast<double>(box[2]),static_cast<double>(box[3]));
-                if (!ndcBounds) return true;
+                if (!ndcBounds && !counts) return true;
                 if (!found) g_lastWaterHit={static_cast<uint32_t>(c),id,r.waterBits,std::min({r.v0e,r.v1e,r.v2e,r.v3e}),(r.flags&kFlagBitVisualWet)!=0,true};
-                found=true; break;
+                found=true;
+                if (!counts) break;   // the counts visit every tile in view
+                tally(id);
+                continue;
             }
             const float x[4]={r.v0x,r.v1x,r.v2x,r.v3x}, y[4]={r.v0y,r.v1y,r.v2y,r.v3y};
             uint32_t clips[4];
@@ -583,9 +603,12 @@ bool NativeWaterInFrustum(const VkNativeInputs& f, bool shoreFieldActive, float*
                            : (!(clips[0]&clips[1]&clips[2]) || !(clips[0]&clips[2]&clips[3]))) {
                 if (trace) std::fprintf(stderr,"[WATER_VIS v1] visible_recipe=%u xy=%.1f/%.1f min_elev=%.3f bits=0x%x masks=%u/%u/%u/%u\n",
                     id,static_cast<double>(r.v0x),static_cast<double>(r.v0y),static_cast<double>(std::min({r.v0e,r.v1e,r.v2e,r.v3e})),r.waterBits,clips[0],clips[1],clips[2],clips[3]);
-                if (!ndcBounds) return true;
+                if (!ndcBounds && !counts) return true;
                 if (!found) g_lastWaterHit={static_cast<uint32_t>(c),id,r.waterBits,std::min({r.v0e,r.v1e,r.v2e,r.v3e}),(r.flags&kFlagBitVisualWet)!=0,false};
-                found=true; break;
+                found=true;
+                if (!counts) break;   // the counts visit every tile in view
+                tally(id);
+                continue;
             }
         }
     }
