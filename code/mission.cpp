@@ -300,8 +300,7 @@ void Mission::topUpCoopRoster() {
     const auto occupied = [&taken](long r, long c) { return std::ranges::find(taken, std::pair<int, int>(static_cast<int>(r), static_cast<int>(c))) != taken.end(); };
     const auto cells = mc2::goal_search::spawnCells(originRow, originCol, target - count, *GameMap, *land, occupied);
     if (static_cast<long>(cells.size()) < target - count)
-        mc2::fmt::print_err("[MP_ROSTER v1] not enough open ground next to the first mech: {} of {} units placed
-", cells.size(), target - count);
+        mc2::fmt::print_err("[MP_ROSTER v1] not enough open ground next to the first mech: {} of {} units placed\n", cells.size(), target - count);
     for (long n = count; n < target && n - count < static_cast<long>(cells.size()); ++n) {
         MoverInitData data{};
         std::strcpy(data.pilotFileName, "pmp_flash");
