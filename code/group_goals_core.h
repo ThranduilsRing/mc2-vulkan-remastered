@@ -5,6 +5,8 @@
 #include "open_heap.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <vector>
 
 inline constexpr int GOALFLAG_OPEN = 1;
 inline constexpr int GOALFLAG_CLOSED = 2;
@@ -138,6 +140,23 @@ inline long calcMoveGoals (GoalMapNode* goalMap, int goalRow, int goalCol, long 
 	}
 
 	return(numGoalsFound);
+}
+
+// n cells around (originRow, originCol) for units that start there: passable, free of movers, all different, nearest first.
+// Fewer open cells than n gives fewer points, never a blocked one. Reads only the map and `occupied`, so both PCs get the same list.
+template <class Map, class Land, class Occupied>
+inline std::vector<glm::vec3> spawnCells(int originRow, int originCol, long n, Map& map, Land& land, Occupied occupied) {
+	struct OpenOnly {
+		Map& map;
+		Occupied& occupied;
+		int height, width;
+		bool getPassable(long r, long c) { return map.getPassable(r, c) && !occupied(r, c); }
+	};
+	OpenOnly open{map, occupied, map.height, map.width};
+	std::vector<GoalMapNode> goalMap(static_cast<std::size_t>(GOALMAP_DIM) * GOALMAP_DIM);
+	std::vector<glm::vec3> cells(n > 0 ? static_cast<std::size_t>(n) : 0);
+	cells.resize(static_cast<std::size_t>(calcMoveGoals(goalMap.data(), originRow, originCol, n, cells.data(), open, land, short{10000})));
+	return cells;
 }
 
 } // namespace mc2::goal_search

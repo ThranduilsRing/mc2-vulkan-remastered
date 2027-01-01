@@ -32,6 +32,8 @@
 #include "render_view.h"
 #include "render_resource_owners.h"
 #include "mc2fmt.h"
+#include "content_error.h"
+#include "group_goals_core.h"
 #include "command_replay.h"
 #include "net/runtime.h"
 #include "net/user_paths.h"
@@ -285,7 +287,20 @@ void Mission::topUpCoopRoster() {
     if (!templatePart || target <= count) return;
     const Part base = parts[templatePart];
     const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
-    for (long n = count; n < target; ++n) {
+    // Open ground next to the first mech, from the map and the movers alone: the same list on both PCs.
+    std::vector<std::pair<int, int>> taken;
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        int row = 0, col = 0;
+        ObjectManager->getMover(i)->getCellPosition(row, col);
+        taken.emplace_back(row, col);
+    }
+    int originRow = 0, originCol = 0;
+    land->worldToCell(origin, originRow, originCol);
+    const auto occupied = [&taken](long r, long c) { return std::ranges::find(taken, std::pair<int, int>(static_cast<int>(r), static_cast<int>(c))) != taken.end(); };
+    const auto cells = mc2::goal_search::spawnCells(originRow, originCol, target - count, *GameMap, *land, occupied);
+    if (static_cast<long>(cells.size()) < target - count)
+        mc2::content::error(mc2::content::Kind::MissionData, "co-op roster", "not enough open ground next to the first mech; the second player gets fewer units");
+    for (long n = count; n < target && n - count < static_cast<long>(cells.size()); ++n) {
         MoverInitData data{};
         std::strcpy(data.pilotFileName, "pmp_flash");
         std::strcpy(data.brainFileName, "pbrain");
@@ -298,9 +313,7 @@ void Mission::topUpCoopRoster() {
         data.objNumber = base.objNumber;
         data.controlType = base.controlType;
         data.controlDataType = base.controlDataType;
-        glm::vec3 pos = origin;
-        pos.x += static_cast<float>((n - count) % 4) * 40.0f;
-        pos.y += 60.0f + static_cast<float>((n - count) / 4) * 40.0f;
+        glm::vec3 pos = cells[static_cast<std::size_t>(n - count)];
         pos.z = land ? land->getTerrainElevation(pos) : 0.0f;
         data.position = pos; data.rotation = base.rotation;
         const long handle = addMover(&data);

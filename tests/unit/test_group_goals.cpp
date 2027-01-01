@@ -1,7 +1,10 @@
 #include "doctest.h"
 #include "group_goals_core.h"
 
+#include <algorithm>
 #include <array>
+#include <random>
+#include <set>
 
 namespace {
 struct TestMap {
@@ -27,5 +30,40 @@ TEST_CASE("group goals: out-of-map cells stay blocked even when the goal map hol
         CHECK(goals[i].x < float(grid.width));
         CHECK(goals[i].y >= 0.0f);
         CHECK(goals[i].y < float(grid.height));
+    }
+}
+
+namespace {
+struct RandomMap {
+    int height = 9, width = 9;
+    std::array<bool, 81> open{};
+    bool getPassable(long r, long c) { return open[static_cast<std::size_t>(r * 9 + c)]; }
+};
+}
+
+TEST_CASE("group goals: spawn cells are passable, free and different, and fewer open cells give fewer points") {
+    std::mt19937 rng(7);
+    TestLand land;
+    for (int round = 0; round < 200; ++round) {
+        RandomMap grid;
+        long freeCells = 0;
+        std::array<bool, 81> busy{};
+        for (std::size_t i = 0; i < 81; ++i) {
+            grid.open[i] = rng() % 3 != 0;
+            busy[i] = rng() % 5 == 0;
+            freeCells += grid.open[i] && !busy[i];
+        }
+        const auto occupied = [&busy](long r, long c) { return busy[static_cast<std::size_t>(r * 9 + c)]; };
+        const long want = 1 + static_cast<long>(rng() % 6);
+        const auto cells = mc2::goal_search::spawnCells(4, 4, want, grid, land, occupied);
+        CHECK(static_cast<long>(cells.size()) <= std::min(want, freeCells));
+        std::set<std::pair<int, int>> seen;
+        for (const auto& cell : cells) {
+            const int r = static_cast<int>(cell.y), c = static_cast<int>(cell.x);
+            CHECK(grid.getPassable(r, c));
+            CHECK_FALSE(occupied(r, c));
+            CHECK(seen.emplace(r, c).second);
+        }
+        CHECK(cells == mc2::goal_search::spawnCells(4, 4, want, grid, land, occupied));
     }
 }
