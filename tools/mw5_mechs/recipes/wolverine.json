@@ -1,0 +1,208 @@
+{
+  "schema": "mw5-mech-recipe/1",
+  "family": "wolverine",
+  "chassis_id": "mw5:wolverine",
+  "requires_dlc": false,
+  "extraction": {
+    "mesh": "/Game/Objects/Mechs/Wolverine/Model/Body/Wolverine_SKM.Wolverine_SKM",
+    "skeleton": "/Game/Objects/Mechs/_common/Mech_SKL.Mech_SKL",
+    "clips": {
+      "Stand": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Stand_ANI.WVR_Stand_ANI",
+      "WalkForward_Straight": "/Game/Objects/Mechs/Wolverine/Animation/WVR_WalkForward_Straight_ANI.WVR_WalkForward_Straight_ANI",
+      "RunForward_Straight": "/Game/Objects/Mechs/Wolverine/Animation/WVR_RunForward_Straight_ANI.WVR_RunForward_Straight_ANI",
+      "WalkBackward_Straight": "/Game/Objects/Mechs/Wolverine/Animation/WVR_WalkBackward_Straight_ANI.WVR_WalkBackward_Straight_ANI",
+      "WalkForward_LeftLimp": "/Game/Objects/Mechs/Wolverine/Animation/WVR_WalkForward_LeftLimp_ANI.WVR_WalkForward_LeftLimp_ANI",
+      "WalkForward_RightLimp": "/Game/Objects/Mechs/Wolverine/Animation/WVR_WalkForward_RightLimp_ANI.WVR_WalkForward_RightLimp_ANI",
+      "Stand_Turn_Left": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Stand_Turn_Left_ANI.WVR_Stand_Turn_Left_ANI",
+      "Stand_Turn_Right": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Stand_Turn_Right_ANI.WVR_Stand_Turn_Right_ANI",
+      "Jumpjetting_Neutral": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Jumpjetting_Neutral_ANI.WVR_Jumpjetting_Neutral_ANI",
+      "Falling": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Falling_ANI.WVR_Falling_ANI",
+      "Crouch": "/Game/Objects/Mechs/Wolverine/Animation/WVR_Crouch_ANI.WVR_Crouch_ANI"
+    },
+    "materials": [
+      "/Game/Objects/Mechs/_common/Material/BaseMech_MTI.BaseMech_MTI",
+      "/Game/Objects/Mechs/Wolverine/Model/Body/Materials/Wolverine_MTI.Wolverine_MTI"
+    ],
+    "textures": {
+      "mask": "/Game/Objects/Mechs/Wolverine/Model/Body/Materials/Textures/Wolverine_Body_Default_MSK.Wolverine_Body_Default_MSK",
+      "normal": "/Game/Objects/Mechs/Wolverine/Model/Body/Materials/Textures/Wolverine_Body_NRM.Wolverine_Body_NRM",
+      "macro": "/Game/Objects/_common/Materials/Textures/MacroVariation_CLR.MacroVariation_CLR",
+      "decals": "/Game/Objects/Mechs/_common/Material/Textures/MechDecals_ACL.MechDecals_ACL",
+      "rust": "/Game/Objects/Dropships/Leopard/Models/Materials/BaseMaterials/Textures/Rusted_CLR.Rusted_CLR"
+    },
+    "cockpit": {
+      "hull": "/Game/Objects/Mechs/Wolverine/Model/Body/WVR_TP_Cockpit_DM0_STM",
+      "glass": "/Game/Objects/Mechs/Wolverine/Model/Cockpit/Wolverine_CockpitGlass_STM"
+    },
+    "weapons": {
+      "Weapon_Mech_WVR_Head_EH1_Laser_SKM": "/Game/Objects/Mechs/Wolverine/Model/Weapons/Weapon_Mech_WVR_Head_EH1_Laser_SKM",
+      "Weapon_Mech_WVR_Torso_Left_MH1_Missile6_SKM": "/Game/Objects/Mechs/Wolverine/Model/Weapons/Weapon_Mech_WVR_Torso_Left_MH1_Missile6_SKM",
+      "Weapon_Mech_WVR_Forearm_Right_BH1_AC5_SKM": "/Game/Objects/Mechs/Wolverine/Model/Weapons/Weapon_Mech_WVR_Forearm_Right_BH1_AC5_SKM"
+    }
+  },
+  "clips": {
+    "Stand": "wolverine_moveCoreIdle",
+    "WalkForward_Straight": "wolverine_moveCoreWalkFwd",
+    "RunForward_Straight": "wolverine_moveCoreRunFwd",
+    "WalkBackward_Straight": "wolverine_moveCoreWalkBwd",
+    "WalkForward_LeftLimp": "wolverine_moveCoreWalkLimpFwdLeft",
+    "WalkForward_RightLimp": "wolverine_moveCoreWalkLimpFwdRight",
+    "Stand_Turn_Left": "wolverine_moveCoreTurnLeftIdle",
+    "Stand_Turn_Right": "wolverine_moveCoreTurnRightIdle",
+    "Jumpjetting_Neutral": "wolverine_moveJumpUpIdle"
+  },
+  "grounding": {
+    "wolverine_moveCoreIdle": "feet",
+    "wolverine_moveCoreWalkFwd": "feet",
+    "wolverine_moveCoreRunFwd": "feet",
+    "wolverine_moveCoreWalkBwd": "feet",
+    "wolverine_moveCoreWalkLimpFwdLeft": "feet",
+    "wolverine_moveCoreWalkLimpFwdRight": "feet",
+    "wolverine_moveCoreTurnLeftIdle": "feet",
+    "wolverine_moveCoreTurnRightIdle": "feet",
+    "wolverine_hitReactKnockdownInpl": "body",
+    "wolverine_downedIdle": "body",
+    "wolverine_deathKnockdown": "body",
+    "wolverine_deathIdle": "body",
+    "wolverine_downedGetup": "body"
+  },
+  "hold_clips": {
+    "wolverine_hitReactKnockdownInpl": [
+      "Falling",
+      -1
+    ],
+    "wolverine_downedIdle": [
+      "Falling",
+      -1
+    ],
+    "wolverine_deathKnockdown": [
+      "Falling",
+      -1
+    ],
+    "wolverine_deathIdle": [
+      "Falling",
+      -1
+    ],
+    "wolverine_downedGetup": [
+      "Stand",
+      0
+    ],
+    "wolverine_hitReactLgtFwd": [
+      "Stand",
+      0
+    ],
+    "wolverine_hitReactLgtBwd": [
+      "Stand",
+      0
+    ],
+    "wolverine_hitReactLgtLeft": [
+      "Stand",
+      0
+    ],
+    "wolverine_hitReactLgtRight": [
+      "Stand",
+      0
+    ],
+    "wolverine_moveJumpUpStart": [
+      "Crouch",
+      0
+    ],
+    "wolverine_moveJumpDownLand": [
+      "Crouch",
+      -1
+    ]
+  },
+  "bone_rename": {
+    "Thigh_Left": "j_LThigh",
+    "Calf_Left": "j_LCalf",
+    "Foot0_Left": "j_LFoot",
+    "Thigh_Right": "j_RThigh",
+    "Calf_Right": "j_RCalf",
+    "Foot0_Right": "j_RFoot",
+    "Torso_Pitch": "j_Spine2",
+    "Cockpit": "j_COCKPIT"
+  },
+  "keep_bones": [
+    "Cockpit",
+    "Pelvis",
+    "Root",
+    "Torso_Animation",
+    "Torso_Pitch",
+    "Torso_Twist"
+  ],
+  "keep_prefixes": [
+    "Forearm_",
+    "Clavicle_",
+    "Upperarm_"
+  ],
+  "clip_pattern": "WVR_{source}_ANI",
+  "mc2": {
+    "stem": "mw5_wolverine",
+    "nodes": {
+      "joint_torso": "j_Spine2",
+      "cockpit": "j_COCKPIT",
+      "hit_left": "Clavicle_Left",
+      "hit_right": "Clavicle_Right"
+    },
+    "model": {
+      "host_ini": "wolverine",
+      "source_skm": "hull.gltf",
+      "anim_dir": ".",
+      "textures": "cooked",
+      "loadout": "loadout.json",
+      "attachments": [],
+      "normal_source": "native:Wolverine_Body_NRM"
+    }
+  },
+  "cockpit": {
+    "bone": "j_COCKPIT",
+    "drop_glass": false,
+    "glass": {
+      "tile": "auto",
+      "albedo_linear": [
+        0.006,
+        0.012,
+        0.016
+      ],
+      "roughness": 0.05,
+      "metallic": 0.7
+    }
+  },
+  "mod": {
+    "id": "mw5_mechs",
+    "name": "MechWarrior 5 mechs (personal use)",
+    "description": "MW5 mech models on the stock MC2 chassis, generated from the owner's own MW5 files. Add-on layer: MC2_MOD_DEPS=mw5_mechs. Not for redistribution."
+  },
+  "variant": "WVR-6R",
+  "variant_weapons": ["Forearm_Right_BH1_AC5", "Head_EH1_Laser", "Torso_Left_MH1_Missile6"],
+  "left_out": {},
+  "loadout": [
+    {
+      "node": "weapon_0",
+      "mesh": "Weapon_Mech_WVR_Head_EH1_Laser_SKM",
+      "bone": "Torso_Pitch",
+      "type": 4,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_1",
+      "mesh": "Weapon_Mech_WVR_Torso_Left_MH1_Missile6_SKM",
+      "bone": "Torso_Pitch",
+      "type": 1,
+      "fires": [
+        "Fire00"
+      ]
+    },
+    {
+      "node": "weapon_2",
+      "mesh": "Weapon_Mech_WVR_Forearm_Right_BH1_AC5_SKM",
+      "bone": "Forearm_Right",
+      "type": 2,
+      "fires": [
+        "Fire00"
+      ]
+    }
+  ]
+}
