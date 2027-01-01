@@ -378,7 +378,7 @@ bool pose(int index, toy_scene::OrbitCamera& camera, float aspect) {
     p.shape->TransformMultiShape_HierarchyOnly(&pos, &rot);
     camera.yaw = 1.57079633f;
     camera.elevation = 8;
-    camera.distance = std::max(opt.follow ? 90.f : 175.f, p.height * aspect * 1.25f);
+    camera.distance = std::max(opt.follow ? 150.f : 220.f, p.height * 3.2f);   // the whole mech in frame, head to feet
     camera.target = {0, opt.follow ? y : 0, p.height * .5f};
     return true;
 }
