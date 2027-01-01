@@ -1,5 +1,6 @@
 // State and hooks that game_editor.cpp shares with the editor panels under code/editor_panels/.
 #pragma once
+#include "math/glm_config.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/ObjectCatalog.h"
 #include "../editor/document/PlacementPolicy.h"
