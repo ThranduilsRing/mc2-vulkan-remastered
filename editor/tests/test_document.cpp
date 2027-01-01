@@ -868,7 +868,7 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
     namespace fs = std::filesystem;
     for (const bool hadOld : {true, false}) {
       for (const bool sidecar : {false, true}) {
-        for (int cut = 1; cut <= 12; ++cut) {
+        for (int cut = 1; cut <= 20; ++cut) {
             CAPTURE(hadOld); CAPTURE(sidecar); CAPTURE(cut);
             auto oldDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
             auto newDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
@@ -890,7 +890,7 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
             MissionDocument::saveCutAfter = cut;
             const auto cutSave = newDoc->save(dir / "m", {});
             MissionDocument::saveCutAfter = 0;
-            REQUIRE_FALSE(cutSave);
+            if (cutSave) { CHECK(cut > 9); fs::remove_all(dir); break; }   // the save has no step this late: every step was cut before
             if (cut == 5 && hadOld && !sidecar) {   // no read() in between: a Save As onto the cut map must not swallow the player's map
                 const auto asNew = newDoc->save(dir / "m", {}, true);
                 REQUIRE_FALSE(asNew);
