@@ -1154,18 +1154,28 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     for (std::size_t i = 0; i < companionCount; ++i) {
         if (!writeCompanion[i]) continue;
         std::error_code error;
-        if (hadCompanionFile[i]) {
+        const auto failed = [&] { std::filesystem::remove(companionStages[i], error); notPublished += " " + pathText(companionPaths[i].filename()); };
+        if (companions_[i].empty()) {   // an intended removal: the name is absent afterwards either way
+            if (!hadCompanionFile[i]) continue;
             std::filesystem::rename(companionPaths[i], companionBackups[i], error);
-            if (error) { std::filesystem::remove(companionStages[i], error); notPublished += " " + pathText(companionPaths[i].filename()); continue; }
-            backedUpCompanion[i] = true;
+            if (error) failed(); else backedUpCompanion[i] = true;
+            continue;
         }
-        if (companions_[i].empty()) continue;
+        // A replacement copies the old file aside and renames the stage over the name in one step: at every instant the name holds
+        // the old or the new bytes, a cut never leaves it absent.
+        if (hadCompanionFile[i]) {
+            std::filesystem::copy_file(companionPaths[i], companionBackups[i], std::filesystem::copy_options::none, error);
+            if (error) { failed(); continue; }
+            backedUpCompanion[i] = true;
+            if (cutHere()) return reject("cut");
+        }
         std::filesystem::rename(companionStages[i], companionPaths[i], error);
         if (error) {
-            std::filesystem::remove(companionStages[i], error);
-            if (backedUpCompanion[i]) { std::filesystem::rename(companionBackups[i], companionPaths[i], error); backedUpCompanion[i] = false; }
-            notPublished += " " + pathText(companionPaths[i].filename());
+            failed();
+            if (backedUpCompanion[i]) { std::filesystem::remove(companionBackups[i], error); backedUpCompanion[i] = false; }
+            continue;
         }
+        if (cutHere()) return reject("cut");
     }
     // A preview leaves nothing behind; a Save removes only the previous set its own earlier Save left (copies from before stay).
     std::vector<std::filesystem::path> made{completedJournal};

@@ -868,7 +868,7 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
     namespace fs = std::filesystem;
     for (const bool hadOld : {true, false}) {
       for (const bool sidecar : {false, true}) {
-        for (int cut = 1; cut <= 9; ++cut) {
+        for (int cut = 1; cut <= 12; ++cut) {
             CAPTURE(hadOld); CAPTURE(sidecar); CAPTURE(cut);
             auto oldDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
             auto newDoc = MissionDocument::decode(fixtureFit(), fixturePak(), "cut", {});
@@ -883,6 +883,8 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
             }
             REQUIRE(oldDoc->fitBytes() != newDoc->fitBytes());
             REQUIRE(!std::ranges::equal(oldDoc->pakBytes(), newDoc->pakBytes()));
+            oldDoc->importCompanion(Companion::weather, "{\"old\":1}");
+            { CommandHistory history(*newDoc); newDoc->importCompanion(Companion::weather, "{\"old\":1}"); REQUIRE(history.setCompanion(Companion::weather, "{\"new\":2}")); }
             const auto dir = saveScratch("cut");
             if (hadOld) REQUIRE(oldDoc->save(dir / "m", {}));
             MissionDocument::saveCutAfter = cut;
@@ -902,6 +904,11 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
                     (!sidecar || reopened->brainSidecars()[0] == newDoc->brainSidecars()[0]);
                 CHECK((isOld || isNew));
             } else CHECK((!hadOld && reopened.error().reason != "recovery_required"));   // a new map may be absent, never refused
+            if (hadOld) {   // a companion name is never absent in between: old or new bytes
+                std::ifstream in(dir / "m.weather.json", std::ios::binary);
+                const std::string weather(std::istreambuf_iterator<char>{in}, {});
+                CHECK((in.is_open() && (weather == "{\"old\":1}" || weather == "{\"new\":2}")));
+            }
             CHECK(newDoc->save(dir / "m", {}));
             fs::remove_all(dir);
       }
