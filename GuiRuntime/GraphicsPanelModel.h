@@ -159,10 +159,10 @@ inline constexpr Row kRows[] = {
     {Section::AccessControls, "Speak focused item (prototype)", "With Keyboard menus on, names the framed button each time the frame moves. Prototype: the name is written to the log; spoken output comes later. Applies at once.", Ctl::Check, "ScreenReader", &RenderOptions::screenReader},
 };
 // Rows the screen does not draw because they cannot work in this build. Their saved values stay in options.cfg untouched.
-// The menu planet is switched off in the menu code; the Autosave files are not in the load menu; the menu styles need
+// The menu planet is switched off in the menu code; a running mission writes no Autosave files while no menu loads them (autosave::kMissionWritesSlots; the saved value stays); the menu styles need
 // art under data/art/ui/menu_remastered/ that a release may not carry.
-inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent, int autosave = 0) {
-    return key == "AnimatedMenuPlanet" || (key == "Autosave" && autosave == 0) || (key == "MenuStyle" && !menuStyleArtPresent);
+inline constexpr bool rowUnavailable(std::string_view key, bool menuStyleArtPresent) {
+    return key == "AnimatedMenuPlanet" || key == "Autosave" || (key == "MenuStyle" && !menuStyleArtPresent);
 }
 
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
@@ -262,7 +262,7 @@ inline void resetQualityEffects(RenderOptions& r) {
     const RenderOptions d;
     for (const Row& row : kRows) {
         if (row.section != Section::Quality && row.section != Section::Effects) continue;
-        if (rowUnavailable(row.key, true, 1)) continue;
+        if (rowUnavailable(row.key, true)) continue;
         if (row.rb) r.*row.rb = d.*row.rb;
         if (row.ri) r.*row.ri = d.*row.ri;
         if (row.rf) r.*row.rf = d.*row.rf;
