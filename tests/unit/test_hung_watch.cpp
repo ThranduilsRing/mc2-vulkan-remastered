@@ -112,17 +112,22 @@ TEST_CASE("hang dump: the time of a load does not count against the step after i
     }
 }
 
-// Quit after a mission: main had returned, a graphics driver unloaded for 12 to 16 s, and the 12 s rule wrote a hang report for a normal exit.
-TEST_CASE("hang dump: the exit holds it off until the 60 s cap, a real hang in the exit still dumps") {
+// After a mission the program needed 12 to 16 s to end (the wait was in the exit, after main had returned) and the 12 s rule wrote a hang
+// report for a normal quit. The exit holds the dump off once, 60 s from its start, across load scopes opening and closing inside it.
+TEST_CASE("hang dump: the exit keeps one 60 s deadline across load-scope changes, a real hang in the exit still dumps") {
     CHECK(mc2::hung::holdScope(0, false, 0) == 0);
-    CHECK(mc2::hung::holdScope(0, true, 0) != 0);
     CHECK(mc2::hung::holdScope(2, false, 5) == 5);
+    CHECK(mc2::hung::holdScope(2, true, 5) == mc2::hung::holdScope(0, true, 9));
     mc2::hung::LoadHold hold;
     mc2::hung::HangClock clock{0, 0};
     clock.step(31000, 660, 0);
     std::uint64_t now = 31500, at = 0;
-    for (; now <= 120000 && !at; now += 500)
-        if (clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(0, true, 3), 0))) at = now;
-    CHECK(at >= 31500 + mc2::hung::LoadHold::kCapMs);   // not after 12 s: at the cap
-    CHECK(at <= 31500 + mc2::hung::LoadHold::kCapMs + 1000);
+    for (; now < 40000; now += 500) CHECK_FALSE(clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(1, false, 4), 0)));   // a load open at the end
+    const std::uint64_t exitAt = now;
+    for (; now <= exitAt + 120000 && !at; now += 500) {
+        const bool closing = now >= exitAt + 45000;   // the closing scope opens late in the exit: its new serial must not restart the cap
+        if (clock.step(now, 660, hold.stamp(now, mc2::hung::holdScope(closing ? 1 : 0, true, closing ? 5 : 4), 0))) at = now;
+    }
+    CHECK(at >= exitAt + mc2::hung::LoadHold::kCapMs);
+    CHECK(at <= exitAt + mc2::hung::LoadHold::kCapMs + 1000);
 }

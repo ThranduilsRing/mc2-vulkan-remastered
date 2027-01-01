@@ -370,7 +370,7 @@ static void start_main_stall_watchdog()
             const bool ending = g_processEnding.load(std::memory_order_relaxed);
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), mc2::hung::holdScope(openLoads, ending, g_loadScopeSerial.load(std::memory_order_relaxed)), s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (hang.step(SDL_GetTicks(), frame, loadMs))
-                crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : ending ? "program exit made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
+                crashbundle_hang_dump(ending ? "program exit made no progress for 60 s" : loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks() - last : 0, loading ? 2001 : 4000);
             if (edge == mc2::loadpump::StallEdge::None) continue;
