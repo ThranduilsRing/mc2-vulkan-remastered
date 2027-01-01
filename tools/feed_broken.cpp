@@ -1,0 +1,231 @@
+// mc2_feed_broken: feeds damaged copies of real game files to our file readers and keeps every input that crashes or hangs one.
+// A test tool for our own readers: it only reads, writes nothing but its findings, and is never part of a release.
+// Build: ninja mc2_feed_broken (not in "all"). Run at low priority, one process:
+//   mc2_feed_broken <folder with good files> <folder for findings> [--seconds 110] [--seed 1] [--reader fit|pak|json|all]
+//   mc2_feed_broken --replay <finding file> --reader <name>      (runs one kept input again, for the fix and its test row)
+// Exit: 0 = time used up and nothing found, 3 = a reader crashed (input kept as crash-*.bin), 4 = a reader hung (hang-*.bin), 2 = usage.
+#include "inifile.h"
+#include "packet.h"
+#include "file.h"
+#include "../GuiRuntime/ModsModel.h"
+#include <algorithm>
+#include <atomic>
+#include <iterator>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+using Bytes = std::vector<char>;
+using Clock = std::chrono::steady_clock;
+
+// What the crash and hang handlers write out: the input in hand, the reader's name and where findings go.
+Bytes g_case;
+std::string g_reader, g_out;
+std::atomic<unsigned long long> g_caseNo{0};
+
+void keep(const char* kind)
+{
+	const auto path = g_out + "/" + kind + "-" + g_reader + "-" + std::to_string(g_caseNo.load()) + ".bin";
+	if (FILE* f = std::fopen(path.c_str(), "wb")) {
+		std::fwrite(g_case.data(), 1, g_case.size(), f);
+		std::fclose(f);
+	}
+	std::fprintf(stderr, "[FEED] %s in reader %s, input kept: %s (%zu bytes)\n", kind, g_reader.c_str(), path.c_str(), g_case.size());
+}
+void onCrash(int) { keep("crash"); std::_Exit(3); }
+
+// ---- the readers: each takes one input and does what the game does with such a file ----
+void readFit(const Bytes& in)
+{
+	FitIniFile file;
+	if (file.open(in.data(), static_cast<int>(in.size())) != NO_ERR) return;
+	// Ask for every block and key the text names, each with the reader its type letter calls for.
+	const std::string text(in.begin(), in.end());
+	std::string block;
+	size_t pos = 0;
+	while (pos < text.size()) {
+		const size_t end = std::min(text.find('\n', pos), text.size());
+		const std::string line = text.substr(pos, end - pos);
+		pos = end + 1;
+		const size_t open = line.find('['), close = line.find(']');
+		const size_t eq = line.find('=');
+		if (eq == std::string::npos && open != std::string::npos && close != std::string::npos && close > open) {
+			block = line.substr(open + 1, close - open - 1);
+			file.seekBlock(block.c_str());
+			continue;
+		}
+		if (eq == std::string::npos || block.empty()) continue;
+		// "l name = 5", "st name = \"x\"", "f name = 1.0", "b name = TRUE", "l[4] name = 1,2,3,4"
+		const size_t typeEnd = line.find_first_of(" \t");
+		if (typeEnd == std::string::npos || typeEnd >= eq) continue;
+		const std::string type = line.substr(0, typeEnd);
+		size_t nameBegin = line.find_first_not_of(" \t", typeEnd), nameEnd = line.find_last_not_of(" \t", eq - 1);
+		if (nameBegin == std::string::npos || nameEnd == std::string::npos || nameEnd < nameBegin) continue;
+		const std::string name = line.substr(nameBegin, nameEnd - nameBegin + 1);
+		char textOut[64];   // deliberately small: a long value must be cut, never run over
+		long longs[8];
+		float floats[8];
+		long l = 0; float f = 0; bool b = false; unsigned char uc = 0;
+		if (type.find('[') != std::string::npos) {
+			file.readIdLongArray(name, longs, 8);
+			file.readIdFloatArray(name, floats, 8);
+			unsigned char bytes[8];
+			file.readIdUCharArray(name, bytes, 8);
+		} else if (type == "st") file.readIdString(name, textOut, sizeof(textOut) - 1);
+		else if (type == "f") file.readIdFloat(name, f);
+		else if (type == "b") file.readIdBoolean(name, b);
+		else if (type == "uc" || type == "c") file.readIdUChar(name, uc);
+		else file.readIdLong(name, l);
+	}
+	file.close();
+}
+
+void readPak(const Bytes& in)
+{
+	File image;
+	if (image.open(in.data(), static_cast<int>(in.size())) != NO_ERR) return;
+	PacketFile pak;
+	if (pak.open(&image, static_cast<unsigned long>(in.size())) == NO_ERR) {
+		const int count = std::min(pak.getNumPackets(), 4096);
+		std::vector<unsigned char> dest;
+		for (int i = 0; i < count; ++i) {
+			if (pak.seekPacket(i) != NO_ERR) continue;
+			const int size = pak.getPacketSize();
+			if (size <= 0 || size > (64 << 20)) continue;   // the game's own callers refuse sizes like these; a reader that does not is a finding of its own row
+			dest.resize(static_cast<size_t>(size));
+			pak.readPacket(i, dest.data());
+		}
+		pak.close();
+	}
+	image.close();
+}
+
+void readJson(const Bytes& in)
+{
+	// The Mods window reads a mod.json through PlayerFrontEnd::modsmodel::listPacks(<mods folder>, deps): one folder "x" with a data/ folder
+	// and the input as its mod.json.
+	namespace fs = std::filesystem;
+	const fs::path root = fs::path(g_out) / "_json_case";
+	std::error_code ec;
+	fs::create_directories(root / "x" / "data", ec);
+	{
+		std::ofstream f(root / "x" / "mod.json", std::ios::binary | std::ios::trunc);
+		f.write(in.data(), static_cast<std::streamsize>(in.size()));
+	}
+	(void)PlayerFrontEnd::modsmodel::listPacks(root, "x");
+}
+
+struct Reader { const char* name; const char* ext; void (*run)(const Bytes&); };
+const Reader kReaders[] = {{"fit", ".fit", readFit}, {"pak", ".pak", readPak}, {"json", ".json", readJson}};
+
+// ---- the damage: small, seeded, the kinds the 75 fix commits since 11-25 name (cut short, wrong count, number out of range) ----
+Bytes damage(const Bytes& good, std::mt19937_64& rng)
+{
+	Bytes out = good;
+	auto pick = [&](size_t n) { return n ? static_cast<size_t>(rng() % n) : 0; };
+	static const unsigned int edge[] = {0u, 1u, 0x7fu, 0x80u, 0xffu, 0x7fffu, 0xffffu, 0x7fffffffu, 0x80000000u, 0xffffffffu};
+	for (int step = 1 + static_cast<int>(pick(4)); step > 0 && !out.empty(); --step) {
+		switch (pick(7)) {
+		case 0: out.resize(pick(out.size() + 1)); break;                                            // cut short
+		case 1: out[pick(out.size())] ^= static_cast<char>(1u << pick(8)); break;                    // one bit
+		case 2: {                                                                                    // a 4-byte number at an edge value
+			if (out.size() < 4) break;
+			const size_t at = pick(out.size() / 4) * 4;
+			const unsigned int v = edge[pick(std::size(edge))];
+			std::memcpy(&out[at], &v, 4);
+			break; }
+		case 3: {                                                                                    // a piece twice
+			const size_t from = pick(out.size()), len = std::min<size_t>(pick(256) + 1, out.size() - from);
+			const Bytes piece(out.begin() + from, out.begin() + from + len);
+			out.insert(out.begin() + pick(out.size()), piece.begin(), piece.end());
+			break; }
+		case 4: {                                                                                    // a piece gone
+			const size_t from = pick(out.size()), len = std::min<size_t>(pick(256) + 1, out.size() - from);
+			out.erase(out.begin() + from, out.begin() + from + len);
+			break; }
+		case 5: out.insert(out.begin() + pick(out.size()), 5000, 'A'); break;                        // one very long line or name
+		default: {                                                                                   // a digit run turned huge or negative
+			const size_t at = pick(out.size());
+			for (size_t i = at; i < out.size(); ++i)
+				if (out[i] >= '0' && out[i] <= '9') { const char* big = (rng() & 1) ? "-2147483649" : "99999999999"; out.insert(out.begin() + i, big, big + 11); break; }
+			break; }
+		}
+	}
+	if (out.size() > (8u << 20)) out.resize(8u << 20);
+	return out;
+}
+
+Bytes slurp(const std::filesystem::path& p)
+{
+	std::ifstream f(p, std::ios::binary);
+	return Bytes(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	std::string seedDir, replay, want = "all";
+	unsigned long long seed = 1;
+	int seconds = 110;
+	for (int i = 1; i < argc; ++i) {
+		const std::string a = argv[i];
+		auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+		if (a == "--seconds") seconds = std::min(std::atoi(next().c_str()), 120);   // never more than two minutes in one run
+		else if (a == "--seed") seed = std::strtoull(next().c_str(), nullptr, 10);
+		else if (a == "--reader") want = next();
+		else if (a == "--replay") replay = next();
+		else if (seedDir.empty()) seedDir = a;
+		else g_out = a;
+	}
+	for (int sig : {SIGSEGV, SIGABRT, SIGFPE, SIGILL}) std::signal(sig, onCrash);
+	if (!replay.empty()) {
+		for (const Reader& r : kReaders)
+			if (want == r.name) { g_reader = r.name; g_out = "."; g_case = slurp(replay); r.run(g_case); std::puts("[FEED] replay: the reader came back"); return 0; }
+		return 2;
+	}
+	if (seedDir.empty() || g_out.empty()) { std::puts("usage: mc2_feed_broken <good files> <findings> [--seconds N] [--seed N] [--reader fit|pak|json|all]"); return 2; }
+	std::filesystem::create_directories(g_out);
+
+	// A reader that does not come back within 10 s has hung: keep the input and end the run.
+	std::atomic<bool> done{false};
+	std::thread watch([&] {
+		unsigned long long last = 0; auto since = Clock::now();
+		while (!done) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			const auto now = g_caseNo.load();
+			if (now != last) { last = now; since = Clock::now(); }
+			else if (Clock::now() - since > std::chrono::seconds(10)) { keep("hang"); std::_Exit(4); }
+		}
+	});
+
+	std::mt19937_64 rng(seed);
+	const auto stop = Clock::now() + std::chrono::seconds(seconds);
+	unsigned long long cases = 0;
+	std::vector<std::pair<const Reader*, Bytes>> good;
+	for (const auto& entry : std::filesystem::recursive_directory_iterator(seedDir))
+		for (const Reader& r : kReaders)
+			if (entry.is_regular_file() && entry.path().extension() == r.ext && (want == "all" || want == r.name) && entry.file_size() < (4u << 20))
+				good.emplace_back(&r, slurp(entry.path()));
+	if (good.empty()) { done = true; watch.join(); std::puts("[FEED] no good files of a known kind in the folder"); return 2; }
+	while (Clock::now() < stop) {
+		const auto& [reader, bytes] = good[static_cast<size_t>(rng() % good.size())];
+		g_reader = reader->name;
+		g_case = damage(bytes, rng);
+		++g_caseNo;
+		reader->run(g_case);
+		++cases;
+	}
+	done = true;
+	watch.join();
+	std::printf("[FEED] %llu inputs from %zu good files, seed %llu, %d s: nothing crashed, nothing hung\n", cases, good.size(), seed, seconds);
+	return 0;
+}

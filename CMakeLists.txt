@@ -1195,6 +1195,16 @@ target_link_libraries(mc2_mod_load PRIVATE $<TARGET_PROPERTY:mc2,LINK_LIBRARIES>
 target_link_options(mc2_mod_load PRIVATE $<TARGET_PROPERTY:mc2,LINK_OPTIONS>)
 add_dependencies(mc2_mod_load build_fingerprint)
 
+# Broken-file feeder (I10): damaged copies of good game files go through our file readers; an input that crashes or hangs one
+# is kept. Same linkage as mc2_mod_load. Never in "all", never in a package.
+add_executable(mc2_feed_broken EXCLUDE_FROM_ALL
+    $<TARGET_OBJECTS:mc2> tools/feed_broken.cpp)
+target_compile_definitions(mc2_feed_broken PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
+target_include_directories(mc2_feed_broken PRIVATE $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES>)
+target_link_libraries(mc2_feed_broken PRIVATE $<TARGET_PROPERTY:mc2,LINK_LIBRARIES>)
+target_link_options(mc2_feed_broken PRIVATE $<TARGET_PROPERTY:mc2,LINK_OPTIONS>)
+add_dependencies(mc2_feed_broken build_fingerprint)
+
 # Separate engine linkage avoids the standalone tests' initializer/actor stubs.
 if(MC2_BUILD_TESTS)
     # The seam links the object files of the mc2 target (same sources, same flags, same definitions) instead of compiling every
