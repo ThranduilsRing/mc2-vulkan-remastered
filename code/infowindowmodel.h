@@ -74,6 +74,13 @@ namespace InfoWindowModel
 		return count;
 	}
 
+	// An ECM, probe, jump jet or sensor slot holds the inventory index; 255 is an empty slot and gets no equipment row.
+	// The byte must stay unsigned: in a signed char 255 is -1 and every empty slot passed for a row.
+	inline bool equipmentRowShown( unsigned char slot )
+	{
+		return slot != 255;
+	}
+
 	// Legacy InfoWindow::drawSkillBar segment count: skill/NUMBERSKILLBARS,
 	// guarded against a zero/negative divisor from a bad .fit.
 	inline int skillBarCount( int skill, int unitsPerBar )

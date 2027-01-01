@@ -1566,7 +1566,7 @@ void InfoWindow::drawScrollingStuff()
 
 	for ( int curWeapon = 0; curWeapon < 4; ++curWeapon )
 	{
-		if ( count[curWeapon] != 255)
+		if ( InfoWindowModel::equipmentRowShown( count[curWeapon] ) )
 		{
 			uint32_t color{ 0xFFC29B00u };
 			//Neither the ecm, probe, sensors or JumpJets can ever REALLY be disabled. No matter what the setting is!!

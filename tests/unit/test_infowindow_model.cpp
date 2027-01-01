@@ -92,6 +92,15 @@ TEST_SUITE( "InfoWindowModel" )
 		CHECK( (int)out[0].masterID == 200 );
 	}
 
+	TEST_CASE( "an empty equipment slot (255) gets no row, a used slot does, also one kept in a signed char" )
+	{
+		CHECK_FALSE( equipmentRowShown( 255 ) );
+		char stored = static_cast<char>( 255 );   // the byte the mech stores for "no slot"
+		CHECK_FALSE( equipmentRowShown( static_cast<unsigned char>( stored ) ) );
+		CHECK( equipmentRowShown( 0 ) );
+		CHECK( equipmentRowShown( 59 ) );
+	}
+
 	TEST_CASE( "skillBarCount: legacy division + bad-divisor guards" )
 	{
 		CHECK( skillBarCount( 50, 5 ) == 10 );
