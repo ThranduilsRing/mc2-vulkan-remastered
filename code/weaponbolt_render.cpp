@@ -805,7 +805,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			{
 				static mc2::ppc_arcs::Mesh core, arcs;
 				const float rgb[3] = {((rvType->middleRGB >> 16) & 255) / 255.0f, ((rvType->middleRGB >> 8) & 255) / 255.0f, (rvType->middleRGB & 255) / 255.0f};
-				mc2::ppc_arcs::buildBolt(core, arcs, &laserPosition.x, &laserVertices[2].x, &position.x, rgb);
+				glm::vec3 eyeMc2;
+				renderToMc2(eyeMc2, eye->getCameraOrigin());
+				mc2::ppc_arcs::buildBolt(core, arcs, &laserPosition.x, &laserVertices[2].x, &position.x, rgb, &eyeMc2.x);
 				const auto draw = [](const mc2::ppc_arcs::Mesh& mesh, unsigned profile) {
 					if (mesh.numVerts)
 						gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
@@ -832,11 +834,17 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 
 			localToWorld = mc2::math::multiply(gosFX::Effect_Into_Motion, effectRot);
 			localResult = localToWorld * shapeOrigin;
-		
+
  			drawInfo.m_parentToWorld = &localResult;
-	 
+			float flash = 1.0f;
+			if (rvType->ppcArcs)   // from the cockpit the stock cloud would fill the window
+			{
+				const glm::vec3 eyeAt(eye->getCameraOrigin());
+				flash = mc2::ppc_arcs::flashScale(&eyeAt.x, &mPosition.x);
+			}
+
 			if (!MLRVertexLimitReached)
-				{ mc2_hitch2::Scope zFx("fx.gosfx"); const mc2::particles::Batcher::AtShooter atShooter; muzzleEffect->Draw(&drawInfo); }
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); const mc2::particles::Batcher::AtShooter atShooter(&mPosition.x, flash); muzzleEffect->Draw(&drawInfo); }
 		}
 
 		if (hitEffect && hitTarget && view.executed(2))

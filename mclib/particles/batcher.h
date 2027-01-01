@@ -116,11 +116,24 @@ class Batcher {
     // a bolt, its exhaust. The mark limits the depth lift additive flares get, so the shooter's body hides them.
     struct AtShooter {
         AtShooter() { ++s_atShooter; }
-        ~AtShooter() { --s_atShooter; }
+        // Everything emitted is also drawn `scale` times as big around `at` (render space). Cards turn to the camera on their own and drop a
+        // scale in the effect's matrix, so it is done on the finished corners.
+        AtShooter(const float at[3], float scale) : AtShooter() { s_shrink = {{at[0], at[1], at[2]}, scale}; }
+        ~AtShooter() { --s_atShooter; s_shrink = {}; }
         AtShooter(const AtShooter&) = delete;
         AtShooter& operator=(const AtShooter&) = delete;
     };
+    struct Shrink {
+        float at[3] = {};
+        float scale = 1.0f;
+        void apply(GpuParticle& p) const {
+            if (scale == 1.0f) return;
+            for (int a = 0; a < 3; ++a) p.position[a] = at[a] + (p.position[a] - at[a]) * scale;
+            p.size *= scale;
+        }
+    };
     static inline int s_atShooter = 0;   // draw thread only, like the staging buffer
+    static inline Shrink s_shrink;       // the same
 
     // Resolve MLR pool indices in each GroupInfo to GOS texture handles.
     // Must be called AFTER renderLists() (which triggers LoadImages()) and
