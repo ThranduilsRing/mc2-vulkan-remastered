@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -600,6 +601,88 @@ TEST_CASE("2239: repair refusal preserves the full 64-bit price") {
     CHECK(all.find("min<") == std::string::npos);
     CHECK(readSource("code/logisticsdata.h").find("longlongrepairAll();") != std::string::npos);
     CHECK(readSource("code/campaign_shell.cpp").find("constlonglongtotal=ld->repairAll()") != std::string::npos);
+}
+
+// 2281: a second campaign starts like the first. One campaign is played and loaded into an object, then another campaign is started in
+// the SAME object (as LogisticsData::startNewCampaign does with its missionInfo); the save writer's text must be the text of the second
+// campaign started in a fresh object. Campaign A is the four-mission stage, campaign B the stock-name stage; both are read from kCampaign.
+// Not covered here, each needs LogisticsData or the shell (not linked in the unit tier): the rules handed to startNewCampaign (a25df22c80),
+// hired pilots of resetCampaignRoster (ec8b614b04), the shop catalog rebuild (8604bdf3eb; catalogNeedsRebuild has its own cases),
+// campaign script variables (resetCampaignGlobalVars), the career and extra blocks.
+namespace {
+enum class Stage { A, B };
+
+std::unique_ptr<Campaign> stageFiles(Stage which) { return std::make_unique<Campaign>(which == Stage::B); }
+
+// A played campaign: rules with Purchase All and another AI, a skipped mission and a bought drop weight; written by the system's writer
+// and read back by its loader, so the object holds what a loaded save holds.
+void playAndLoad(LogisticsMissionInfo& info) {
+    LogisticsMissionInfo played;
+    Campaign::init(played);
+    mc2::rules::GameRules r;
+    r.mods = "@purchase-all";
+    r.ai = 1;
+    played.setRules(r);
+    REQUIRE(played.setNextMission("m0").has_value());
+    REQUIRE(played.skipMission());
+    played.dropWeight.count = 2;
+    played.dropWeight.spent = 40;
+    played.dropWeight.mission = "m1";
+    played.playerName = "second-campaign";
+    Campaign::save(played);
+    Campaign::load(info);
+}
+
+// The save of the object, plus what the save does not carry and a new campaign still must not inherit.
+std::string observed(LogisticsMissionInfo& info) {
+    Campaign::save(info);
+    return saveText() + "|keepsLast=" + std::to_string(info.keepsLastUnit()) + "|hadAi=" + std::to_string(info.rulesHadAi());
+}
+
+std::string startedAlone(Stage which) {
+    auto files = stageFiles(which);
+    LogisticsMissionInfo fresh;
+    Campaign::init(fresh);
+    return observed(fresh);
+}
+
+std::string startedAfter(Stage first, Stage second) {
+    LogisticsMissionInfo info;
+    {
+        auto files = stageFiles(first);
+        if (first == Stage::A) playAndLoad(info);
+        else {
+            Campaign::init(info);
+            Campaign::save(info);
+            Campaign::load(info);
+        }
+    }
+    auto files = stageFiles(second);
+    Campaign::init(info);
+    return observed(info);
+}
+}
+
+TEST_CASE("second campaign (2281): a campaign started after a played one saves as the same campaign started alone, both orders and A, A") {
+    const std::string aloneA = startedAlone(Stage::A);
+    const std::string aloneB = startedAlone(Stage::B);
+    REQUIRE(aloneA != aloneB);
+    CHECK(startedAfter(Stage::A, Stage::B) == aloneB);
+    CHECK(startedAfter(Stage::B, Stage::A) == aloneA);
+    CHECK(startedAfter(Stage::A, Stage::A) == aloneA);
+}
+
+TEST_CASE("second campaign (2281): the played campaign does leave state in its object, so the comparison is not empty") {
+    LogisticsMissionInfo info;
+    std::string played;
+    {
+        auto files = stageFiles(Stage::A);
+        playAndLoad(info);
+        played = observed(info);
+    }
+    CHECK(played != startedAlone(Stage::A));
+    CHECK(played.find("@purchase-all") != std::string::npos);
+    CHECK(played.find("l SkippedMissions = 1") != std::string::npos);
 }
 
 TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are read, default off, PackageLab keeps the last unit; sell, archive and repair all follow them") {
