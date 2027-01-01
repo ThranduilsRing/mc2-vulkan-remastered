@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <iterator>
 #include <set>
+#include <sstream>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -309,15 +310,22 @@ std::vector<std::string> fileNamesIn(const std::string& text, bool csv)
     return out;
 }
 
-// False when the file cannot be opened or the read stopped before its end.
-bool readWhole(const fs::path& path, std::string& text)
+// False when the stream stopped before its end (a read error), not only when it cannot be opened.
+bool readAll(std::istream& in, std::string& text)
 {
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return false;
     char block[4096];
     while (in.read(block, sizeof block) || in.gcount() > 0) text.append(block, static_cast<size_t>(in.gcount()));
     return in.eof() && !in.bad();
 }
+bool readWhole(const fs::path& path, std::string& text)
+{
+    std::ifstream in(path, std::ios::binary);
+    return in.is_open() && readAll(in, text);
+}
+struct BreaksAfterOneByte : std::streambuf {
+    int_type underflow() override { if (sent++) throw std::ios_base::failure("read error"); ch = 'x'; setg(&ch, &ch, &ch + 1); return 'x'; }
+    char ch = 0; int sent = 0;
+};
 
 std::vector<std::string> trackedFiles(const std::string& root)
 {
@@ -350,7 +358,11 @@ TEST_CASE("data_path/2280: a name is found exactly, found in another letter case
     CHECK(sets.find("data/defs/ui", "data/art/gui/gone.png") == NameFound::Missing);
     CHECK(fileNamesIn("a = \"x/Y.png\"\nb = \"1.5\"\nc = \"Mr. Smith\"\n", false) == std::vector<std::string>{"x/Y.png"});
     std::string text;
-    CHECK_FALSE(readWhole(fs::temp_directory_path(), text));   // a folder opens on Linux and fails in the read, on Windows it fails to open
+    BreaksAfterOneByte broken;
+    std::istream stream(&broken);
+    CHECK_FALSE(readAll(stream, text));   // a read that fails in the middle of a file
+    std::istringstream whole("complete");
+    CHECK((readAll(whole, text) && text == "xcomplete"));
     CHECK(trackedFiles("no-such-dir-2280").empty());   // git fails: the walk gets no input and its test fails, not skips
 }
 
