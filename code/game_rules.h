@@ -108,6 +108,20 @@ inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaig
     return start;
 }
 
+// Takes the add-on ids `gone` out of the rules' mod list. True when one was there.
+inline bool dropMods(GameRules& r, const std::vector<std::string>& gone) {
+    bool any = false;
+    for (const auto& id : gone) if (mc2::mods::selected(r.mods, id)) { mc2::mods::toggle(r.mods, id); any = true; }
+    return any;
+}
+// A campaign or a career never starts with an add-on that is not installed any more: `installed(id)` is false for a deleted one.
+template <class Installed>
+inline bool dropUninstalledMods(GameRules& r, Installed&& installed) {
+    std::vector<std::string> gone;
+    for (const auto& id : mc2::mods::split(r.mods)) if (!installed(id)) gone.push_back(id);
+    return dropMods(r, gone);
+}
+
 // Stock or mod campaign: judged from the mod the campaign's rules start from (a staged cross-mod pick, or the session layers ACCEPT mounts),
 // and only when none is known from the mounted mod. Empty mod id = stock.
 inline bool stockCampaignFor(const std::optional<std::string>& rulesMod, std::string_view mountedMod) {

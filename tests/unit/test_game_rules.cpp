@@ -1451,6 +1451,16 @@ TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on 
     CHECK(newCampaignStart(never, false, chosen).pilotOnly);
 }
 
+TEST_CASE("game rules: a start drops the add-ons that are not installed any more, and only those") {
+    GameRules r; r.mods = "compat-core,deleted-pack,@chosen-packs,kept-pack";
+    CHECK(dropUninstalledMods(r, [](const std::string& id) { return id != "deleted-pack"; }));
+    CHECK(r.mods == "compat-core,@chosen-packs,kept-pack");
+    CHECK_FALSE(dropUninstalledMods(r, [](const std::string&) { return true; }));
+    GameRules loaded; loaded.mods = "a,b";
+    CHECK(dropMods(loaded, {"b", "zzz"}));
+    CHECK(loaded.mods == "a");
+}
+
 // The screen objects require a window. Pin the actual input guards, as in
 // test_astra_purchase_pilot_flows.cpp, so these assertions also run on base.
 namespace {
