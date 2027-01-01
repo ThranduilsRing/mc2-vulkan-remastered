@@ -66,28 +66,7 @@ inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {
 inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { return !keyTaken(keys, a.key); }
 
 // Dispatch ignores the old extended-key bit. It stays in saved bindings.
-// Rows of a saved [Keyboard] block that still mean the same command: commands are only ever added at the end, so an older block
-// (fewer rows) keeps its rows and the new commands keep their defaults. A newer or unreadable block keeps none.
-inline int storedKeyRows(long savedCount, int commandCount) { return savedCount > 0 && savedCount <= commandCount ? static_cast<int>(savedCount) : 0; }
 inline bool sameKey(long a, long b) { return (a & ~0x100L) == (b & ~0x100L); }
-// The key a command added after the stored block gets: its default, unless a stored row or the waypoint key already holds that chord
-// (the player's binding wins, and two commands must never fire on one chord). Then the first of `key | modifiers[n]` that is free.
-// "Taken" is the dispatch rule: the same key index, and either a waypoint row (it ignores Shift/Ctrl/Alt) or the same modifier bits.
-// With every chord taken the command is left unbound (-1); dispatch skips it.
-inline bool firesTogether(long a, long b) {
-	constexpr long kMods = 0x11100000;   // CTRL | SHIFT | ALT
-	return (a & 0xff) == (b & 0xff) && (((a | b) & kWaypointBit) != 0 || (a & kMods) == (b & kMods));
-}
-inline long defaultGivingWay(std::span<const long> stored, long waypointKey, long key, std::span<const long> modifiers) {
-	const auto taken = [&](long k) {
-		if (firesTogether(waypointKey, k)) return true;
-		for (const long s : stored) if (firesTogether(s, k)) return true;
-		return false;
-	};
-	if (!taken(key)) return key;
-	for (const long m : modifiers) if (!taken(key | m)) return key | m;
-	return -1;
-}
 
 // A key the hotkey page must ask about: a pan letter while the layout is on, or the key of a command that has no list row
 // (hasRow[cmd] false), which the page cannot show or swap.

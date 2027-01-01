@@ -317,27 +317,3 @@ TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own his
 		}
 	}
 }
-
-TEST_CASE("wasd: an older saved key block keeps its rows, a newer or empty one keeps none") {
-	CHECK(mc2::wasdkeys::storedKeyRows(108, 108) == 108);
-	CHECK(mc2::wasdkeys::storedKeyRows(107, 108) == 107);   // one command added at the end: only it takes its default
-	CHECK(mc2::wasdkeys::storedKeyRows(109, 108) == 0);
-	CHECK(mc2::wasdkeys::storedKeyRows(-1, 108) == 0);
-}
-
-TEST_CASE("wasd: a new command's default gives way to a stored binding on its chord") {
-	constexpr long Q = 16, SHIFT = 0x01000000, CTRL = 0x10000000, ALT = 0x00100000;
-	const long mods[] = {SHIFT | CTRL, ALT | CTRL};
-	const long stored[] = {5, Q, 7};
-	CHECK(mc2::wasdkeys::defaultGivingWay({}, -1, Q, mods) == Q);                              // nothing in the way
-	CHECK(mc2::wasdkeys::defaultGivingWay(stored, -1, Q, mods) == (Q | SHIFT | CTRL));        // the player's Q wins
-	CHECK(mc2::wasdkeys::defaultGivingWay(stored, -1, Q | SHIFT, mods) == (Q | SHIFT));       // another chord: holds
-	const long both[] = {Q, Q | SHIFT | CTRL};
-	CHECK(mc2::wasdkeys::defaultGivingWay(both, -1, Q, mods) == (Q | ALT | CTRL));
-	CHECK(mc2::wasdkeys::defaultGivingWay({}, Q, Q, mods) == (Q | SHIFT | CTRL));              // the waypoint key counts
-	CHECK(mc2::wasdkeys::defaultGivingWay(std::span<const long>(both, 1), -1, Q | 0x100, mods) != (Q | 0x100));   // the extended bit is not a different key
-	const long twin[] = {Q, Q | mc2::wasdkeys::kWaypointBit};   // a waypoint row fires on its letter with any modifiers
-	CHECK(mc2::wasdkeys::defaultGivingWay(twin, CTRL, Q, mods) == -1);                         // every chord is taken: unbound, not a taken chord
-	const long allTaken[] = {Q, Q | SHIFT | CTRL, Q | ALT | CTRL};
-	CHECK(mc2::wasdkeys::defaultGivingWay(allTaken, -1, Q, mods) == -1);
-}

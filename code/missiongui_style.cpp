@@ -1487,8 +1487,6 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 			continue;
 
 		int key = commands[i].key;
-		if ( key < 0 )
-			continue;   // unbound: no key to poll
 		// Developer rows (damage, teleport, debug windows, sun light) act only with the switch, Alt+5 damage row included.
 		const bool lightRow = commands[i].function == &MissionInterfaceManager::rotateLightLeft
 			|| commands[i].function == &MissionInterfaceManager::rotateLightRight
