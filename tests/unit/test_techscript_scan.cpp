@@ -1,6 +1,13 @@
 // 1987: the TechScript reader of brain_special_dispatch.cpp against the fixtures of tests/fixtures/brain_runtime/manifest.json.
 #include "doctest.h"
 #include "Platform/DataPath.hpp"
+// Own names for the slice's copies: a selected build can also link the real dispatcher, which defines these.
+#define brainStateName scanStateName
+#define specialIndexFind scanSpecialIndexFind
+#define techScriptMarkStrict scanMarkStrict
+#define techScriptMessage scanMessage
+#define techScriptMessages scanMessages
+#define techScriptMessagesClear scanMessagesClear
 #include "brain_execution_policy.h"
 #include "brain_special_dispatch.h"
 #include "mc2fmt.h"
