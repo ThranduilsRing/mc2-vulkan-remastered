@@ -257,6 +257,9 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
                     // size even for SW_SHOWMINNOACTIVE windows, but
                     // the VK surface caps say zero. This is the
                     // defer-forever-by-design case — never budget it.
+                } else if (vkpres.health().fallback_reason.find("no present-capable queue family") != std::string::npos) {
+                    // This card can never show the window: end at once with the reason (it names the way out), not after the budget.
+                    mc2::fatalBackendFailure(vkpres.health().fallback_reason.c_str());
                 } else if (++g_vkPresentRetryFails >= 120) {
                     // ~60s of NON-minimized failed retries: the
                     // surface is not coming back. No GL fallback:
