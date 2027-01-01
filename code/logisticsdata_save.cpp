@@ -473,7 +473,7 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 		return checked;
 	// A completed company is an archive. Refuse continuation before changing
 	// live state. An appended group leaves savedCampaignFinished() false.
-	if (probe.savedCampaignFinished() && PlayerFrontEnd::activeModId() == "mw4_campaign")
+	if (probe.savedCampaignFinished() && (probe.linear().archiveWhenFinished || PlayerFrontEnd::activeModId() == "mw4_campaign"))
 	{
 		mc2::career::State saved;
 		if (mc2::career::read(file, saved) == mc2::career::Read::bad || !saved.active())

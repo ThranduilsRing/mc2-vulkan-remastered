@@ -201,6 +201,13 @@ MC2 uses two coordinate spaces that must not be mixed.
 
 A wrong conversion usually draws nothing at all, because the geometry lands outside the view. If objects vanish or a shadow map is empty, check the conversion first.
 
+## Campaign file keys: last unit and finished campaigns
+
+Two optional boolean keys in the `[Linear]` block of a campaign file (both default off):
+
+- `KeepLastUnit`: the last unit you own cannot be sold ("Keep at least one unit."). A campaign with `PackageLab` keeps this rule without the key.
+- `ArchiveWhenFinished`: a save written after the last group is an archive and is refused on load. A save whose campaign file has gained a group since is still opened. The mod id `mw4_campaign` keeps this rule without the key.
+
 ## Related
 
 - [howto/README.md](howto/README.md): the how-to index and "Before you start".
