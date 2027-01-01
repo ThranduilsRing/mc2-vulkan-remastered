@@ -1,8 +1,0 @@
-# Step 4 B2 container call sites from a [[deprecated("B2")]] build (tests/analyze/container_callsites.py); a batch commit removes its rows.
-# total 0 sites in 0 files
-# per kind:
-# per batch (cxx23-step4-b2-files.json):
-# sites in files the batch table does NOT list (includers the compiler forces, or the PCH): 0 in 0 files
-# per file:
-# mentions inside inactive #if branches (grep, the compiler cannot see them): 0
-# file:line:kind
