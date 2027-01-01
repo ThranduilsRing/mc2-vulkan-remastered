@@ -7,6 +7,8 @@
 #include "vk_gpu_profile.h"   // MC2_VK_GPU_SCOPE
 #include "Gates/preferences_values.h"   // runtimePreferences().useShadows
 
+#include <vk_mem_alloc.h>
+
 #include "vk_image_resource.h"
 #include "vk_island_util.h"
 #include "vk_owned.h"
