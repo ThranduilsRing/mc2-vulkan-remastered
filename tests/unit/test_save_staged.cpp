@@ -622,6 +622,17 @@ TEST_CASE("the .fit follows the file name's last extension, never a .pak inside 
     CHECK(mc2::finalFitName("maps.pak\\raid") == "maps.pak\\raid.fit");
 }
 
+TEST_CASE("save export/adds .fit only when no file of that name is there") {
+    Fixture f;
+    const fs::path bare = f.dir / "stick";
+    CHECK(mc2::exportTargetFor(bare) == f.dir / "stick.fit");
+    { std::ofstream(f.dir / "stick.fit", std::ios::binary) << "older"; }
+    CHECK(mc2::exportTargetFor(bare).empty());
+    CHECK(slurp(f.dir / "stick.fit") == "older");
+    CHECK(mc2::exportTargetFor(f.dir / "stick.fit") == f.dir / "stick.fit");
+    CHECK(mc2::exportTargetFor(f.dir / "stick.sav") == f.dir / "stick.sav");
+}
+
 TEST_CASE("save export/copy is byte for byte, replaces a target whole, refuses the save itself and leaves no scratch on failure") {
     Fixture f;
     const fs::path src = f.dir / "campaign.fit";

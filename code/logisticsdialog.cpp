@@ -1040,10 +1040,9 @@ void LogisticsSaveDialog::updateLoadFromFile()
 			}
 	if ( const auto target = g_exportPick.take() )
 	{
-		auto dest = std::filesystem::u8path( *target );
-		if ( !dest.has_extension() )
-			dest += ".fit";
-		const std::string why = mc2::exportSaveCopy( std::filesystem::u8path( exportSource ), dest );
+		const auto dest = mc2::exportTargetFor( std::filesystem::u8path( *target ) );
+		const std::string why = dest.empty() ? "A file of that name with .fit exists; pick it in the dialog to replace it"
+			: mc2::exportSaveCopy( std::filesystem::u8path( exportSource ), dest );
 		loadFileNoticeOk = why.empty();
 		loadFileError = why.empty() ? "Exported to " + pathUtf8( dest ) : "Export failed: " + why;
 	}
@@ -1055,6 +1054,7 @@ void LogisticsSaveDialog::updateLoadFromFile()
 	rememberLoadDir( native );
 	if ( !validateSaveFileForLoad( chosen ) )
 	{
+		loadFileNoticeOk = false;
 		loadFileError = "Not a loadable MechCommander 2 save: " + pathUtf8(native.filename());
 		return;
 	}

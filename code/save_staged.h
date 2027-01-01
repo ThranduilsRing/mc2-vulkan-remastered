@@ -127,6 +127,16 @@ inline std::string finalFitName(std::string pak)
     return pak.substr(0, dot) + ".fit";
 }
 
+// The file an export may write for the name the system dialog confirmed: a name with an ending is taken as it is (the dialog asked
+// before replacing it); a bare name gets ".fit", but never over an existing "<name>.fit" the dialog did not ask about (empty = refused).
+inline std::filesystem::path exportTargetFor(std::filesystem::path picked)
+{
+    if (picked.has_extension()) return picked;
+    picked += ".fit";
+    std::error_code ec;
+    return std::filesystem::exists(picked, ec) ? std::filesystem::path() : picked;
+}
+
 // Export of a save: copies `from` byte for byte beside `to` under a temporary name, compares the size and renames it over `to`.
 // `from` is only read. Returns "" on success, else one line saying why; no temporary file stays.
 inline std::string exportSaveCopy(const std::filesystem::path& from, const std::filesystem::path& to)
