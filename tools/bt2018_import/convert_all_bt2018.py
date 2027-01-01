@@ -135,17 +135,89 @@ def convert_one(fbx, btname, args):
     return {"btname": btname, "glb": f"{btname}.glb", "tga": tga_name}
 
 
+MOUNTS = {"Energy": "eh", "Ballistic": "bh", "Missile": "mh", "AntiPersonnel": "ah"}   # weapon Category -> prefab name suffix
+SMALL = {"laser": "_laser_eh", "flamer": "_flamer_eh", "machinegun": "_mg_bh"}
+STAND_INS = {"Energy": "_laser", "Ballistic": "_ac", "Missile": "_lrm10"}
+
+
+def weapon_prefabs(hardpoints, loadout):
+    """BattleTech keeps every weapon as its own prefab; its hardpoint table names, per location, the groups of prefabs that share
+    one mount, the covers for empty mounts and the brackets. loadout = [(location, weapon definition)] in mounting order.
+    Returns ([(location of the part, prefab, weapon index or None)], [weapon index without a part]); a mount is used once."""
+    rows = {r["location"].lower(): r for r in hardpoints["HardpointData"]}
+    used, out, missing = set(), [], []
+
+    def mount(i, loc):
+        kind, ident = loadout[i][1]["Category"], loadout[i][1]["PrefabIdentifier"].lower()
+        fits = [f"_{MOUNTS[kind]}"] + (list(SMALL.values()) if kind == "AntiPersonnel" else [])
+        free = [n for group in rows.get(loc, {}).get("weapons", []) if not used & set(group)
+                for n in group if "ams" not in n and any(k in n for k in fits)]
+        want = SMALL.get(ident, "?") if kind == "AntiPersonnel" else f"_{ident}_{MOUNTS[kind]}"
+        picks = [n for n in free if want in n] or [n for n in free if STAND_INS.get(kind, "?") in n] or free
+        if picks:
+            name = min(picks, key=lambda n: int(n[-1]))
+            used.add(name)
+            out.append((loc, name, i))
+        return bool(picks)
+
+    # The pack's own loadouts name places some models have no mount for (the Hunchback's cannon sits in the shoulder, not in
+    # the arm): after every weapon that fits has its place, the others take the nearest free mount of their kind.
+    left = [i for i, (location, _) in enumerate(loadout) if not mount(i, location.lower())]
+    for i in left:
+        loc = loadout[i][0].lower()
+        side = loc.removesuffix("arm").removesuffix("torso")
+        if not any(mount(i, at) for at in sorted(rows, key=lambda r: (not r.startswith(side), r != "centertorso", "torso" not in r, r))):
+            missing.append(i)
+    out.sort(key=lambda row: row[2])
+    for loc, row in rows.items():
+        taken = {n.rsplit("_", 1)[-1] for group in row.get("weapons", []) if used & set(group) for n in group}
+        mine = {n.rsplit("_", 1)[-1] for at, n, _ in out if at == loc}
+        out += [(loc, n, None) for n in row.get("blanks", []) if n.rsplit("_", 1)[-1] not in taken]
+        out += [(loc, n, None) for n in row.get("mountingPoints", []) if n.rsplit("_", 1)[-1] in mine]
+    return out, missing
+
+
+def atlas_tiles(sizes):
+    """Side and per-sheet (offset, size) of one square picture for the base sheet and the weapon sheet. The engine gives a mech
+    one skin and takes square cooked pictures only; on the diagonal the sheets touch in one point, so neighbours do not bleed."""
+    at, tiles = 0, []
+    for size in sizes:
+        tiles.append((at, size))
+        at += size
+    return at, tiles
+
+
+def one_bone_parts(triangles, joints):
+    """The engine hangs a mesh on its first bone: split a mesh with several bones into {bone: its triangles}."""
+    owner = joints[triangles[:, 0]]
+    return {int(j): triangles[owner == j] for j in sorted(set(owner.tolist()))}
+
+
+def tile_vertices(triangles, uv, tile, side):
+    """(source vertex per new vertex, its uv inside the tile, triangles). A triangle that samples a repeat of the sheet is moved
+    back into it first, so a vertex can be needed twice."""
+    import numpy as np
+    shift = np.floor(uv[triangles].min(axis=1) + 1e-3)
+    keys = np.concatenate([triangles.reshape(-1, 1), np.repeat(shift, 3, axis=0)], axis=1)
+    rows, index = np.unique(keys, axis=0, return_inverse=True)
+    source = rows[:, 0].astype(int)
+    local = np.clip(uv[source] - rows[:, 1:], 0, 1)
+    return source, (local * tile[1] + tile[0]) / side, index.reshape(-1, 3)
+
+
 def convert_bundle(bundle, btname, out, dump):
-    """Read the intact base prefab directly; game bundles are never modified."""
+    """Read the intact base prefab and the weapon parts of the pack's loadout directly; game bundles are never modified."""
     import numpy as np
     import UnityPy
     import pygltflib as G
     from pathlib import Path
     from UnityPy.helpers.MeshHelper import MeshHandler
     from tools.bt2018_import import bake_clips
+    from tools.bt2018_mechs import btjson, roster
 
     assert UnityPy.__version__ == bake_clips.UNITYPY_VERSION
     bundle = Path(bundle)
+    data = bundle.parents[1]
     if not bundle.is_file():
         for dlc in ('flashpoint', 'heavymetal', 'urbanwarfare'):
             candidate = bundle.parent / dlc
@@ -159,8 +231,9 @@ def convert_bundle(bundle, btname, out, dump):
             raise FileNotFoundError(f'{btname}: no base prefab bundle or DLC prefab in {bundle.parent}')
     env = UnityPy.load(str(bundle))
     transforms = {o.path_id: o.read() for o in env.objects if o.type.name == 'Transform'}
-    root = next(i for i, t in transforms.items()
-                if t.m_GameObject.read().m_Name.lower() == f'chrprfmech_{btname}base-001')
+    objects = {i: t.m_GameObject.read() for i, t in transforms.items()}
+    roots = {objects[i].m_Name.lower(): i for i, t in transforms.items() if t.m_Father.path_id not in transforms}
+    root = roots[f'chrprfmech_{btname}base-001']
     ids = []
     def visit(i):
         ids.append(i)
@@ -168,7 +241,6 @@ def convert_bundle(bundle, btname, out, dump):
             visit(child.path_id)
     visit(root)
     indices = {i: n for n, i in enumerate(ids)}
-    gameobjects = {transforms[i].m_GameObject.path_id: i for i in ids}
     g, blob = G.GLTF2(asset=G.Asset(version='2.0')), bytearray()
     def put(values, dtype, kind, bounds=False):
         a = np.asarray(values, dtype=dtype)
@@ -186,85 +258,176 @@ def convert_bundle(bundle, btname, out, dump):
     for i in ids:
         t = transforms[i]
         p, q, s = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
-        g.nodes.append(G.Node(name=t.m_GameObject.read().m_Name,
+        g.nodes.append(G.Node(name=objects[i].m_Name,
                               translation=[-p.x, p.y, p.z], rotation=[q.x, -q.y, -q.z, q.w],
                               scale=[s.x, s.y, s.z], children=[indices[c.path_id] for c in t.m_Children]))
-    materials = {}
-    def material(ptr):
-        if ptr.path_id in materials:
-            return materials[ptr.path_id]
-        mat = ptr.read()
-        textures = dict(mat.m_SavedProperties.m_TexEnvs)
-        texture = textures['_MainTex'].m_Texture.read()
-        img = texture.image
-        png = io.BytesIO()
-        img.save(png, format='PNG')
-        data = png.getvalue()
-        blob.extend(b'\0' * (-len(blob) % 4))
-        g.bufferViews.append(G.BufferView(buffer=0, byteOffset=len(blob), byteLength=len(data)))
-        blob.extend(data)
-        g.images.append(G.Image(name=texture.m_Name, bufferView=len(g.bufferViews)-1, mimeType='image/png'))
-        g.textures.append(G.Texture(source=len(g.images)-1))
-        g.materials.append(G.Material(name=mat.m_Name, pbrMetallicRoughness=G.PbrMetallicRoughness(
-            baseColorTexture=G.TextureInfo(index=len(g.textures)-1), metallicFactor=0, roughnessFactor=1)))
-        materials[ptr.path_id] = len(g.materials)-1
-        texdir = Path(dump) / 'Texture2D'
-        texdir.mkdir(parents=True, exist_ok=True)
-        for key in ('_OcclusionMap', '_BumpMap'):
-            ref = textures.get(key)
-            if ref and ref.m_Texture.path_id:
-                tex = ref.m_Texture.read()
-                tex.image.save(texdir / (tex.m_Name + '.png'))
-        asset = Path(out) / btname
-        asset.mkdir(parents=True, exist_ok=True)
-        img.convert('RGBA').save(asset / derive_tga_name(texture.m_Name))
-        return materials[ptr.path_id]
-    for obj in env.objects:
-        if obj.type.name != 'SkinnedMeshRenderer':
+    mirror = np.diag([-1, 1, 1, 1])
+    parts = []   # (node or None, name, mesh, materials, [(joint node, inverse bind in glTF axes)], bone of every vertex)
+    def component(i, kind):
+        found = [c.component.deref() for c in objects[i].m_Component]
+        return next((o.read() for o in found if o.type.name == kind), None)
+    def shown(i, top):
+        while i in transforms:
+            if not objects[i].m_IsActive:
+                return False   # the game hides it too: launcher doors, covers and antennas of other loadouts
+            if i == top:
+                return True
+            i = transforms[i].m_Father.path_id
+        return True
+    for i in ids:
+        r = component(i, 'SkinnedMeshRenderer')
+        if r is None or not r.m_Mesh.path_id or not shown(i, root):
             continue
-        r = obj.read()
-        tid = gameobjects.get(r.m_GameObject.path_id)
-        if tid is None:
-            continue
-        chain, cur = [], tid
+        chain, cur = [], i
         while cur in indices:
-            chain.append(transforms[cur].m_GameObject.read().m_Name.lower())
+            chain.append(objects[cur].m_Name.lower())
             cur = transforms[cur].m_Father.path_id
         if any('_dmg' in n or 'blip' in n for n in chain):
             continue
         mesh = r.m_Mesh.read()
+        binds = [mirror @ np.array([[getattr(b, f'e{row}{col}') for col in range(4)]
+                                   for row in range(4)]) @ mirror for b in mesh.m_BindPose]
+        parts.append((indices[i], mesh.m_Name, mesh, r.m_Materials, [(indices[b.path_id], m) for b, m in zip(r.m_Bones, binds)]))
+
+    # The weapons of this pack's loadout, hung where the game hangs them: with no offset on the attach bone of their location.
+    family = btname.split('_')[0]
+    rig = next(c.component.deref().read_typetree() for c in objects[root].m_Component
+               if c.component.deref().type.name == 'MonoBehaviour' and c.component.deref().read().m_Script.read().m_ClassName == 'MechRepresentation')
+    table = next((o.read().m_Script for o in env.objects if o.type.name == 'TextAsset' and o.peek_name() == f'hardpointdatadef_{family}'), None)
+    if table is None:
+        table = (data / 'hardpoints' / f'hardpointdatadef_{family}.json').read_text(encoding='utf-8-sig')
+    loadout = [(loc, btjson.load_tolerant(data / 'weapon' / f'{item}.json').data) for loc, item in roster.weapons(family)]
+    prefabs, missing = weapon_prefabs(btjson.loads_tolerant(table, family).data, loadout)
+    for k in missing:
+        print(f"[parts] {btname}: BattleTech has no {loadout[k][1]['PrefabIdentifier']} part for the {loadout[k][0]}")
+    muzzles, seen, names = {}, set(), {n.name for n in g.nodes}
+    for loc, prefab, weapon in prefabs:
+        top = roots.get(prefab.lower())
+        if top is None:
+            print(f'[parts] {btname}: {prefab} is in the hardpoint table but not in the game files')
+            continue
+        side = {'leftarm': 'LeftArmAttach', 'rightarm': 'RightArmAttach', 'leftleg': 'LeftLegAttach', 'rightleg': 'RightLegAttach'}
+        joint = indices[rig[side.get(loc, 'TorsoAttach')]['m_PathID']]
+        fires = []
+        def place(i, matrix):
+            if i != top:   # the game sets the prefab's own root to the bone
+                t = transforms[i]
+                matrix = matrix @ unity_matrix(t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale)
+            name, filt = objects[i].m_Name, component(i, 'MeshFilter')
+            if '_fire' in name.lower():
+                fires.append((mirror @ matrix)[:3, 3])
+            if filt is not None and filt.m_Mesh.path_id and shown(i, top):
+                key = (filt.m_Mesh.path_id, joint, matrix.round(3).tobytes())
+                if key not in seen:   # two racks of one launcher box share the box
+                    seen.add(key)
+                    unique = next(n for n in [name] + [f'{name}_{k}' for k in range(2, 99)] if n not in names)
+                    names.add(unique)
+                    g.nodes.append(G.Node(name=unique))
+                    g.nodes[0].children.append(len(g.nodes) - 1)
+                    parts.append((len(g.nodes) - 1, unique, filt.m_Mesh.read(), component(i, 'MeshRenderer').m_Materials,
+                                  [(joint, mirror @ matrix @ mirror)]))
+            for child in transforms[i].m_Children:
+                place(child.path_id, matrix)
+        place(top, np.eye(4))
+        if weapon is not None and fires:
+            muzzles.setdefault(loadout[weapon][0], []).append(
+                {'joint': g.nodes[joint].name, 'at': [round(float(c), 4) for c in np.mean(fires, axis=0)]})
+
+    # One picture for all sheets these parts use: colour, occlusion and normals in the same layout.
+    sheets = {}
+    for _, _, _, mats, _ in parts:
+        for ptr in mats:
+            if ptr.path_id and ptr.path_id not in sheets:
+                mat = ptr.read()
+                maps = {k: v.m_Texture for k, v in mat.m_SavedProperties.m_TexEnvs}
+                if maps.get('_MainTex') and maps['_MainTex'].path_id:
+                    sheets[ptr.path_id] = (mat.m_Name, maps)
+    order = sorted(sheets, key=lambda k: ('base' not in sheets[k][0].lower(), sheets[k][0]))
+    pictures = {k: sheets[k][1]['_MainTex'].read() for k in order}
+    side, tiles = atlas_tiles([pictures[k].m_Width for k in order])
+    tile_of = dict(zip(order, tiles))
+    albedo = pictures[order[0]].m_Name
+    texdir, asset = Path(dump) / 'Texture2D', Path(out) / btname
+    texdir.mkdir(parents=True, exist_ok=True)
+    asset.mkdir(parents=True, exist_ok=True)
+    for key, name, fill in (('_MainTex', None, (96, 96, 96, 255)), ('_OcclusionMap', 'amb', (255, 255, 255, 255)),
+                            ('_BumpMap', 'nrm', (255, 128, 128, 128))):
+        refs = {k: sheets[k][1].get(key) for k in order}
+        if not (refs[order[0]] and refs[order[0]].path_id):
+            continue
+        picture = Image.new('RGBA', (side, side), fill)
+        for k in order:
+            if refs[k] and refs[k].path_id:
+                at, size = tile_of[k]
+                picture.paste(refs[k].read().image.convert('RGBA').resize((size, size), Image.LANCZOS), (at, at))
+        if name:
+            picture.save(texdir / f'chrTxrMech_{family}-base-{name}.png')
+            continue
+        png = io.BytesIO()
+        picture.save(png, format='PNG')
+        blob.extend(b'\0' * (-len(blob) % 4))
+        g.bufferViews.append(G.BufferView(buffer=0, byteOffset=len(blob), byteLength=len(png.getvalue())))
+        blob.extend(png.getvalue())
+        g.images.append(G.Image(name=albedo, bufferView=len(g.bufferViews)-1, mimeType='image/png'))
+        g.textures.append(G.Texture(source=0))
+        g.materials.append(G.Material(name=sheets[order[0]][0], pbrMetallicRoughness=G.PbrMetallicRoughness(
+            baseColorTexture=G.TextureInfo(index=0), metallicFactor=0, roughnessFactor=1)))
+        picture.resize((pictures[order[0]].m_Width,) * 2, Image.LANCZOS).save(asset / derive_tga_name(albedo))
+
+    for index, name, mesh, mats, bones in parts:
         h = MeshHandler(mesh)
         h.process()
         vertices = np.asarray(h.m_Vertices) * [-1, 1, 1]
         normals = np.asarray(h.m_Normals) * [-1, 1, 1]
         uv = np.asarray(h.m_UV0)[:, :2].copy()
         uv[:, 1] = 1 - uv[:, 1]
-        attrs = G.Attributes(POSITION=put(vertices, '<f4', 'VEC3', True),
-                             NORMAL=put(normals, '<f4', 'VEC3'), TEXCOORD_0=put(uv, '<f4', 'VEC2'),
-                             JOINTS_0=put(h.m_BoneIndices, '<u2', 'VEC4'),
-                             WEIGHTS_0=put(h.m_BoneWeights, '<f4', 'VEC4'))
-        primitives = []
+        owner = np.zeros(len(vertices), int)
+        if len(bones) > 1:
+            owner = np.asarray(h.m_BoneIndices)[np.arange(len(vertices)), np.argmax(h.m_BoneWeights, axis=1)].astype(int)
+        flip = np.linalg.det(bones[0][1][:3, :3]) < 0
+        pieces = {}
         for slot, triangles in enumerate(h.get_triangles()):
-            tri = np.asarray(triangles)[:, [0, 2, 1]].reshape(-1)
-            primitives.append(G.Primitive(attributes=attrs, indices=put(tri, '<u4', 'SCALAR'),
-                                          material=material(r.m_Materials[slot])))
-        mirror = np.diag([-1, 1, 1, 1])
-        binds = [mirror @ np.array([[getattr(b, f'e{row}{col}') for col in range(4)]
-                                   for row in range(4)]) @ mirror for b in mesh.m_BindPose]
-        g.skins.append(G.Skin(joints=[indices[b.path_id] for b in r.m_Bones],
-                              inverseBindMatrices=put([b.T.reshape(-1) for b in binds], '<f4', 'MAT4')))
-        g.meshes.append(G.Mesh(name=mesh.m_Name, primitives=primitives))
-        node = g.nodes[indices[tid]]
-        node.mesh, node.skin = len(g.meshes)-1, len(g.skins)-1
+            if not len(triangles) or mats[min(slot, len(mats) - 1)].path_id not in tile_of:
+                continue
+            tri = np.asarray(triangles).reshape(-1, 3)[:, [0, 1, 2] if flip else [0, 2, 1]]
+            for bone, own in one_bone_parts(tri, owner).items():
+                source, inside, corners = tile_vertices(own, uv, tile_of[mats[min(slot, len(mats) - 1)].path_id], side)
+                one = np.zeros((len(source), 4))
+                attrs = G.Attributes(POSITION=put(vertices[source], '<f4', 'VEC3', True), NORMAL=put(normals[source], '<f4', 'VEC3'),
+                                     TEXCOORD_0=put(inside, '<f4', 'VEC2'), JOINTS_0=put(one, '<u2', 'VEC4'),
+                                     WEIGHTS_0=put(one + [1, 0, 0, 0], '<f4', 'VEC4'))
+                pieces.setdefault(bone, []).append(G.Primitive(attributes=attrs, indices=put(corners.reshape(-1), '<u4', 'SCALAR'), material=0))
+        for n, (bone, primitives) in enumerate(pieces.items()):
+            joint, bind = bones[bone]
+            g.skins.append(G.Skin(joints=[joint], inverseBindMatrices=put([bind.T.reshape(-1)], '<f4', 'MAT4')))
+            g.meshes.append(G.Mesh(name=name if not n else f'{name}_{g.nodes[joint].name}', primitives=primitives))
+            if n:
+                g.nodes.append(G.Node(name=g.meshes[-1].name))
+                g.nodes[0].children.append(len(g.nodes) - 1)
+            node = g.nodes[index if not n else -1]
+            node.mesh, node.skin = len(g.meshes)-1, len(g.skins)-1
     if not g.meshes:
         raise ValueError(f'{btname}: no intact skinned meshes in base prefab')
+    (asset / 'muzzles.json').write_text(json.dumps(muzzles, indent=1))
     g.scenes, g.scene = [G.Scene(nodes=[indices[root]])], 0
     g.buffers = [G.Buffer(byteLength=len(blob))]
     g.set_binary_blob(bytes(blob))
     dest = Path(out) / (btname + '.glb')
     g.save(str(dest))
     bake_clips.add_to_glb(str(dest), str(dest), bake_clips.native_clips(str(bundle), btname))
-    return {'btname': btname, 'glb': dest.name, 'tga': next((Path(out) / btname).glob('*.tga')).name}
+    return {'btname': btname, 'glb': dest.name, 'tga': derive_tga_name(albedo)}
+
+
+def unity_matrix(p, q, s):
+    """Local matrix of a Unity transform."""
+    import numpy as np
+    x, y, z, w = q.x, q.y, q.z, q.w
+    m = np.eye(4)
+    m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                          [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * [s.x, s.y, s.z]
+    m[:3, 3] = [p.x, p.y, p.z]
+    return m
 
 
 def main():

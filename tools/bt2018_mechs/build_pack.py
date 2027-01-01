@@ -244,6 +244,10 @@ def _build_into(args, out: Path):
                 if joint:
                     socket_joints[sname] = joint
         offsets = SK.socket_offsets(conv / model["source_glb"], socket_joints)
+        points = conv / fam / "muzzles.json"
+        if points.is_file():   # the game's own fire points beat the guess from the geometry
+            offsets.update({f"weapon_{loc.lower()}{n if n > 1 else ''}": r["at"] for loc, rows in C.load_json(points).items()
+                            for n, r in enumerate(rows, 1) if f"weapon_{loc.lower()}{n if n > 1 else ''}" in socket_joints})
         files[f"data/tgl/{pack_path}.package.json"] = json.dumps(C.emit_package_json(base_pkg, recipe, offsets), indent=2) + "\n"
         write_text(out / "content" / f"{fam}.profile.json", json.dumps(p, indent=2, sort_keys=True) + "\n")
 
