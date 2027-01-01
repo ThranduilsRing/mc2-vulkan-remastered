@@ -1,6 +1,7 @@
 // Verbatim production slices: dependencies are stubs, decisions stay in the game files.
 // For RED, retain this file and its CMake slices while restoring production files to origin/main.
 #include "doctest.h"
+#include "terrain_packet_side.h"
 #include <array>
 #include <cstdarg>
 #include <cstdio>
@@ -357,6 +358,15 @@ TEST_CASE("broken mod missing button block initializes poisoned storage as hidde
     CHECK(data[5].textID == 0);
     CHECK(data[5].fileName[0] == '\0');
     CHECK(logs == 1);
+}
+TEST_CASE("broken mod terrain packet is a usable grid only as exact square of 60..2048") {
+    // exactSquareSide gives 0 for no grid; Terrain::init STOPs on 0 and outside [60, 2048].
+    const size_t v = 12;
+    CHECK(mc2terrain::exactSquareSide(0, v) == 0);
+    CHECK(mc2terrain::exactSquareSide(60 * 60 * v + v, v) == 0);
+    CHECK(mc2terrain::exactSquareSide(60 * 60 * v + 1, v) == 0);
+    CHECK(mc2terrain::exactSquareSide(60 * 60 * v, v) == 60);
+    CHECK(mc2terrain::exactSquareSide(2049ull * 2049 * v, v) == 2049);
 }
 }
 } // namespace

@@ -54,7 +54,14 @@ auto __cdecl InternalFunctionStop(const char* fmt, ...) -> int
 
 int __cdecl InternalFunctionStop(mc2::czstring Message, mc2::czstring value)
 {
-    std::fprintf(stderr, Message, value);
+    if (Message && *Message)
+    {
+        char line[kLineCapacity] = {};
+        std::snprintf(line, kLineCapacity, "STOP: ");
+        const size_t used = std::strlen(line);
+        std::snprintf(line + used, kLineCapacity - used, Message, value ? value : "");
+        emitText(line);
+    }
     return kBreakIntoDebugger;
 }
 
