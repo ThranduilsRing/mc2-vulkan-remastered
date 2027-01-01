@@ -148,12 +148,18 @@ void pollClean(size_t i) {
             std::error_code ec;
             const auto w = std::filesystem::u8path(l.substr(at + 11));
             const auto tmp = std::filesystem::temp_directory_path(ec);
-            if (ec || w.filename().string().rfind("mc2-import-mechs-", 0) != 0) continue;
-            if (!std::filesystem::equivalent(w.parent_path(), tmp, ec) || ec) continue;
+            if (w.filename().string().rfind("mc2-import-mechs-", 0) != 0) continue;
+            // only a confirmed "not there" counts as removed: a failed lookup keeps the path and is retried until cleanUntil
+            const auto gone = [&w] { std::error_code e; return std::filesystem::symlink_status(w, e).type() == std::filesystem::file_type::not_found; };
+            if (ec) { tempLeft = w.string(); continue; }
+            const bool inTemp = std::filesystem::equivalent(w.parent_path(), tmp, ec);
+            if (ec) { tempLeft = w.string(); continue; }
+            if (!inTemp || gone()) continue;
             const auto status = std::filesystem::symlink_status(w, ec);
-            if (ec || std::filesystem::is_symlink(status) || !std::filesystem::is_directory(status)) continue;
+            if (std::filesystem::is_symlink(status)) continue;   // never a link
+            if (ec || !std::filesystem::is_directory(status)) { tempLeft = w.string(); continue; }
             std::filesystem::remove_all(w, ec);
-            if (std::filesystem::exists(std::filesystem::symlink_status(w, ec))) tempLeft = w.string();
+            if (!gone()) tempLeft = w.string();
         }
     }
     if ((result == im::Sweep::Busy || !tempLeft.empty()) && ImGui::GetTime() <= r.cleanUntil) return;
