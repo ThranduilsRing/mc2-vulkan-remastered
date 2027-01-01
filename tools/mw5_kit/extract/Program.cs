@@ -200,11 +200,11 @@ public static class Program
             // The skeleton asset may carry more bones (virtual/IK) than the mesh; bind clip tracks to mesh bones by name.
             var mb = mesh.ReferenceSkeleton.FinalRefBoneInfo;
             var map = Native.BindBones(mb.Select(b=>(b.Name.Text,b.ParentIndex)).ToArray(),
-                sk.FinalRefBoneInfo.Select(b=>(b.Name.Text,b.ParentIndex)).ToArray());
+                sk.FinalRefBoneInfo.Select(b=>(b.Name.Text,b.ParentIndex)).ToArray(), OptionalClipBones);
             var clip = skeleton.ConvertAnims(a).Sequences.Single();
             if (clip.Tracks.Count != sk.FinalRefBoneInfo.Length) throw new InvalidDataException($"Missing bone tracks ({clip.Tracks.Count} vs {sk.FinalRefBoneInfo.Length})");
             var pose = clip.RetargetBasePose ?? sk.FinalRefBonePose;
-            var tracks = Enumerable.Range(0,mb.Length).Select(i=>{ var t = clip.Tracks[map[i]]; return new Track(i,
+            var tracks = Enumerable.Range(0,mb.Length).Where(i=>map[i] >= 0).Select(i=>{ var t = clip.Tracks[map[i]]; return new Track(i,
                 Native.Keys(t.KeyPos.Select(v=>Local(v,AnimationScale(sk.GetBoneScale(pose,map[i])))).ToArray(),t.KeyPosTime.Length>0?t.KeyPosTime:t.KeyTime,clip.FramesPerSecond,clip.NumFrames),
                 Native.Keys(t.KeyQuat.Select(Q).ToArray(),t.KeyQuatTime.Length>0?t.KeyQuatTime:t.KeyTime,clip.FramesPerSecond,clip.NumFrames),
                 !AuthoredScale(a,map[i]) ? new Channel([],[]) : // CUE4Parse reports a zero key for tracks without authored scale
@@ -223,6 +223,9 @@ public static class Program
             var o = u.CompressedScaleOffsets;
             return Native.HasScale(o.OffsetData,o.StripSize,track);
         }
+
+        // The Mauler's game clips carry no COCKPIT bone; that one leaf stays still (no track) and any other missing bone is still an error.
+        static readonly string[] OptionalClipBones = ["COCKPIT"];
 
         static FVector AnimationScale(FVector scale) =>
             Math.Abs(scale.X-1) > .001f || Math.Abs(scale.Y-1) > .001f || Math.Abs(scale.Z-1) > .001f ? scale : new FVector(1);

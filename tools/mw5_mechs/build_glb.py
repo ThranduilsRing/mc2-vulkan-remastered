@@ -338,8 +338,9 @@ def build(skm_path, anim_dir, out_path, image_name, clips=None, attachments=(), 
         ibm = np.linalg.inv(gmat(jn))
         orig = np.linalg.inv(rigid(np.linalg.inv(read_accessor(g, buf, skin["inverseBindMatrices"])[jb].reshape(4, 4).T)))
         drift = max(drift, float(np.abs(ibm - orig).max()))
-        if not np.isfinite(drift) or drift >= 1e-3:   # metres: a joint under a slightly scaled bind is off by half a millimetre
-            raise ValueError(f"ibm_drift {drift:.9g} >= 1e-3 at joint {jb} ({g['nodes'][jn].get('name')})")
+        limit = recipe.get("bind_tolerance_mm", 1) * 1e-3   # one chassis may name a looser limit with its reason; the others keep 1 mm
+        if not np.isfinite(drift) or drift >= limit:   # metres: a joint under a slightly scaled bind is off by half a millimetre
+            raise ValueError(f"ibm_drift {drift:.9g} >= {limit:g} at joint {jb} ({g['nodes'][jn].get('name')})")
         p = [np.concatenate([q[k] for q in plist]) for k in range(3)]
         base, material_indices = 0, {}
         for q in plist:
