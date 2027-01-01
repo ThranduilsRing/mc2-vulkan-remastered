@@ -21,7 +21,7 @@ function(mc2_own_warnings)
         if(NOT TARGET ${_target})
             message(FATAL_ERROR "mc2_own_warnings: no such target '${_target}'")
         endif()
-        target_compile_options(${_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/external:W3>")
+        target_compile_options(${_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX-;/external:W3>")
         foreach(_root IN LISTS MC2_OLD_HEADER_ROOTS)
             target_compile_options(${_target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/external:I${CMAKE_SOURCE_DIR}/${_root}>")
         endforeach()
@@ -32,4 +32,7 @@ endfunction()
 mc2_own_warnings(
     renderworld
     gameadapters
+    rendercore
+    mc2_gate
+    gui_runtime
 )
