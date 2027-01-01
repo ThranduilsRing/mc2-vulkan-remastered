@@ -487,6 +487,7 @@ add_executable(mc2_tests
     "${MC2_WORKTREE_ROOT}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     test_terrain_packet_side.cpp  # Terrain::init exact-square packet check
     test_terrain_field_store.cpp  # the CPU terrain fields both backends draw from (no GL)
+    test_hard_sources.cpp  # hard-ground decoder: cooked corners, 16 contour, planes (header-only)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_field_store.cpp
     test_terrain_surface_asset.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_asset.cpp
