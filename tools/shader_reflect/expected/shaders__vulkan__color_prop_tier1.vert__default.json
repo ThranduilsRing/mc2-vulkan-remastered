@@ -247,7 +247,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1048"
+          "type": "_1054"
         },
         {
           "array": [],
@@ -283,7 +283,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1050"
+          "type": "_1056"
         },
         {
           "array": [],

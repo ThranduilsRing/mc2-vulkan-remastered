@@ -25,7 +25,8 @@ TerrainPatchRec currentPatch() {
         result : $$int = OpLoad builtin(DrawIndex:int)
     };
     // Read through the record's own type: a pointer cast to int4* crashes Mesa Dozen's translator.
-    return uPatchBase.recs[drawID];
+    // The address is worked out as a number: Intel's Windows driver (HD 630) makes no pipeline, and reports no error, for recs[drawID] on a pushed pointer.
+    return *(TerrainPatchRec*)((uint64_t)uPatchBase.recs + uint64_t(drawID) * sizeof(TerrainPatchRec));
 }
 
 struct TerrainVertex {

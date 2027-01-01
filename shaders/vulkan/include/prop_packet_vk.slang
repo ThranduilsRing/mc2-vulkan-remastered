@@ -22,7 +22,7 @@ struct PacketBasePC {   // vertex and fragment stages (16 B)
 // pointer cast to int4* is an OpBitcast that crashes Mesa Dozen's translator).
 // Bitcasts preserve the UV scales and packed object ID exactly.
 int4 packetHalf(uint row, uint halfIndex) {
-    PropPacket p = uPacketBase.rows[row];
+    PropPacket p = *(PropPacket*)((uint64_t)uPacketBase.rows + uint64_t(row) * sizeof(PropPacket));   // not rows[row]: see currentPatch() in terrain_patch.slang
     if (halfIndex == 0u)
         return int4(p.packetLayerOff, p.packetLayerOn, asint(p.packetUvScaleX), asint(p.packetUvScaleY));
     return int4(p.packetAlphaTest, p.coverageFringePass, p.materialId, p.objectId);

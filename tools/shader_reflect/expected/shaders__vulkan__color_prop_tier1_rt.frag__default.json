@@ -39,7 +39,7 @@
     },
     {
       "array": [
-        1303
+        1309
       ],
       "binding": 13,
       "class": "textures",
@@ -208,7 +208,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_1282"
+          "type": "_1288"
         }
       ],
       "name": "uPropMaterials",
@@ -246,7 +246,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_2158"
+          "type": "_2164"
         }
       ],
       "name": "poolLights",
@@ -303,7 +303,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_3084"
+          "type": "_3090"
         }
       ],
       "name": "sunRows",
@@ -429,7 +429,7 @@
           "name": "sunMoverMaskSun",
           "offset": 44,
           "row_major": false,
-          "type": "_2932"
+          "type": "_2938"
         },
         {
           "array": [],
@@ -438,7 +438,7 @@
           "name": "sunMoverMask",
           "offset": 60,
           "row_major": false,
-          "type": "_2934"
+          "type": "_2940"
         },
         {
           "array": [
@@ -676,7 +676,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_5076"
+          "type": "_5071"
         }
       ],
       "name": "MoverShadowFrame_std140",
