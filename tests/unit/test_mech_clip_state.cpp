@@ -2072,6 +2072,13 @@ void legScene(aiScene& scene, const ClipKeys& clips) {
         std::copy(clips[i].second.begin(), clips[i].second.end(), c.mPositionKeys);
     }
 }
+void standOn(imported_runtime_test::ImportedAnimEntry& e) {   // the soles of legScene, one below the ankle
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = e.grounding.legs[side];
+        leg.thigh = 1 + 3 * side; leg.calf = 2 + 3 * side; leg.foot = 3 + 3 * side;
+        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
+    }
+}
 }
 
 TEST_CASE("own-speed fallback measures the played pelvis motion") {
@@ -2090,6 +2097,11 @@ TEST_CASE("own-speed fallback measures the played pelvis motion") {
     CHECK(e.cycles.at("atlas_moveCoreWalkBwd").speed == doctest::Approx(played));
     CHECK(e.cycles.at("atlas_moveCoreRunFwd").speed == 2);   // nothing played: the import's number stays
     e.cycles.clear();
+    e.strideSpeed.clear();   // an old pack whose rotations alone show no stance
+    measureCycles(e);
+    CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == doctest::Approx(played));
+    CHECK_FALSE(e.cycles.contains("atlas_moveCoreRunFwd"));
+    e.cycles.clear();
     e.ownSpeed["atlas_moveCoreWalkFwd"] = 3;   // the pack's own number is not measured again
     measureCycles(e);
     CHECK(e.cycles.at("atlas_moveCoreWalkFwd").speed == 3);
@@ -2104,15 +2116,8 @@ TEST_CASE("legacy rotation-only gait retains grounded stance") {
     ImportedAnimEntry e;
     e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
     REQUIRE(e.plan != nullptr);
-    for (int side = 0; side < 2; ++side) {
-        auto& leg = e.grounding.legs[side];
-        leg.thigh = 1 + 3 * side; leg.calf = 2 + 3 * side; leg.foot = 3 + 3 * side;
-        for (float z : {-1.f, 1.f}) leg.sole.push_back({leg.foot, {0, -1, z}});
-    }
-    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd"}) {
-        e.ownSpeed[clip] = 4;
-        e.groundingRoles[clip] = "feet";
-    }
+    standOn(e);
+    for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd"}) e.ownSpeed[clip] = 4;
     measureCycles(e);
     CHECK(e.cycles.at("atlas_moveCoreWalkFwd").bare);
     CHECK_FALSE(e.cycles.at("atlas_moveCoreRunFwd").bare);
@@ -2124,9 +2129,61 @@ TEST_CASE("legacy rotation-only gait retains grounded stance") {
         s.visual.gait = {c, c, 0, 1, 0};
         s.visual.elapsed = 1;   // the loop is fully in
         REQUIRE(poseLoop(e, s, {}, nullptr));
-        // The rotation-only clip holds its raised soles; the solver puts them on the floor. A clip with a pelvis of its
-        // own keeps its authored pose.
+        // The rotation-only clip holds its raised soles: the whole body is set down on them, the legs keep their pose. A
+        // clip with a pelvis of its own keeps its height too.
         CHECK(s.lastGlobals[3].m[7] == doctest::Approx(c.bare ? 1.0f : 3.0f).epsilon(0.01));
+        CHECK(s.lastGlobals[0].m[7] - s.lastGlobals[3].m[7] == doctest::Approx(7));
+    }
+}
+
+namespace {
+// One tick of the simulation and the pose drawn `alpha` of the way through it, in the order of CopyImportedActorPose.
+std::vector<mc2skel::GpuBone> drawnAt(const imported_runtime_test::ImportedAnimEntry& e, const mc2::sim::ImportedAnimState& before,
+                                      const imported_runtime_test::ActorAnimState& s, float alpha) {
+    using namespace imported_runtime_test;
+    ActorAnimState draw = s;
+    mc2::sim::presentImportedAnimation(before, draw, alpha);
+    if (!poseLoop(e, draw, e.torsoTwist, nullptr)) {
+        REQUIRE(solvedPose(e, draw, draw.lastGlobals, e.torsoTwist, nullptr));
+        fadeLeftLoop(e, draw, e.torsoTwist, nullptr);
+    }
+    return draw.lastGlobals;
+}
+}
+
+TEST_CASE("one mech through several gaits and a hit: no jump, and a gait that is over has no say") {
+    using namespace imported_runtime_test;
+    const std::vector<aiVectorKey> bob = {{0, {0, 10, 0}}, {.5, {0, 11, 0}}, {1, {0, 10, 0}}};
+    aiScene scene;   // a pack that mixes both kinds: the walk has no pelvis motion, the run has
+    legScene(scene, {{"atlas_moveCoreIdle", {}}, {"atlas_moveCoreWalkFwd", {}}, {"atlas_moveCoreRunFwd", bob}, {"atlas_hitReactLgtFwd", {}}});
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, kLegBones);
+    REQUIRE(e.plan != nullptr);
+    standOn(e);
+    e.ownSpeed = {{"atlas_moveCoreWalkFwd", 4.0f}, {"atlas_moveCoreRunFwd", 8.0f}};
+    measureCycles(e);
+    ActorAnimState s;
+    s.activeClip = "atlas_moveCoreIdle";
+    mc2mechanim::MechMotion motion;
+    std::vector<mc2skel::GpuBone> globals, last;
+    struct Part { int gesture, ticks; float speed; };
+    for (const Part& part : {Part{2, 10, 0}, {kGestureWalk, 30, 4}, {kGestureRun, 2, 8}, {kGestureHitFront, 10, 8}, {kGestureRun, 2, 8},
+                             {kGestureWalk, 30, 4}, {kGestureRun, 30, 8}, {kGestureWalk, 2, 4}, {kGestureHitFront, 10, 4}, {kGestureRun, 30, 8}}) {
+        motion.gestureId = part.gesture; motion.gestureSpeed = part.speed;
+        for (int t = 0; t < part.ticks; ++t) {
+            motion.py -= part.speed / 30;
+            const mc2::sim::ImportedAnimState before = s;
+            REQUIRE(sampleActorClip(e, s, 1.0f / 30, motion, globals, true));
+            for (float alpha : {0.0f, 0.5f, 1.0f}) {
+                const auto now = drawnAt(e, before, s, alpha);
+                CAPTURE(part.gesture); CAPTURE(t); CAPTURE(alpha);
+                // The slowest fade carries 2 units in 0.15 s; what a snap loses is those 2 units in one picture.
+                for (size_t b = 0; b < now.size() && !last.empty(); ++b) CHECK(std::abs(now[b].m[7] - last[b].m[7]) < 0.5f);
+                last = now;
+            }
+        }
+        if (part.gesture == kGestureRun && part.ticks == 30) CHECK(last[0].m[7] - last[3].m[7] == doctest::Approx(7));   // the run as made
+        if (part.gesture == kGestureWalk && part.ticks == 30) CHECK(last[3].m[7] == doctest::Approx(1));   // the walk stands
     }
 }
 

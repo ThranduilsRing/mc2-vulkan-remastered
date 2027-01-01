@@ -1150,60 +1150,42 @@ void measureCycles(ImportedAnimEntry& e) {
             name != "atlas_moveCoreWalkBwd") continue;
         const float t = entryClipDurationSec(e, name).value_or(0);
         if (!(t > 0 && std::isfinite(t))) continue;
-        // The clip's own speed: the pack's ownSpeeds, else the standing foot measured at import (strideSpeed), never the
-        // travel curve.
+        // The clip's own speed: the pack's ownSpeeds, else the standing foot of the pose as played (pelvis included), else the
+        // import's measure on the rotations alone (strideSpeed); never the travel curve.
         const std::string key(name);
-        const float own = e.ownSpeed.contains(key) ? e.ownSpeed.at(key) * e.scale
-                                                   : e.strideSpeed.contains(key) ? e.strideSpeed.at(key) : 0.0f;
-        if (!(own > 0.5f)) continue;
-        auto& c = e.cycles[name] = {name, t, own};
-        if (l < 0 || r < 0) continue;
-        const int n = static_cast<int>(std::clamp(std::ceil(t * 30), 8.0f, 600.0f));
+        const float stored = e.strideSpeed.contains(key) ? e.strideSpeed.at(key) : 0.0f;
+        mc2clip::Cycle c{name, t, e.ownSpeed.contains(key) ? e.ownSpeed.at(key) * e.scale : stored};
+        const int n = l < 0 || r < 0 ? 0 : static_cast<int>(std::clamp(std::ceil(t * 30), 8.0f, 600.0f));
+        const int hip = e.grounding.legs[0].thigh;
         std::vector<glm::vec3> feet[2];
         std::vector<mc2skel::GpuBone> bones, plain;
-        std::vector<glm::vec3> low, high;   // per bone: the range of its played pelvis motion over the cycle
-        float best = -1e30f, left = 0, leg = 0;
+        glm::vec3 low(1e30f), high(-1e30f);   // the travel the clip's pelvis track gives the hip
+        float best = -1e30f, left = 0;
+        const auto at = [](const std::vector<mc2skel::GpuBone>& from, int b) {
+            const auto& m = from[static_cast<size_t>(b)].m;
+            return glm::vec3(m[3], m[7], m[11]);
+        };
         for (int f = 0; f < n; ++f) {
             const float phase = float(f) / n;
-            if (!sampleCycle(e, {c, c}, phase, {}, bones) || bones.size() <= static_cast<size_t>(std::max(l, r))) break;
-            for (int side : {0, 1}) {
-                const auto& m = bones[side ? r : l].m;
-                feet[side].emplace_back(m[3], m[7], m[11]);
-            }
+            if (!sampleCycle(e, {c, c}, phase, {}, bones) || bones.size() <= static_cast<size_t>(std::max({l, r, hip}))) break;
+            feet[0].push_back(at(bones, l));
+            feet[1].push_back(at(bones, r));
             const float split = feet[0].back().z - feet[1].back().z;
             if (split > best) { best = split; left = phase; }
-            if (!evaluateEntryClip(e, name, phase * t * 30, plain) || plain.size() != bones.size()) continue;
-            low.resize(bones.size(), glm::vec3(1e30f));
-            high.resize(bones.size(), glm::vec3(-1e30f));
-            for (size_t b = 0; b < bones.size(); ++b) {
-                const glm::vec3 d(bones[b].m[3] - plain[b].m[3], bones[b].m[7] - plain[b].m[7], bones[b].m[11] - plain[b].m[11]);
-                low[b] = glm::min(low[b], d);
-                high[b] = glm::max(high[b], d);
-            }
-            const auto& g = e.grounding.legs[0];
-            if (leg == 0 && g.thigh >= 0 && g.calf >= 0 && g.foot >= 0 &&
-                static_cast<size_t>(std::max({g.thigh, g.calf, g.foot})) < bones.size()) {
-                const auto at = [&](int b) { return glm::vec3(bones[b].m[3], bones[b].m[7], bones[b].m[11]); };
-                leg = glm::length(at(g.calf) - at(g.thigh)) + glm::length(at(g.foot) - at(g.calf));
+            if (hip < 0 || !evaluateEntryClip(e, name, phase * t * 30, plain)) continue;
+            low = glm::min(low, at(bones, hip) - at(plain, hip));
+            high = glm::max(high, at(bones, hip) - at(plain, hip));
+        }
+        if (n > 0 && feet[0].size() == static_cast<size_t>(n)) {
+            c.left = left;
+            c.bare = hip >= 0 && glm::length(high - low) * e.scale < 0.02f;   // half a centimetre: numeric noise, not a track
+            if (!e.ownSpeed.contains(key) && (!c.bare || !(stored > 0.5f))) {
+                auto stride = mc2clip::measureStride(feet, t);
+                stride.planted *= static_cast<float>(n) / (t * 30.0f);
+                if (stride.speed() * e.scale > 0.5f) c.speed = stride.speed() * e.scale;
             }
         }
-        if (feet[0].size() != static_cast<size_t>(n)) continue;
-        c.left = left;
-        // The pelvis as played bobs, sways or leans by more than a few per cent of a leg, or the clip has none and its
-        // stance is left to the grounding solver.
-        float moved = 0;
-        for (size_t b = 0; b < low.size(); ++b) {
-            const glm::vec3 range = high[b] - low[b];
-            moved = std::max({moved, range.x, range.y, range.z});
-        }
-        c.bare = leg > 0 && low.size() && moved <= 0.02f * leg;
-        // Without the pack's speed the clock measures the feet of the pose it plays, pelvis included (the import's
-        // strideSpeed measures the solved pose); the import's number stays when that finds no stance.
-        if (!e.ownSpeed.contains(key)) {
-            auto stride = mc2clip::measureStride(feet, t);
-            stride.planted *= static_cast<float>(n) / (t * 30.0f);
-            if (stride.speed() * e.scale > 0.5f) c.speed = stride.speed() * e.scale;
-        }
+        if (c.speed > 0.5f) e.cycles[name] = c;
     }
 }
 
@@ -1275,15 +1257,11 @@ bool sampleOutgoing(const ImportedAnimEntry& e, const mc2clip::DrawClock& v, flo
 bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRotation twist) {
     const auto& v = s.visual;
     if (v.gait.a.name.empty()) return false;
-    auto now = v.gait, old = v.old;
+    auto now = v.gait;
     now.weight = std::lerp(v.lastWeight, now.weight, s.presentAlpha);
     float p = v.phase(s.presentAlpha), q = v.oldPhase;
-    float fade = (v.elapsed + v.tickSec * s.presentAlpha) / .15f;
-    if (old.a.name.empty() || fade >= 1) return sampleCycle(e, now, p, twist, s.lastGlobals);
-    // The solved pose a cut kept in the outgoing pose is mixed in by poseLoop: here the drawn gaits take its place.
-    const float loops = 1 - v.underSolved * (1 - std::max(fade, 0.0f));
-    if (1 - v.underSolved < 1e-6f) return sampleCycle(e, now, p, twist, s.lastGlobals);
-    fade = std::max(fade, 0.0f) / loops;
+    const float fade = v.gaitShare(s.presentAlpha);   // the solved pose a cut kept is mixed in by poseLoop
+    if (fade >= 1) return sampleCycle(e, now, p, twist, s.lastGlobals);
     // Both sides can be a mix of two clips: the old mix, then each new clip over it, with the shares of a blend of two mixes.
     thread_local DrawLocals locals, part;
     if (!sampleOutgoing(e, v, q, {}, s.lastGlobals, &locals)) return false;
@@ -1881,10 +1859,18 @@ static void rebakeImportedPresentation(ImportedAnimEntry& e, const std::vector<m
 }
 
 namespace {
+// How much of the pose stands by a rule (on its feet, on its body) while one clip fades into another: each clip keeps its own.
+template<class Rule>
+float standingShare(const ImportedAnimEntry& e, const ActorAnimState& s, const Rule& rule) {
+    const float now = rule(mc2clip::groundingRole(e.groundingRoles, s.activeClip)) ? 1.0f : 0.0f;
+    if (s.previousClip.empty()) return now;
+    const float was = rule(mc2clip::groundingRole(e.groundingRoles, s.previousClip)) ? 1.0f : 0.0f;
+    return std::lerp(was, now, std::clamp(s.fadeTimeSec / mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f));
+}
 void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
                       std::vector<mc2skel::GpuBone>& globals, unsigned frameStamp,
-                     const mc2mechanim::VisualGround* ground = nullptr, bool allowLock = true) {
-    if (mc2clip::groundingRole(e.groundingRoles, s.activeClip) == "feet") {
+                     const mc2mechanim::VisualGround* ground = nullptr, bool allowLock = true, bool outgoing = false) {
+    if (mc2clip::groundingRole(e.groundingRoles, outgoing ? s.previousClip : s.activeClip) == "feet") {
         ZoneScopedN("Mech.FootLockIK");
         thread_local std::vector<glm::mat4> pose;
         pose.resize(globals.size());
@@ -1943,31 +1929,41 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
                 for (int c = 0; c < 4; ++c) globals[b].m[r * 4 + c] = pose[b][c][r];
     }
 }
-// The feet of a drawn loop follow the ground under them (mc2ground::followGround); flat ground leaves the clip as made.
-void followLoopGround(const ImportedAnimEntry& e, std::vector<mc2skel::GpuBone>& globals, const mc2mechanim::VisualGround* ground) {
-    if (!ground || !(e.scale > 0)) return;
+// The drawn loop on its ground. A clip without pelvis motion (packs made before the importer kept it) hangs at the bind height:
+// the body is set down until its lowest sole stands, which is the height the clip's own pelvis had. bare: the share of such
+// clips in the pose. The feet then follow uneven ground (mc2ground::followGround); on flat ground the clip stays as made.
+void groundLoop(const ImportedAnimEntry& e, std::vector<mc2skel::GpuBone>& globals, const mc2mechanim::VisualGround* ground, float bare) {
     thread_local std::vector<glm::mat4> pose;
     pose.resize(globals.size());
     for (size_t b = 0; b < globals.size(); ++b)
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c) pose[b][c][r] = globals[b].m[r * 4 + c];
+    const float gap = bare > 0 ? bare * mc2ground::soleGap(e.grounding, pose) : 0.0f;
+    if (gap != 0) for (auto& bone : pose) bone[3].y -= gap;
     const auto under = [&](const glm::vec3& at) {
         const aiVector3D model = e.AS1 * aiVector3D(at.x, at.y, at.z);
         return ground->under(ground->ctx, &model.x) / e.scale;
     };
-    if (!mc2ground::followGround(e.grounding, pose, under)) return;
+    const bool followed = ground && e.scale > 0 && mc2ground::followGround(e.grounding, pose, under);
+    if (!followed && gap == 0) return;
     for (size_t b = 0; b < globals.size(); ++b)
         for (int r = 0; r < 4; ++r)
             for (int c = 0; c < 4; ++c) globals[b].m[r * 4 + c] = pose[b][c][r];
 }
 
-// A loop whose clip moves no pelvis is grounded as the solved pose is (its stance soles meet the floor); the others keep
-// the clip as made and only follow the ground.
-bool bareLoop(const mc2clip::Gait& g) { return g.a.bare || g.b.bare; }
-void groundLoop(const ImportedAnimEntry& e, ActorAnimState& s, bool bare, std::vector<mc2skel::GpuBone>& globals,
+// The pose of the clip state on its ground. While one clip fades into another that stands differently (a hit, a fall, the walk
+// after it) the grounding passes over with the pose: the outgoing clip keeps the one it had.
+bool solvedPose(const ImportedAnimEntry& e, ActorAnimState& s, std::vector<mc2skel::GpuBone>& out, const mc2skel::LocalRotation& twist,
                 const mc2mechanim::VisualGround* ground) {
-    if (bare) groundActorPose(e, s, globals, s.lastFrame, ground, false);
-    else followLoopGround(e, globals, ground);
+    if (!evaluateEntryActorClip(e, s, out, &twist)) return false;
+    const float feet = standingShare(e, s, [](std::string_view role) { return role == "feet"; });
+    const bool active = mc2clip::groundingRole(e.groundingRoles, s.activeClip) == "feet";
+    thread_local std::vector<mc2skel::GpuBone> free;
+    const bool passing = feet != (active ? 1.0f : 0.0f);
+    if (passing) free = out;
+    groundActorPose(e, s, out, s.lastFrame, ground, active, !active && passing);
+    if (passing) mixBones(out, free, feet);
+    return true;
 }
 
 // The loop as drawn, on its ground, fading in over the solved pose; false when no loop plays.
@@ -1975,15 +1971,12 @@ bool poseLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::Loca
               const mc2mechanim::VisualGround* ground) {
     if (!drawCycle(e, s, twist)) return false;
     const auto& v = s.visual;
-    groundLoop(e, s, bareLoop(v.gait) || bareLoop(v.old) || (v.underShare > 0 && bareLoop(v.under)), s.lastGlobals, ground);
+    groundLoop(e, s.lastGlobals, ground, v.drawnBare(s.presentAlpha));
     // The share of the drawn loops against the solved pose: rising from it at the start, or what a cut kept of it.
     const float fade = v.old.a.name.empty() ? v.fadeShare(s.presentAlpha)
         : 1 - v.underSolved * (1 - std::clamp((v.elapsed + v.tickSec * s.presentAlpha) / .15f, 0.0f, 1.0f));
     thread_local std::vector<mc2skel::GpuBone> solved;
-    if (fade < 1 && evaluateEntryActorClip(e, s, solved, &twist)) {
-        groundActorPose(e, s, solved, s.lastFrame, ground);
-        mixBones(s.lastGlobals, solved, fade);
-    }
+    if (fade < 1 && solvedPose(e, s, solved, twist, ground)) mixBones(s.lastGlobals, solved, fade);
     return true;
 }
 
@@ -1995,7 +1988,7 @@ void fadeLeftLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::
     thread_local std::vector<mc2skel::GpuBone> loop;
     if (v.old.a.name.empty() || fade >= 1 || 1 - v.underSolved < 1e-6f ||
         !sampleOutgoing(e, v, v.oldPhase + v.oldStep * s.presentAlpha, twist, loop, nullptr)) return;
-    groundLoop(e, s, bareLoop(v.old) || (v.underShare > 0 && bareLoop(v.under)), loop, ground);
+    groundLoop(e, loop, ground, v.outgoingBare());
     mixBones(s.lastGlobals, loop, fade + (1 - fade) * v.underSolved);
 }
 
@@ -2003,7 +1996,8 @@ void fadeLeftLoop(const ImportedAnimEntry& e, ActorAnimState& s, const mc2skel::
 // stays on or above the visual surface under itself, against the surface under the root.
 float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
                      const std::vector<mc2skel::GpuBone>& globals, const mc2mechanim::VisualGround& ground) {
-    if (mc2clip::groundingRole(e.groundingRoles, s.activeClip) != "body") return 0.0f;
+    const float share = standingShare(e, s, [](std::string_view role) { return role == "body"; });
+    if (!(share > 0)) return 0.0f;
     aiVector3D low[4];
     int count = 0;
     groundLift(e, globals, low, 4, &count);
@@ -2012,7 +2006,7 @@ float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
         offset[i] = ground.under(ground.ctx, &low[i].x);
         height[i] = low[i].y - low[0].y;
     }
-    return mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
+    return share * mc2foot::restLift({offset, static_cast<size_t>(count)}, {height, static_cast<size_t>(count)});
 }
 }
 
@@ -2042,8 +2036,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                 if (const auto found = entry.distanceCurves.find(draw.activeClip); found != entry.distanceCurves.end())
                     draw.clipTimeSec = std::get<1>(*found).advanceWorld(draw.previousTickClipTimeSec,
                         draw.presentAlpha * draw.travelStep, entry.scale);
-            if (evaluateEntryActorClip(entry, draw, draw.lastGlobals, &twist)) {
-                groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
+            if (solvedPose(entry, draw, draw.lastGlobals, twist, ground)) {
                 fadeLeftLoop(entry, draw, twist, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
                 if (ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE")) {
@@ -2545,8 +2538,8 @@ void buildGpuModelDelta(const ImportedAnimEntry& e, ActorAnimState& s,
     // Falls are played rotation-only, which drops their pelvis descent, so they are
     // grounded per frame instead: BT lowers the pelvis at runtime with GrounderIK too.
     const bool legsSolved = !e.grounding.legs[0].sole.empty() && !e.grounding.legs[1].sole.empty();
-    const bool perFrame = mc2clip::liftFollowsPose(mc2clip::groundingRole(e.groundingRoles, s.activeClip), legsSolved);
-    s.gpuLift = perFrame ? groundLift(e, globals) : e.restLift;
+    const float perFrame = standingShare(e, s, [&](std::string_view role) { return mc2clip::liftFollowsPose(role, legsSolved); });
+    s.gpuLift = perFrame > 0 ? std::lerp(e.restLift, groundLift(e, globals), perFrame) : e.restLift;
 }
 } // namespace
 

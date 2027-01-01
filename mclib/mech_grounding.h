@@ -183,6 +183,14 @@ inline void solve(const Rig& rig, std::vector<glm::mat4>& pose, const float* leg
     }
 }
 
+// Height of the pose's lowest sole point above the floor (clip units; below it: negative). 0 for a rig without soles.
+inline float soleGap(const Rig& rig, const std::vector<glm::mat4>& pose) {
+    float low = 1e30f;
+    for (const Leg& leg : rig.legs)
+        for (const Point& p : leg.sole) low = std::min(low, (pose[p.bone] * glm::vec4(p.local, 1.0f)).y);
+    return low < 1e29f ? low - rig.floor : 0.0f;
+}
+
 // The drawn loop on uneven ground: the clip stays the pose, each foot is only moved up or down with the ground under it
 // and, near the ground, tilted with its slope; the knee follows (solve). A leg that would have to stretch lowers the hips
 // instead, at most kHipDrop of a leg. A toe the clip itself drives deeper than kToeSlack of a leg into the ground is raised
