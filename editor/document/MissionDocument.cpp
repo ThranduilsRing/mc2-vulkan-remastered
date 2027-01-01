@@ -1041,7 +1041,9 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (std::filesystem::exists(sidecarStages[i], ec) || std::filesystem::exists(sidecarBackups[i], ec)) return reject("recovery_files_present");
         if (ec) return reject("destination_query_failed");
     }
-    const bool hadPlants = std::filesystem::exists(plantsPath(fit), ec) || std::filesystem::is_symlink(plantsPath(fit), ec);
+    std::error_code plantsEc;
+    const bool hadPlants = std::filesystem::exists(plantsPath(fit), plantsEc) || std::filesystem::is_symlink(plantsPath(fit), plantsEc);
+    if (plantsEc && plantsEc != std::errc::no_such_file_or_directory) return reject("destination_query_failed");
     if (createOnly && (hadFit || hadPak || hadSidecars[0] || hadSidecars[1] || hadPlants)) return reject("Mission name already in use");
     std::error_code same;
     const bool ownPair = mission == mission_ || std::filesystem::equivalent(fit, std::filesystem::path(std::u8string(mission_.begin(), mission_.end())), same) ||
