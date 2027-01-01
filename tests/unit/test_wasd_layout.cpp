@@ -172,6 +172,21 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 	}
 }
 
+TEST_CASE("wasd layout: a shown list follows a layout toggle to the keys the mission dispatches, in both directions") {
+	const Table t = stockTable();
+	using namespace mc2::wasdkeys;
+	std::vector<char> moved(t.keys.size(), 0);
+	const auto dispatched = layout(t.keys, moved, true);
+	auto shown = t.keys;                         // built with the layout off
+	follow(shown, true);
+	CHECK(shown == dispatched);
+	follow(shown, false);
+	CHECK(shown == t.keys);
+	auto mine = t.keys; mine[kShortAttack] = 'T';   // a deliberate rebind stays through both toggles
+	follow(mine, true);  CHECK(mine[kShortAttack] == 'T');
+	follow(mine, false); CHECK(mine[kShortAttack] == 'T');
+}
+
 TEST_CASE("wasd layout: a key the page cannot show or swap is reserved") {
 	const Table t = stockTable();
 	using namespace mc2::wasdkeys;

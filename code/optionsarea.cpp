@@ -3047,9 +3047,40 @@ static long swapPartnerDestinationOf( long partnerDefault, long editedKey, const
 	return editedKey;
 }
 
+void OptionsHotKeys::followWasdLayout()
+{
+	const bool on = mc2::options::current().wasdLayout;
+	layoutShown = on;
+	MissionInterfaceManager::syncWasdLayout();
+	std::array<long, MAX_COMMAND> keys{};
+	const auto* cmds = MissionInterfaceManager::getCommands();
+	for ( int c = 0; c < MAX_COMMAND; ++c )
+		keys[c] = cmds[c].key;
+	for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
+	{
+		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+		keys[item->getCommand()] = item->getHotKey();
+	}
+	mc2::wasdkeys::follow( keys, on );
+	for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
+	{
+		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+		const long key = keys[item->getCommand()];
+		if ( key == item->getHotKey() )
+			continue;
+		char keysString[128] = {};
+		makeKeyString( key, keysString );
+		item->setHotKey( key );
+		item->setKey( keysString );
+	}
+	refreshHotKeyList();
+}
+
 void OptionsHotKeys::update()
 {
 	static const std::string kListKey = "game.mcl_optionshotkeys.list.hotkeys";
+	if ( layoutShown != mc2::options::current().wasdLayout )
+		followWasdLayout();
 
 	if ( bShowDlg )
 	{
@@ -3419,6 +3450,7 @@ void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& 
 
 void OptionsHotKeys::reset( bool useOld )
 {
+	layoutShown = mc2::options::current().wasdLayout;
 	MissionInterfaceManager::syncWasdLayout();	// the list shows the keys the mission dispatches, also before the first mission
 
 	hotKeyList.removeAllItems( true );

@@ -210,6 +210,8 @@ private:
 	static int makeInputKeyString( long& hotKey, char* buffer );
 
 	void refreshHotKeyList();
+	void followWasdLayout();	// the rows follow a WASD layout change made since the list was built, keeping the keys the player set
+	bool layoutShown = false;
 
 	aListBox		hotKeyList;
 	bool			bShowDlg;
