@@ -1405,7 +1405,7 @@ private:
 		}
 		else if ( verb == "repairall" )
 		{
-			if ( const long total = ld->repairAll() )
+			if ( const long long total = ld->repairAll() )
 				note_ = "Repairing everything costs " + std::to_string( total ) + ", you have " + std::to_string( ld->getCBills() ) + ". Nothing was repaired.";
 			reselect();
 		}

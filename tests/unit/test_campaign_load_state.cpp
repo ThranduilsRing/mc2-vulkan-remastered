@@ -586,6 +586,15 @@ TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed
     CHECK(body.find("snap.pilotFile") != std::string::npos);   // the same name alone would take a destroyed or captured mech's snapshot
 }
 
+TEST_CASE("2239: repair refusal preserves the full 64-bit price") {
+    const std::string inv = readSource("code/logisticsdata_inventory.cpp");
+    const std::string all = between(inv, "longlongLogisticsData::repairAll()", "LogisticsData::sellMech(");
+    CHECK(all.find("returntotal;") != std::string::npos);   // the price the check used, with no clamp
+    CHECK(all.find("min<") == std::string::npos);
+    CHECK(readSource("code/logisticsdata.h").find("longlongrepairAll();") != std::string::npos);
+    CHECK(readSource("code/campaign_shell.cpp").find("constlonglongtotal=ld->repairAll()") != std::string::npos);
+}
+
 TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are read, default off, PackageLab keeps the last unit; sell, archive and repair all follow them") {
     Campaign c;
     LogisticsMissionInfo plain;
