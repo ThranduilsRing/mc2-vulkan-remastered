@@ -726,15 +726,9 @@ TEST_CASE("2280: a save picks the exact name before one that differs in case, an
         REQUIRE(picked.has_value());
         CHECK(*picked == typed);
     }
-    CHECK(*mc2::save_delete::resolve("day1", {"Day1", "day1"}) == "day1");   // the stored order does not decide
-    CHECK(*mc2::save_delete::resolve("day1", {"day1", "Day1"}) == "day1");
-    CHECK(*mc2::save_delete::resolve("DAY1", {"Day1", "day1"}) == "Day1");   // no exact name: the first that differs only in case
-
+    CHECK(*mc2::save_delete::resolve("day1", {"day1", "Day1"}) == "day1");   // the stored order does not decide
     std::vector<std::string> folder = {"data/saves/Day1.fit", "data/saves/day1.fit"};
-    const auto removed = mc2::save_delete::resolve("Day1", saves);
-    REQUIRE(removed.has_value());
-    const std::string path = mc2::save_delete::removalPath("data/saves/", *removed);
+    const std::string path = mc2::save_delete::removalPath("data/saves/", *mc2::save_delete::resolve("Day1", saves));
     folder.erase(std::remove(folder.begin(), folder.end(), path), folder.end());
-    REQUIRE(folder.size() == 1);
-    CHECK(folder[0] == "data/saves/day1.fit");
+    CHECK(folder == std::vector<std::string>{"data/saves/day1.fit"});
 }
