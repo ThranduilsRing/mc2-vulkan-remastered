@@ -1,6 +1,8 @@
 #pragma once
 #include <unordered_map>
 
+#include "unit_stance.h"
+
 // Imported campaigns: an order past another team's shut gate finds no path. The decision is pure so a test can hold it.
 struct GateOnPath {
     bool exists;     // the area's owner resolves to a gate object
@@ -34,6 +36,13 @@ inline GateStop gateStopPlan(long hit, bool isMove, bool pursue, float distance,
     return {true, (isMove || pursue) && distance > keep};
 }
 
+// Whether an attack order pursues once the unit's stance has been applied to it (tacordr.cpp does so when the order starts): a Defensive
+// unit holds its ground whatever the order says, and FIRERANGE_CURRENT stays hold-position under every stance.
+inline bool gateAttackPursues(mc2::stance::UnitStance stance, long range, bool pursue)
+{
+    return mc2::stance::apply(stance, {range, pursue}).pursue;
+}
+
 // The same gate is announced at most once per `gap` seconds; `last` < 0 means never.
 inline bool gateNoticeDue(float now, float last, float gap)
 {
@@ -58,3 +67,10 @@ struct GateNoticeHistory {
         return true;
     }
 };
+
+// One history for the process; every mission start and end empties it (no encounter needed to notice a new timeline).
+inline GateNoticeHistory& gateNoticeHistory()
+{
+    static GateNoticeHistory history;
+    return history;
+}
