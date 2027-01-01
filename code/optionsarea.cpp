@@ -520,6 +520,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 				const bool keepRules = LogisticsData::instance && !MPlayer && !mc2::net::active();
 				const mc2::rules::GameRules rulesBefore = keepRules ? LogisticsData::instance->rules() : mc2::rules::GameRules{};
 				const std::vector<MissionInterfaceManager::Command> commandsBefore(MissionInterfaceManager::getCommands(), MissionInterfaceManager::getCommands() + MAX_COMMAND);
+					const std::vector<bool> movedBefore(MissionInterfaceManager::getWasdMoved(), MissionInterfaceManager::getWasdMoved() + MAX_COMMAND);
 				// end() empties the hotkey list: keep the edited rows for a retry.
 				const auto draftKeys = static_cast<OptionsHotKeys&>(*tabAreas[3]).draftKeys();
 				for (const auto & tabArea : tabAreas)
@@ -531,6 +532,7 @@ int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
 					prefs = prefsBefore;
 					if (keepRules) LogisticsData::instance->setRules(rulesBefore);
 					std::copy(commandsBefore.begin(), commandsBefore.end(), MissionInterfaceManager::getCommands());
+						std::copy(movedBefore.begin(), movedBefore.end(), MissionInterfaceManager::getWasdMoved());
 					tabAreas[3]->begin();   // end() emptied the hotkey list: rebuild it from the live keys, now restored in commands[] ...
 					static_cast<OptionsHotKeys&>(*tabAreas[3]).restoreDraftKeys( draftKeys );   // ... then lay the edited rows over it
 					if (!(mission && strlen( mission->getMissionFileName() )))   // end() cleared the preview mech; the colour rects still hold the draft
@@ -3049,26 +3051,9 @@ static long swapPartnerDestinationOf( long partnerDefault, long editedKey, const
 
 void OptionsHotKeys::followWasdLayout()
 {
-	const bool on = mc2::options::current().wasdLayout;
-	layoutShown = on;
-	const auto* cmds = MissionInterfaceManager::getCommands();
-	std::array<long, MAX_COMMAND> before{};
-	for ( int c = 0; c < MAX_COMMAND; ++c )
-		before[c] = cmds[c].key;
-	MissionInterfaceManager::syncWasdLayout();	// the dispatch rule: it moves only what it moved itself, never a key the player chose
-	for ( int i = 0; i < hotKeyList.GetItemCount(); ++i )
-	{
-		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-		const int c = item->getCommand();
-		const long key = mc2::wasdkeys::followShown( item->getHotKey(), before[c], cmds[c].key );
-		if ( key == item->getHotKey() )
-			continue;
-		char keysString[128] = {};
-		makeKeyString( key, keysString );
-		item->setHotKey( key );
-		item->setKey( keysString );
-	}
-	refreshHotKeyList();
+	layoutShown = mc2::options::current().wasdLayout;
+	draft.layout( layoutShown );	// the dispatch rule on the draft's own history: it moves only what it moved itself, never a key the player chose
+	showDraft();
 }
 
 void OptionsHotKeys::update()
@@ -3142,12 +3127,13 @@ void OptionsHotKeys::update()
 							HK_TRACE("event=swap_assign oldKey=0x%08lx tgt=%p", static_cast<unsigned long>(oldKey), static_cast<void*>(pTmpItem));
 							makeKeyString( oldKey, tmpKeyStr );
 							pTmpItem->setHotKey( oldKey );
+							draft.edit( pTmpItem->getCommand(), oldKey );
 							pTmpItem->setKey( tmpKeyStr );
 						}
 					}
 					HK_TRACE("event=swap_finalize pItemToSet=%p curHotKey=0x%08lx", static_cast<void*>(pItemToSet), static_cast<unsigned long>(curHotKey));
 					pItemToSet->setKey( keysString );
-					pItemToSet->setHotKey( curHotKey );
+					pItemToSet->setHotKey( curHotKey ); draft.edit( pItemToSet->getCommand(), curHotKey );
 					hotKeyList.SelectItem( -1 );
 					setDefsListSelection(kListKey, -1);
 					refreshHotKeyList();
@@ -3274,7 +3260,7 @@ void OptionsHotKeys::update()
 
 				if ( !bShowDlg )
 				{
-					pItem->setHotKey( tmpKey );
+					pItem->setHotKey( tmpKey ); draft.edit( pItem->getCommand(), tmpKey );
 					pItem->setKey( hotKeyString );
 					hotKeyList.SelectItem( -1 );
 					setDefsListSelection(kListKey, -1);
@@ -3394,6 +3380,8 @@ void OptionsHotKeys::begin()
 void OptionsHotKeys::end()
 {
 	HK_TRACE("event=screen_end_begin items=%ld bShowDlg=%d", static_cast<long>(hotKeyList.GetItemCount()), bShowDlg ? 1 : 0);
+	if ( draft.n == MAX_COMMAND )	// a WASD change made on the Controls page since this page was last shown
+		followWasdLayout();
 	for ( int i= 0; i < hotKeyList.GetItemCount(); i++ )
 	{
 		HotKeyListItem* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
@@ -3408,37 +3396,47 @@ void OptionsHotKeys::end()
 		}
 	}
 
+	// The draft's history goes to the live table with its keys: the next sync and the file see the same moves. Commands with no row too.
+	if ( draft.n == MAX_COMMAND )
+	{
+		const auto* cmds = MissionInterfaceManager::getCommands();
+		for ( int c = 0; c < MAX_COMMAND; c++ )
+		{
+			if ( cmds[c].hotKeyDescriptionText == -1 && cmds[c].key != draft.keys[c] )
+			{
+				const long key = draft.keys[c];
+				MissionInterfaceManager::setHotKey( c, (gosEnum_KeyIndex)(key & 0x000ffff), key & SHIFT, key & CTRL, key & ALT );
+			}
+			MissionInterfaceManager::getWasdMoved()[c] = draft.moved[c];
+		}
+	}
+
 	bShowDlg= 0;
 
 	hotKeyList.removeAllItems( true );
 	HK_TRACE("event=screen_end_done");
 //	MissionInterfaceManager::setHotKey(
 }
-std::vector<std::pair<int, long>> OptionsHotKeys::draftKeys() const
+void OptionsHotKeys::restoreDraftKeys( const mc2::wasdkeys::Draft& edited )
 {
-	std::vector<std::pair<int, long>> draft;
-	auto& list = const_cast<aListBox&>( hotKeyList );
-	for ( int i = 0; i < list.GetItemCount(); i++ )
-		if ( auto* pItem = static_cast<HotKeyListItem*>(list.GetItem( i )) )
-			draft.emplace_back( pItem->getCommand(), pItem->getHotKey() );
-	return draft;
+	draft = edited;
+	showDraft();
 }
 
-void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& draft )
+// The rows show the draft's keys.
+void OptionsHotKeys::showDraft()
 {
 	for ( int i = 0; i < hotKeyList.GetItemCount(); i++ )
 	{
-		auto* pItem = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
-		for ( const auto& [command, key] : draft )
-		{
-			if ( !pItem || pItem->getCommand() != command || pItem->getHotKey() == key )
-				continue;
-			char keysString[128];
-			keysString[0] = 0;
-			makeKeyString( key, keysString );
-			pItem->setHotKey( key );
-			pItem->setKey( keysString );
-		}
+		auto* item = static_cast<HotKeyListItem*>(hotKeyList.GetItem( i ));
+		const long key = item ? draft.keys[item->getCommand()] : 0;
+		if ( !item || key == item->getHotKey() )
+			continue;
+		char keysString[128];
+		keysString[0] = 0;
+		makeKeyString( key, keysString );
+		item->setHotKey( key );
+		item->setKey( keysString );
 	}
 	refreshHotKeyList();
 }
@@ -3446,7 +3444,18 @@ void OptionsHotKeys::restoreDraftKeys( const std::vector<std::pair<int, long>>& 
 void OptionsHotKeys::reset( bool useOld )
 {
 	layoutShown = mc2::options::current().wasdLayout;
-	MissionInterfaceManager::syncWasdLayout();	// the list shows the keys the mission dispatches, also before the first mission
+	MissionInterfaceManager::Command* commands = MissionInterfaceManager::getCommands();
+	long*	oldKeys = MissionInterfaceManager::getOldKeys();
+	if ( useOld )
+		draft.defaults( std::span<const long>( oldKeys, MAX_COMMAND ), layoutShown );	// the stock table, laid out for the option as it is now
+	else
+	{
+		MissionInterfaceManager::syncWasdLayout();	// the list shows the keys the mission dispatches, also before the first mission
+		std::array<long, MAX_COMMAND> live{};
+		for ( int i = 0; i < MAX_COMMAND; i++ )
+			live[i] = commands[i].key;
+		draft.start( live, std::span<const bool>( MissionInterfaceManager::getWasdMoved(), MAX_COMMAND ) );
+	}
 
 	hotKeyList.removeAllItems( true );
 	char shift[32];
@@ -3459,21 +3468,13 @@ void OptionsHotKeys::reset( bool useOld )
 	cLoadString( IDS_CONTROL, control, 31 );
 	cLoadString( IDS_ALT, alt, 31 );
 
-	MissionInterfaceManager::Command* commands = MissionInterfaceManager::getCommands();
-	long*	oldKeys = MissionInterfaceManager::getOldKeys();
-	// The saved keys, shown as the mission will dispatch them with the WASD layout on or off.
-	std::array<long, MAX_COMMAND + 1> shownOld{};
-	std::array<bool, MAX_COMMAND + 1> shownMoved{};
-	for ( int i = 0; i < MAX_COMMAND; i++ )
-		shownOld[i] = oldKeys[i];
-	mc2::wasdkeys::sync( shownOld, shownMoved, mc2::options::current().wasdLayout );
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 	{
 		if ( commands[i].hotKeyDescriptionText != -1 )
 		{
 			keysString[0] = 0;
 			cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
-			long key = useOld ? shownOld[i] : commands[i].key;
+			long key = draft.keys[i];
 			makeKeyString( key, keysString );
 
 			auto item = std::make_unique<HotKeyListItem>();

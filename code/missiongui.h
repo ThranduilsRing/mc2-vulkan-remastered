@@ -105,6 +105,7 @@ public:
 
 	static Command*		getCommands() { return commands; }
 	static long*		getOldKeys() { return OldKeys; }
+	static bool*		getWasdMoved() { return wasdMoved; }
 	static std::array<long, MAX_COMMAND + 1> wasdKeys() {
 		std::array<long, MAX_COMMAND + 1> keys;
 		for (int i = 0; i < MAX_COMMAND; ++i) keys[i] = commands[i].key;

@@ -172,24 +172,71 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 	}
 }
 
-TEST_CASE("wasd layout: a shown list follows a layout toggle to the keys the mission dispatches, in both directions") {
+TEST_CASE("wasd layout: the hotkeys draft follows a layout toggle by its own history") {
 	const Table t = stockTable();
 	using namespace mc2::wasdkeys;
-	std::vector<char> moved(t.keys.size(), 0);
-	auto shown = t.keys;                         // built with the layout off
-	const auto dispatched = layout(t.keys, moved, true);
-	for (size_t i = 0; i < shown.size(); ++i) shown[i] = followShown(shown[i], t.keys[i], dispatched[i]);
-	CHECK(shown == dispatched);
-	const auto back = layout(dispatched, moved, false);
-	for (size_t i = 0; i < shown.size(); ++i) shown[i] = followShown(shown[i], dispatched[i], back[i]);
-	CHECK(shown == t.keys);
-	// A player's own Z (the layout never moved it, so the turn-off leaves it) stays Z in the shown list, as the mission dispatches it.
-	auto own = t.keys; own[kShortAttack] = 'Z';
-	std::vector<char> m2(own.size(), 0);
-	const auto on2 = layout(own, m2, true);
-	const auto off2 = layout(on2, m2, false);
-	CHECK(followShown('Z', on2[kShortAttack], off2[kShortAttack]) == 'Z');
-	CHECK(followShown('T', t.keys[kShortAttack], dispatched[kShortAttack]) == 'T');   // an edited row keeps its key
+	const auto start = [&](const std::vector<long>& keys, const std::vector<char>& m) {
+		Draft d;
+		bool flags[256] = {};
+		for (size_t i = 0; i < m.size(); ++i) flags[i] = m[i] != 0;
+		d.start(keys, std::span<const bool>(flags, keys.size()));
+		return d;
+	};
+	const auto stockDraft = [&] { return start(t.keys, std::vector<char>(t.keys.size(), 0)); };
+	const auto table = [](const Draft& d) { return std::vector<long>(d.keys.begin(), d.keys.begin() + d.n); };
+	const auto accepted = [&](const Draft& d, bool on) {   // what ACCEPT stores: one more sync changes nothing
+		Draft again = d;
+		again.layout(on);
+		CHECK(again.keys == d.keys);
+		CHECK(again.moved == d.moved);
+	};
+	{   // a. a key chosen while the layout is off stays through on and off
+		Draft d = stockDraft();
+		d.edit(kShortAttack, 'Z');
+		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, true);
+		d.layout(false); CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, false);
+	}
+	{   // b. DEFAULT drops an edit and follows the layout both ways
+		Draft d = stockDraft();
+		d.edit(kShortAttack, 'T');
+		d.defaults(t.keys, false);
+		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, true);
+		d.layout(false); CHECK(d.keys[kShortAttack] == 'S');  accepted(d, false);
+	}
+	{   // c. Z taken by an edit: short attack stays on S, nothing is doubled
+		Draft d = stockDraft();
+		d.edit(kEnergyWeapons, 'Z');
+		const int dupsBefore = dupCount(table(d));
+		d.layout(true);
+		CHECK(d.keys[kShortAttack] == 'S');
+		CHECK(dupCount(table(d)) == dupsBefore);
+		accepted(d, true);
+	}
+	{   // d. live table moved S to Z: off puts S back, on moves it again, and the file gets S
+		std::vector<char> m(t.keys.size(), 0);
+		Draft d = start(layout(t.keys, m, true), m);
+		CHECK(d.keys[kShortAttack] == 'Z');
+		d.layout(false); CHECK(d.keys[kShortAttack] == 'S');  accepted(d, false);
+		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');
+		CHECK(persistedKey(table(d), d.moved[kShortAttack], kShortAttack) == 'S');
+		d.layout(false); CHECK(d.keys[kShortAttack] == 'S');  accepted(d, false);
+	}
+	{   // e. Z chosen by the player with the layout on and S free: off keeps Z
+		auto keys = t.keys; keys[kShortAttack] = 'Z';
+		Draft d = start(keys, std::vector<char>(keys.size(), 0));
+		d.layout(true);  CHECK(d.keys[kShortAttack] == 'Z');
+		d.layout(false); CHECK(d.keys[kShortAttack] == 'Z');  accepted(d, false);
+	}
+	{   // f. an edit and its swap partner, then two toggles: no key twice more than the stock table
+		Draft d = stockDraft();
+		d.edit(kShortAttack, 'A');
+		d.edit(kEnergyWeapons, 'S');
+		d.layout(true);  d.layout(false);
+		CHECK(dupCount(table(d)) == dupCount(t.keys));
+		CHECK(d.keys[kShortAttack] == 'A');
+		CHECK(d.keys[kEnergyWeapons] == 'S');
+		accepted(d, false);
+	}
 }
 
 TEST_CASE("wasd layout: a key the page cannot show or swap is reserved") {

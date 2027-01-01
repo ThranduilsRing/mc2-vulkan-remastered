@@ -19,6 +19,7 @@ OptionsArea.h			: Interface for the OptionsArea component.
 #include "mc2_czstring.h"
 #include "../GuiRuntime/GraphicsPanelModel.h"
 #include <memory>
+#include "wasd_layout.h"
 #include"alistbox.h"
 #include"attributemeter.h"
 
@@ -199,8 +200,8 @@ public:
 		void end() override;
 		void reset(bool bUseOld);
 		bool isShowingDialog() const { return bShowDlg; }
-		std::vector<std::pair<int, long>> draftKeys() const;   // command and key of every row, as edited
-		void restoreDraftKeys( const std::vector<std::pair<int, long>>& draft );   // a failed ACCEPT: put the edited rows back on the rebuilt list
+		mc2::wasdkeys::Draft draftKeys() const { return draft; }   // every key and its move history, as edited
+		void restoreDraftKeys( const mc2::wasdkeys::Draft& edited );   // a failed ACCEPT: put the edited draft back on the rebuilt list
 
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
@@ -212,6 +213,8 @@ private:
 	void refreshHotKeyList();
 	void followWasdLayout();	// the rows follow a WASD layout change made since the list was built, keeping the keys the player set
 	bool layoutShown = false;
+	mc2::wasdkeys::Draft draft;	// the table being edited, with its own history of what the layout moved
+	void showDraft();
 
 	aListBox		hotKeyList;
 	bool			bShowDlg;

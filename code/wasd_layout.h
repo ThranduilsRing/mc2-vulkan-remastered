@@ -5,6 +5,8 @@
 // stored bindings, never new rows. A binding the user changed (anything but the exact stock key) always wins.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -51,9 +53,26 @@ inline void sync(std::span<long> keys, std::span<bool> moved, bool on) {
 	}
 }
 
-// A shown key follows a layout change by the dispatch rule (sync, which remembers what it moved): a row still holding the key the
-// command had before the change takes the key it has after; a row the player edited keeps its key.
-inline long followShown(long shown, long before, long after) { return shown == before ? after : shown; }
+// The hotkeys page edits a draft of the whole table with its own move history, so a layout change follows the dispatch rule (sync)
+// on the draft, never the live table: a key the player set is never rewritten, a key the layout moved goes back.
+struct Draft {
+	static constexpr std::size_t kMax = 256;
+	std::array<long, kMax> keys{};
+	std::array<bool, kMax> moved{};
+	std::size_t n = 0;
+
+	void start(std::span<const long> liveKeys, std::span<const bool> liveMoved) {
+		n = std::min(kMax, liveKeys.size());
+		for (std::size_t i = 0; i < n; ++i) { keys[i] = liveKeys[i]; moved[i] = i < liveMoved.size() && liveMoved[i]; }
+	}
+	void layout(bool on) { sync(std::span<long>(keys.data(), n), std::span<bool>(moved.data(), n), on); }
+	void edit(int cmd, long key) { if (cmd >= 0 && static_cast<std::size_t>(cmd) < n) { keys[cmd] = key; moved[cmd] = false; } }
+	void defaults(std::span<const long> stockKeys, bool on) {
+		n = std::min(kMax, stockKeys.size());
+		for (std::size_t i = 0; i < n; ++i) { keys[i] = stockKeys[i]; moved[i] = false; }
+		layout(on);
+	}
+};
 
 // Restore the stock key only if it is still free.
 inline long persistedKey(std::span<const long> keys, bool moved, int cmd) {
