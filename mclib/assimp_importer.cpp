@@ -902,6 +902,7 @@ namespace {
 // mutable state. (The CPU re-bake path uses one shared instance — it mutates the shared
 // listOfTypeVertices, so it cannot be per-actor without per-instance vertex buffers.)
 struct ActorAnimState : mc2::sim::ImportedAnimState {
+    mc2clip::DrawClock visual;
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
@@ -944,6 +945,8 @@ struct ImportedAnimEntry {
     std::string         initialClip;       // clip seeded into each new actor state
     std::string         showcaseClip;      // optional package clips.showcase
     std::map<std::string, std::string> groundingRoles; // package clip -> feet/body/none
+    std::map<std::string_view, mc2clip::Cycle> cycles;   // forward and reverse loops as the clip has them (draw only)
+    std::map<std::string, float> ownSpeed;               // package ownSpeeds: the clip's own ground speed (source units/s)
     std::map<std::string, float> strideSpeed;  // P9: locomotion clip -> planted-foot speed (world units/s)
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
     std::map<std::string, float> clipHold;     // locomotion clip -> share of samples with no foot travel (before refinement)
@@ -1116,6 +1119,99 @@ bool evaluateEntryActorClip(const ImportedAnimEntry& e, mc2::sim::ImportedAnimSt
     return mc2skel::EvaluateActorClipGpuBones(*e.plan, state, out, extra);
 }
 
+using DrawLocals = std::vector<std::array<float, 16>>;
+bool sampleCycle(const ImportedAnimEntry& e, mc2clip::Gait g, float phase, mc2skel::LocalRotation twist,
+                 std::vector<mc2skel::GpuBone>& out, DrawLocals* save = nullptr, const DrawLocals* from = nullptr) {
+    twist.cycleMotion = true;
+    const auto a = g.a.frame(phase), b = g.b.frame(phase);
+    if (e.rigPlan) return mc2::skin::EvaluateRigClipBlendGpuBones(*e.rigPlan, g.a.name, a, g.b.name, b,
+        g.weight, out, &twist, from, save);
+    return mc2skel::EvaluateClipBlendGpuBones(*e.plan, g.a.name, a, g.b.name, b, g.weight, out, &twist, from, save);
+}
+
+void measureCycles(ImportedAnimEntry& e) {
+    const int l = entryCarryingBones(e, "j_LFoot").bone, r = entryCarryingBones(e, "j_RFoot").bone;
+    for (unsigned i = 0; i < entryClipCount(e); ++i) {
+        const auto name = entryClipName(e, i);
+        if (e.cycles.contains(name)) continue;
+        if (name != "atlas_moveCoreWalkFwd" && name != "atlas_moveCoreRunFwd" && name != "atlas_moveCoreSprintFwd" &&
+            name != "atlas_moveCoreWalkBwd") continue;
+        const float t = entryClipDurationSec(e, name).value_or(0);
+        if (!(t > 0 && std::isfinite(t))) continue;
+        // The clip's own speed: the pack's ownSpeeds, else the standing foot measured at import (strideSpeed), never the
+        // travel curve.
+        const std::string key(name);
+        const float own = e.ownSpeed.contains(key) ? e.ownSpeed.at(key) * e.scale
+                                                   : e.strideSpeed.contains(key) ? e.strideSpeed.at(key) : 0.0f;
+        if (!(own > 0.5f)) continue;
+        auto& c = e.cycles[name] = {name, t, own};
+        if (l < 0 || r < 0) continue;
+        const int n = static_cast<int>(std::clamp(std::ceil(t * 30), 8.0f, 600.0f));
+        std::vector<glm::vec3> feet[2];
+        std::vector<mc2skel::GpuBone> bones;
+        float best = -1e30f, left = 0;
+        for (int f = 0; f < n; ++f) {
+            const float phase = float(f) / n;
+            if (!sampleCycle(e, {c, c}, phase, {}, bones) || bones.size() <= static_cast<size_t>(std::max(l, r))) break;
+            for (int side : {0, 1}) {
+                const auto& m = bones[side ? r : l].m;
+                feet[side].emplace_back(m[3], m[7], m[11]);
+            }
+            const float split = feet[0].back().z - feet[1].back().z;
+            if (split > best) { best = split; left = phase; }
+        }
+        if (feet[0].size() == static_cast<size_t>(n)) c.left = left;
+    }
+}
+
+// The loop the draw plays this tick, or none (idle, turn, event clips, slopes and turns: the solved path draws those).
+// gesture: the sim's gait; flat: straight flat ground, where the clip is drawn as made.
+void advanceVisual(const ImportedAnimEntry& e, ActorAnimState& s, int gesture, bool flat, float dt) {
+    mc2clip::Gait g;
+    if (flat && s.groundSpeed > 1.0f) {
+        std::vector<mc2clip::Cycle> clips;
+        const auto add = [&](std::string_view n) { if (const auto c = e.cycles.find(n); c != e.cycles.end()) clips.push_back(c->second); };
+        if (gesture == mc2clip::kGestureReverse) add("atlas_moveCoreWalkBwd");
+        else if (gesture == mc2clip::kGestureWalk || gesture == mc2clip::kGestureRun) {
+            // A run never plays the walk clip unless the pack has nothing faster.
+            if (gesture == mc2clip::kGestureWalk) add("atlas_moveCoreWalkFwd");
+            add("atlas_moveCoreRunFwd");
+            add("atlas_moveCoreSprintFwd");
+            if (clips.empty()) add("atlas_moveCoreWalkFwd");
+        }
+        int current = -1;
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i) if (clips[i].name == s.visual.gait.a.name) current = i;
+        g = mc2clip::fitGait(clips, mc2clip::nearestOwnClip(clips, s.groundSpeed, current), s.groundSpeed);
+    }
+    if (std::abs(g.slip) > .03f && std::abs(s.visual.gait.slip) <= .03f && mc2_diag::tagRequested("MECH_STRIDE"))
+        mc2::fmt::print_err("[GAIT] {} {} speed {:.1f} beyond the clip's own rate range, slide {:.1f}%\n", e.sourcePath,
+            g.a.name, s.groundSpeed, 100 * g.slip);
+    s.visual.tick(g, dt);
+}
+
+bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRotation twist) {
+    const auto& v = s.visual;
+    if (v.gait.a.name.empty()) {
+        if (!v.old.a.name.empty() && s.previousClip.starts_with("atlas_moveCore"))
+            sampleCycle(e, v.old, v.oldPhase, {}, s.lastGlobals, &s.fadeSourceLocals);
+        return false;
+    }
+    auto now = v.gait, old = v.old;
+    now.weight = std::lerp(v.lastWeight, now.weight, s.presentAlpha);
+    float p = v.phase(s.presentAlpha), q = v.oldPhase;
+    float fade = (v.elapsed + v.tickSec * s.presentAlpha) / .15f;
+    if (old.a.name.empty() || fade >= 1) return sampleCycle(e, now, p, twist, s.lastGlobals);
+    // Only the forward pair can be mixed. Capture that side before the transition blend.
+    if (now.a.name != now.b.name) {
+        std::swap(now, old);
+        std::swap(p, q);
+        fade = 1 - fade;
+    }
+    thread_local DrawLocals locals;
+    return sampleCycle(e, old, q, {}, s.lastGlobals, &locals) &&
+           sampleCycle(e, {now.a, now.a, fade}, p, twist, s.lastGlobals, nullptr, &locals);
+}
+
 // Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
 // measures exactly what the game builds. Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve
 // postdates the MW5 install; BT never had one): a locomotion clip's travel is derived from its feet (+Z forward), so its
@@ -1281,7 +1377,8 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
                      std::string* showcaseOut = nullptr,
                      std::map<std::string, std::string>* groundingOut = nullptr,
                      std::map<std::string, float>* strideOut = nullptr,
-                     std::map<std::string, mc2clip::DistanceCurve>* distanceOut = nullptr) {
+                     std::map<std::string, mc2clip::DistanceCurve>* distanceOut = nullptr,
+                     std::map<std::string, float>* ownOut = nullptr) {
     if (!glbPath) return;
     std::string p(glbPath);
     size_t dot = p.rfind(".glb");
@@ -1342,8 +1439,8 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
             if (curve.valid()) (*distanceOut)[clip] = std::move(curve);
         }
     }
-    if (strideOut) {
-        const size_t key = buf.find("\"strideSpeeds\"");
+    const auto readSpeeds = [&](const char* name, std::map<std::string, float>& values) {
+        const size_t key = buf.find(name);
         const size_t start = key == std::string::npos ? key : buf.find('{', key);
         const size_t end = start == std::string::npos ? start : buf.find('}', start);
         size_t i = start == std::string::npos ? start : start + 1;
@@ -1354,11 +1451,13 @@ void LoadMechPackage(mc2::czstring glbPath, std::map<std::string, std::string>& 
             if (colon >= end) break;
             float speed = 0;
             if (sscanf(buf.c_str() + colon + 1, "%f", &speed) == 1 && std::isfinite(speed) && speed > 0)
-                (*strideOut)[buf.substr(k0 + 1, k1 - k0 - 1)] = speed;
+                values[buf.substr(k0 + 1, k1 - k0 - 1)] = speed;
             const size_t comma = buf.find(',', colon + 1);
             i = comma < end ? comma + 1 : end;
         }
-    }
+    };
+    if (strideOut) readSpeeds("\"strideSpeeds\"", *strideOut);
+    if (ownOut) readSpeeds("\"ownSpeeds\"", *ownOut);
     // P10: "socketOffsets" flat map, socket -> "x y z" in the joint's local frame
     // (tools/bt2018_mechs/sockets.py). Muzzles sit on the geometry, not at joint centres.
     if (socketOut) {
@@ -1453,7 +1552,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         e.plan = mc2skel::BuildPlan(scene, e.names);
         e.torsoTwist = mc2skel::ResolveTorsoTwist(*e.plan);
     }
-    LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves);
+    LoadMechPackage(path, e.nodeManifest, e.aoTexName, e.normalTexName, e.ormTexName, &e.socketOffsets, &e.showcaseClip, &e.groundingRoles, &e.strideSpeed, &e.distanceCurves, &e.ownSpeed);
     if (!e.showcaseClip.empty() && !entryClipDurationSec(e, e.showcaseClip)) {
         if (mc2_diag::tagRequested("MECH_IMPORT"))
             mc2::fmt::print_err("[MECH_IMPORT] unknown showcase clip '{}' in '{}'; using fallback\n", e.showcaseClip, path);
@@ -1604,6 +1703,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             e.simRestLift = simLowest < 1e29f ? -simLowest : 0.0f;
         }
         measureClipStrides(e);
+        if (e.pinnedClip.empty() && !mc2::gate::get<"MC2_MECH_IMPORT_FORCE_POSE">()) measureCycles(e);
         MECH_SKEL_TRACE("file='%s' 1B-GPU registered joints=%zu verts=%d axis=%d (bbox y[%.2f..%.2f])",
                         path, bake.rest.size(), nv, mechImportGpuAxis(),
                         out->minBox.y, out->maxBox.y);
@@ -1792,12 +1892,19 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             entry.actors[destination] = foundState;
             auto& draw = entry.actors[destination];
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
+            auto twist = entry.torsoTwist;
+            twist.degrees = torsoYawDeg;
+            if (drawCycle(entry, draw, twist)) {
+                if (entry.gpuMode) {
+                    buildGpuModelDelta(entry, draw, draw.lastGlobals);
+                    draw.gpuLift = entry.restLift;
+                } else rebakeImportedPresentation(entry, draw.lastGlobals);
+                continue;
+            }
             if (draw.presentTravel)
                 if (const auto found = entry.distanceCurves.find(draw.activeClip); found != entry.distanceCurves.end())
                     draw.clipTimeSec = std::get<1>(*found).advanceWorld(draw.previousTickClipTimeSec,
                         draw.presentAlpha * draw.travelStep, entry.scale);
-            auto twist = entry.torsoTwist;
-            twist.degrees = torsoYawDeg;
             if (evaluateEntryActorClip(entry, draw, draw.lastGlobals, &twist)) {
                 groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
@@ -2053,6 +2160,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     // BOTH the clip clock and the motion-driven clip selection, then fall through to
     // re-sample the pose at the frozen clipTimeSec. This re-bakes the SAME pose every
     // paused frame (geometry/skinning still runs) instead of striding in place.
+    if (!advanceClock) s.visual.tick(s.visual.gait, 0);
     auto* preview = motion.preview ? mc2mechanim::previewAnimation : nullptr;
     bool adopted = false;
     mc2ground::AnchorStep bodyStep;   // this tick's body travel and turn, in the clip's frame: carries the planted feet
@@ -2093,6 +2201,11 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             }
             bodyStep.turn = -dh;
         }
+        // Straight flat ground (smoothed rise over run, turn rate): there the clip is drawn as made; slopes and turns keep
+        // the plant lock.
+        if (s.havePrev && speed * dt > 1e-3f)
+            s.visual.slope += 0.2f * (std::fabs(motion.pz - s.prevPz) / (speed * dt) - s.visual.slope);
+        const bool flatStraight = s.visual.slope < 0.12f && std::fabs(turnRate) < 30.0f;
         s.prevPx = motion.px; s.prevPy = motion.py; s.prevPz = motion.pz;
         s.prevHeading = motion.legHeadingDeg; s.havePrev = true;
         s.turnRate = turnRate; s.groundSpeed = speed;
@@ -2104,6 +2217,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         const bool finished = (s.mode == mc2clip::Mode::Once) && s.clipTimeSec >= s.durationSec - 1e-4f;
         mc2clip::Choice want = mc2clip::select(motion.gestureId, speed, turnRate, s.turnStreak,
                                                      motion.destroyed, finished, s.activeClip.c_str(), s.phase);
+        advanceVisual(e, s, motion.gestureId, flatStraight, dt);
         want.clip = mc2clip::resolveClip(want.clip, s.activeClip,
             [&](std::string_view name) { return entryClipDurationSec(e, name).has_value(); }).data();
         want.clip = mc2clip::standingClip(want.clip,
