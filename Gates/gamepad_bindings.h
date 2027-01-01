@@ -37,11 +37,12 @@ inline constexpr Bindings kDefaultBindings{};
 
 // Can take / release mech work from the tactical view on `take`: not a trigger (they zoom there) and not a button another tactical action reads.
 inline constexpr bool takeMechTacticalEligible(const Bindings& b, int take) {
-    return take != kSrcLT && take != kSrcRT && take != b.src[kSelect] && take != b.src[kCommand] &&
-           take != b.src[kRotateLeft] && take != b.src[kRotateRight] && take != b.src[kMenu] &&
-           take != b.src[kTactSelectAll] && take != b.src[kTactPause] && take != b.src[kTactRangeShort] &&
-           take != b.src[kTactRangeMedium] && take != b.src[kTactRangeLong] && take != b.src[kTactStop] &&
-           take != b.src[kTactJump];
+    if (take == kSrcLT || take == kSrcRT) return false;
+    constexpr int kTacticalReaders[] = {kSelect, kCommand, kRotateLeft, kRotateRight, kMenu, kTactSelectAll, kTactPause, kTactRangeShort,
+                                        kTactRangeMedium, kTactRangeLong, kTactStop, kTactJump};
+    for (const int a : kTacticalReaders)
+        if (take == b.src[static_cast<size_t>(a)]) return false;
+    return true;
 }
 
 // MissionInterfaceManager::commands[] rows (code/missiongui.cpp) the tactical actions press. No tactical-map command exists in the table.
