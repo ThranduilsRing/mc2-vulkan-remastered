@@ -1,5 +1,6 @@
 #include "gos_joystick.h"
 #include "Platform/Dialog.hpp"
+#include "gos_smoke.h"
 
 #include <SDL3/SDL.h>
 #include <cstdio>
@@ -97,6 +98,7 @@ void virtualStep() {
 bool enabled() { return s_on; }
 
 void setEnabled(bool on) {
+    if (on && SmokeMode::state().headless) return;   // a windowless run has no device: the saved JoystickOn must not start the SDL subsystem
     if (on == s_on) return;
     s_on = on;
     if (on) {
