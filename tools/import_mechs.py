@@ -159,6 +159,7 @@ def tool(name, env, candidates):
 
 
 CHILDREN, STOPPED, STARTING = set(), threading.Event(), threading.Lock()
+WORK = "mc2-import-mechs-"   # the temp folder of one run, with our marker in it
 
 
 def run(cmd, log, env=None, ok=(0,)):
@@ -196,10 +197,24 @@ def stop_children():
         kill_tree(child)
 
 
+def remove_dead_work():
+    """Remove the temp folders of killed runs: only those with our marker and a process that is gone."""
+    from tools.bt2018_mechs.build_pack import process_alive, stage_owner
+    for folder in Path(os.environ.get("TEMP") or tempfile.gettempdir()).glob(WORK + "*"):
+        if not folder.is_symlink() and (pid := stage_owner(folder, WORK)) and not process_alive(pid):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def end_with_children():
-    """Windows ends every program this run started when the run itself ends, however it ends: a kill of the tree alone can miss a
+    """Elsewhere a watcher ends this run's process group when the run's end of a pipe closes. Windows ends every program this run started when the run itself ends, however it ends: a kill of the tree alone can miss a
     program that a builder thread starts while the tree is being killed. Without a job object all works as before."""
     if os.name != "nt":
+        with contextlib.suppress(OSError):   # a session leader already has a group of its own
+            os.setpgid(0, 0)
+        read, alive = os.pipe()   # the other end is in no child: it closes when this process is gone, however it ends
+        subprocess.Popen([sys.executable, "-c", f"import os; os.read(0, 1) or os.killpg({os.getpgrp()}, 9)"], stdin=read, start_new_session=True)
+        os.close(read)
+        atexit.register(os.write, alive, b".")   # an orderly end has stopped its children: the watcher ends nothing else
         return
     import ctypes
     kernel = ctypes.WinDLL("kernel32")
@@ -814,6 +829,7 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
         print("The temp folder's drive makes no hard links: the mechs are built one after the other", flush=True)
         workers = 1
     workers = min(workers, len(recipes)) or 1 if workers else worker_count(os.cpu_count() or 1, free_memory(), len(recipes))
+    env["MW5_BAKE_THREADS"] = str(max(1, (os.cpu_count() or 1) // workers))
     places, publishing, rows = queue.SimpleQueue(), threading.Lock(), {}
     for k in range(workers):
         stage = work / (f"base-{k + 1}" if k else "base")
@@ -1105,7 +1121,10 @@ def main(argv=None):
         return code
     if not games:
         parser.error("No games detected; pass --bt or --mw5 with your game folder")
-    work = Path(tempfile.mkdtemp(prefix="mc2-import-mechs-", dir=os.environ.get("TEMP")))
+    from tools.bt2018_mechs.build_pack import STAGE_MARKER
+    remove_dead_work()
+    work = Path(tempfile.mkdtemp(prefix=WORK, dir=os.environ.get("TEMP")))
+    (work / STAGE_MARKER).write_text(json.dumps({"pack": WORK, "pid": os.getpid()}), encoding="utf-8")
     problem = separation_error(install, work.resolve(), games)
     if problem:
         shutil.rmtree(work, ignore_errors=True)

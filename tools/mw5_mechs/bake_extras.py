@@ -143,7 +143,7 @@ def compiled_flow(pair, nrm, cov, down, steps, step_px, decay):
     except (OSError, subprocess.SubprocessError) as exc:
         problem = type(exc).__name__
     if problem is not None:
-        print("streaks: the compiled loop did not run, using the slower Python one:", problem)
+        print("streaks: the compiled loop did not run, using the slower Python one:", ascii(problem))   # a log's code page may not hold it
         return None
     out = np.frombuffer(done.stdout, np.float32).reshape(h, w, 2)
     return out[..., 0], out[..., 1]
