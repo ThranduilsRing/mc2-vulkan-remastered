@@ -1,0 +1,26 @@
+FITini
+; Two UnitBrainSpecials in a strict file: a unit runs the one it is bound to and nothing else; a unit without a binding runs nothing.
+
+TechSpecial {
+    key  = "ub.guard"
+    type = "UnitBrainSpecial"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
+
+TechSpecial {
+    key  = "ub.powerdown"
+    type = "UnitBrainSpecial"
+    Body {
+        DO Brain.CorePower false
+    }
+}
+
+TechSpecial {
+    key  = "ub.mission"
+    type = "MissionSpecial"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}

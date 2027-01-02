@@ -409,6 +409,10 @@ void resetMissionSpecialCache();
 void cacheMissionSpecialBody(mc2::czstring specialFitName);
 void reloadMissionSpecialsForLoad(bool techBrain, mc2::czstring specialFitName);   // a save load: no cache or runner of the mission before survives
 bool applyCachedSpecialBodyToRuntime(struct MechBrainRuntime* rt);
+// Binds a unit to the Special of that key (type UnitBrainSpecial) of the mission's file: the unit runs it and no other body, and the binding
+// is the unit variable "__special", saved with the unit. An unknown, refused or other-typed Special gives a message and the unit runs nothing.
+// Returns true when the unit is bound to a Special.
+bool bindUnitToSpecial(struct MechBrainRuntime* rt, std::string_view key);
 void cacheMissionSpecialBodyFromPath(mc2::czstring fitPath);   // for tests: the cache of an explicit file
 // The Specials and Triggers read for this mission, and whether the file is strict (the mission runner runs strict files only).
 const SpecialIndex& missionSpecialIndex();

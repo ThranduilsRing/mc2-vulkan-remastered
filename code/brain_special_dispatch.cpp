@@ -958,7 +958,8 @@ static bool compileBrainBody(BrainSpecialBody& body, std::string_view special) {
         char buf[256];
         l.name = resolveVerbAliasToken(verb.substr(0, cut).c_str(), buf) + verb.substr(cut);
         const std::string& s = l.name;
-        if (char callee[128]; parseCallVerbKey(s.c_str(), callee)) body.called.emplace_back(callee);
+        // A body that calls others runs again at every step: the called body gives its orders through the caller's marks.
+        if (char callee[128]; parseCallVerbKey(s.c_str(), callee)) { body.called.emplace_back(callee); body.flowBody = true; }
         size_t& p = rest[at];
         p = std::min(s.find_first_of(" \t;"), s.size());
         const std::string word = s.substr(0, p);
@@ -1279,7 +1280,12 @@ bool emitBrainBridgeIntent(MechBrainRuntime* runtime, int warriorId, const techs
 // Once-only state of the bridge DO lines: one unit variable "__bridge.<n>" per 32 lines holds the bits as a whole
 // number. The var store is saved with the unit (BRN1), so a loaded game does not run an accepted line again.
 constexpr unsigned kBridgeLineCap = 256;
-static void bridgeLineKey(unsigned idx, char (&key)[32]) { std::snprintf(key, sizeof(key), "%s%u", kBridgeMarkerPrefix, idx / 32); }
+// Marks of a called Special: idx is (calleeIndex + 1) * 256 + line, kept under "__bridge.<calleeIndex>.<line / 32>"; the marks of the
+// root body (idx < 256) keep their own key "__bridge.<line / 32>". 256 is a multiple of 32, so the bit is idx % 32 in both.
+static void bridgeLineKey(unsigned idx, char (&key)[32]) {
+    if (idx < kBridgeLineCap) std::snprintf(key, sizeof(key), "%s%u", kBridgeMarkerPrefix, idx / 32);
+    else std::snprintf(key, sizeof(key), "%s%u.%u", kBridgeMarkerPrefix, idx / kBridgeLineCap - 1, (idx % kBridgeLineCap) / 32);
+}
 static uint32_t bridgeLineWord(const VarStore& vs, unsigned idx) {
     char key[32];
     bridgeLineKey(idx, key);
@@ -1287,15 +1293,15 @@ static uint32_t bridgeLineWord(const VarStore& vs, unsigned idx) {
     return e ? static_cast<uint32_t>(std::strtoul(e->value, nullptr, 10)) : 0u;
 }
 bool bridgeLineFired(const VarStore& vs, unsigned idx) {
-    return idx < kBridgeLineCap && ((bridgeLineWord(vs, idx) >> (idx % 32)) & 1u) != 0;
+    return idx <= 0xFFFFu && ((bridgeLineWord(vs, idx) >> (idx % 32)) & 1u) != 0;
 }
 bool bridgeLineCanRecord(const VarStore& vs, unsigned idx) {
     char key[32];
     bridgeLineKey(idx, key);
-    return idx < kBridgeLineCap && (vs.find(key, VarScope::Unit) || vs.count < VarStore::kVarStoreCap);
+    return idx <= 0xFFFFu && (vs.find(key, VarScope::Unit) || vs.count < VarStore::kVarStoreCap);
 }
 void bridgeLineMarkFired(VarStore& vs, unsigned idx) {
-    if (idx >= kBridgeLineCap) return;
+    if (idx > 0xFFFFu) return;
     char key[32], value[16];
     bridgeLineKey(idx, key);
     std::snprintf(value, sizeof(value), "%u", bridgeLineWord(vs, idx) | (1u << (idx % 32)));
@@ -1305,7 +1311,8 @@ void bridgeLineMarkFired(VarStore& vs, unsigned idx) {
 // One DO line that no engine word owns: the bridge. Prints what it did or why it refused; returns false for an
 // unknown word (the caller keeps its [BRAIN_DISPATCH_UNKNOWN] line).
 static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, MechBrainRuntime* runtime,
-                               const VarStore* vars, mc2::czstring special, const BrainSpecialBody& body, size_t vi) {
+                               const VarStore* vars, mc2::czstring special, const BrainSpecialBody& body, size_t vi,
+                               bool* dropped = nullptr) {
     char word[96];
     size_t wl = 0;
     while (line[wl] && line[wl] != ' ' && line[wl] != '\t' && wl < sizeof(word) - 1) { word[wl] = line[wl]; ++wl; }
@@ -1331,8 +1338,10 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
     if (outcome == techscript::Outcome::Refused) {
         say(why);
     } else if (outcome == techscript::Outcome::Queue) {
-        if (!emitBrainBridgeIntent(runtime, wid, call))
+        if (!emitBrainBridgeIntent(runtime, wid, call)) {
             say("not stored: the unit has no intent queue (TechBrain policy) or it is full");
+            if (dropped && runtime) *dropped = true;   // without a queue at all the line is not given again and again
+        }
     } else {
         techscript::bridgeRun(call, warrior);
     }
@@ -1558,19 +1567,122 @@ void flowClearMarks(MechBrainRuntime* rt, size_t from, size_t to) {
 // Applies the effect verbs of one special body. The gates, the per-verb prelude and the effect chain skeleton stay
 // here; each effect handler body is a helper above, run in the original order. A handler that ends the body
 // returns true and the orchestrator returns appliedEffect.
-bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior, int wid,
-                               VarStore* varStore, const SpecialIndex* index,
-                               mc2::czstring callerKey, MechBrainRuntime* flowState, bool* finished) {
-    bool appliedEffect = false;
-    if (finished) *finished = false;
-    // BRAIN-DECISION-INTENT-QUEUE-1: get runtime for intent emit (gate ON only).
-    MechBrainRuntime* runtime = (warrior && s_intentQueueEnabled()) ? warrior->getBrainRuntime() : nullptr;
-    const bool varGate  = s_dispatchVarGate();
-    const bool callGate = s_dispatchCallGate() && (index != nullptr);
+namespace {
+// What one run of a root body shares with the bodies it calls: the unit, the marks, the one counter of bridge calls and the
+// cycle guard.
+struct ApplyRun {
+    MechWarrior*       warrior = nullptr;
+    int                wid = 0;
+    VarStore*          varStore = nullptr;
+    const SpecialIndex* index = nullptr;
+    MechBrainRuntime*  runtime = nullptr;     // the intent queue of the unit (gate ON)
+    MechBrainRuntime*  flowRt = nullptr;      // the marks and waits
+    bool               flowActive = false;
+    bool               varGate = false, callGate = false, fsmGate = false;
+    bool               appliedEffect = false;
+    bool               waiting = false;       // a WAIT of the root or of a called body has not opened: the run is not finished
+    int                bridgeCalls = 0;
+    std::vector<std::string> visited;
+};
+// How a body ended: to its end, at its STOP (the caller goes on), or a Unit.SetState that ends the run of this step.
+enum class BodyEnd { Done, Stopped, EndRun };
+
+BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIndex, int depth, mc2::czstring callerKey);
+
+// Takes back the marks of the lines [from, to) of a body whose marks start at `base`; a Call line takes those of its callee back too.
+void clearLineMarks(ApplyRun& run, const BrainSpecialBody& body, unsigned base, size_t from, size_t to, int depth) {
+    if (!run.flowRt) return;
+    const size_t end = std::min(to, body.lines ? body.lines->size() : size_t{0});
+    for (size_t i = from; i < end; ++i) {
+        flowClearMark(run.flowRt, base + static_cast<unsigned>(i));
+        char callKey[128];
+        if (run.index && depth < kCallChainMaxDepth && parseCallVerbKey((*body.lines)[i].name.c_str(), callKey)) {
+            const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey);
+            if (!target) continue;
+            const unsigned calleeBase = (static_cast<unsigned>(target - run.index->data()) + 1u) * 256u;
+            if (calleeBase > 0xFF00u) continue;
+            clearLineMarks(run, target->body, calleeBase, 0, std::min<size_t>(256, target->body.lines ? target->body.lines->size() : 0), depth + 1);
+        }
+    }
+}
+
+// The key of the root body when the caller gave none (a unit's own body): the entry whose compiled lines it shares.
+const char* rootKeyOf(const BrainSpecialBody& body, const SpecialIndex* index) {
+    if (!index || !body.lines) return "";
+    for (const SpecialIndexEntry& e : *index)
+        if (e.body.lines == body.lines) return e.key.c_str();
+    return "";
+}
+
+// A TechSpecial.Call line of a body that runs: the called body gives its orders through the same marks as the root.
+// Returns false when nothing was run (the caller goes on with the next line).
+bool runCall(ApplyRun& run, const BrainSpecialBody& body, size_t vi, mc2::czstring callerKey, int depth, BodyEnd& end) {
+    const char* vp = (*body.lines)[vi].name.c_str();
+    const int wid = run.wid;
+    char callKey[128];
+    if (!parseCallVerbKey(vp, callKey)) {
+        std::fprintf(stderr, "[BRAIN_DISPATCH_CALL_UNKNOWN] from=%s target=<parse-fail> wid=%d\n", callerKey ? callerKey : "root", wid);
+        std::fflush(stderr);
+        return false;
+    }
+    if (depth >= kCallChainMaxDepth) {
+        std::fprintf(stderr, "[BRAIN_DISPATCH_CALL_DEPTH] depth=%d max=%d wid=%d\n", depth + 1, kCallChainMaxDepth, wid);
+        std::fflush(stderr);
+        return false;
+    }
+    for (const std::string& vis : run.visited) {
+        if (vis == callKey) {
+            std::fprintf(stderr, "[BRAIN_DISPATCH_CALL_CYCLE] from=%s to=%s depth=%d wid=%d\n", callerKey ? callerKey : "root", callKey, depth + 1, wid);
+            std::fflush(stderr);
+            return false;
+        }
+    }
+    const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey);
+    if (!target) {
+        std::fprintf(stderr, "[BRAIN_DISPATCH_CALL_UNKNOWN] from=%s target=%s wid=%d\n", callerKey ? callerKey : "root", callKey, wid);
+        std::fflush(stderr);
+        return false;
+    }
+    std::fprintf(stderr, "[BRAIN_DISPATCH_CALL] from=%s to=%s depth=%d wid=%d\n", callerKey ? callerKey : "root", callKey, depth + 1, wid);
+    std::fflush(stderr);
+    const size_t calleeIndex = static_cast<size_t>(target - run.index->data());
+    auto say = [&](const std::string& reason) {
+        if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, reason, callerKey ? callerKey : "");
+        else techScriptMessage("specials", 0, reason, callerKey ? callerKey : "");
+    };
+    if (calleeIndex >= 255) { say(std::string(callKey) + ": the 256th Special of a file or a later one cannot be called; it does not run"); return false; }
+    if (!target->body.lines || target->body.lines->size() != target->body.verbs.size()) {
+        if (!target->body.verbs.empty()) std::fprintf(stderr, "[BRAIN_DISPATCH] wid=%d: a body that was never compiled does not run\n", wid);
+        return false;
+    }
+    run.visited.push_back(std::string(callKey));
+    end = applyBodyLines(run, target->body, static_cast<int>(calleeIndex), depth + 1, target->key.c_str());
+    run.visited.pop_back();
+    return true;
+}
+}  // namespace
+
+// The lines of one body: the root (calleeIndex -1) or a body it calls. Marks of a called body are (calleeIndex + 1) * 256 + line; the
+// root keeps its plain line numbers.
+namespace {
+BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIndex, int depth, mc2::czstring callerKey) {
+    MechWarrior* warrior = run.warrior;
+    const int wid = run.wid;
+    VarStore* varStore = run.varStore;
+    const SpecialIndex* index = run.index;
+    MechBrainRuntime* runtime = run.runtime;
+    MechBrainRuntime* flowRt = run.flowRt;
+    const bool flowActive = run.flowActive;
+    const bool varGate = run.varGate, callGate = run.callGate, fsmGate = run.fsmGate;
+    bool& appliedEffect = run.appliedEffect;
+    int& bridgeCalls = run.bridgeCalls;
+    std::vector<std::string>& visited = run.visited;
+    const unsigned markBase = calleeIndex >= 0 ? (static_cast<unsigned>(calleeIndex) + 1u) * 256u : 0u;
+    // A body that calls others cannot mark a line past 255: the mark of a called body would be taken for it.
+    const bool lineCut = calleeIndex >= 0 || !body.called.empty();
     // BRAIN-FSM-1K-A: stateGateOpen — stack-local, reset true at body entry.
     // Unit.InState / Unit.NotInState set this false on mismatch; subsequent verbs are skipped.
     // ONE continue check at top of loop; the 6 effect handlers are UNCHANGED.
-    const bool fsmGate = s_brainFsmGate();
     bool stateGateOpen = true;
 
     // BRAINSPECIAL-FLOW-WAIT-1: flow gating locals.
@@ -1578,29 +1690,17 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     // tick) and re-opens on the next body dispatch (re-execution model). flowRt holds
     // the wait latches + per-verb-index refire guard. Gate OFF: all of this is inert
     // (the scanner never emits flow verbs).
-    if (!body.lines || body.lines->size() != body.verbs.size()) {
-        if (!body.verbs.empty()) std::fprintf(stderr, "[BRAIN_DISPATCH] wid=%d: a body that was never compiled does not run\n", wid);
-        return false;
-    }
     const std::vector<BrainLine>& lines = *body.lines;
-    MechBrainRuntime* flowRt = flowState ? flowState : warrior ? warrior->getBrainRuntime() : nullptr;
-    const bool flowActive = flowRt != nullptr && brainFlowActiveForBody(body);
     bool flowGateOpen = true;
     int  verbIdx = -1;
     // Kept between lines: the line before was an InState / NotInState line; the last IF that was false jumped to this line;
     // bridge calls of this unit in this step (DO lines and reads in conditions and LET values).
     bool lastWasState = false, landed = false, sawState = false;
-    int  bridgeCalls = 0;
     const auto evaluator = [&](size_t at) {
         FlowEval ev;
         ev.warrior = warrior; ev.vars = varStore; ev.special = callerKey; ev.body = &body; ev.vi = at; ev.calls = &bridgeCalls;
         return ev;
     };
-
-    // Per-tick visited set for cycle guard.
-    std::vector<std::string> visited;
-    if (callerKey && callerKey[0] != '\0')
-        visited.push_back(std::string(callerKey));
 
     if (flowActive && fsmGate) {
         // The marks of the lines of every state section that is not the unit's state are taken back first: a STOP, a WAIT
@@ -1608,7 +1708,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         bool sectionOpen = true, previousWasState = false;
         for (size_t i = 0; i < lines.size(); ++i) {
             const bool st = lines[i].kind == BrainLineKind::State;
-            if (!st && !sectionOpen) flowClearMark(flowRt, static_cast<unsigned>(i));
+            if (!st && !sectionOpen) clearLineMarks(run, body, markBase, i, i + 1, depth);
             if (st) sectionOpen = (sectionOpen || !previousWasState) && flowStateMatches(flowRt, lines[i].cond);
             previousWasState = st;
         }
@@ -1617,7 +1717,14 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     for (size_t vi = 0; vi < lines.size(); ++vi) {
         const BrainLine& l = lines[vi];
         const char* vp = l.name.c_str();
-        ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: root-body verb position (wait-state key)
+        ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: verb position in its body (wait-state key, through the mark)
+        if (lineCut && vi >= 256) {
+            const std::string why = "a body that calls others, or is called, runs only its first 256 lines; the rest does not run";
+            if (vi < body.where.size()) techScriptMessage(body.where[vi].file, body.where[vi].line, why, callerKey ? callerKey : "");
+            else techScriptMessage("specials", 0, why, callerKey ? callerKey : "");
+            break;
+        }
+        const unsigned mark = markBase + static_cast<unsigned>(verbIdx);   // what saves and the waits know this line by
 
         // An InState / NotInState line is evaluated even when the gate is closed, and it opens a new
         // section unless the line before it was one too (those lines together are the section's condition).
@@ -1634,7 +1741,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // BRAIN-FSM-1K-A: gate check — skip effect verbs after a failed InState/NotInState. The marks of the lines of
         // a section that is not the unit's state are taken back, so they give their orders again on the next entry.
         if (!stateGateOpen && !stateLine) {
-            if (flowActive) flowClearMark(flowRt, static_cast<unsigned>(verbIdx));
+            if (flowActive) clearLineMarks(run, body, markBase, vi, vi + 1, depth);
             continue;
         }
 
@@ -1644,11 +1751,17 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // BRAINSPECIAL-FLOW-WAIT-1: per-verb-index refire guard — an effect verb that
         // already fired under flow gating is skipped on subsequent re-dispatches
         // (only effect indexes are ever marked).
-        if (flowActive && flowVerbFired(flowRt, static_cast<uint16_t>(verbIdx))) continue;
+        if (flowActive && flowVerbFired(flowRt, static_cast<uint16_t>(mark))) continue;
 
-        // CALL-CHAIN-1A: TechSpecial.Call handling (trace only — no chained effects in 1A).
+        // TechSpecial.Call: a flow-active run runs the called body; without the flow gate it is only traced.
         if (callGate && std::strncmp(vp, "TechSpecial.Call", 16) == 0 &&
             (vp[16] == ' ' || vp[16] == '\t' || vp[16] == '\0')) {
+            if (flowActive) {
+                BodyEnd end = BodyEnd::Done;
+                if (runCall(run, body, vi, callerKey, depth, end) && end == BodyEnd::EndRun) return BodyEnd::EndRun;
+                if (bridgeCalls > kBridgeCallsPerStep) break;
+                continue;
+            }
             char callKey[128];
             if (!parseCallVerbKey(vp, callKey)) {
                 std::fprintf(stderr, "[BRAIN_DISPATCH_CALL_UNKNOWN] from=%s target=<parse-fail> wid=%d\n",
@@ -1724,7 +1837,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (l.kind == BrainLineKind::EndIf) continue;
             if ((l.kind == BrainLineKind::Else || l.kind == BrainLineKind::ElseIf) && !arrivedByJump) {
                 // the branch before this one ran: the rest of the chain is skipped and takes its marks back
-                flowClearMarks(flowRt, vi + 1, static_cast<size_t>(l.end));
+                clearLineMarks(run, body, markBase, vi + 1, static_cast<size_t>(l.end), depth);
                 vi = static_cast<size_t>(l.end) - 1;
                 verbIdx = static_cast<int>(vi);
                 continue;
@@ -1735,11 +1848,11 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 const bool truth = flowCondition(ev, l.cond);
                 if (bridgeCalls > kBridgeCallsPerStep || ev.failed) break;   // a condition that cannot be worked out is no "false"
                 if (truth) {
-                    flowClearMarks(flowRt, static_cast<size_t>(l.next), static_cast<size_t>(l.end));   // the other branches give their orders again
+                    clearLineMarks(run, body, markBase, static_cast<size_t>(l.next), static_cast<size_t>(l.end), depth);   // the other branches give their orders again
                     continue;
                 }
                 // false: the lines of this branch give their orders again when it is true again
-                flowClearMarks(flowRt, vi + 1, static_cast<size_t>(l.next));
+                clearLineMarks(run, body, markBase, vi + 1, static_cast<size_t>(l.next), depth);
                 vi = static_cast<size_t>(l.next) - 1;
                 verbIdx = static_cast<int>(vi);
                 landed = true;
@@ -1752,7 +1865,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 continue;
             }
             if (l.kind == BrainLineKind::WaitUntil) {
-                BrainWaitState* ws = flowFindOrCreateWaitState(flowRt, static_cast<uint16_t>(verbIdx));
+                BrainWaitState* ws = flowFindOrCreateWaitState(flowRt, static_cast<uint16_t>(mark));
                 if (!ws) {
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT_UNTIL skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
@@ -1794,7 +1907,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 continue;
             }
             if (l.kind == BrainLineKind::Wait) {
-                BrainWaitState* ws = flowFindOrCreateWaitState(flowRt, static_cast<uint16_t>(verbIdx));
+                BrainWaitState* ws = flowFindOrCreateWaitState(flowRt, static_cast<uint16_t>(mark));
                 if (!ws) {
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
@@ -1835,8 +1948,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (l.kind == BrainLineKind::Stop) {
                 std::fprintf(stderr, "[BRAIN_FLOW_STOP] idx=%d wid=%d\n", verbIdx, wid);
                 std::fflush(stderr);
-                if (finished) *finished = true;
-                return appliedEffect;    // end this tick's body execution
+                return BodyEnd::Stopped;    // ends this body: the root ends the run, a called body only itself
             }
         }
 
@@ -1851,6 +1963,8 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
 
         // BRAINSPECIAL-ALIAS-1: compare via vpCanon (== verb text when no alias
         // resolution occurred — behavior-identical to the previous `verb ==` form).
+        // An order that the full intent queue drops is not marked: it is given again at the next step.
+        const bool queueWasFull = runtime && runtime->pendingIntentCount >= kBrainIntentCap;
         BrainVerbFrame f;
         f.vp = vp;
         f.vpCanon = vpCanon;
@@ -1876,7 +1990,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             applySetTargetPriority(wid, runtime, f);
         } else if (s_brainPatrolGate() && std::strncmp(vpCanon, "OPORD.CorePatrol", 16) == 0 &&
                    (vpCanon[16] == ' ' || vpCanon[16] == '\t' || vpCanon[16] == '\0')) {
-            const auto idx = static_cast<uint16_t>(verbIdx);
+            const auto idx = static_cast<uint16_t>(mark);
             // The fired mark belongs to the running body, so another body or event instance is not held back by it.
             if (flowRt && flowVerbFired(flowRt, idx)) continue;
             const bool starting = runtime && !runtime->patrolActive;
@@ -1884,9 +1998,9 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             if (starting && runtime->patrolActive && !runtime->patrolLoop && flowRt) { if (!flowMarkFired(flowRt, idx)) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this patrol is not marked"); } }
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetState", 13) == 0 &&
                    (vpCanon[13] == ' ' || vpCanon[13] == '\t' || vpCanon[13] == '\0')) {
-            if (applySetState(warrior, wid, f)) { if (finished) *finished = true; return appliedEffect; }
+            if (applySetState(warrior, wid, f)) return BodyEnd::EndRun;
         } else if (fsmGate && std::strcmp(vpCanon, "Unit.SetStatePrev") == 0) {
-            if (applySetStatePrev(warrior, wid)) { if (finished) *finished = true; return appliedEffect; }
+            if (applySetStatePrev(warrior, wid)) return BodyEnd::EndRun;
         } else if (stateLine) {   // BRAIN-FSM-1K-A: the lines after it run only in (not in) the state
             const bool open = flowStateMatches(flowRt, l.cond);
             if (!open) stateGateOpen = false;
@@ -1894,16 +2008,16 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
             std::fflush(stderr);
         } else if (fsmGate && std::strncmp(vpCanon, "Unit.SetStateIf", 15) == 0 &&
                    (vpCanon[15] == ' ' || vpCanon[15] == '\t' || vpCanon[15] == '\0')) {
-            if (applySetStateIf(warrior, wid, varStore, varGate, f)) { if (finished) *finished = true; return appliedEffect; }
+            if (applySetStateIf(warrior, wid, varStore, varGate, f)) return BodyEnd::EndRun;
         } else if (isRecognizedVerb(vpCanon)) {
             // Recognized but no effect implemented this slice — trace only.
             std::fprintf(stderr, "[BRAIN_DISPATCH] verb=%s wid=%d (apply-mode: no effect this verb)\n", vp, wid);
             std::fflush(stderr);
         } else {
             // TechScript bridge (order 1986): an old script command under its own name. Once per DO line (the fired mark).
-            const unsigned bridgeIdx = static_cast<unsigned>(verbIdx);
+            const unsigned bridgeIdx = mark;
             if (flowRt && bridgeLineFired(flowRt->varStore, bridgeIdx)) continue;
-            if (!flowRt || !bridgeLineCanRecord(flowRt->varStore, bridgeIdx)) {
+            if (!flowRt || !bridgeLineCanRecord(flowRt->varStore, bridgeIdx) || (calleeIndex < 0 && bridgeIdx >= 256)) {
                 // no place to record that this line ran: it would repeat every tick, so it does not run
                 if (l.bridge) {
                     const std::string why = flowRt ? "the unit's variable store is full or the line is beyond the 256 a body may hold; it does not run"
@@ -1924,8 +2038,9 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                 if (!bridgeEval.failed) flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
                 break;
             }
-            if (dispatchBridgeVerb(bridgeLine.c_str(), warrior, wid, runtime, varStore, callerKey, body, vi)) {
-                if (flowRt) bridgeLineMarkFired(flowRt->varStore, bridgeIdx);
+            bool bridgeDropped = false;
+            if (dispatchBridgeVerb(bridgeLine.c_str(), warrior, wid, runtime, varStore, callerKey, body, vi, &bridgeDropped)) {
+                if (flowRt && !bridgeDropped) bridgeLineMarkFired(flowRt->varStore, bridgeIdx);   // a dropped order is given again
                 if (++bridgeCalls > kBridgeCallsPerStep) {
                     flowReport(bridgeEval, "more than 64 bridge calls in one step; the body stops");
                     break;
@@ -1941,12 +2056,43 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
         // or not the order soft-failed — matching the class-level once-guard semantics
         // (warrior.cpp pre-sets its flags before Apply on the non-flow path too).
         // Verbs that `continue` above (Call/Var/flow) never reach here — none are effects.
-        if (flowActive && isGeneralEffectVerbToken(vpCanon))
-            if (!flowMarkFired(flowRt, static_cast<uint16_t>(verbIdx))) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this one is not marked and is given again every step"); }
+        if (flowActive && isGeneralEffectVerbToken(vpCanon) && !queueWasFull)
+            if (!flowMarkFired(flowRt, static_cast<uint16_t>(mark))) { FlowEval ev = evaluator(vi); flowReport(ev, "more than 64 orders are marked as given for this unit; this one is not marked and is given again every step"); }
     }
 
-    if (finished) *finished = flowGateOpen;
-    return appliedEffect;
+    if (!flowGateOpen) run.waiting = true;
+    return BodyEnd::Done;
+}
+}  // namespace
+
+bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior, int wid,
+                               VarStore* varStore, const SpecialIndex* index,
+                               mc2::czstring callerKey, MechBrainRuntime* flowState, bool* finished) {
+    if (finished) *finished = false;
+    if (!body.lines || body.lines->size() != body.verbs.size()) {
+        if (!body.verbs.empty()) std::fprintf(stderr, "[BRAIN_DISPATCH] wid=%d: a body that was never compiled does not run
+", wid);
+        return false;
+    }
+    ApplyRun run;
+    run.warrior = warrior;
+    run.wid = wid;
+    run.varStore = varStore;
+    run.index = index;
+    // BRAIN-DECISION-INTENT-QUEUE-1: get runtime for intent emit (gate ON only).
+    run.runtime = (warrior && s_intentQueueEnabled()) ? warrior->getBrainRuntime() : nullptr;
+    run.flowRt = flowState ? flowState : warrior ? warrior->getBrainRuntime() : nullptr;
+    run.flowActive = run.flowRt != nullptr && brainFlowActiveForBody(body);
+    run.varGate = s_dispatchVarGate();
+    run.callGate = s_dispatchCallGate() && (index != nullptr);
+    run.fsmGate = s_brainFsmGate();
+    // Per-tick visited set for the cycle guard: the root's own key too, also for a unit's body (its caller passes none).
+    const char* rootKey = callerKey && callerKey[0] != ' ' ? callerKey : rootKeyOf(body, index);
+    if (rootKey[0] != ' ') run.visited.push_back(std::string(rootKey));
+    const BodyEnd end = applyBodyLines(run, body, -1, 0, callerKey);
+    // A STOP of the root or the end of its lines finishes the run unless a WAIT of the root or of a called body is still closed.
+    if (finished) *finished = end == BodyEnd::EndRun || !run.waiting;
+    return run.appliedEffect;
 }
 
 // ---------------------------------------------------------------------------
@@ -2826,6 +2972,7 @@ static int chooseUnitEntry(const SpecialIndex& index, size_t own, const std::vec
     int chosen = -1, chosenRank = -1;
     for (size_t i = 0; i < own && i < index.size(); ++i) {
         if (i < owned.size() && owned[i]) continue;
+        if (index[i].type == "UnitBrainSpecial") continue;   // only a unit bound to it runs it, never the shared body
         const int rank = entryRank(index[i]);
         if (rank > chosenRank) { chosen = static_cast<int>(i); chosenRank = rank; }
     }
@@ -3411,6 +3558,9 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
 static void settleUnitBody(bool strict, size_t ownEntries, BrainSpecialBody& outBody, SpecialIndex* outIndex, std::string_view chosenKey) {
     resolveVariantInheritance(outIndex);
     if (strict && outIndex && ownEntries > 0) {   // no entries: the legacy form gave the body
+        bool bound = false;   // a strict file with a UnitBrainSpecial: a unit that is not bound to one runs nothing
+        for (size_t i = 0; i < ownEntries && i < outIndex->size(); ++i) bound = bound || (*outIndex)[i].type == "UnitBrainSpecial";
+        if (bound) { outBody = BrainSpecialBody{}; return; }
         const int chosen = chooseUnitEntry(*outIndex, ownEntries, eventOwnedEntries(*outIndex, ownEntries));
         outBody = chosen < 0 ? BrainSpecialBody{} : (*outIndex)[static_cast<size_t>(chosen)].body;
         return;
@@ -3546,9 +3696,55 @@ void cacheMissionSpecialBodyFromPath(mc2::czstring fitPath) {
     }
 }
 
+// A unit bound to a Special (unit variable "__special": the number of its entry in the mission's index, -1 for a binding that was refused)
+// runs that Special and no other; a refused binding runs nothing. Returns true when the unit's body changed.
+static bool applyUnitBinding(MechBrainRuntime* rt, const VarEntry& bound) {
+    const SpecialIndex& idx = g_missionSpecialIndex;
+    const long at = std::strtol(bound.value, nullptr, 10);
+    const bool ok = at >= 0 && static_cast<size_t>(at) < idx.size() && !idx[static_cast<size_t>(at)].refused &&
+                    idx[static_cast<size_t>(at)].type == "UnitBrainSpecial";
+    if (!ok) {
+        if (rt->specialBody.loaded && rt->specialBody.verbs.empty()) return false;   // already runs nothing
+        techScriptMessage("specials", 0, "a unit is bound to a Special that is not there, is refused or is not a UnitBrainSpecial; the unit runs nothing");
+        rt->specialBody = BrainSpecialBody{};
+        rt->specialBody.loaded = true;
+        return true;
+    }
+    const BrainSpecialBody& want = idx[static_cast<size_t>(at)].body;
+    if (rt->specialBody.loaded && rt->specialBody.lines == want.lines) return false;
+    rt->specialBody = want;
+    rt->specialBody.loaded = true;
+    rt->specialIndex = idx;
+    return true;
+}
+
+bool bindUnitToSpecial(MechBrainRuntime* rt, std::string_view key) {
+    if (!rt) return false;
+    const SpecialIndexEntry* e = specialIndexFind(g_missionSpecialIndex, key);
+    const bool ok = e && !e->refused && e->type == "UnitBrainSpecial";
+    if (!ok)
+        techScriptMessage("specials", 0, "bind: the Special \"" + std::string(key) + "\" is not there, is refused or is not a UnitBrainSpecial; the unit runs nothing");
+    const std::string at = ok ? std::to_string(e - g_missionSpecialIndex.data()) : std::string("-1");
+    if (!rt->varStore.set("__special", at.c_str(), VarScope::Unit)) {
+        techScriptMessage("specials", 0, "bind: the unit's variable store is full; the unit is not bound");
+        return false;
+    }
+    // A new Special starts from its first line: what the old one marked as given does not count for it.
+    rt->waitStateCount = 0;
+    rt->flowFiredCount = 0;
+    for (int i = 0; i < rt->varStore.count; ++i)
+        if (std::strncmp(rt->varStore.entries[i].key, kBridgeMarkerPrefix, sizeof(kBridgeMarkerPrefix) - 1) == 0)
+            std::strcpy(rt->varStore.entries[i].value, "0");
+    rt->specialBody = BrainSpecialBody{};
+    rt->specialBody.loaded = !ok;   // a refused binding is an empty body that is loaded: the unit runs nothing
+    applyUnitBinding(rt, *rt->varStore.find("__special", VarScope::Unit));
+    return ok;
+}
+
 bool applyCachedSpecialBodyToRuntime(MechBrainRuntime* rt) {
     if (!rt) return false;
     if (!g_missionSpecialCached) return false;
+    if (const VarEntry* bound = rt->varStore.find("__special", VarScope::Unit)) return applyUnitBinding(rt, *bound);   // also when a body is loaded
     if (rt->specialBody.loaded) return false;  // already parsed its own copy at load
     rt->specialBody  = g_missionSpecialBody;
     rt->specialIndex = g_missionSpecialIndex;

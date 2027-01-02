@@ -3,15 +3,10 @@ FITini
 ; Engine-owned normative proof (addendum #3: engine owns spec; carver non-canonical).
 ; Tests depth-2 TechSpecial.Call chaining: scenario_main calls init then update.
 ; Gate matrix: Gate C (DISPATCH=1 APPLY=1 TASKQ=1 RUNTIME=1 CALL=1)
-;   Expect: [BRAIN_DISPATCH_CALL] from=mission.test.scenario_main to=mission.test.special.init depth=1
-;           [BRAIN_DISPATCH] depth=1 verb=Brain.CorePower false   (chained; NOT applied in 1A)
-;           [BRAIN_DISPATCH] depth=1 verb=Brain.CorePower
-;           [BRAIN_DISPATCH_UNKNOWN] depth=1 verb=Var.Set "init.done" 1
-;           [BRAIN_DISPATCH_CALL] from=mission.test.scenario_main to=mission.test.special.update depth=1
-;           [BRAIN_DISPATCH_UNKNOWN] depth=1 verb=OPORD.CorePatrol ...
-;   1B POWERDOWN: fires ONLY if Brain.CorePower false is in ROOT body.
-;   It is NOT in scenario_main (only in the called init body), so POWERDOWN does NOT fire.
-;   This proves 1A's "no chained effects" rule.
+;   Read (trace only): [BRAIN_DISPATCH_CALL] from=mission.test.scenario_main to=mission.test.special.init depth=1, then the update call.
+;   The called bodies give their orders as the root does: init gives POWERDOWN (Brain.CorePower false), update gives GUARD
+;   (OPORD.CoreGuard); the InState line of update is closed in the unit's state, so the unknown word after it is skipped.
+;   The root itself has no order: bodyHasEffect stays false for scenario_main.
 
 TechSpecial {
     key  = "mission.test.scenario_main"

@@ -174,7 +174,28 @@
       "expected_trace_substrings": [
         "[BRAIN_DISPATCH_CALL]",
         "to=mission.test.special.init"
-      ]
+      ],
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
+        "expected_count": 2,
+        "apply_trace_substrings": ["to=mission.test.special.update"],
+        "notes": "the called init gives POWERDOWN and the called update gives GUARD; the root has no order of its own."
+      }
+    },
+    {
+      "name": "callchain-twice",
+      "file": "mc2_01_specials_callchain_twice.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "expected_trace_substrings": [
+        "to=mission.test.twice.helper"
+      ],
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_POWERDOWN",
+        "expected_count": 2,
+        "notes": "the same Special called twice gives each of its two orders once."
+      }
     },
     {
       "name": "callchain-cycle",
@@ -185,7 +206,13 @@
       "expected_bodyHasEffect": false,
       "expected_trace_substrings": [
         "[BRAIN_DISPATCH_CALL_CYCLE]"
-      ]
+      ],
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_GUARD",
+        "expected_count": 1,
+        "apply_trace_substrings": ["[BRAIN_DISPATCH_CALL_CYCLE] from=mission.test.cycle.b to=mission.test.cycle.a"],
+        "notes": "the called cycle.a gives its GUARD once; cycle.b calling it back is the cycle message."
+      }
     },
     {
       "name": "callchain-unknown",
@@ -198,7 +225,13 @@
       "expected_trace_substrings": [
         "[BRAIN_DISPATCH_CALL_UNKNOWN]",
         "target=nonexistent.key"
-      ]
+      ],
+      "apply_expectation": {
+        "expected_order_code": "TACTICAL_ORDER_GUARD",
+        "expected_count": 1,
+        "apply_trace_substrings": ["[BRAIN_DISPATCH_CALL_UNKNOWN] from=root target=nonexistent.key"],
+        "notes": "the root's own GUARD is given; the unknown call is a message and the body goes on."
+      }
     },
     {
       "name": "carver-slice",
@@ -1053,6 +1086,25 @@
       "strict": true,
       "partial": true,
       "notes": "read by the mission runner review test (test_brain_dispatch_rows.cpp): a handler first, a two-Body MissionSpecial, state-changing handlers and a Trigger for each polled or delivered event."
+    },
+    {
+      "name": "callee-wait",
+      "file": "mc2_01_callee_wait_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "partial": true,
+      "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): a WAIT in a called body keeps the run unfinished."
+    },
+    {
+      "name": "unit-bound",
+      "file": "mc2_01_unit_bound_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "strict": true,
+      "partial": true,
+      "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): two UnitBrainSpecials, each unit runs the one it is bound to."
     }
   ]
 }

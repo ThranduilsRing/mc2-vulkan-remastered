@@ -586,4 +586,94 @@ TEST_CASE("mission runner: the second round of its review") {
     resetMissionSpecialCache();
     brainrows::timeMs = 0;
 }
+
+namespace {
+struct Loaded {
+    BrainSpecialBody body;
+    SpecialIndex index;
+    explicit Loaded(const char* file) {
+        const std::string path = runnerFixture(file);
+        captureStderr([&] { parseBrainSpecialBodyFromPath(path.c_str(), body, &index); });
+    }
+};
+// One step of a body on a unit, the way the brain step runs it; returns whether the run finished.
+bool stepBody(Pilot& pilot, const Loaded& l, uint32_t timeMs) {
+    brainrows::timeMs = timeMs;
+    bool finished = false;
+    captureStderr([&] {
+        executeSpecialBody_Apply(l.body, &pilot, 1, &pilot.runtime.varStore, &l.index, "", nullptr, &finished);
+        commitBrainIntents(&pilot, &pilot.runtime);
+    });
+    return finished;
+}
+}  // namespace
+
+TEST_CASE("called Specials give their orders through the caller's marks") {
+    brainrows::orders.clear();
+    brainrows::timeMs = 0;
+
+    SUBCASE("a WAIT in a called body keeps the run unfinished; the caller's own lines go on") {
+        Loaded l("mc2_01_callee_wait_specials.fit");
+        REQUIRE(l.body.loaded);
+        Pilot pilot;
+        CHECK_FALSE(stepBody(pilot, l, 0));
+        REQUIRE(brainrows::orders.size() == 1);   // the caller's POWERDOWN; the GUARD waits
+        CHECK(brainrows::orders[0].code == TACTICAL_ORDER_POWERDOWN);
+        CHECK_FALSE(stepBody(pilot, l, 1000));
+        CHECK(brainrows::orders.size() == 1);
+        CHECK(stepBody(pilot, l, 6000));
+        REQUIRE(brainrows::orders.size() == 2);
+        CHECK(brainrows::orders[1].code == TACTICAL_ORDER_GUARD);
+        CHECK(stepBody(pilot, l, 7000));
+        CHECK(brainrows::orders.size() == 2);   // nothing is given again
+    }
+
+    SUBCASE("a save of a body without calls: its root marks and bridge marks give no order again") {
+        Loaded l("mc2_01_flow_wait_specials.fit");   // Var.Set, WAIT 5, OPORD.CoreGuard, STOP
+        REQUIRE(l.body.loaded);
+        Pilot pilot;
+        pilot.runtime.waitStates[0] = {};   // the marks a save of the plain-line scheme holds: the WAIT open, the GUARD given
+        pilot.runtime.waitStates[0].verbIndex = 1;
+        pilot.runtime.waitStates[0].armed = pilot.runtime.waitStates[0].satisfied = 1;
+        pilot.runtime.waitStateCount = 1;
+        pilot.runtime.flowFiredIdx[0] = 2;
+        pilot.runtime.flowFiredCount = 1;
+        pilot.runtime.varStore.set("__bridge.0", "2", VarScope::Unit);
+        CHECK(stepBody(pilot, l, 0));
+        CHECK(brainrows::orders.empty());
+    }
+
+    SUBCASE("units bound to two Specials run their own and nothing else") {
+        const std::string path = runnerFixture("mc2_01_unit_bound_specials.fit");
+        techScriptMarkStrict(path);
+        captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+        Pilot guard, down, unbound, wrong;
+        CHECK(bindUnitToSpecial(&guard.runtime, "ub.guard"));
+        CHECK(bindUnitToSpecial(&down.runtime, "ub.powerdown"));
+        applyCachedSpecialBodyToRuntime(&unbound.runtime);
+        const size_t messages = techScriptMessages().size();
+        captureStderr([&] { CHECK_FALSE(bindUnitToSpecial(&wrong.runtime, "ub.mission")); });   // not a UnitBrainSpecial
+        CHECK(techScriptMessages().size() > messages);
+        const auto run = [&](Pilot& p) {
+            brainrows::orders.clear();
+            captureStderr([&] {
+                executeSpecialBody_Apply(p.runtime.specialBody, &p, 1, &p.runtime.varStore, &p.runtime.specialIndex, "");
+                commitBrainIntents(&p, &p.runtime);
+            });
+            return brainrows::orders.size();
+        };
+        CHECK(run(guard) == 1);
+        CHECK(brainrows::orders[0].code == TACTICAL_ORDER_GUARD);
+        CHECK(run(down) == 1);
+        CHECK(brainrows::orders[0].code == TACTICAL_ORDER_POWERDOWN);
+        CHECK(run(unbound) == 0);
+        CHECK(run(wrong) == 0);
+        // a load gives the same unit the same Special again, whatever body it held
+        down.runtime.specialBody = guard.runtime.specialBody;
+        applyCachedSpecialBodyToRuntime(&down.runtime);
+        CHECK(run(down) == 1);
+        CHECK(brainrows::orders[0].code == TACTICAL_ORDER_POWERDOWN);
+        resetMissionSpecialCache();
+    }
+}
 #endif  // MC2_BRAIN_ROWS

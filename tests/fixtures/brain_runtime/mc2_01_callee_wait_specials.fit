@@ -1,0 +1,21 @@
+FITini
+; A WAIT in a called body holds the rest of that body only: the caller goes on and its run is not finished until the WAIT opens.
+
+TechSpecial {
+    key  = "cw.main"
+    type = "MissionSpecial"
+    Body {
+        DO TechSpecial.Call "cw.waiter"
+        DO Brain.CorePower false
+        STOP
+    }
+}
+
+TechSpecial {
+    key  = "cw.waiter"
+    type = "MissionSpecial"
+    Body {
+        WAIT 5
+        DO OPORD.CoreGuard
+    }
+}

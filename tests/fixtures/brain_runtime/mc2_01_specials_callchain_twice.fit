@@ -1,0 +1,21 @@
+FITini
+; A Special called twice in one body gives each of its orders once: the marks belong to the called body, not to the Call line.
+
+TechSpecial {
+    key  = "mission.test.scenario_main"
+    type = "MissionSpecial"
+    Body {
+        DO TechSpecial.Call "mission.test.twice.helper"
+        DO TechSpecial.Call "mission.test.twice.helper"
+        STOP
+    }
+}
+
+TechSpecial {
+    key  = "mission.test.twice.helper"
+    type = "MissionSpecial"
+    Body {
+        DO Brain.CorePower false
+        DO OPORD.CoreGuard
+    }
+}
