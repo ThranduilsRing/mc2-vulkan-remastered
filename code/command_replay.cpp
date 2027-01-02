@@ -106,7 +106,7 @@ std::string lineHash(std::string_view line) {
 }
 std::filesystem::path ownershipList(const std::filesystem::path& directory) { return directory / "battles.own"; }
 void recordOwnership(const std::filesystem::path& directory, const std::filesystem::path& file) {
-    std::ofstream list(ownershipList(directory), std::ios::app);
+    std::ofstream list(ownershipList(directory), std::ios::app | std::ios::binary);   // binary: a line ends in \n alone, as ownedAndClosed looks for it
     list << file.filename().string() << ' ' << lineHash(firstLine(file)) << '\n';
     list.flush();
     if (!list) throw std::runtime_error("cannot write the battle list");
