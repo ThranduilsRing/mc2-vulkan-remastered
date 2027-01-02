@@ -2773,14 +2773,16 @@ static std::string parseQuotedField(mc2::czstring p) {
     return std::string(p, end);
 }
 
-static bool declaredEntry(const SpecialIndexEntry& e) {
+static int chooseUnitEntry(const SpecialIndex& index, size_t own, const std::vector<char>& owned);
+
+static bool declaresEntry(const SpecialIndexEntry& e) {
     return e.key.find("scenario_main") != std::string::npos || e.type == "MissionSpecial";
 }
 
-// The Specials of a strict file that the mission runner owns: its roots (eventRoot) and every Special they reach through TechSpecial.Call,
-// found the way execution finds them (specialIndexFind, so an alias or another case counts, and an exact key wins), in the resolved index
-// (so a global helper or an inherited body is followed too).
-static std::vector<char> eventOwnedEntries(const SpecialIndex& index) {
+// The Specials of a strict file that the mission runner owns: its roots (eventRoot) and every Special they reach through TechSpecial.Call or
+// inheritance, found the way execution finds them (specialIndexFind, so an alias or another case counts, and an exact key wins), in the resolved
+// index (so a global helper or an inherited body is followed too). `keep` (-1 none) is never reached: the entry the file declares.
+static std::vector<char> walkEventOwned(const SpecialIndex& index, int keep) {
     std::vector<char> owned(index.size(), 0);
     std::vector<size_t> todo;
     for (size_t i = 0; i < index.size(); ++i)
@@ -2788,18 +2790,28 @@ static std::vector<char> eventOwnedEntries(const SpecialIndex& index) {
     while (!todo.empty()) {
         const SpecialIndexEntry& from = index[todo.back()];
         todo.pop_back();
-        // A parent whose body the handler inherited is reached like a called helper.
         auto reach = [&](const std::string& name) {
             const SpecialIndexEntry* target = specialIndexFind(index, name);
             if (!target) return;
             const size_t at = static_cast<size_t>(target - index.data());
-            // A helper the file itself declares as the entry stays the unit's body candidate.
-            if (!owned[at] && !declaredEntry(*target)) { owned[at] = 1; todo.push_back(at); }
+            if (!owned[at] && static_cast<int>(at) != keep) { owned[at] = 1; todo.push_back(at); }
         };
         for (const std::string& callee : from.body.called) reach(callee);
-        for (const std::string& parent : from.inheritedFrom) reach(parent);
+        for (const std::string& parent : from.inheritedFrom) reach(parent);   // the parent whose body a handler inherited
     }
     return owned;
+}
+
+// A Special that only a handler reaches is the runner's. Only when no entry the file declares is left unreached (its scenario_main or
+// MissionSpecial is inherited or called by a handler) does the one the units would take stay theirs.
+static std::vector<char> eventOwnedEntries(const SpecialIndex& index, size_t own) {
+    std::vector<char> owned = walkEventOwned(index, -1);
+    const int left = chooseUnitEntry(index, own, owned);
+    if (left >= 0 && declaresEntry(index[static_cast<size_t>(left)])) return owned;
+    std::vector<char> rootsOnly(index.size(), 0);
+    for (size_t i = 0; i < index.size(); ++i) rootsOnly[i] = index[i].eventRoot;
+    const int declared = chooseUnitEntry(index, own, rootsOnly);
+    return declared >= 0 && declaresEntry(index[static_cast<size_t>(declared)]) ? walkEventOwned(index, declared) : owned;
 }
 
 // The unit's own body is the first of the highest rank among the first `own` entries (the mission's, not the global library's): a key with
@@ -3176,7 +3188,7 @@ static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBod
 
     if (compile) compileSpecials(blocks);   // the whole file is read, so every alias is known
     // Every Special of a strict file may belong to the mission runner: the units get no body then.
-    const int chosen = chooseUnitEntry(blocks, blocks.size(), strict ? eventOwnedEntries(blocks) : std::vector<char>{});
+    const int chosen = chooseUnitEntry(blocks, blocks.size(), strict ? eventOwnedEntries(blocks, blocks.size()) : std::vector<char>{});
     if (chosen >= 0) outBody = blocks[chosen].body;
 
     // BRAINSPECIAL-VARIANTOF-1: report the chosen entry key so the caller can re-sync
@@ -3394,7 +3406,7 @@ static void appendGlobalSpecials(SpecialIndex* outIndex, SpecialIndex& gIndex) {
 static void settleUnitBody(bool strict, size_t ownEntries, BrainSpecialBody& outBody, SpecialIndex* outIndex, std::string_view chosenKey) {
     resolveVariantInheritance(outIndex);
     if (strict && outIndex && ownEntries > 0) {   // no entries: the legacy form gave the body
-        const int chosen = chooseUnitEntry(*outIndex, ownEntries, eventOwnedEntries(*outIndex));
+        const int chosen = chooseUnitEntry(*outIndex, ownEntries, eventOwnedEntries(*outIndex, ownEntries));
         outBody = chosen < 0 ? BrainSpecialBody{} : (*outIndex)[static_cast<size_t>(chosen)].body;
         return;
     }

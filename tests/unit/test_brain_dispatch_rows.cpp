@@ -548,6 +548,7 @@ TEST_CASE("mission runner: the second round of its review") {
             {"mc2_01_techscript_runner_chain_specials.fit", "ch_entry_body"},    // the same through an empty middle link
             {"mc2_01_techscript_runner_override_specials.fit", "ov_base_body"},  // a handler with a Body of its own takes nothing from its parent
             {"mc2_01_techscript_runner_declared_specials.fit", "dc_main_body"},  // an inherited parent that is the declared entry stays the body
+            {"mc2_01_techscript_runner_mainhelper_specials.fit", "m_main_body"},   // a handler-only helper that has scenario_main in its key is not the declared entry
             {"global_handler/mc2_01_specials.fit", "gh_entry_body"}};            // the handler calls a global Special that calls the helper
         for (const auto& row : rows) {
             INFO(row.file);

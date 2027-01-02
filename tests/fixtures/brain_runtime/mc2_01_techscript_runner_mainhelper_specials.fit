@@ -1,0 +1,32 @@
+FITini
+
+; Mission runner fixture (strict): a helper that only a handler calls has scenario_main in its key and is first in the file; the real entry comes later.
+
+TechSpecial {
+    key = "m.scenario_main_helper"
+    Body {
+        DO Var.Set "m_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "m.on_hit"
+    Body {
+        DO TechSpecial.Call "m.scenario_main_helper"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "m.scenario_main"
+    Body {
+        DO Var.Set "m_main_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "m.on_hit"
+}
