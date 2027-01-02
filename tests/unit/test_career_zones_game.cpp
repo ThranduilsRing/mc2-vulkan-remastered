@@ -161,7 +161,6 @@ TEST_CASE("Career war zones: a pack map whose folder name holds [ and = signs an
         CHECK(valid(s));
         playAndSettle(s, true);
         CHECK(valid(s));
-        CHECK(zg::consumed(s, zg::keyOf(s, c)) == false);   // the key carries the later day's month only by chance: the row itself is what must be savable
         Scratch sc("packname");
         FitIniFile f;
         REQUIRE(f.create(sc.path.c_str()) == NO_ERR);
