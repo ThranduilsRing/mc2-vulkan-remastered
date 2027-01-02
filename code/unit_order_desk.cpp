@@ -3,10 +3,10 @@
 
 #include <array>
 #include <atomic>
-#include <cstdio>
 #include <cstdlib>
 
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "../mclib/mc2fmt.h"
 
 namespace mc2::order_desk {
 
@@ -40,9 +40,9 @@ void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* calle
 		s_counts[static_cast<int>(w)].fetch_add(1, std::memory_order_relaxed);
 	if (w == OrderWriter::Unknown && tagOn()) {
 		// Every unnamed write names its producer; a write with no source tag is a door still missing.
-		std::fprintf(stdout, "[ORDER_DESK] unknown order=%d unit=%u source=%s caller=%p%s\n", orderCode, unitId,
-			t_fixedSource ? t_fixedSource : "none", caller, absorbed ? " absorbed=1" : "");
-		std::fflush(stdout);
+		mc2::fmt::print_out("[ORDER_DESK] unknown order={:d} unit={:d} source={} caller={:d}{}\n", mc2::fmt::as_i32(orderCode),
+			mc2::fmt::as_i32(static_cast<long>(unitId)), mc2::fmt::safe(t_fixedSource ? t_fixedSource : "none"),
+			mc2::fmt::as_i32(static_cast<long>(reinterpret_cast<std::uintptr_t>(caller) & 0x7fffffff)), absorbed ? " absorbed=1" : "");
 	}
 }
 
@@ -58,9 +58,9 @@ void writersLine(bool reset) {
 		for (auto& c : s_counts) c.store(0, std::memory_order_relaxed);   // writers without a column start the next mission at zero too
 	const unsigned absorbed = reset ? s_absorbed.exchange(0, std::memory_order_relaxed) : s_absorbed.load(std::memory_order_relaxed);
 	if (tagOn()) {
-		std::fprintf(stdout, "[ORDER_DESK] writers script=%u ingress=%u pilot=%u reissue=%u rule=%u unknown=%u absorbed=%u\n",
-			script, ingress, pilot, reissue, rule, unknown, absorbed);
-		std::fflush(stdout);
+		auto i = [](unsigned v) { return mc2::fmt::as_i32(static_cast<long>(v)); };
+		mc2::fmt::print_out("[ORDER_DESK] writers script={:d} ingress={:d} pilot={:d} reissue={:d} rule={:d} unknown={:d} absorbed={:d}\n",
+			i(script), i(ingress), i(pilot), i(reissue), i(rule), i(unknown), i(absorbed));
 	}
 }
 }  // namespace
