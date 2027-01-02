@@ -35,6 +35,8 @@ inline bool loadReachesHub() {
     const auto phase = LogisticsData::instance->career.phase;
     return phase == Phase::board || phase == Phase::ready || phase == Phase::debrief || phase == Phase::settled;
 }
+// The page of the career window (code/career_pages.h); empty = "classic".
+inline std::string& pageName() { static std::string name; return name; }
 // What the dialog asks the main menu to do this frame.
 // launch: the contract's mission is the campaign's current one; the menu enters MissionBegin. start: a new company; only the menu may switch
 // the mod layers it starts on. trip: the contract is on the map of a pack; only the menu may mount that (career_trip.h).

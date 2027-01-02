@@ -109,6 +109,7 @@ add_executable(mc2_tests
     test_mission_facts.cpp   # 2036: the one reader of a mission (units, goals, groups, squads, digest)
     ${MC2_WORKTREE_ROOT}/code/mission_facts.cpp
     test_career_catalog_check.cpp   # the offline check of the career map catalogue: free, fixed, unknown units and the reachable range
+    test_career_zones_game.cpp   # a War Zones company: the block, the board of its zone, the settling step
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)

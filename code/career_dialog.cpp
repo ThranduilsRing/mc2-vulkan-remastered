@@ -52,7 +52,7 @@ void CareerDialog::begin()
 	bDone = false;
 	confirmLeave = false;
 	mc2::career::previewOpen = true;
-	mc2::career::openPage( "classic" );
+	mc2::career::openPage( mc2::career::homePage() );
 	// This window opens on the title menu, where no mission runs: a contract still marked as deployed was left before its end (the player quit
 	// the bay, or its map did not load). Only here: refresh() also runs right after a LAUNCH.
 	if ( LogisticsData::instance && LogisticsData::instance->career.recall() )
@@ -65,6 +65,7 @@ void CareerDialog::begin()
 void CareerDialog::refresh()
 {
 	mc2::career::previewEnter();   // the depleted-roster recovery runs before the offers decide whether PICK is shown
+	mc2::career::followCompany();
 	const auto lines = mc2::career::page().lines();
 	for ( int i = 0; i < kLines; ++i ) setDefsElementText( lineKey( i ), i < static_cast<int>( lines.size() ) ? lines[i].c_str() : "" );
 	if ( confirmLeave ) setDefsElementText( lineKey( 0 ), "Save failed. RETRY saves the company. BACK leaves without saving." );

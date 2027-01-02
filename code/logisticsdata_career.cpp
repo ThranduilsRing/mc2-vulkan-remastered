@@ -14,6 +14,8 @@
 #include "career_repair.h"
 #include "career_salvage.h"
 #include "career_travel.h"
+#include "career_zones_game.h"
+#include "file.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "save_staged.h"
@@ -45,6 +47,26 @@ std::string newSaveName( std::string_view company )
 		}
 		return false;
 	} );
+}
+std::optional<std::string> readGameText( const char* path )
+{
+	File file;
+	if ( file.open( path ) != NO_ERR ) return std::nullopt;
+	std::string bytes( file.fileSize(), '\0' );
+	const long got = bytes.empty() ? 0 : file.read( reinterpret_cast<MemoryPtr>( bytes.data() ), static_cast<long>( bytes.size() ) );
+	file.close();
+	if ( got != static_cast<long>( bytes.size() ) ) return std::nullopt;
+	return bytes;
+}
+// The zones and the calendar come from the game's files once; a refused file leaves the four home systems and the shipped calendar in place.
+void ensureZonesWorld()
+{
+	static bool read = false;
+	if ( std::exchange( read, true ) ) return;
+	const auto home = readGameText( "data/career/sector/home.fit" );
+	const auto clock = readGameText( "data/career/clock.fit" );
+	const std::string why = !home ? "data/career/sector/home.fit cannot be read" : !clock ? "data/career/clock.fit cannot be read" : mc2::career::zg::setWorld( *home, *clock );
+	if ( !why.empty() ) MC2_LOG(Core, Warn, "[CAREER v1] event=zones_world_fallback reason=\"{}\"", why);
 }
 const char* orderName( mc2::career::Order order )
 {
@@ -83,7 +105,7 @@ mc2::career::RosterFacts LogisticsData::careerRoster()
 	return r;
 }
 
-std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules, mc2::career::Order order, std::string_view chosen )
+std::string LogisticsData::startCareer( std::string company, const mc2::rules::GameRules& rules, mc2::career::Order order, std::string_view chosen, bool zones )
 {
 	namespace cr = mc2::career;
 	if ( career.active() ) return "a career is already running in this save";
@@ -112,7 +134,8 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 	}
 	{
 		auto trial = career;
-		cr::runStarted( cr::features, trial, { ground->campaign, career.order } );
+		ensureZonesWorld();
+		cr::runStarted( cr::features, trial, { ground->campaign, career.order, zones && order == cr::Order::allMaps } );
 		if ( !cr::stepKept( career, trial ) )
 		{
 			career = {};
@@ -195,6 +218,7 @@ std::string LogisticsData::acceptCareerContract( const mc2::career::Contract& of
 {
 	namespace cr = mc2::career;
 	if ( std::string why = cr::firstRefusal( cr::features, career, offer ); !why.empty() ) return why;
+	if ( cr::zg::isZones( career ) ) zoneOffers();   // the zones and the maps the signing step reads
 	auto trial = career;
 	if ( !trial.accept( offer ) ) return "this contract can no longer be picked";
 	const auto frozen = trial;   // accept moves the phase itself; the steps must leave it there
@@ -252,9 +276,10 @@ std::vector<mc2::career::Contract> LogisticsData::careerOffers()
 
 // ALL MAPS: three maps, one of them at least of the base game, each qualified as it is on the disk now (the FIT and PAK digests are made for
 // these three only).
-std::vector<mc2::career::Contract> LogisticsData::homeOffers()
+std::vector<mc2::career::ZoneOffer> LogisticsData::zoneOffers()
 {
 	namespace cr = mc2::career;
+	ensureZonesWorld();
 	double lightest = std::numeric_limits<double>::max();
 	for ( const auto& mech : inventory )
 		if ( !isVehicleUnit( mech.get() ) ) lightest = std::min( lightest, static_cast<double>( mech->getMaxWeight() ) );
@@ -262,8 +287,31 @@ std::vector<mc2::career::Contract> LogisticsData::homeOffers()
 	auto maps = cr::baseMaps().listed;
 	const auto& packs = cr::packMaps().listed;   // empty until the background read is done
 	maps.insert( maps.end(), packs.begin(), packs.end() );
+	auto& world = cr::zg::world();
+	world.maps = std::move( maps );
+	world.lightest = lightest;
+	return cr::zg::board( career ).offers;
+}
+
+std::vector<mc2::career::Contract> LogisticsData::homeOffers()
+{
+	namespace cr = mc2::career;
+	std::vector<cr::Contract> drawn;
+	if ( cr::zg::isZones( career ) )
+		for ( auto& offer : zoneOffers() ) drawn.push_back( std::move( offer.contract ) );
+	else
+	{
+		double lightest = std::numeric_limits<double>::max();
+		for ( const auto& mech : inventory )
+			if ( !isVehicleUnit( mech.get() ) ) lightest = std::min( lightest, static_cast<double>( mech->getMaxWeight() ) );
+		if ( lightest == std::numeric_limits<double>::max() ) lightest = 0;   // no mech owned (vehicles only): no weight limit, the board entry grants the lance
+		auto maps = cr::baseMaps().listed;
+		const auto& packs = cr::packMaps().listed;   // empty until the background read is done
+		maps.insert( maps.end(), packs.begin(), packs.end() );
+		drawn = cr::allMapsBoard( career, maps, lightest );
+	}
 	std::vector<cr::Contract> board;
-	for ( auto& offer : cr::allMapsBoard( career, maps, lightest ) )
+	for ( auto& offer : drawn )
 	{
 		const auto fresh = offer.source.mod.empty() ? cr::qualifyMountedMission( careerGround(), offer.source.mission )
 			: cr::qualifyPackMap( offer.source.mod, offer.source.mission );
@@ -366,6 +414,7 @@ std::string LogisticsData::settleCareer()
 	// 0 in career B) go into the same ledger once, here; career.funds then mirrors the ledger (B decision 1: one money source).
 	const long id = career.contract->id;
 	const long before = getCBills();
+	if ( cr::zg::isZones( career ) ) zoneOffers();   // the settling step draws the board before and after: it needs the zones and the maps
 	// The steps see the payout and the fees apart; the net is made after them, and the ALL MAPS floor (repairs take what is there, never more) last.
 	const long delta = cr::netDelta( career, cr::runPay( cr::features, career, cr::contractPay( career ) ), before );
 	auto trial = career;

@@ -16,6 +16,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"logisticsdata.h"
 #include "icon_registry.h"
 #include "career_preview.h"
+#include "career_zones_game.h"
 #include "career_dialog.h"
 #include "mods_window.h"
 #include "menu_window.h"
@@ -285,7 +286,7 @@ void dropUninstalledRuleMods(mc2::rules::GameRules& rules) {
 // or the company was refused. With a load asked for, the career hook never starts a fresh company over it.
 static int s_bootCareerHandoff = 0;
 
-std::string startCareerCompany(const std::string& company, mc2::career::Order order, mc2::rules::GameRules rules, Mechlopedia*& mechlopedia) {
+std::string startCareerCompany(const std::string& company, mc2::career::Order order, mc2::rules::GameRules rules, Mechlopedia*& mechlopedia, bool zones = false) {
     rules.pilotOnly = false;   // a campaign's choice, not remembered for a career
     dropUninstalledRuleMods(rules);
     auto& data = *LogisticsData::instance;
@@ -296,7 +297,7 @@ std::string startCareerCompany(const std::string& company, mc2::career::Order or
     if (order == mc2::career::Order::allMaps && !PlayerFrontEnd::campaignLayers(PlayerFrontEnd::kStockNoModKey, layers, fit))
         return "the base game cannot be mounted without the campaign mod";
     switchModLayers(PlayerFrontEnd::rulesLayers(rules, layers), mechlopedia);
-    return data.startCareer(company, rules, order, chosen);
+    return data.startCareer(company, rules, order, chosen, zones);
 }
 // How MissionBegin is entered for the running campaign's current mission: the career's home campaign has no mission to select, its contract opens
 // the briefing.
@@ -1054,7 +1055,7 @@ void MainMenu::update()
         CareerDialog::instance()->update();
         if (std::exchange(CareerDialog::instance()->startRequested, false) && LogisticsData::instance)
         {
-            mc2::career::previewStarted(startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia));
+            mc2::career::previewStarted(startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia, std::exchange(mc2::career::zg::startZones(), false)));
             CareerDialog::instance()->refresh();
         }
         if (std::exchange(CareerDialog::instance()->tripRequested, false) && LogisticsData::instance)
@@ -1231,6 +1232,7 @@ void MainMenu::update()
 			std::string why;
 			const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
 			const bool packs = named == "packs";	// ALL MAPS, taking the contracts on the maps of installed packs first
+			const bool zonesBoot = named == "zones";	// a War Zones company: the same start as the START page's
 			bool settleNow = s_bootCareerFired;
 			bool frozen = false;   // a loaded company whose offer is already signed: launch it, take no other
 			if ( !s_bootCareerFired )
@@ -1238,7 +1240,7 @@ void MainMenu::update()
 				s_bootCareerFired = true;
 				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps, =packs: the maps
 				// of ALL MAPS. Anything else: the campaign in its own order. The layers are mounted as the career window does.
-				const auto order = packs ? mc2::career::Order::allMaps : named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
+				const auto order = packs || zonesBoot ? mc2::career::Order::allMaps : named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
 				if ( s_bootCareerHandoff == 1 && data.career.active() )
 				{
 					// A loaded company goes on from its phase; a fresh company is never started over its save.
@@ -1250,7 +1252,7 @@ void MainMenu::update()
 				else if ( !mc2::gate::str<"MC2_BOOT_LOAD_SAVE">().empty() )
 					why = "the company save was not loaded as a company between contracts";
 				else
-					why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
+					why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia, zonesBoot );
 			}
 			if ( settleNow && why.empty() )
 			{

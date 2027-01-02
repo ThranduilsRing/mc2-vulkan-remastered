@@ -25,6 +25,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "call_in_rp.h"
 #include "campaign_economy.h"
 #include "career_state.h"
+#include "career_zones.h"
 #include "career_content.h"
 #include "career_launch.h"
 #include "career_trip.h"
@@ -339,8 +340,9 @@ public:
 	// player's Game Rules, applied as the New Campaign menu path does (startNewCampaign, then setRules).
 	// chosen: the campaign a CAMPAIGN company plays when the mounted mod brings several (mc2::career::groundFor).
 	std::string			startCareer( std::string company, const mc2::rules::GameRules& rules,
-							 mc2::career::Order order = mc2::career::Order::campaign, std::string_view chosen = {} );   // random: GAMEPLAY-18.12
+							 mc2::career::Order order = mc2::career::Order::campaign, std::string_view chosen = {}, bool zones = false );   // random: GAMEPLAY-18.12; zones: an ALL MAPS company of War Zones
 	std::vector<mc2::career::Contract> careerOffers();          // the contracts the company can pick now, best first
+	std::vector<mc2::career::ZoneOffer> zoneOffers();           // War Zones company: the board of the zone it stands in, before qualification (strength, against, open until)
 	bool				isHomeCampaign() const;                     // the running campaign is the career's own (data/campaign/mc2career.fit)
 	std::expected<void, long> setContractMission( const std::string& missionName );   // home campaign only: this map becomes the current mission
 	static std::string	quickSavePath();                            // the in-mission quick save's file: every career has its own

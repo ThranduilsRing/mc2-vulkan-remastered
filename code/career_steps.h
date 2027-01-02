@@ -3,7 +3,7 @@
 
 namespace mc2::career {
 // What a company start knows about its ground, so a step need not ask the game for it.
-struct Start { std::string_view campaign; Order order = Order::campaign; };
+struct Start { std::string_view campaign; Order order = Order::campaign; bool zones = false; };   // zones: an ALL MAPS company started as a War Zones company
 // The contract's money before the balance floor: what it paid and what was assessed against it. A step changes either; the net is made after.
 struct Pay { long earnedPayout = 0; long assessedFees = 0; };
 // What a settlement did: the frozen contract's id, the result, the net that reached the ledger, and the company's day after it.
