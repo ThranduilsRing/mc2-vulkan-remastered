@@ -161,6 +161,10 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         {"overdeclared blocks", replaceOnce(good, "l BlockCount = 2", "l BlockCount = 3")},
         {"field after the end", replaceOnce(good, "l Block1Rows = 1\r\n", "") + "l Block1Rows = 1\r\n"},
         {"inactive company", replaceOnce(good, "l Phase = 1", "l Phase = 0")},
+        {"long comment before the count", replaceOnce(good, "l BlockCount = 2", "//" + std::string(253, 'c') + "\r\nl BlockCount = 2")},
+        {"lone CR before a section", replaceOnce(build("malafter", [&](FitIniFile& f) { REQUIRE(save(f, s, "") == Save::wrote); f.writeBlock("After"); }),
+                                                 "\"three\"\r\n", "\"three\"\r")},
+        {"lone CR before the end", replaceOnce(good, "\"three\"\r\n", "\"three\"\r")},
     };
     for (const auto& [why, bytes] : damaged) {
         CAPTURE(why);

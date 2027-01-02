@@ -2,9 +2,7 @@
 #include "career_state.h"
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <format>
-#include <map>
 #include <optional>
 #include <string>
 
@@ -29,12 +27,15 @@ inline constexpr long blockFreeVersion = 3;
 inline constexpr long oldestReadableVersion = 1;
 inline constexpr std::size_t maxRawBytes = 1 << 20;   // an unreadable block larger than this cannot be kept: saving over it is refused
 
-// Stands in for a file to measure what emit() would put in the block.
+// Stands in for a file: counts what emit() would put in the block and, when `text` is set, keeps it in the FIT writer's line format.
 struct Measure {
     std::size_t bytes = 0;
+    std::string* text = nullptr;
     long writeBlock(const char*) { return 12; }   // the header line is not part of the body maxRawBytes bounds
-    long writeIdLong(std::string_view key, long n) { const auto size = std::format("l {} = {}\r\n", key, n).size(); bytes += size; return static_cast<long>(size); }
-    long writeIdString(const char* key, const char* s) { const auto size = std::format("st {} = \"{}\"\r\n", key, s).size(); bytes += size; return static_cast<long>(size); }
+    long writeIdLong(std::string_view key, long n) { return add(std::format("l {} = {}\r\n", key, n)); }
+    long writeIdString(const char* key, const char* s) { return add(std::format("st {} = \"{}\"\r\n", key, s)); }
+private:
+    long add(const std::string& line) { bytes += line.size(); if (text) *text += line; return static_cast<long>(line.size()); }
 };
 
 template<class File> bool emit(File& file, const State& state) {
@@ -93,63 +94,6 @@ template<class File> bool write(File& file, const State& state) {
 
 // Parses into a copy and replaces `state` only on Read::ok; a bad block leaves `state` untouched.
 template<class File> std::optional<std::string> captureRaw(File& file, const char* block = "Career");
-
-// The FIT lookups take the first line of a name and ignore the rest, so the v4 table is also checked as text: the body is within the bound
-// raw preservation uses, no field is there twice (names compare without case, as the lookup does), the numbers are whole, and the block
-// fields are exactly the ones the counts declare.
-inline bool blockLinesOk(std::string_view body, const State& v) {
-    if (body.size() > maxRawBytes) return false;
-    constexpr const char* ws = " \t\v\f\r";   // what the FIT lookup skips (isspace) between a name and its '='
-    std::map<std::string, std::string> seen;   // id (lower case) -> its value as text
-    std::size_t blockIds = 0;
-    const auto lower = [](std::string s) { for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; };
-    for (std::size_t at = 0; at < body.size();) {
-        auto end = body.find_first_of("\r\n", at);   // FIT ends a line at a lone CR too
-        if (end == std::string_view::npos) end = body.size();
-        const std::string original(body.substr(at, end - at));
-        std::string line = lower(original);
-        at = end + 1;
-        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
-        const bool number = line.starts_with("l "), str = line.starts_with("st ");
-        if (!number && !str) continue;
-        std::size_t p = line.find_first_not_of(ws, number ? 2 : 3);
-        if (p == std::string::npos) continue;
-        const std::size_t idEnd = line.find_first_of(" \t\v\f\r=", p);
-        if (idEnd == std::string::npos) continue;
-        const std::string id = line.substr(p, idEnd - p);
-        p = line.find_first_not_of(ws, idEnd);
-        if (p == std::string::npos || line[p] != '=') continue;
-        std::string value;
-        if (id.starts_with("block")) {
-            ++blockIds;
-            const std::size_t from = line.find_first_not_of(ws, p + 1);
-            if (from == std::string::npos) return false;
-            if (number) {
-                long n = 0;
-                const auto r = std::from_chars(line.data() + from, line.data() + line.size(), n);
-                if (r.ec != std::errc{} || r.ptr != line.data() + line.size()) return false;
-                value = std::to_string(n);
-            } else {
-                if (line.size() - from < 2 || line[from] != '"' || line.back() != '"') return false;
-                value = original.substr(from + 1, line.size() - from - 2);
-            }
-        }
-        if (!seen.emplace(id, value).second) return false;
-    }
-    // What the lookups loaded must be what the text says: each field of the loaded table is there once, with the same value.
-    std::size_t expected = 1;
-    const auto is = [&](const std::string& id, const std::string& value) { const auto at = seen.find(lower(id)); return at != seen.end() && at->second == value; };
-    bool all = is("BlockCount", std::to_string(v.blocks.size()));
-    for (std::size_t i = 0; i < v.blocks.size(); ++i) {
-        const auto& b = v.blocks[i];
-        expected += 3 + 2 * b.rows.size();
-        all = all && is(std::format("Block{}Name", i), b.name) && is(std::format("Block{}Version", i), std::to_string(b.version)) &&
-            is(std::format("Block{}Rows", i), std::to_string(b.rows.size()));
-        for (std::size_t j = 0; j < b.rows.size(); ++j)
-            all = all && is(std::format("Block{}K{}", i, j), b.rows[j].first) && is(std::format("Block{}V{}", i, j), b.rows[j].second);
-    }
-    return all && blockIds == expected;
-}
 
 template<class File> Read read(File& file, State& state) {
     if (file.seekBlock("Career") != 0) return Read::absent;
@@ -217,8 +161,13 @@ template<class File> Read read(File& file, State& state) {
         // The writer's own size of this state, so what loads can be saved again (the text may be more compact than what write() makes of it).
         Measure size;
         if (!emit(size, v) || size.bytes > maxRawBytes) return Read::bad;
+        // What loads must be what was written: the lookups take the first of a repeated name and a lone CR ends a line for them, so any
+        // body that is not the writer's text for this state (comment, second field, other line end) is kept raw instead.
+        std::string written;
+        Measure sink; sink.text = &written;
+        emit(sink, v);
         const auto body = captureRaw(file);
-        if (!body || !blockLinesOk(*body, v)) return Read::bad;
+        if (!body || (*body != written && *body != written + "\r\n")) return Read::bad;   // a section behind the block adds a blank line
     }
     if (!valid(v)) return Read::bad;
     state = std::move(v);
