@@ -1353,6 +1353,7 @@ set_source_files_properties(test_tree_far_level.cpp PROPERTIES INCLUDE_DIRECTORI
 mc2_height_slice(carbon_leg_armor code/mech.cpp "\t\tcurLeg =" "\n\t\tarmorEffect = armorHead")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_leg_armor.inc" CONTENT "${carbon_leg_armor}")
 mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer)\n\t\tattackChance = applyDifficultySkill(" "\n\tconst auto pilotRange")
+mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer)\n\t\tattackChance = applyDifficultySkill" "\n\n\tconst auto pilotRange")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_difficulty.inc" CONTENT "${carbon_difficulty}")
 target_sources(mc2_tests PRIVATE test_carbon_correctness.cpp)
 set_source_files_properties(test_carbon_correctness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
