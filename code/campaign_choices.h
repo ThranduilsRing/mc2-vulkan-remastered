@@ -122,7 +122,7 @@ inline mc2::rules::GameRules vanilla(const Campaign& c) {
 inline int advancedChanges(const Campaign& c, const mc2::rules::GameRules& g) {
     int n = g.ai > 1 && g.ai != c.base.ai;
     for (const auto& r : mc2::rules::kRules)
-        if (r.key != "AI" && r.key != "PurchaseVehicles" && r.key != "PilotOnly" && mc2::rules::getLong(g, r) != mc2::rules::getLong(c.base, r)) ++n;
+        if (r.key != "AI" && r.key != "PurchaseVehicles" && r.key != "PilotOnly" && r.key != "MechQuirks" && mc2::rules::getLong(g, r) != mc2::rules::getLong(c.base, r)) ++n;
     for (const auto& r : mc2::rules::kAdvancedRules) if (mc2::rules::getLong(g, r) != mc2::rules::getLong(c.base, r)) ++n;
     for (std::size_t i = 0; i < g.weaponRange.size(); ++i) n += g.weaponRange[i] != c.base.weaponRange[i];
     std::set<std::string> boxed(std::begin(kMagicPacks), std::end(kMagicPacks));

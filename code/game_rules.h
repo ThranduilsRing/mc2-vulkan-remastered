@@ -48,6 +48,7 @@ struct GameRules {
     long cbillMultiplier      = 100;            // percent of the mission-objective C-Bill payout, 50..200 (salvage is a cost, not income; the additionalCBills stipend is unscaled)
     long combatMovement       = 1;
     bool pilotOnly            = false;          // the player drives one mech for the whole mission, no commander view (code/pilot_drive.cpp pilotOnly)
+    bool mechQuirks           = false;          // every chassis has one good and one bad side (code/mech_quirks.h); a career sets it, never a page row or a match
     // ADVANCED (the Advanced panel of the Game Rules dialog; kAdvancedRules below): numbers the simulation already reads, as percents of
     // stock. Every default is the stock value, so a game that never touches them plays, saves and hashes exactly as before.
     RangeValues weaponRange{};                      // per weapon class Short/Medium/Long maximum reach in meters (weapon_range_rules.h); 0 = the gamesys.fit value
@@ -205,6 +206,7 @@ inline constexpr Rule kRules[] = {
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
     detail::enumRule("CombatMovement",     &GameRules::combatMovement,   1,              detail::kCombatMovementLabels),
     detail::boolRule("PilotOnly",          &GameRules::pilotOnly),
+    detail::boolRule("MechQuirks",         &GameRules::mechQuirks),   // no page row (kRuleOfRow), not remembered in options.cfg, written only when on
 };
 
 // The Advanced panel's knobs. Same descriptor type as kRules, but they are not rows of the page and not options.cfg keys: they are saved with
@@ -294,6 +296,7 @@ inline std::string ruleDescription(const Rule& r, long v) {
     if (k == "WeaponSupply") return v == 0 ? "Buy unlimited copies of available weapons." : "Buy at most " + std::to_string(v == 1 ? 2 : v == 2 ? 1 : 3) + " new copies of each weapon per mission; spare inventory is usable first.";
     if (k == "CombatMovement") return v ? "Pilots reposition and use cover while engaging enemies." : "Use the original combat movement.";
     if (k == "PilotOnly") return v ? "You drive the first mech of your force from start to end; the others follow your orders (F1-F5). If your mech is lost, so is the mission." : "Command the whole force; F8 takes over a mech at any time.";
+    if (k == "MechQuirks") return v ? "Every chassis has one strength and one weakness, and a few machines a past of their own." : "Every machine of a kind plays the same.";
     return {};
 }
 
@@ -503,7 +506,7 @@ struct CfgEntry { std::string key, text; char type; };
 inline std::vector<CfgEntry> cfgEntries(const GameRules& g) {
     std::vector<CfgEntry> out;
     for (const Rule& r : kRules) {
-        if (r.key == "PilotOnly") continue;   // chosen per campaign, never remembered: a remembered value would outrank the campaign's own game_rules.cfg
+        if (r.key == "PilotOnly" || r.key == "MechQuirks") continue;   // chosen per campaign, never remembered: a remembered value would outrank the campaign's own game_rules.cfg
         std::string key = "GameRules";
         key += r.key;
         if (r.kind == Kind::Bool) out.push_back({key, g.*(r.b) ? "TRUE" : "FALSE", 'b'});
@@ -543,7 +546,7 @@ inline void loadCfgText(GameRules& g, std::string_view text) {
             continue;
         }
         const auto idx = find(name.substr(prefix.size()));
-        if (!idx || seen[*idx]) continue;
+        if (!idx || seen[*idx] || kRules[*idx].key == "MechQuirks") continue;   // never remembered, so a hand-edited line cannot switch it on for every campaign
         seen[*idx] = true;
         setFromText(g, kRules[*idx], line.substr(eq + 1));
     }
@@ -596,7 +599,7 @@ void writeFit(File& file, const GameRules& g, bool force = false) {
     file.writeBlock(kFitBlock);
     if (!g.mods.empty()) file.writeIdString("Mods", g.mods.c_str());   // "-" is written as stored: an explicit empty selection is never migrated
     for (const Rule& r : kRules) {
-        if (r.key == "PilotOnly" && !g.pilotOnly) continue;   // only when on: every other save stays byte-identical
+        if ((r.key == "PilotOnly" && !g.pilotOnly) || (r.key == "MechQuirks" && !g.mechQuirks)) continue;   // only when on: every other save stays byte-identical
         if (r.kind == Kind::Bool) file.writeIdBoolean(r.key, g.*(r.b));
         else file.writeIdLong(r.key, g.*(r.l));
     }
@@ -684,7 +687,8 @@ inline std::string rulesetText(const GameRules& g) {
         out += "\n";
     };
     out += "\n// Game rules\n";
-    for (const Rule& r : kRules) line(r);
+    for (const Rule& r : kRules)
+        if (r.key != "MechQuirks" || g.mechQuirks) line(r);   // off is not written: an exported ruleset of today stays as it was
     std::string_view group;
     for (std::size_t i = 0; i < kAdvancedCount; ++i) {
         if (kAdvancedInfo[i].group != group) { group = kAdvancedInfo[i].group; out += "\n// Advanced: " + std::string(group) + "\n"; }

@@ -1,0 +1,507 @@
+FITini
+
+// Mech quirks: sizes and weights are ours (no rulebook). Weight and Worth in tenths of a percent of battle value.
+
+[Effect0]
+st Id = "aimE"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "energy weapons aim better"
+st Down = "energy weapons aim worse"
+
+[Effect1]
+st Id = "aimB"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "cannons aim better"
+st Down = "cannons aim worse"
+
+[Effect2]
+st Id = "aimM"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "missiles aim better"
+st Down = "missiles aim worse"
+
+[Effect3]
+st Id = "near"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "better up close"
+st Down = "worse up close"
+
+[Effect4]
+st Id = "mid"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "better at middle range"
+st Down = "worse at middle range"
+
+[Effect5]
+st Id = "far"
+l Size = 4
+l Weight = 15
+l Worth = 15
+st Up = "better at long range"
+st Down = "worse at long range"
+
+[Effect6]
+st Id = "run"
+l Size = 5
+l Weight = 15
+l Worth = 15
+st Up = "aims well while running"
+st Down = "aims badly while running"
+
+[Effect7]
+st Id = "loadE"
+l Size = 5
+l Weight = 13
+l Worth = 13
+st Up = "energy weapons reload faster"
+st Down = "energy weapons reload slower"
+
+[Effect8]
+st Id = "loadB"
+l Size = 5
+l Weight = 13
+l Worth = 13
+st Up = "cannons reload faster"
+st Down = "cannons reload slower"
+
+[Effect9]
+st Id = "loadM"
+l Size = 5
+l Weight = 13
+l Worth = 13
+st Up = "missiles reload faster"
+st Down = "missiles reload slower"
+
+[Effect10]
+st Id = "eye"
+l Size = 10
+l Weight = 10
+l Worth = 10
+st Up = "sensors reach farther"
+st Down = "sensors reach less far"
+
+[Effect11]
+st Id = "feet"
+l Size = 10
+l Weight = 10
+l Worth = 10
+st Up = "falls less often"
+st Down = "falls more often"
+
+[Effect12]
+st Id = "heat"
+l Size = 3
+l Weight = 5
+l Worth = 5
+st Up = "room for a hotter alpha strike"
+st Down = "less room for an alpha strike"
+
+[Effect13]
+st Id = "shots"
+l Size = 15
+l Weight = 5
+l Worth = 5
+st Up = "carries more ammunition"
+st Down = "carries less ammunition"
+
+[Effect14]
+st Id = "torso"
+l Size = 15
+l Weight = 7
+l Worth = 7
+st Up = "torso turns farther"
+st Down = "torso turns less far"
+
+[Effect15]
+st Id = "head"
+l Size = 10
+l Weight = 8
+l Worth = 8
+st Up = "thicker head armour"
+st Down = "thinner head armour"
+
+[Effect16]
+st Id = "chest"
+l Size = 10
+l Weight = 8
+l Worth = 8
+st Up = "thicker chest armour"
+st Down = "thinner chest armour"
+
+[Effect17]
+st Id = "arms"
+l Size = 10
+l Weight = 8
+l Worth = 8
+st Up = "thicker arm armour"
+st Down = "thinner arm armour"
+
+[Effect18]
+st Id = "legs"
+l Size = 10
+l Weight = 8
+l Worth = 8
+st Up = "thicker leg armour"
+st Down = "thinner leg armour"
+
+[Effect19]
+st Id = "fix"
+l Size = 20
+l Weight = 0
+l Worth = 10
+st Up = "quick and cheap to repair"
+st Down = "slow and dear to repair"
+
+[Chassis0]
+st File = "anubis"
+st Good = "eye"
+st Bad = "feet"
+st Line = "Sees you first. Trips first."
+
+[Chassis1]
+st File = "atlas"
+st Good = "feet"
+st Bad = "torso"
+st Line = "Stands like a wall, and turns like one."
+
+[Chassis2]
+st File = "bloodasp"
+st Good = "aimB"
+st Bad = "fix"
+st Line = "The big guns sit well. The workshop weeps."
+
+[Chassis3]
+st File = "bushwacker"
+st Good = "mid"
+st Bad = "loadM"
+st Line = "Happy at middle distance. Its rack sticks."
+
+[Chassis4]
+st File = "catapult"
+st Good = "aimM"
+st Bad = "near"
+st Line = "Likes company, at a distance."
+
+[Chassis5]
+st File = "cougar"
+st Good = "loadM"
+st Bad = "feet"
+st Line = "Quick hands, nervous feet."
+
+[Chassis6]
+st File = "cyclops"
+st Good = "eye"
+st Bad = "head"
+st Line = "All eyes, thin skull."
+
+[Chassis7]
+st File = "enfield"
+st Good = "loadB"
+st Bad = "eye"
+st Line = "Fires first, looks later."
+
+[Chassis8]
+st File = "flea"
+st Good = "near"
+st Bad = "far"
+st Line = "Brave at arm's length."
+
+[Chassis9]
+st File = "highlander"
+st Good = "far"
+st Bad = "fix"
+st Line = "A marksman with expensive knees."
+
+[Chassis10]
+st File = "hollander"
+st Good = "aimB"
+st Bad = "feet"
+st Line = "More gun than mech."
+
+[Chassis11]
+st File = "hunchback"
+st Good = "near"
+st Bad = "far"
+st Line = "Come closer. Closer."
+
+[Chassis12]
+st File = "jaegermech"
+st Good = "loadB"
+st Bad = "chest"
+st Line = "Keeps shooting. Hopes nobody shoots back."
+
+[Chassis13]
+st File = "laohu"
+st Good = "run"
+st Bad = "fix"
+st Line = "Runs beautifully, until it does not."
+
+[Chassis14]
+st File = "madcat"
+st Good = "mid"
+st Bad = "fix"
+st Line = "At home in any fight, at home in no workshop."
+
+[Chassis15]
+st File = "menshen"
+st Good = "eye"
+st Bad = "loadM"
+st Line = "Listens well, answers late."
+
+[Chassis16]
+st File = "raven"
+st Good = "eye"
+st Bad = "legs"
+st Line = "Watch its eyes, shoot its legs."
+
+[Chassis17]
+st File = "ryoken"
+st Good = "run"
+st Bad = "feet"
+st Line = "Dances, and now and then falls off the stage."
+
+[Chassis18]
+st File = "shadowcat"
+st Good = "far"
+st Bad = "feet"
+st Line = "One long shot, one hard landing."
+
+[Chassis19]
+st File = "shayu"
+st Good = "feet"
+st Bad = "shots"
+st Line = "Never falls. Always runs dry."
+
+[Chassis20]
+st File = "shootist"
+st Good = "aimB"
+st Bad = "loadB"
+st Line = "One good shot, then a long breath."
+
+[Chassis21]
+st File = "starslayer"
+st Good = "heat"
+st Bad = "arms"
+st Line = "Cool head, thin sleeves."
+
+[Chassis22]
+st File = "thor"
+st Good = "feet"
+st Bad = "head"
+st Line = "Firm stance, soft crown."
+
+[Chassis23]
+st File = "uller"
+st Good = "torso"
+st Bad = "legs"
+st Line = "Looks over its shoulder. Should look at its knees."
+
+[Chassis24]
+st File = "urbanmech"
+st Good = "feet"
+st Bad = "run"
+st Line = "Steady as a house, and about as quick."
+
+[Chassis25]
+st File = "vulture"
+st Good = "loadM"
+st Bad = "chest"
+st Line = "Empties its racks before you reach its chest."
+
+[Chassis26]
+st File = "werewolf"
+st Good = "near"
+st Bad = "feet"
+st Line = "All teeth, small paws."
+
+[Chassis27]
+st File = "wolfhound"
+st Good = "run"
+st Bad = "far"
+st Line = "Shoots on the run, and only what is near."
+
+[Chassis28]
+st File = "zeus"
+st Good = "chest"
+st Bad = "loadE"
+st Line = "Takes its time. Can afford to."
+
+[Variant0]
+st Name = "Claymore's Atlas"
+st Chassis = "atlas"
+st Good = "loadE"
+st Bad = "fix"
+
+[Variant1]
+st Name = "Renard's Atlas"
+st Chassis = "atlas"
+st Good = "aimE"
+st Bad = "fix"
+
+[Variant2]
+st Name = "Catapult Elite"
+st Chassis = "catapult"
+st Good = "shots"
+st Bad = "arms"
+
+[Variant3]
+st Name = "Cho's Cyclops"
+st Chassis = "cyclops"
+st Good = "heat"
+st Bad = "shots"
+
+[Variant4]
+st Name = "Highlander Elite"
+st Chassis = "highlander"
+st Good = "aimB"
+st Bad = "loadM"
+
+[Variant5]
+st Name = "Vong's Lao Hu"
+st Chassis = "laohu"
+st Good = "aimE"
+st Bad = "feet"
+
+[Variant6]
+st Name = "Shootist Elite"
+st Chassis = "shootist"
+st Good = "loadE"
+st Bad = "fix"
+
+[Past0]
+st Name = "field refit"
+st Good0 = "torso"
+st Bad0 = "arms"
+st Good1 = "shots"
+st Bad1 = "arms"
+st Good2 = "loadB"
+st Bad2 = "eye"
+st Good3 = "heat"
+st Bad3 = "torso"
+
+[Past1]
+st Name = "war wreck, rebuilt"
+st Good0 = "arms"
+st Bad0 = "legs"
+st Good1 = "chest"
+st Bad1 = "feet"
+st Good2 = "legs"
+st Bad2 = "torso"
+st Good3 = "feet"
+st Bad3 = "eye"
+
+[Past2]
+st Name = "three machines in one"
+st Good0 = "fix"
+st Bad0 = "aimM"
+st Good1 = "fix"
+st Bad1 = "feet"
+st Good2 = "arms"
+st Bad2 = "legs"
+
+[Past3]
+st Name = "taken from an officer"
+st Good0 = "eye"
+st Bad0 = "legs"
+st Good1 = "aimE"
+st Bad1 = "fix"
+st Good2 = "eye"
+st Bad2 = "fix"
+st Good3 = "head"
+st Bad3 = "torso"
+
+[Past4]
+st Name = "arena machine"
+st Good0 = "torso"
+st Bad0 = "head"
+st Good1 = "near"
+st Bad1 = "far"
+st Good2 = "feet"
+st Bad2 = "shots"
+st Good3 = "torso"
+st Bad3 = "arms"
+
+[Past5]
+st Name = "long in storage"
+st Good0 = "legs"
+st Bad0 = "eye"
+st Good1 = "chest"
+st Bad1 = "loadE"
+st Good2 = "head"
+st Bad2 = "loadB"
+st Good3 = "fix"
+st Bad3 = "eye"
+
+[Past6]
+st Name = "parade machine"
+st Good0 = "legs"
+st Bad0 = "shots"
+st Good1 = "fix"
+st Bad1 = "run"
+st Good2 = "head"
+st Bad2 = "heat"
+
+[Past7]
+st Name = "trainer"
+st Good0 = "feet"
+st Bad0 = "aimE"
+st Good1 = "fix"
+st Bad1 = "near"
+st Good2 = "legs"
+st Bad2 = "heat"
+
+[ClassAverage0]
+f speed = 25.667
+f heat = 0.771
+f armour = 2.768
+f arms = 0.205
+f legs = 0.227
+f E = 0.382
+f B = 0.335
+f M = 0.283
+f sens = 0.444
+
+[ClassAverage1]
+f speed = 25.000
+f heat = 0.608
+f armour = 2.112
+f arms = 0.197
+f legs = 0.230
+f E = 0.556
+f B = 0.219
+f M = 0.226
+f sens = 0.250
+
+[ClassAverage2]
+f speed = 21.286
+f heat = 0.657
+f armour = 1.797
+f arms = 0.200
+f legs = 0.230
+f E = 0.336
+f B = 0.321
+f M = 0.344
+f sens = 0.000
+
+[ClassAverage3]
+f speed = 17.400
+f heat = 0.555
+f armour = 1.667
+f arms = 0.206
+f legs = 0.243
+f E = 0.343
+f B = 0.160
+f M = 0.498
+f sens = 0.200
+
+FITend

@@ -15,6 +15,8 @@
 #include "file.h"
 #include "logisticscomponent.h"
 #include "logisticsvariant.h"
+#include "mech_quirks.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 
 namespace mc2bv {
 const Profile* loadedProfile() {
@@ -40,6 +42,22 @@ static Profile tunedProfile(const Profile& stock) {
     p.structure *= rules.bvStructure / 100.0;
     p.excess = rules.bvExcess / 100.0;
     return p;
+}
+
+// The quirk table, read once and only when the rule asks; a bad file leaves it empty (no quirks) with one log line.
+static const mc2::mech_quirks::Table& quirkTable() {
+    static const mc2::mech_quirks::Table table = [] {
+        const auto log = [](const std::string& line) { MC2_LOG(Core, Warn, "{}", line); };
+        File file;
+        if (file.open("data/career/mech_quirks.fit") != NO_ERR) { log("mech_quirks.fit: cannot be opened; no mech has quirks"); return mc2::mech_quirks::Table{}; }
+        std::string text(file.fileSize(), '\0');
+        if (!text.empty() && file.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size())) != static_cast<long>(text.size())) {
+            log("mech_quirks.fit: cannot be read; no mech has quirks");
+            return mc2::mech_quirks::Table{};
+        }
+        return mc2::mech_quirks::readTable(text, log);
+    }();
+    return table;
 }
 
 // The inputs mirror tools/battle_value.py (the offline calibration of the same calculator) one for one.
@@ -83,7 +101,9 @@ int variantValue(LogisticsVariant& variant) {
         else if (c.getType() == COMPONENT_FORM_SENSOR) comps.sensor = std::max<double>(comps.sensor, c.getDamage());
     }
     v.heatBudget = std::max(0.0, static_cast<double>(variant.getMaxHeat()) - jumpHeat);
-    return compute(layout, v, comps, *profile);
+    const int value = compute(layout, v, comps, *profile);
+    if (!rules.mechQuirks) return value;   // off: the old number, untouched
+    return mc2::mech_quirks::corrected(value, mc2::mech_quirks::quirksOf(quirkTable(), variant.getFileName(), variant.getName()));
 }
 } // namespace mc2bv
 

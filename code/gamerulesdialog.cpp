@@ -192,7 +192,7 @@ bool GameRulesDialog::init()
 {
 	if ( s_instance ) return true;
 	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
-		if ( mc2::rules::kRules[i].key != "PurchaseVehicles" && slotOfRule( i ) == kRows )
+		if ( mc2::rules::kRules[i].key != "PurchaseVehicles" && mc2::rules::kRules[i].key != "MechQuirks" && slotOfRule( i ) == kRows )
 		{
 			MC2_LOG( Ui, Error, "[GAME_RULES] rule {} has no row among the {} rows of mcl_gamerules.fit; dialog disabled", mc2::rules::kRules[i].key.data(), kPageRows );
 			return false;
