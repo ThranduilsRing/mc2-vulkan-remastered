@@ -1,18 +1,29 @@
 # The campaign converters of the modkit (tools/README-CONVERT.md) live in our tools repo, not here: folder modkit/ of this commit.
 # scripts/build_release.sh and scripts/release_update.py unpack it into modkit/ and stop unless it holds exactly these files.
 # Our code and number tables only: nothing of MechCommander 1 or MechWarrior 4 may come in here.
-commit 2d2831ef0a0fdb64b3cc8d4b2567b9af853fcf28
+commit 233d24dbf7d9ae7054001904fca154a0c929bd45
 tools/README-CONVERT.md
 tools/convert_game.py
 tools/convert_lib/__init__.py
 tools/convert_lib/extract.py
+tools/convert_lib/kit.py
 tools/convert_lib/mission_writer.py
 tools/convert_lib/move_writer.py
 tools/convert_lib/pak_append.py
+tools/convert_lib/workers.py
 tools/convert_mc1.bat
+tools/convert_mw1.bat
 tools/convert_mw4.bat
+tools/converters/__init__.py
+tools/converters/mc1.py
+tools/converters/mw1.py
+tools/converters/mw4.py
 tools/games.json
 tools/games_table.py
+tools/import_core/__init__.py
+tools/import_core/grid.py
+tools/import_core/manifest.py
+tools/import_core/report.py
 tools/import_game.py
 tools/mc1_convert/__init__.py
 tools/mc1_convert/__main__.py
@@ -73,6 +84,26 @@ tools/mc1_convert/tiles.py
 tools/mc1_convert/timers.py
 tools/mc1_convert/vehicle_types.py
 tools/mc1_convert/water.py
+tools/mw1_convert/FORMATS.md
+tools/mw1_convert/__init__.py
+tools/mw1_convert/__main__.py
+tools/mw1_convert/campaign.py
+tools/mw1_convert/chunks.py
+tools/mw1_convert/cockpit.py
+tools/mw1_convert/errors.py
+tools/mw1_convert/field.py
+tools/mw1_convert/gait.py
+tools/mw1_convert/glb.py
+tools/mw1_convert/ground.py
+tools/mw1_convert/mech.py
+tools/mw1_convert/numeric.py
+tools/mw1_convert/pack.py
+tools/mw1_convert/pictures.py
+tools/mw1_convert/planted.py
+tools/mw1_convert/shapes.py
+tools/mw1_convert/sound.py
+tools/mw1_convert/workshop.py
+tools/mw1_convert/world.py
 tools/mw4_convert/__init__.py
 tools/mw4_convert/__main__.py
 tools/mw4_convert/abl_text.py
