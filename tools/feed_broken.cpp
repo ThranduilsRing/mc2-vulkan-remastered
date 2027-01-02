@@ -1,7 +1,7 @@
 // mc2_feed_broken: feeds damaged copies of real game files to our file readers and keeps every input that crashes or hangs one.
 // A test tool for our own readers: it only reads, writes nothing but its findings, and is never part of a release.
 // Build: ninja mc2_feed_broken (not in "all"). Run at low priority, one process:
-//   mc2_feed_broken <folder with good files> <folder for findings> [--seconds 110] [--seed 1] [--reader fit|pak|json|fx|abl|save|all]
+//   mc2_feed_broken <folder with good files> <folder for findings> [--seconds 110] [--seed 1] [--reader fit|pak|json|fx|abl|save|csv|zip|tga|cfg|all]
 //   mc2_feed_broken --replay <finding file> --reader <name>      (runs one kept input again, for the fix and its test row)
 // Exit: 0 = time used up and nothing found, 3 = a reader crashed (input kept as crash-*.bin), 4 = a reader hung (hang-*.bin), 2 = usage.
 #include "inifile.h"
@@ -17,6 +17,13 @@
 #include "mlr/gosimagepool.hpp"
 #include "mlr/mlrtexturepool.hpp"
 #include "save_archive.h"
+#include "csvfile.h"
+#include "pak_zip.h"
+#include "utils/Image.h"
+#include "Gates/preferences_cfg.h"
+#include "Gates/render_options_cfg.h"
+#include "game_rules.h"
+#include "early_cfg.h"
 #include <cstdint>
 #include <span>
 #include <algorithm>
@@ -235,9 +242,87 @@ void readSave(const Bytes& in)
 	(void)mc2::save::decode(bytes, compat, document);
 }
 
+// A CSV table as a pack entry is opened: a parent File over the bytes, then the child open the game uses, then every cell of a bounded grid.
+void readCsv(const Bytes& in)
+{
+	File parent;
+	if (parent.open(in.data(), static_cast<int>(in.size())) != NO_ERR) return;
+	CSVFile csv;
+	if (csv.open(&parent, static_cast<unsigned long>(in.size())) == NO_ERR) {
+		for (DWORD row = 0; row < 64; ++row)
+			for (DWORD col = 0; col < 32; ++col) {
+				char text[64]; long l = 0; float f = 0; bool b = false; unsigned char uc = 0; short s = 0;
+				csv.readString(row, col, text, sizeof(text));
+				csv.readLong(row, col, l);
+				csv.readFloat(row, col, f);
+				csv.readBoolean(row, col, b);
+				csv.readUChar(row, col, uc);
+				csv.readShort(row, col, s);
+			}
+		csv.close();
+	}
+	parent.close();
+}
+
+// A zip pack: the reader maps a file, so the input is staged as one; every entry is read as the VFS reads it.
+void readZip(const Bytes& in)
+{
+	namespace fs = std::filesystem;
+	const fs::path root = fs::path(g_out) / "_zip_case";
+	std::error_code ec;
+	fs::create_directories(root, ec);
+	if (ec) fail("cannot stage the pack folder", root.string());
+	const fs::path file = root / "case.mc2pak";
+	{
+		std::ofstream f(file, std::ios::binary | std::ios::trunc);
+		f.write(in.data(), static_cast<std::streamsize>(in.size()));
+		f.close();
+		if (!f) fail("cannot write the staged pack", file.string());
+	}
+	mc2::vfs::PakZip zip(file.string());
+	if (!zip.valid()) return;
+	for (const auto& [key, entry] : zip.entries()) (void)zip.read(entry);
+}
+
+// A picture: the memory decoder the pack and loose-file loads call.
+void readTga(const Bytes& in)
+{
+	Image image;
+	(void)image.loadTGA(reinterpret_cast<const unsigned char*>(in.data()), in.size());
+}
+
+// An options file: the text readers of CPrefs::load (preferences, rules, render options) and of the early start (parseStartup).
+void readCfg(const Bytes& in)
+{
+	const std::string text(in.begin(), in.end());
+	FitIniFile file;
+	mc2::options::Preferences prefs;
+	if (!text.empty() && file.open(in.data(), static_cast<int>(in.size())) == NO_ERR) {
+		mc2::options::loadPreferences(file, prefs);
+		if (const auto raw = mc2::options::cfg::get(text, "AudioDevice"); raw && raw->starts_with('"') && raw->ends_with('"'))
+			(void)mc2::earlycfg::stringValue(*raw);
+		mc2::options::forEachPreference(prefs, [&](const auto& key, auto& value, char) {
+			using T = std::remove_cvref_t<decltype(value)>;
+			if constexpr (std::is_array_v<T> && std::rank_v<T> == 1 && std::is_same_v<std::remove_extent_t<T>, char>) {
+				const auto raw = mc2::options::cfg::get(text, key);
+				std::string unquoted;
+				if (raw) (void)mc2::options::unquotedText(*raw, unquoted);
+			}
+		});
+		file.close();
+	}
+	mc2::rules::GameRules rules;
+	mc2::rules::loadCfgText(rules, text);
+	mc2::options::RenderOptions render;
+	std::vector<mc2::options::Reject> rejects;
+	mc2::options::cfg::loadFromText(render, text, &rejects);
+	(void)mc2::earlycfg::parseStartup(text);
+}
+
 struct Reader { const char* name; const char* ext; void (*run)(const Bytes&); };
 const Reader kReaders[] = {{"fit", ".fit", readFit}, {"pak", ".pak", readPak}, {"json", ".json", readJson},
-                        {"fx", ".fx", readFx}, {"abl", ".abl", readAbl}, {"save", ".ims", readSave}};
+                        {"fx", ".fx", readFx}, {"abl", ".abl", readAbl}, {"save", ".ims", readSave},
+                        {"csv", ".csv", readCsv}, {"zip", ".mc2pak", readZip}, {"tga", ".tga", readTga}, {"cfg", ".cfg", readCfg}};
 
 // ---- the damage: small, seeded, the kinds the 75 fix commits since 11-25 name (cut short, wrong count, number out of range) ----
 Bytes damage(const Bytes& good, std::mt19937_64& rng)
@@ -312,7 +397,7 @@ int main(int argc, char** argv)
 			if (want == r.name) { g_reader = r.name; g_out = "."; g_case = slurp(replay); r.run(g_case); std::puts("[FEED] replay: the reader came back"); return 0; }
 		return 2;
 	}
-	if (seedDir.empty() || g_out.empty()) { std::puts("usage: mc2_feed_broken <good files> <findings> [--seconds N] [--seed N] [--reader fit|pak|json|fx|abl|save|all]"); return 2; }
+	if (seedDir.empty() || g_out.empty()) { std::puts("usage: mc2_feed_broken <good files> <findings> [--seconds N] [--seed N] [--reader fit|pak|json|fx|abl|save|csv|zip|tga|cfg|all]"); return 2; }
 	std::filesystem::create_directories(g_out);
 
 	// A reader that does not come back within 10 s has hung: keep the input and end the run.
