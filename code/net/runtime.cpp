@@ -424,7 +424,7 @@ SimFiles readSimFiles(Identity& identity) {
     if (files.empty()) fail("simulation manifest is empty");
     return files;
 }
-std::string replayMatchText() {
+std::string replayMatchTextImpl() {
     Identity identity{};
     readLocalRules(identity);
     char fov[32]{};
@@ -435,7 +435,7 @@ std::string replayMatchText() {
         " fov=" + std::string(fov, end);
 }
 // The recorder's content digest: the list and the file rules of a match, every file by digest, no match state touched.
-std::string replayContent(std::size_t& fileCount, std::uint64_t& byteCount) {
+std::string replayContentImpl(std::size_t& fileCount, std::uint64_t& byteCount) {
     struct Restore {   // a lobby that is open keeps the files it is collecting
         std::map<std::string, std::map<std::string, ModFile>> mods = std::move(modFiles);
         bool walk = replayWalk;
@@ -1061,6 +1061,8 @@ void openMeetingLobby(bool host, std::string_view mission, std::string_view play
     lobbyMeeting = true;   // after openLobby, whose closeLobby clears it
 }
 std::string internetBuildText() { return simListKey(simulationRules, executableHash()); }
+std::string replayContent(std::size_t& files, std::uint64_t& bytes) { return replayContentImpl(files, bytes); }
+std::string replayMatchText() { return replayMatchTextImpl(); }
 // Reads the next lobby files in manifest order: at least 8, then more while the time budget lasts.
 void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto began = std::chrono::steady_clock::now();
