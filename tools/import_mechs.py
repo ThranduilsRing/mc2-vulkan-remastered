@@ -244,9 +244,19 @@ def missing_program(name):
     return f"{name} comes with the release in its modkit folder and was not found there. Download the release again and unpack it completely."
 
 
-KTX_HOW = ("The texture packer (ktx, KTX-Software 4.4 or newer) that comes with the release was not found or does not run. "
-           "Download the release again and unpack it completely, then start the import again. "
-           "Nothing was imported and your game is unchanged.")
+WINDOWS = os.name == "nt"   # only the Windows release carries the programs and its own Python; other systems keep the install hints
+
+
+def ktx_how():
+    if WINDOWS:
+        return ("The texture packer (ktx, KTX-Software 4.4 or newer) that comes with the release was not found or does not run. "
+                "Download the release again and unpack it completely, then start the import again. "
+                "Nothing was imported and your game is unchanged.")
+    return ("You need the free program KTX-Software (version 4.4 or newer) from Khronos: "
+            "https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 , then start the import again. "
+            "Nothing was imported and your game is unchanged.")
+
+
 KTX_FOLDERS = [SHIPPED / "ktx.exe"] + [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
                (("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(v)]   # the installer's usual places
 
@@ -292,19 +302,23 @@ def requirements(kinds):
     """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
     kinds = tuple(kinds)
     unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
+    pip = subprocess.list2cmdline([sys.executable, "-m", "pip", "install"])   # quoted: a path with spaces is pasted into Command Prompt
     # 3.14 reads the release's Zstandard stock.mc2pak (zipfile ZIP_ZSTANDARD).
     rows = [("Python 3.14 or newer", kinds, sys.version_info >= (3, 14) and platform.python_version(),
-             f"Start the import with the release's own Python: modkit/python/python.exe tools/import_mechs.py ... ; this one is {platform.python_version()}")]
+             f"Start the import with the release's own Python: modkit/python/python.exe tools/import_mechs.py ... ; this one is {platform.python_version()}"
+             if WINDOWS else f"Install Python 3.14 from https://www.python.org/downloads/ ; this is {platform.python_version()}")]
     rows += [(f"Python package {pip_name}", kinds, importlib.util.find_spec(module) and "installed",
-              f"{pip_name} is part of the release's own Python (modkit/python); start the import with it")
+              f"{pip_name} is part of the release's own Python (modkit/python); start the import with it" if WINDOWS
+              else f"Install Python dependency: {pip} {pip_name}")
              for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
     if "bt" in kinds:
         unitypy, pin = unitypy_version()
         rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
-                     f"UnityPy {pin} is part of the release's own Python (modkit/python); start the import with it"
+                     (f"UnityPy {pin} is part of the release's own Python (modkit/python); start the import with it" if WINDOWS else
+                      f"Install bundle reader: {pip} -r {subprocess.list2cmdline([str(ROOT / 'tools/bt2018_import/requirements.txt')])}")
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
-    rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
+    rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, ktx_how() + (f" (this ktx is {ktx_version})" if ktx_version else "")))
     if unreal and os.name != "nt":
         rows.append((WINDOWS_ONLY, unreal, None, WINDOWS_ONLY))
     elif "mw5" in kinds:
@@ -331,8 +345,10 @@ def check(games):
         if not found:
             print(f"           {how}")
             blocked |= any(kind in games for kind in needs)
-    print("Ready: import with  python\python.exe tools\import_mechs.py --install .. --only atlas" if not blocked else
-          "Not ready: what is MISSING belongs to the release; download and unpack it again, then run --check again")
+    ready = "python/python.exe tools/import_mechs.py" if WINDOWS else "py -3 tools/import_mechs.py"
+    print(f"Ready: import with  {ready} --install .. --only atlas" if not blocked else
+          "Not ready: what is MISSING belongs to the release; download and unpack it again, then run --check again" if WINDOWS else
+          "Not ready: install what is MISSING for your game, then run --check again")
     return int(blocked)
 
 
@@ -357,7 +373,7 @@ def preflight(games, work):
         except (OSError, RuntimeError) as exc:
             print(f"ktx: {exc}")
             for issues in errors.values():
-                issues.append(KTX_HOW)
+                issues.append(ktx_how())
     if found.get("UE Viewer (umodel_64)"):
         env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
@@ -1147,8 +1163,8 @@ def main(argv=None):
         if sys.stdout.isatty():   # a window reads the run's lines: the hint is for a person at a terminal
             print("Every mech is built; a first run is quicker with one: --only atlas", flush=True)
     env, errors = preflight(games, work)
-    if "bt" in games and any(e.startswith(KTX_HOW[:40]) for e in errors["bt"]):
-        print(KTX_HOW, flush=True)   # before any work: no half-finished mod
+    if "bt" in games and any(e.startswith(ktx_how()[:40]) for e in errors["bt"]):
+        print(ktx_how(), flush=True)   # before any work: no half-finished mod
         return 2
     report = []
     for kind, game in games.items():

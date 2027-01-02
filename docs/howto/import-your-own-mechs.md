@@ -11,7 +11,7 @@ TODO(screenshot): an imported mech standing in a mission. The pictures of the te
 |---|---|
 | The game | MechCommander 2 Vulkan Remaster with its `modkit` folder, installed in a folder you can write to |
 | A game to import from | BattleTech (2018) from Steam or GOG, or MechWarrior 5: Mercenaries from Steam or Epic, installed on this PC |
-| Programs | None to install. The `modkit` folder carries its own Python 3.14 (`python\python.exe`, with NumPy, SciPy, Pillow, pygltflib and UnityPy), KTX-Software (`ktx`), UE Viewer and the extractor for MechWarrior 5 (`bin`). The licence texts are beside them |
+| Programs | None to install on Windows. The `modkit` folder carries its own Python 3.14 (`python\python.exe`, with NumPy, SciPy, Pillow, pygltflib and UnityPy), KTX-Software (`ktx`), UE Viewer and the extractor for MechWarrior 5 (`bin`). The licence texts are beside them |
 | Where to run | A Command Prompt in the `modkit` folder. `..` is then the game folder |
 
 Step 1 checks that every piece is there. A piece that is missing means the download is incomplete: download it again and unpack it completely.
@@ -21,7 +21,7 @@ Step 1 checks that every piece is there. A piece that is missing means the downl
 - **Your files, your install.** The tool only reads the other game's folder and never writes there. It writes the packs into `..\mods` and its work files into your temporary folder, never into `modkit`.
 - **One pack per game.** All BattleTech mechs go into `mods\bt2018_mechs`, all MechWarrior 5 mechs into `mods\mw5_mechs`. A later run adds mechs to the pack and keeps the ones already there. For MechWarrior 5 a second import only builds what changed; `--rebuild` builds everything. A file of that pack that you changed or added yourself, or that an older version of this tool wrote, is copied to `mods\_set_aside\mw5_mechs` before an import replaces it, and the run says so at its end.
 - **Import only what you own.** Whether you own an add-on of the other game (a DLC) cannot be read from its files. A mech whose files are not in your copy is not an error: the run prints one line, for example `left out: needs the DLC Rise of Rasalhague`, and goes on with the rest. BattleTech mechs that only a DLC carries say `left out: needs Flashpoint / Urban Warfare / Heavy Metal`. The run still ends well when only such mechs are missing. The last line of a MechWarrior 5 run names the chassis of your game that this kit has no recipe for yet.
-- **MechWarrior 5 is Windows only.** Its reader and UE Viewer are Windows programs. On Linux, Steam Deck and Mac the run says `MechWarrior 5: Windows only`; BattleTech works there.
+- **MechWarrior 5 is Windows only.** Its reader and UE Viewer are Windows programs. On Linux, Steam Deck and Mac the run says `MechWarrior 5: Windows only`; BattleTech works there. The programs named above are in the Windows release only; elsewhere `--check` names what to install yourself.
 - **Colours of MechWarrior 5 mechs.** By default every mech wears the camouflage palette. `--paint mw5` (in the window: **MW5 colours**) gives each chassis its own default colours: `python\python.exe tools\import_mechs.py --install .. --only atlas --paint mw5`.
 - **Add-on packs.** A pack adds new mechs; it changes no stock mech. You switch it on as an add-on when you start a campaign ([package-a-mod.md](package-a-mod.md)).
 - **Personal use.** Every pack says "(personal use)" in its name and "Personal use, do not share." in its description. The tool adds that note if a pack lacks it.

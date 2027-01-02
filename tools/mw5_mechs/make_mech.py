@@ -15,6 +15,7 @@ Environment: MW5_INSTALL (game root), MW5_EXTRACT_DLL (Mw5Extract.exe of the rel
 MW5_MATERIAL_DEFAULTS (json of the shared painted-metal material's default parameters).
 """
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -67,7 +68,7 @@ def extractor():
 
 def run(*cmd, ok=(0,)):   # ok=None: any exit code
     print("+", " ".join(str(c) for c in cmd))
-    argv = [sys.executable, IDLE, *map(str, cmd)] if Path(IDLE).is_file() else list(map(str, cmd))
+    argv = [sys.executable, IDLE, *map(str, cmd)] if Path(IDLE).is_file() and importlib.util.find_spec("psutil") else list(map(str, cmd))   # idle_run.py needs psutil, which the release's Python does not carry
     code = subprocess.run(argv, **console_child.child_kwargs()).returncode
     if ok is not None and code not in ok:
         raise SystemExit(f"failed: {cmd[0]}")
