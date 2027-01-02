@@ -1,0 +1,27 @@
+FITini
+; A Special whose Call line the run does not reach keeps its marks: a STOP before the open Call line must not take them back
+; because a skipped Call line of the same Special was passed.
+
+TechSpecial {
+    key  = "kp.main"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set [a] 1
+        IF Var [a] == 1
+        IF Var [hold] == 1
+        STOP
+        ENDIF
+        DO TechSpecial.Call "kp.upd"
+        ELSE
+        DO TechSpecial.Call "kp.upd"
+        ENDIF
+    }
+}
+
+TechSpecial {
+    key  = "kp.upd"
+    type = "MissionSpecial"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}

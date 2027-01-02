@@ -653,6 +653,20 @@ TEST_CASE("called Specials give their orders through the caller's marks") {
         CHECK(brainrows::orders[0].code == TACTICAL_ORDER_GUARD);
     }
 
+    SUBCASE("a Special whose Call line the run does not reach keeps its marks") {
+        Loaded l("mc2_01_unreached_call_specials.fit");
+        REQUIRE(l.body.loaded);
+        Pilot pilot;
+        pilot.runtime.varStore.set("hold", "0", VarScope::Unit);
+        stepBody(pilot, l, 0);
+        REQUIRE(brainrows::orders.size() == 1);
+        pilot.runtime.varStore.set("hold", "1", VarScope::Unit);   // the STOP ends the run before the open Call line
+        stepBody(pilot, l, 1000);
+        pilot.runtime.varStore.set("hold", "0", VarScope::Unit);
+        stepBody(pilot, l, 2000);
+        CHECK(brainrows::orders.size() == 1);
+    }
+
     SUBCASE("a script write to the unit's Special binding is refused") {
         const std::string path = runnerFixture("mc2_01_unit_bound_specials.fit");
         techScriptMarkStrict(path);

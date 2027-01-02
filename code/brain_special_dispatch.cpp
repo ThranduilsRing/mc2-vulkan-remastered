@@ -1581,7 +1581,8 @@ struct ApplyRun {
     int                bridgeCalls = 0;
     std::vector<std::string> visited;
     std::vector<size_t> skipped;              // Specials named by a Call line that was skipped or cleared, and those they call
-    std::vector<size_t> ran;                  // Specials a Call line ran in this run
+    std::vector<size_t> kept;                 // Specials a Call line that the run did not reach names, and those they call
+    std::vector<size_t> ran;                // Specials a Call line ran in this run
 };
 // How a body ended: to its end, at its STOP (the caller goes on), or a Unit.SetState that ends the run of this step.
 enum class BodyEnd { Done, Stopped, EndRun };
@@ -1617,12 +1618,31 @@ void clearLineMarks(ApplyRun& run, const BrainSpecialBody& body, unsigned base, 
     }
 }
 
-// The end of a run: the callees that a skipped Call line named and no Call line ran give their orders again when they are reached.
+// A run that ends before the last line of a body (STOP, a state word, a deferred read, a cap) has not reached the Call lines after it:
+// those lines keep their callees' marks as a plain line that was not reached keeps its own.
+void keepCalleesFrom(ApplyRun& run, const BrainSpecialBody& body, size_t from) {
+    for (size_t i = from; run.index && body.lines && i < body.lines->size(); ++i) {
+        char callKey[128];
+        if (!parseCallVerbKey((*body.lines)[i].name.c_str(), callKey)) continue;
+        const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey);
+        if (!target) continue;
+        const size_t at = static_cast<size_t>(target - run.index->data());
+        bool known = false;
+        for (const size_t k : run.kept) known = known || k == at;
+        if (known) continue;
+        run.kept.push_back(at);
+        keepCalleesFrom(run, target->body, 0);
+    }
+}
+
+// The end of a run: the callees that a skipped Call line named and no Call line ran or left unreached give their orders again when
+// they are reached.
 void clearSkippedCallees(ApplyRun& run) {
     if (!run.flowRt || !run.index) return;
     for (const size_t at : run.skipped) {
         bool ran = false;
         for (const size_t r : run.ran) ran = ran || r == at;
+        for (const size_t r : run.kept) ran = ran || r == at;
         if (ran || at >= 255) continue;
         const BrainSpecialBody& body = (*run.index)[at].body;
         const size_t count = std::min<size_t>(256, body.lines ? body.lines->size() : 0);
@@ -1739,7 +1759,16 @@ BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIn
         }
     }
 
+    size_t reachedLine = 0;
+    struct KeepUnreached {
+        ApplyRun& run;
+        const BrainSpecialBody& body;
+        const size_t& reached;
+        ~KeepUnreached() { keepCalleesFrom(run, body, reached + 1); }
+    } keepUnreached{run, body, reachedLine};
+
     for (size_t vi = 0; vi < lines.size(); ++vi) {
+        reachedLine = vi;
         const BrainLine& l = lines[vi];
         const char* vp = l.name.c_str();
         ++verbIdx;  // BRAINSPECIAL-FLOW-WAIT-1: verb position in its body (wait-state key, through the mark)
