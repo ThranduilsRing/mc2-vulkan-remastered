@@ -45,7 +45,7 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 		}
 	}
 
-	Assert((damage >= 0.0) && (damage <= 255.0), static_cast<long>(damage), " WeaponShotInfo.init: damage out of range ");
+	Assert((damage >= 0.0) && (damage <= kMaxShotDamage), static_cast<long>(damage), " WeaponShotInfo.init: damage out of range ");
 	if (MPlayer && MPlayer->isServer()) {
 		damage = static_cast<float>((static_cast<unsigned long>((damage * 4.0)))) * 0.25;
 		if ((entryAngle >= -45.0) && (entryAngle <= 45.0))

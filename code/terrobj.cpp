@@ -23,6 +23,7 @@
 
 #ifndef TERROBJ_H
 #include"terrobj.h"
+#include "touch_damage.h"
 #include "Gates/gate.h"
 #endif
 
@@ -479,6 +480,7 @@ bool TerrainObjectType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 				case BATTLEMECH:
 				case GROUNDVEHICLE:
 				if (!collider->isMover() || (collider->isMover() && (static_cast<MoverPtr>(collider))->pathLocks))
+				if (mc2::terrobj::touchDestroys(collidee->getDamageLevel(), kMaxShotDamage))
 				{
 					WeaponShotInfo shot;
 					shot.init(0, -1, collidee->getDamageLevel(), 0, 0);

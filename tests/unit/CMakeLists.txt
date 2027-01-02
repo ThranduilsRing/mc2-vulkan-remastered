@@ -316,6 +316,7 @@ add_executable(mc2_tests
     test_visibility_history.cpp # native actor visibility: paired IDs, lagged tiers, OR, stale fail-open
     test_texture_sources.cpp    # session source admission, strong refs, mission scopes, no renderer
     test_tick_commit.cpp
+    test_touch_damage.cpp
     test_sim_overlap_fence.cpp  # Astra HIGH #26: audit fence armed for a job finished before beginFrameDraw
     test_astra_high_1219.cpp  # Astra HIGH 12-19 #51 #57 #73: mech caster descriptors, pool retire, tree RT recipe off the worker
     test_draw_record_threads.cpp  # census counters: 2 writers + flusher (TSan)

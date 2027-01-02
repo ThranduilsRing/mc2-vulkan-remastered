@@ -88,6 +88,9 @@ inline constexpr int ATTACKSOURCE_MINE = 3;
 inline constexpr int ATTACKSOURCE_ARTILLERY = 4;
 inline constexpr int NUM_ATTACKSOURCES = 5;
 
+// Largest damage one shot can hold.
+inline constexpr float kMaxShotDamage = 255.0f;
+
 struct _WeaponShotInfo {
 	GameObjectWatchID	attackerWID;
 	int32_t				masterId;			// attack weapon master ID
