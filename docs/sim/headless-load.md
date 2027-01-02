@@ -90,3 +90,8 @@ tick per frame (the harness clock), may overshoot under `--sim-speed N`. Run it 
 - `--then <stem>` (with `--ticks N`, `--duration` above 0 and the fixed clock; not with `--host`/`--join`): after N ticks of `--mission` the same process tears it down and loads `<stem>`, which gets its own N ticks and ready mark.
 - It prints `[SMOKE v1] event=mission_change from=<a> to=<b>` and, once the second mission runs, `[SECOND_LOAD v1] from=<a> to=<b> ms=<n>` (from just before init through `Mission::start`; the first mission's teardown is not in it).
 - B's `[SIMID v1]` rows are the rows after the `mission_change` line; a fresh `--mission <b> --ticks N` start is what they are compared with. Without `--then` nothing changes.
+
+## The [HEADLESS v1] receipt
+- A `--headless` run that ends by its tick budget prints, after `[SMOKE v1] event=tick_budget`: `[HEADLESS v1] mission=<stem> ticks=<done>/<asked> windows=<n> devices=<n> audio=<n> exit=<code>`. A windowed or shipped start never prints it; a run that ends any other way prints none, and the runner treats a missing line as a failure.
+- The three counts are process-lifetime observations, not constants: `windows` counts the window handle the startup got plus every SDL or fatal dialog shown (`Platform/Dialog.cpp`); `devices` counts Vulkan devices born (`VulkanContext::init`, also the lazy path); `audio` counts opened audio streams (`gameos_sound.cpp`).
+- Limits: the SDL window call in `gos_render.cpp` and the Windows crash dialog (`Crash.cpp`, suppressed when unattended) are not counted directly; the first is seen through the handle it returns. The claim covers these tracked engine paths only.

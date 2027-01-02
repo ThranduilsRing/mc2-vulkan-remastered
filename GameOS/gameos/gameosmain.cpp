@@ -887,6 +887,7 @@ int gameos_main(int argc, char** argv)
     graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window(kReleaseName, w, h,
         Environment.fullScreen == 0);
     g_loadingWindow = win;
+    if (win) mc2::platform::g_windowsOpened.fetch_add(1);   // gos_render.cpp owns the SDL call; the handle it returned is the observation here
     if(!win && !headless) {
         const std::string text = std::string("MechCommander 2 cannot open its window: the graphics driver is missing or too old. "
             "A Vulkan 1.2 capable driver is required; update the graphics driver and start the game again.\n\nSDL reports: ") +
@@ -1269,6 +1270,15 @@ int gameos_main(int argc, char** argv)
 
         // Smoke mode: timed auto-quit after durationSec seconds past mission_ready.
         if (SmokeMode::shouldQuit()) {
+            if (const auto& sm = SmokeMode::state(); headless && sm.tickBudget > 0 && sm.fixedTimestep && sm.durationSec > 0) {
+                // After the tick_budget line: a run that ended any other way prints no receipt, so its absence fails the run.
+                mc2::fmt::print_out("[HEADLESS v1] mission={} ticks={}/{} windows={} devices={} audio={} exit={}\n",
+                    mc2::fmt::safe((sm.thenMission.empty() ? sm.mission : sm.thenMission).c_str()),
+                    std::lround(SmokeMode::fixedClockSeconds() * 30.0), sm.tickBudget,
+                    mc2::platform::g_windowsOpened.load(), mc2::platform::g_devicesOpened.load(), mc2::platform::g_audioOpened.load(),
+                    mc2::net::exitStatus());
+                std::fflush(stdout);
+            }
             SmokeMode::emitTiming("mission_quit");
             mc2::gpumem::log("run_end");   // before the summary: the GPU memory the run ended with
             SmokeMode::emitCleanSummary();

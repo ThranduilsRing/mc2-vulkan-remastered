@@ -1,5 +1,6 @@
 // Sound API of the game OS layer: sampled resources, 32 mixer channels, streamed music and the video PCM feed.
 #include "Platform/VideoAudio.hpp"
+#include "Platform/Dialog.hpp"
 #include "mc2_czstring.h"
 #include "gameos.hpp"
 #include "gameos_music_cache.h"
@@ -138,6 +139,7 @@ public:
         if (!next) return false;   // the old stream stays: SDL goes on pulling the stream of a removed device, in silence
         closeOutput();             // before the new one, which opens paused, starts: one puller at a time
         namedOutput = next;
+        mc2::platform::g_audioOpened.fetch_add(1);
         return SDL_ResumeAudioStreamDevice(next);
     }
     void closeOutput()

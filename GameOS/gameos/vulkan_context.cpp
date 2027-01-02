@@ -21,6 +21,7 @@
 #include "Platform/VulkanHost.hpp"
 
 #include "vulkan_context.h"
+#include "Platform/Dialog.hpp"
 #include "render_backend_select.h"
 #include "crash_content.h"
 #include "gpu_memory_report.h"
@@ -1177,6 +1178,7 @@ bool VulkanContext::init(bool wantPresent) {
     textures_ = std::make_unique<TextureResidency>(*this, RenderCore::textureService());
     if (!textures_->init()) return fail("texture service initialization");
     health_.created = true;
+    mc2::platform::g_devicesOpened.fetch_add(1);
     health_.fallbackReason.clear();
     gpuprof::init(*this);   // Tracy GPU context + debug labels + MC2_VK_GPU_TIMESTAMPS ring, on the one graphics queue
     ctxlog("engine Vulkan device created: device_name=\"%s\" present=%d validation=%s.",
