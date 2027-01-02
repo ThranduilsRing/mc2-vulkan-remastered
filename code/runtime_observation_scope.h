@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 // Host diagnostics only; simulation sees no GameOS or clock implementation.
@@ -13,6 +14,10 @@ inline bool bridgeHoldsClock(bool paused, bool netActive) { return paused && !ne
 int bridgeTakeSteps(int most);
 bool bridgeTakeSpeed(float& speed);
 void bridgeNoteTicks(int count);
+void bridgeNoteStepRan();   // one queued step tick finished
+// Command lines queued by the controller while paused; the main thread runs them between whole steps.
+bool bridgeTakeLine(uint64_t& id, std::string& text);
+void bridgeAnswerLine(uint64_t id, std::string result, std::string note, std::string extra);
 class PhaseScope {
 public:
     PhaseScope(unsigned index, std::string_view name);

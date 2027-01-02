@@ -24,6 +24,11 @@ bool bridgePaused() { return bridge::control().paused(); }
 int bridgeTakeSteps(int most) { return bridge::control().takeSteps(most); }
 bool bridgeTakeSpeed(float& speed) { return bridge::control().takeSpeed(speed); }
 void bridgeNoteTicks(int count) { bridge::control().noteTicks(count); }
+void bridgeNoteStepRan() { bridge::control().noteStepRan(); }
+bool bridgeTakeLine(uint64_t& id, std::string& text) { return bridge::control().takeLine(id, text); }
+void bridgeAnswerLine(uint64_t id, std::string result, std::string note, std::string extra) {
+    bridge::control().answerLine(id, std::move(result), std::move(note), std::move(extra));
+}
 void observeFrame(bool active) {
     if (!enabled()) return;
     beginFrame();

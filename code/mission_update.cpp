@@ -1603,6 +1603,23 @@ long Mission::update (void)
 			s_tickClock.reset();   // a new mission or a loaded save: no banked time carries over
 		if (float bridgeSpeed = 0.0f; mc2::observation::bridgeTakeSpeed(bridgeSpeed))
 			simSpeedSetMultiplier(bridgeSpeed);   // runtime bridge set_speed, applied on the main thread
+		// Controller command lines run here, between whole ticks and before any queued step is taken, on the main
+		// thread (the overlap worker is joined by now and is not kicked while paused). The mission must already tick.
+		if (missionInterface && LastTimeGetTime != 0xffffffff && mc2::observation::bridgePaused())
+		{
+			uint64_t lineId = 0;
+			std::string lineText;
+			while (mc2::observation::bridgeTakeLine(lineId, lineText))
+			{
+				if (MPlayer || mc2::net::active() || mc2::replay::playing())
+					mc2::observation::bridgeAnswerLine(lineId, "not_allowed", "bridge lines are not accepted in a network match or during playback", {});
+				else
+				{
+					const auto answer = missionInterface->uiCommandRun(lineText);
+					mc2::observation::bridgeAnswerLine(lineId, answer.result, answer.note, answer.extra);
+				}
+			}
+		}
 		const float renderLength = frameLength;   // DoGameLogic: this render frame's length (1/30 s per virtual frame under the harness clock)
 
 		if (usePre && pre.ended)
@@ -1691,6 +1708,7 @@ long Mission::update (void)
 				mc2::tick::commitTickQueues();
 				s_extraTickInFrame = false;
 				mc2::observation::bridgeNoteTicks(1);
+				if (bridgeHold) mc2::observation::bridgeNoteStepRan();
 				if (ended)
 					return earlyResult;
 				if (!MPlayer && mc2SimTickFrozen(missionInterface)) break;

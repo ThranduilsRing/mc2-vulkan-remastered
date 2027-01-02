@@ -9,7 +9,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <deque>
+#include <map>
 #include <mutex>
+#include <vector>
 #include <thread>
 
 namespace mc2::bridge {
@@ -94,9 +97,14 @@ struct Transport {
                 }
             }
             if (live) live = sendJson(socket, {{"version", 1}, {"type", "hello"}, {"session", session},
-                                             {"read_only", false}, {"control", {"pause", "resume", "step", "set_speed"}},
+                                             {"read_only", false}, {"control", {"pause", "resume", "step", "set_speed", "line"}},
                                              {"build_id", std::string(MC2_BUILD_GIT_SHA)}});
             Subscription subscription;
+            // Requests whose result goes out later as its own message, keyed by the command's seq.
+            std::map<uint64_t, Json> lineSeq;
+            std::deque<std::pair<uint64_t, Json>> stepWaits;   // {step goal, seq}
+            uint64_t nextLineId = 1;
+            bool cancelWaits = false;
             if (live) std::printf("[BRIDGE v0] ev=session.hello protocol=1\n");
             while (live && !stop) {
                 fd_set read; FD_ZERO(&read); FD_SET(socket, &read);
@@ -113,10 +121,21 @@ struct Transport {
                     if (message.contains("type") && message["type"] == "command") {
                         // Enum-dispatched sim control; anything unparsed is an error reply, never executed.
                         const auto parsed = parseCommand(message.dump(), session);
-                        const bool done = parsed.command && control().apply(*parsed.command);
+                        std::string_view refused = "not_paused";
+                        bool done = false;
+                        if (parsed.command && parsed.command->kind == CommandKind::Line) {
+                            refused = control().postLine(nextLineId, parsed.command->text);
+                            done = refused.empty();
+                            if (done) lineSeq[nextLineId++] = reply["seq"];
+                        } else {
+                            done = parsed.command && control().apply(*parsed.command);
+                            if (done && parsed.command->kind == CommandKind::Step)
+                                stepWaits.emplace_back(control().stepGoal(), reply["seq"]);
+                            if (done && parsed.command->kind == CommandKind::Resume) cancelWaits = true;
+                        }
                         reply["type"] = done ? "ack" : "nack";
                         if (parsed.command) reply["command"] = std::string(commandName(parsed.command->kind));
-                        if (!done) reply["error"] = std::string(parsed.command ? "not_paused" : parsed.error);
+                        if (!done) reply["error"] = std::string(parsed.command ? refused : parsed.error);
                         if (mc2_diag::tagRequested("BRIDGE"))
                             std::printf("[BRIDGE v0] ev=command.%s cmd=%s\n", done ? "ack" : "nack",
                                         parsed.command ? std::string(commandName(parsed.command->kind)).c_str() : "?");
@@ -132,6 +151,37 @@ struct Transport {
                     }
                     reply["control"] = controlJson();
                     live = sendJson(socket, reply);
+                }
+                auto note = [&](const char* type, const Json& seq) {
+                    return Json{{"version", 1}, {"type", type}, {"session", session}, {"seq", seq},
+                                {"tick", control().ticks()}};
+                };
+                if (cancelWaits) {   // a resume drops the steps and lines that never ran
+                    cancelWaits = false;
+                    std::vector<uint64_t> dropped;
+                    control().dropLines(dropped);
+                    for (const auto id : dropped) {
+                        auto message = note("line", lineSeq[id]);
+                        message["result"] = "cancelled";
+                        lineSeq.erase(id);
+                        if (live) live = sendJson(socket, message);
+                    }
+                    for (const auto& wait : stepWaits) {
+                        auto message = note("stepped", wait.second);
+                        message["cancelled"] = true;
+                        if (live) live = sendJson(socket, message);
+                    }
+                    stepWaits.clear();
+                }
+                for (LineAnswer answer; live && control().takeAnswer(answer);) {
+                    auto message = note("line", lineSeq[answer.id]);
+                    message["result"] = answer.result; message["note"] = answer.note; message["extra"] = answer.extra;
+                    lineSeq.erase(answer.id);
+                    live = sendJson(socket, message);
+                }
+                while (live && !stepWaits.empty() && control().stepsRun() >= stepWaits.front().first) {
+                    live = sendJson(socket, note("stepped", stepWaits.front().second));
+                    stepWaits.pop_front();
                 }
                 std::string snapshot, transforms;
                 {
@@ -150,6 +200,10 @@ struct Transport {
             }
             hz = 0;
             closesocket(socket);
+            // A controller that is gone must not leave the battle frozen, its steps queued or its lines waiting.
+            control().apply({CommandKind::Resume});
+            { std::vector<uint64_t> dropped; control().dropLines(dropped); }
+            for (LineAnswer answer; control().takeAnswer(answer);) {}
             std::printf("[BRIDGE v0] ev=session.degraded protocol=1\n");
         }
         WSACleanup();

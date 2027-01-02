@@ -130,3 +130,42 @@ TEST_CASE("runtime_bridge/a pause never holds the tick clock of a multiplayer ga
     CHECK_FALSE(mc2::observation::bridgeHoldsClock(true, true));
     CHECK_FALSE(mc2::observation::bridgeHoldsClock(false, false));
 }
+TEST_CASE("runtime_bridge/line command accepts 1 to 512 bytes of one line") {
+    using namespace mc2::bridge;
+    auto parseText = [](const std::string& text) {
+        auto message = commandMessage("line"); message["text"] = text;
+        return parseCommand(message.dump(), session);
+    };
+    CHECK(parseText("").error == "bad_argument");
+    CHECK(parseText("x").command->kind == CommandKind::Line);
+    CHECK(parseText(std::string(maxLineBytes, 'a')).command->text.size() == maxLineBytes);
+    CHECK(parseText(std::string(maxLineBytes + 1, 'a')).error == "bad_argument");
+    CHECK(parseText("list\nquit").error == "bad_argument");
+    CHECK(parseCommand(commandMessage("line").dump(), session).error == "bad_argument");
+}
+TEST_CASE("runtime_bridge/lines are queued only while paused and idle, in order, and bounded") {
+    using namespace mc2::bridge;
+    Control control;
+    CHECK(control.postLine(1, "list") == "not_paused");
+    control.apply({CommandKind::Pause});
+    control.apply({CommandKind::Step, 3});
+    CHECK(control.postLine(1, "list") == "not_paused");
+    CHECK(control.takeSteps(3) == 3);
+    CHECK(control.postLine(1, "list") == "not_paused");   // taken is not yet run
+    for (int i = 0; i < 3; ++i) control.noteStepRan();
+    CHECK(control.postLine(1, "first").empty());
+    CHECK(control.postLine(2, "second").empty());
+    uint64_t id = 0; std::string text;
+    REQUIRE(control.takeLine(id, text));
+    CHECK(id == 1); CHECK(text == "first");
+    control.answerLine(id, "ok", "n", "e");
+    REQUIRE(control.takeLine(id, text));
+    CHECK(id == 2);
+    control.answerLine(id, "blocked", "", "");
+    LineAnswer answer;
+    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == 1); CHECK(answer.result == "ok");
+    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == 2);
+    CHECK_FALSE(control.takeAnswer(answer));
+    for (size_t i = 0; i < maxWaitingLines; ++i) CHECK(control.postLine(10 + i, "x").empty());
+    CHECK(control.postLine(99, "x") == "busy");
+}
