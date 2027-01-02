@@ -1,5 +1,6 @@
 // ControlGui: pause, tab switch, movie / pilot video, rollover help text and the chat window.
 // Declared in the class headers; shared names in controlgui_internal.h.
+#include "unit_order_desk.h"
 #include "controlgui_internal.h"
 #include "net/runtime.h"
 #include "mission_results_gate.h"
@@ -217,7 +218,7 @@ void	ControlGui::toggleHoldPosition()
 					else
 						pMover->getPilot()->getCurTacOrder()->attackParams.pursue = true;
 					pMover->getPilot()->getCurTacOrder()->pack(nullptr, nullptr);
-					pMover->handleTacticalOrder(*pMover->getPilot()->getCurTacOrder());
+					{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); pMover->handleTacticalOrder(*pMover->getPilot()->getCurTacOrder()); }
 				}
 			}
 		}

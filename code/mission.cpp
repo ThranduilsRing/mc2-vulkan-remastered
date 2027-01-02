@@ -1,3 +1,4 @@
+#include "unit_order_desk.h"
 #include "Gates/match_settings.h"
 #include "mission_end.h"
 #include "steady_ticks.h"
@@ -725,6 +726,7 @@ void Mission::destroy (bool initLogistics)
 	missionTest = {};
 	gateNoticeHistory() = {};
 	ZoneScopedN("Mission.Destroy");
+	mc2::order_desk::missionEnd();   // before the teardown below: the writers line belongs to the mission that ends
 #ifdef MC2_IMGUI
 	EditorInspector::clear();   // the picked object and the window do not outlive the mission
 #endif
@@ -912,7 +914,7 @@ void Mission::handleMultiplayMessage (long code, long param1) {
 	if (missionBrainCallback) {
 		CurMultiplayCode = code;
 		CurMultiplayParam = param1;
-		missionBrain->execute(nullptr, missionBrainCallback);
+		{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script); missionBrain->execute(nullptr, missionBrainCallback); }
 		CurMultiplayCode = 0;
 		CurMultiplayParam = 0;
 	}

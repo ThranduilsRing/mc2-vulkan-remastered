@@ -2,6 +2,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "mission.h"
+#include "unit_order_desk.h"
 #include "mover.h"
 #include "heap.h"
 #include "mission_init_frame.h"
@@ -1087,6 +1088,47 @@ TEST_CASE("CommandReplay/runtime player movers use the queue and reject reused i
     REQUIRE(owner.orderIngress.queue().receipts().size() == 1);
     CHECK(owner.orderIngress.queue().receipts().front().applicationStatus == mc2::sim::ApplicationStatus::Rejected);
     owner.completeOrderSimulationTick();
+}
+
+TEST_CASE("OrderDesk/queued player orders are applied under Ingress and leave Unknown between ticks") {
+    SeamWorldResources resources;
+    struct RuntimeObjects : GameObjectManager {
+        RuntimeObjects() { objList = entities.reset(2); maxMechs = 1; maxVehicles = 0; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
+        ~RuntimeObjects() { objList = nullptr; maxMechs = 0; }
+    } objects;
+    Pilot pilot;
+    struct RuntimeActor : Actor {
+        bool applying = false;
+        std::vector<mc2::order_desk::OrderWriter> seen;
+        long handleTacticalOrder(::TacticalOrder o, long priority = 1, bool queue = false) override {
+            if (applying) seen.push_back(mc2::order_desk::current());
+            return Actor::handleTacticalOrder(o, priority, queue);
+        }
+    } actor;
+    actor.attach(pilot); actor.setHandle(1);
+    objects.objList[1] = &actor;
+    ObjectManager = &objects;
+    struct RuntimeMission : Mission { using Mission::orderRecipients; using Mission::orderIngress; } owner;
+    auto* previousMission = mission;
+    mission = &owner;
+    struct RestoreMission {
+        Mission* previous;
+        ~RestoreMission() { mission = previous; ObjectManager = nullptr; }
+    } restore{previousMission};
+    ::TacticalOrder stop;
+    stop.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_STOP);
+    for (int tick = 0; tick < 2; ++tick) {
+        pilot.getTacOrder(ORDERSTATE_PLAYER)->code = TACTICAL_ORDER_NONE;
+        REQUIRE(actor.handleTacticalOrder(stop) == 0);
+        actor.seen.clear();
+        actor.applying = true;
+        owner.beginOrderSimulationTick();
+        actor.applying = false;
+        REQUIRE(!actor.seen.empty());
+        for (auto w : actor.seen) CHECK(w == mc2::order_desk::OrderWriter::Ingress);
+        owner.completeOrderSimulationTick();
+        CHECK(mc2::order_desk::current() == mc2::order_desk::OrderWriter::Unknown);
+    }
 }
 
 TEST_CASE("AuthoredOrderProduction/BattleMech traverse consumes extra mode sentinel (warrior_move.cpp:732)") {

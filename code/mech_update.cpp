@@ -1,3 +1,4 @@
+#include "unit_order_desk.h"
 #include "Platform/Clock.hpp"
 // BattleMech: BattleMech::update, render, renderShadows, hit-location and ejection helpers.
 // Declared in the class headers; shared names in mech_internal.h.
@@ -193,7 +194,7 @@ long BattleMech::update (void)
 					fflush(stdout);
 				}
 				linkUp();
-				pilot->corePower(true);
+				{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::GameRule); pilot->corePower(true); }
 			}
 			else
 			{

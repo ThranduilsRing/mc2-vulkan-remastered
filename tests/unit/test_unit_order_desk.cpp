@@ -4,6 +4,8 @@
 #include "unit_order_desk.h"
 
 #include <cstring>
+#include <thread>
+#include <type_traits>
 
 using namespace mc2::order_desk;
 using mc2::warrior_ai::goalPlanMoveKeepsWithdraw;
@@ -55,4 +57,40 @@ TEST_CASE("order desk: writer names and numbers") {
 	}
 	static_assert(!valid(static_cast<std::uint8_t>(OrderWriter::Count)) && !valid(255) && valid(0));
 	static_assert(static_cast<int>(OrderWriter::GameRule) == 11 && static_cast<int>(OrderWriter::Count) == 12);
+}
+
+namespace {
+int leavesEarly(int way) {
+	WriterScope scope(OrderWriter::Reissue);
+	if (way == 0) return 0;
+	if (way == 1) return 1;
+	return 2;
+}
+}  // namespace
+
+TEST_CASE("order desk: the current writer is put back on every way out") {
+	CHECK(current() == OrderWriter::Unknown);
+	{
+		WriterScope outer(OrderWriter::Script);
+		CHECK(current() == OrderWriter::Script);
+		{
+			WriterScope inner(OrderWriter::Ingress);
+			CHECK(current() == OrderWriter::Ingress);
+		}
+		CHECK(current() == OrderWriter::Script);
+	}
+	CHECK(current() == OrderWriter::Unknown);
+	for (int way = 0; way < 3; ++way) {
+		leavesEarly(way);
+		CHECK(current() == OrderWriter::Unknown);
+	}
+	static_assert(!std::is_copy_constructible_v<WriterScope> && !std::is_copy_assignable_v<WriterScope>);
+}
+
+TEST_CASE("order desk: another thread does not see the writer of this one") {
+	WriterScope held(OrderWriter::Script);
+	OrderWriter other = OrderWriter::Script;
+	std::thread([&] { other = current(); }).join();
+	CHECK(other == OrderWriter::Unknown);
+	CHECK(current() == OrderWriter::Script);
 }

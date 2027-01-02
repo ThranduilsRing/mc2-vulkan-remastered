@@ -1,5 +1,6 @@
 // MechWarrior: move goals and waypoint paths, path calculation and the movement decision tree.
 // Declared in the class headers; shared names in warrior_internal.h.
+#include "unit_order_desk.h"
 #include "warrior_internal.h"
 #include "mc2fmt.h"
 #include "mission.h"
@@ -1216,7 +1217,7 @@ bool MechWarrior::movementDecisionTree (void) {
 			}
 		else if (curTacOrder.code == TACTICAL_ORDER_MOVETO_POINT) {
 			long msg;
-			curTacOrder.execute(this, msg);
+			{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); curTacOrder.execute(this, msg); }
 			}
 		else if ((curTacOrder.code == TACTICAL_ORDER_MOVETO_OBJECT) || (curTacOrder.code == TACTICAL_ORDER_CAPTURE)) {
 			GameObjectPtr moveTarget = curTacOrder.getTarget();

@@ -4,6 +4,7 @@
 
 //								WARRIOR.CPP
 
+#include "unit_order_desk.h"
 #include "warrior_internal.h"
 #include <array>
 #include "Gates/gate.h"
@@ -578,6 +579,7 @@ void MechWarrior::updateActions (void) {
 				}
 			}
 			if (enemy) {
+				mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::GameRule);
 				long res = orderAttackObject(false, ORDER_ORIGIN_COMMANDER, enemy,
 					ATTACK_TO_DESTROY, std::to_underlying(ATTACKMETHOD_RANGED), FIRERANGE_OPTIMAL,
 					MECH_BODY_LOCATION_HEAD, -1, TACORDER_PARAM_PURSUE);

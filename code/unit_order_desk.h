@@ -59,4 +59,36 @@ constexpr Verdict admits(OrderWriter w, const Facts& f) {
 
 constexpr bool admitted(Verdict v) { return v == Verdict::Admit; }
 
+// Who is applying an order right now. Set where an order is applied, put back on every way out; one value per thread (a simulation
+// worker runs the step), so a scope never outlives the call that opened it.
+inline thread_local OrderWriter t_currentWriter = OrderWriter::Unknown;
+
+inline OrderWriter current() { return t_currentWriter; }
+
+struct WriterScope {
+	explicit WriterScope(OrderWriter w) : earlier_(t_currentWriter) { t_currentWriter = w; }
+	~WriterScope() { t_currentWriter = earlier_; }
+	WriterScope(const WriterScope&) = delete;
+	WriterScope& operator=(const WriterScope&) = delete;
+private:
+	OrderWriter earlier_;
+};
+
+// Names a writer that has no door yet; only read for the ORDER_DESK diagnostic line.
+inline thread_local const char* t_fixedSource = nullptr;
+
+struct SourceScope {
+	explicit SourceScope(const char* s) : earlier_(t_fixedSource) { t_fixedSource = s; }
+	~SourceScope() { t_fixedSource = earlier_; }
+	SourceScope(const SourceScope&) = delete;
+	SourceScope& operator=(const SourceScope&) = delete;
+private:
+	const char* earlier_;
+};
+
+// One write that reached the general-order setter. `absorbed` = the route check refused it.
+void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller);
+// Prints the writers line (tag ORDER_DESK on) and starts the next mission's counts at zero.
+void missionEnd();
+
 }  // namespace mc2::order_desk

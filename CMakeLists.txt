@@ -587,6 +587,7 @@ set(SOURCES
     "code/techbrain_layer.cpp"
     "code/warrior_combat.cpp"
     "code/save_brain_section.cpp"
+    "code/unit_order_desk.cpp"
     "code/warrior_alarms.cpp"
     "code/warrior_core_orders.cpp"
     "code/warrior_draw.cpp"

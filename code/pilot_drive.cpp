@@ -1,4 +1,5 @@
 // Pilot mode glue: see pilot_drive.h. Control mapping lives in pilot_drive_core.h.
+#include "unit_order_desk.h"
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
@@ -691,6 +692,7 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 	}
 	g.lanceMode = o;
+	mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::PilotLance);
 	const auto attack = [](BattleMech* m, GameObjectPtr what) {
 		TacticalOrder t;
 		t.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_OBJECT);

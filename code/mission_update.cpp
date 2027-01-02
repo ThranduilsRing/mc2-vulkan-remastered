@@ -1,3 +1,4 @@
+#include "unit_order_desk.h"
 #include "tick_commit.h"
 #include "unit_ai_fight.h"
 #include "vk_scene_renderer.h"
@@ -1050,6 +1051,7 @@ void Mission::updateOrderLiveness(bool final) {
 					if (d < olBest) { olBest = d; olEnemy = pE; }
 				}
 				if (!olEnemy) continue;
+				mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::GameRule);
 				olPilot->orderAttackObject(false, ORDER_ORIGIN_COMMANDER,
 					olEnemy, ATTACK_TO_DESTROY, std::to_underlying(ATTACKMETHOD_RANGED),
 					FIRERANGE_OPTIMAL, -1, -1, TACORDER_PARAM_PURSUE);
@@ -1090,6 +1092,7 @@ void Mission::updateOrderLiveness(bool final) {
 				}
 				else
 					olGoal.x = olPos.x + stepWU;
+				mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::GameRule);
 				olPilot->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER,
 					olGoal, -1, TACORDER_PARAM_RUN);
 				// Keep a terrain-target queue pending while the move is active so the
@@ -1359,7 +1362,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 			{
 				mc2_abl_trace::FireScope ablFire("mission", -1);
 				long ablStmts;
-				{ ZoneScopedN("GameLogic.AI.BrainExecute"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::MissionBrain); ablStmts = missionBrain->execute(); }
+				{ ZoneScopedN("GameLogic.AI.BrainExecute"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::MissionBrain); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script); ablStmts = missionBrain->execute(); }
 				ablFire.record(ablStmts, NumStateTransitions);
 				long missionResult = missionBrain->getInteger();
 				// A script's 9999 quits the process (DoGameLogic); in a match it ends the mission as a draw on both games instead.

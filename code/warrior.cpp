@@ -1,3 +1,4 @@
+#include "unit_order_desk.h"
 #include "unit_display_name.h"
 #include "objective_text.h"
 #include "icon_registry.h"
@@ -1238,7 +1239,7 @@ void MechWarrior::changeAttackRange( long newRange )
 		order = curTacOrder;
 		order.attackParams.range = static_cast<FireRangeType>(newRange);
 		order.pack( nullptr, nullptr );
-		getVehicle()->handleTacticalOrder( order );
+		{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); getVehicle()->handleTacticalOrder( order ); }
 	}
 }
 
@@ -1255,7 +1256,7 @@ void MechWarrior::applyStanceToAttackOrder( void )
 	order.attackParams.range = static_cast<FireRangeType>(stanced.range);
 	order.attackParams.pursue = stanced.pursue;
 	order.pack( nullptr, nullptr );
-	getVehicle()->handleTacticalOrder( order );
+	{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); getVehicle()->handleTacticalOrder( order ); }
 }
 
 void MechWarrior::shutdown (void) {

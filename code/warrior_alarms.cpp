@@ -3,6 +3,10 @@
 #include "warrior_internal.h"
 #include <array>
 #include "mission.h"
+#include "unit_order_desk.h"
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 
@@ -140,7 +144,7 @@ void MechWarrior::clearCurTacOrder (bool updateTacOrder) {
 			moveOrders.path[1] = tempPath[1];
 			attackOrders.init();
 			long message = -1;
-			newTacOrder.execute(this, message);
+			{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); newTacOrder.execute(this, message); }
 			if (orderState == ORDERSTATE_PLAYER)
 				radioMessage(message, true);
 			setCurTacOrder(newTacOrder);
@@ -203,13 +207,24 @@ void MechWarrior::setCurTacOrder (TacticalOrder newTacOrder) {
 
 void MechWarrior::setGeneralTacOrder (TacticalOrder newTacOrder) {
 
+#if defined(_MSC_VER) && !defined(__clang__)
+    const void* deskCaller = _ReturnAddress();
+#else
+    const void* deskCaller = __builtin_return_address(0);
+#endif
+    const auto countDesk = [&](bool absorbed) {
+        mc2::order_desk::countWrite(absorbed, static_cast<int>(newTacOrder.code),
+            getVehicle() ? static_cast<unsigned>(getVehicle()->getWatchID(false)) : 0u, deskCaller);
+    };
     if (mission) if (auto* r = mission->ownedRoute(this)) {
+        countDesk(true);
         if (!r->generalWriteDiagnosed) {
             mc2::fmt::print_err("[ROUTE_EXECUTION v1] general_write_absorbed execution={}\n", r->key.executionId);
             r->generalWriteDiagnosed = true;
         }
         return;
     }
+	countDesk(false);
 	tacOrder[ORDERSTATE_GENERAL] = newTacOrder;
 	newTacOrderReceived[ORDERSTATE_GENERAL] = true;
 	// MOD-HEALTH-1: first AI/script-issued general order (tools/mod_smoke.py health check).
@@ -377,10 +392,10 @@ long MechWarrior::handleAlarm (long alarmCode, unsigned long triggerId) {
 			const auto saved = history;
 			history.numTriggers = 1;
 			history.trigger[0] = static_cast<int32_t>(triggerId);
-			{ BrainRun running(*this); brain->execute(nullptr, brainAlarmCallback[alarmCode]); }
+			{ BrainRun running(*this); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script); brain->execute(nullptr, brainAlarmCallback[alarmCode]); }
 			history = saved;
 		} else {
-			BrainRun running(*this);
+			BrainRun running(*this); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script);
 			brain->execute(nullptr, brainAlarmCallback[alarmCode]);
 		}
 
@@ -510,14 +525,14 @@ long MechWarrior::checkAlarms (void) {
 				if (MPlayer->isServer())
 					if (brain && brainAlarmCallback[code]) {
 						CurAlarm = code;
-						BrainRun running(*this);
+						BrainRun running(*this); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script);
 						brain->execute(nullptr, brainAlarmCallback[code]);
 					}
 				}
 			else {
 				if (brain && brainAlarmCallback[code]) {
 					CurAlarm = code;
-					BrainRun running(*this);
+					BrainRun running(*this); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script);
 					brain->execute(nullptr, brainAlarmCallback[code]);
 				}
 			}

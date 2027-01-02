@@ -10,6 +10,7 @@
 
 #ifndef MISSION_H
 #define MISSION_H
+#include "unit_order_desk.h"
 #include "save_result.h"
 #include "save_archive.h"
 #include "mc2_czstring.h"
@@ -109,6 +110,7 @@ public:
     ApplicationOutcome applyRecipient(const OrderEnvelope& e, ObjectRef ref, std::uint32_t ordinal) override {
         if (auto r = validateCommand(e)) return {RecipientStatus::Rejected, r};
         if (auto r = validateRecipient(e, ref, ordinal)) return {RecipientStatus::Rejected, r};
+        mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Ingress);
         if constexpr (requires { access_.applyPlayer(e, ref); })
             if (e.payload.origin == OrderOrigin::Player) return access_.applyPlayer(e, ref);
         LegacyOrder legacy;

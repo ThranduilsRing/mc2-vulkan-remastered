@@ -4,6 +4,7 @@
 
 //								WARRIOR.CPP
 
+#include "unit_order_desk.h"
 #include "objective_script_bridge.h"
 #include "mc2_czstring.h"
 #include <atomic>
@@ -274,7 +275,7 @@ long MechWarrior::runBrain (void) {
 		// transitions at exit. Byte-identical when the ABL diag tag is OFF.
 		mc2_abl_trace::FireScope ablFire("warrior", static_cast<int>(vehicleWID));
 		long ablStmts;
-		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); BrainRun running(*this); ablStmts = brain->execute(); }
+		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); BrainRun running(*this); mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Script); ablStmts = brain->execute(); }
 		ablFire.record(ablStmts, NumStateTransitions);
 		// Well, we'll just set it every frame so it doesn't screw up :)
 		setUseGoalPlan(!MPlayer && !underPlayerCommand());
@@ -308,7 +309,7 @@ long MechWarrior::runBrain (void) {
 							 mc2::warrior_ai::goalPlanWritesOrder(mc2::brainpolicy::techBrain() && mc2::rules::current().ai >= 2, tacOrder.code == curTacOrder.code,
 							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0), layerWithdraws)
 								 && !mc2::warrior_ai::goalPlanMoveKeepsWithdraw(curTacOrder.code == TACTICAL_ORDER_WITHDRAW, tacOrder.code == TACTICAL_ORDER_MOVETO_POINT))
-						setGeneralTacOrder(tacOrder);
+						{ mc2::order_desk::SourceScope src_("goalplan"); setGeneralTacOrder(tacOrder); }
 				}
 				}
 			else if (result > 0) {
@@ -535,7 +536,7 @@ long MechWarrior::runBrain (void) {
 					if (task->type == BrainTaskType::BRAIN_TASK_HOLD) {
 						TacticalOrder holdOrder;
 						holdOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_STOP);
-						setGeneralTacOrder(holdOrder);
+						{ mc2::order_desk::SourceScope src_("enhanced_hold"); setGeneralTacOrder(holdOrder); }
 						mc2::fmt::print_err("[BRAIN_RT] HOLD_TASK applied wid={:d}\n", mc2::fmt::as_i32(vehicleWID));
 						std::fflush(stderr);
 					}
@@ -575,7 +576,7 @@ long MechWarrior::runBrain (void) {
 				order.attackParams.range = FIRERANGE_OPTIMAL;
 				order.attackParams.pursue = true;
 				order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-				setGeneralTacOrder(order);
+				{ mc2::order_desk::SourceScope src_("warrior_brain_578"); setGeneralTacOrder(order); }
 				if (mc2_diag::tagRequested("SMARTER_AI"))
 					mc2::fmt::print_err("[SMARTER_AI] wid={} target={}\n", vehicleWID, order.targetWID);
 			}
@@ -912,7 +913,7 @@ long MechWarrior::mainDecisionTree (void) {
 		moveOrders.path[1] = tempPath[1];
 		attackOrders.init();
 		long message = -1;
-		newTacOrder.execute(this, message);
+		{ mc2::order_desk::WriterScope door_(mc2::order_desk::OrderWriter::Reissue); newTacOrder.execute(this, message); }
 		if (orderState == ORDERSTATE_PLAYER)
 			radioMessage(message, true);
 		setCurTacOrder(newTacOrder);
