@@ -208,6 +208,8 @@ struct SpecialIndexEntry {
     // variantOf child inherits from it.
     bool            refused = false;
     bool            eventRoot = false;   // a strict file: the mission runner starts it (a MissionSpecial, or the run= of a Trigger); never a unit's own body
+    // Every Special this body was copied from by variantOf inheritance, the empty middle links of the chain too (resolveVariantInheritance).
+    std::vector<std::string> inheritedFrom;
     int             special = 0;   // the number of its TechSpecial block in the file: one entry for each Body of it
     BrainSpecialBody body; // verbs collected from that block's Body { DO ... } section
 };

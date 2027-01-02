@@ -2773,6 +2773,10 @@ static std::string parseQuotedField(mc2::czstring p) {
     return std::string(p, end);
 }
 
+static bool declaredEntry(const SpecialIndexEntry& e) {
+    return e.key.find("scenario_main") != std::string::npos || e.type == "MissionSpecial";
+}
+
 // The Specials of a strict file that the mission runner owns: its roots (eventRoot) and every Special they reach through TechSpecial.Call,
 // found the way execution finds them (specialIndexFind, so an alias or another case counts, and an exact key wins), in the resolved index
 // (so a global helper or an inherited body is followed too).
@@ -2784,12 +2788,16 @@ static std::vector<char> eventOwnedEntries(const SpecialIndex& index) {
     while (!todo.empty()) {
         const SpecialIndexEntry& from = index[todo.back()];
         todo.pop_back();
-        for (const std::string& callee : from.body.called) {
-            if (const SpecialIndexEntry* target = specialIndexFind(index, callee)) {
-                const size_t at = static_cast<size_t>(target - index.data());
-                if (!owned[at]) { owned[at] = 1; todo.push_back(at); }
-            }
-        }
+        // A parent whose body the handler inherited is reached like a called helper.
+        auto reach = [&](const std::string& name) {
+            const SpecialIndexEntry* target = specialIndexFind(index, name);
+            if (!target) return;
+            const size_t at = static_cast<size_t>(target - index.data());
+            // A helper the file itself declares as the entry stays the unit's body candidate.
+            if (!owned[at] && !declaredEntry(*target)) { owned[at] = 1; todo.push_back(at); }
+        };
+        for (const std::string& callee : from.body.called) reach(callee);
+        for (const std::string& parent : from.inheritedFrom) reach(parent);
     }
     return owned;
 }
@@ -3330,6 +3338,7 @@ static void resolveVariantInheritance(SpecialIndex* index) {
             std::fflush(stderr);
         } else if (src && !src->body.verbs.empty()) {
             e.body = src->body;   // same-vector element copy: no push, no realloc
+            e.inheritedFrom.assign(visited.begin() + 1, visited.end());
             std::fprintf(stderr, "[BRAIN_VARIANTOF] child=%s parent=%s inherited=%d verb(s)\n",
                          e.key.c_str(), src->key.c_str(), static_cast<int>(src->body.verbs.size()));
             std::fflush(stderr);

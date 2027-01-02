@@ -1,0 +1,25 @@
+FITini
+
+; Mission runner fixture (strict): a handler names a parent but declares its own Body, so the parent is not the handler's and stays a candidate for the units' body.
+
+TechSpecial {
+    key = "ov.base"
+    Body {
+        DO Var.Set "ov_base_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ov.on_hit"
+    variantOf = "ov.base"
+    Body {
+        DO Var.Set "ov_hit_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "ov.on_hit"
+}

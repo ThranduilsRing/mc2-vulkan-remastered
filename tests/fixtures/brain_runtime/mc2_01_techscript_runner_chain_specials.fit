@@ -1,0 +1,34 @@
+FITini
+
+; Mission runner fixture (strict): a handler inherits through an empty middle link; both parents come before the entry.
+
+TechSpecial {
+    key = "ch.base"
+    Body {
+        DO Var.Set "ch_base_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ch.mid"
+    variantOf = "ch.base"
+}
+
+TechSpecial {
+    key = "ch.on_hit"
+    variantOf = "ch.mid"
+}
+
+TechSpecial {
+    key = "ch.entry"
+    Body {
+        DO Var.Set "ch_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "ch.on_hit"
+}

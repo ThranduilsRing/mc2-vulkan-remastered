@@ -1,0 +1,29 @@
+FITini
+
+; Mission runner fixture (strict): a handler inherits from the file's declared entry (scenario_main), which stays the units' body over the Special before it.
+
+TechSpecial {
+    key = "dc.other"
+    Body {
+        DO Var.Set "dc_other_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "dc.scenario_main"
+    Body {
+        DO Var.Set "dc_main_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "dc.on_hit"
+    variantOf = "dc.scenario_main"
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "dc.on_hit"
+}

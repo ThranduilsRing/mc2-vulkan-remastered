@@ -1,0 +1,29 @@
+FITini
+
+; Mission runner fixture (strict): the parent a handler inherits its body from is first in the file, and so is not the units' body.
+
+TechSpecial {
+    key = "pa.base"
+    Body {
+        DO Var.Set "pa_base_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "pa.on_hit"
+    variantOf = "pa.base"
+}
+
+TechSpecial {
+    key = "pa.entry"
+    Body {
+        DO Var.Set "pa_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "pa.on_hit"
+}

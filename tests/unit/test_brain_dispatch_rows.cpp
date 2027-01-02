@@ -544,6 +544,10 @@ TEST_CASE("mission runner: the second round of its review") {
             {"mc2_01_techscript_runner_callalias_specials.fit", "ca_entry_body"},   // the call is spelled by an alias of TechSpecial.Call
             {"mc2_01_techscript_runner_shadow_specials.fit", "sh_main_body"},    // the alias of the entry is called, but an exact key wins
             {"mc2_01_techscript_runner_inherit_specials.fit", "ih_entry_body"},  // the handler inherits the call of its parent
+            {"mc2_01_techscript_runner_parent_specials.fit", "pa_entry_body"},   // the parent whose body a handler inherits is first in the file
+            {"mc2_01_techscript_runner_chain_specials.fit", "ch_entry_body"},    // the same through an empty middle link
+            {"mc2_01_techscript_runner_override_specials.fit", "ov_base_body"},  // a handler with a Body of its own takes nothing from its parent
+            {"mc2_01_techscript_runner_declared_specials.fit", "dc_main_body"},  // an inherited parent that is the declared entry stays the body
             {"global_handler/mc2_01_specials.fit", "gh_entry_body"}};            // the handler calls a global Special that calls the helper
         for (const auto& row : rows) {
             INFO(row.file);
