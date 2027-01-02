@@ -84,13 +84,14 @@ std::uint32_t controllerCell(const MissionDocument& doc, const std::array<double
 }
 }
 std::expected<void, LoadError> updateLinks(const MissionDocument& doc, const Entity& entity,
-    std::vector<std::byte>& placements, const Transform* move)
+    std::vector<std::byte>& placements, const Transform* move, const std::unordered_set<std::uint64_t>* removed)
 {
     const auto cell = [&](const std::array<double, 3>& position) { return controllerCell(doc, position); };
     const auto before = cell(entity.position), after = move ? cell(move->position) : 0;
     if (before == after) return {};
     bool linked = false, occupied = false;
     for (const auto& other : doc.entities()) if (other.packetRecord) {
+        if (removed && removed->contains(other.id.value)) continue;
         const auto parent = mc2::mission::objectRecord(placements, *other.packetRecord).parentId;
         if (after && parent == after) return reject("controller_cell_in_use");
         if (other.id != entity.id) {

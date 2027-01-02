@@ -509,4 +509,8 @@ TEST_CASE("placement/batch erase and insert are one undo step each") {
     const auto more = insertMany(history, std::span<const BuildingPlacement>(batch).first(3)); REQUIRE(more);
     REQUIRE(history.undo());
     CHECK(records() == before); CHECK(doc->fitBytes() == fit);
+    // A linked record that goes in the same call is no survivor.
+    const auto both = eraseMany(history, std::vector{inserted->back(), inserted->front()}); REQUIRE(both);
+    CHECK(both->removed == 2);
+    REQUIRE(history.undo()); CHECK(doc->fitBytes() == fit);
 }

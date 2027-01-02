@@ -30,11 +30,13 @@ std::expected<EraseCount, LoadError> eraseMany(CommandHistory& history, std::spa
         const auto marker = document.markerReference(entity->id);
         if (!marker) return std::unexpected(marker.error());
         if (*marker) return refuse("marker_record");
-        // Against the intact records: record numbers only shift once, below.
-        if (auto links = updateLinks(document, *entity, placements, nullptr); !links) return std::unexpected(links.error());
         removing.insert(value);
         records.push_back(*entity->packetRecord);
     }
+    // Against the intact records, once the whole set is known: record numbers only shift once, below.
+    for (const auto value : removing)
+        if (auto links = updateLinks(document, *document.entity(EntityId{value}), placements, nullptr, &removing); !links)
+            return std::unexpected(links.error());
     count.removed = removing.size();
     if (records.empty()) return count;
     std::ranges::sort(records);
