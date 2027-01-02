@@ -799,6 +799,7 @@ static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep,
     return written;
 }
 
+static void append_battle_line(const char* status, int64_t steps);
 static bool g_previousHasBattle = false;   // the report folder holds battle.mc2replay
 static std::wstring g_previousReport;   // the report made at this start for a session that ended without closing
 
