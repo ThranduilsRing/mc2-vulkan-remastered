@@ -89,7 +89,8 @@ TEST_CASE("hang dump: load progress renews the hold but a stuck load still dumps
     CHECK_FALSE(dumped);
     CHECK(at == 70000);
     dumped = false;
-    for (std::uint64_t now = 70500; now <= 135000 && !dumped; now += 500) dumped = clock.step(now, 7, hold.stamp(now, 1, 70000));
+    auto later = hold;   // the hold itself is read again below
+    for (std::uint64_t now = 70500; now <= 135000 && !dumped; now += 500) dumped = clock.step(now, 7, later.stamp(now, 1, 70000));
     CHECK(dumped);   // ticked on, as the watch does: a jump between two ticks would start the clocks anew
     CHECK(hold.stamp(80000, 0, 79000) == 79000);   // closed: the last checkpoint
     CHECK(hold.stamp(80000, 0, 1234) == 70000);   // or the last sample that found the load held
