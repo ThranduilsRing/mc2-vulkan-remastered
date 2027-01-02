@@ -178,7 +178,10 @@ std::expected<void, LoadError> editOrder(std::string& fit, std::string_view warr
     const auto* brain = child(syntax, *warrior, "Brain");
     if (!brain) {
         if (order.kind == Kind::none) return {};
-        std::string block = nl + "Brain {" + nl + " compatibilityMode = \"Hybrid\";" + nl;
+        // The Warrior ends where the next section starts; a line break is only needed when that is not a line start.
+        const auto end = warrior->syntax.end;
+        std::string block = std::string(end == 0 || fit[end - 1] == '
+' ? "" : nl.c_str()) + "Brain {" + nl + " compatibilityMode = \"Hybrid\";" + nl;
         if (order.engageRadius) block += std::format(" EngageRadius = {};", *order.engageRadius) + nl;
         if (order.returnToPost) block += std::string(" ReturnToPost = ") + (*order.returnToPost ? "true" : "false") + ";" + nl;
         if (order.kind == Kind::sentry) block += " PoweredDown = true;" + nl + " WakeOnAttack = true;" + nl;
