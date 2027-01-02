@@ -340,8 +340,10 @@ std::filesystem::path StreamPath(const std::filesystem::path& path)
     return path;
 }
 
-const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes)
+const char* WriteStagedFile(const std::filesystem::path& requested, std::span<const unsigned char> bytes)
 {
+    std::filesystem::path path;
+    if (!ResolveStagedDestination(requested, path)) return "file_replace";
     std::filesystem::path temporary;
     int fd = -1;
     const auto process = _getpid();

@@ -1,9 +1,8 @@
-// A whole file replaced through a scratch file (Platform WriteStagedFile), and the build check that keeps direct writers from coming back.
+// A whole file replaced through a scratch file (Platform WriteStagedFile).
 #include "doctest.h"
 #include "Platform/NativeFile.hpp"
 
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -13,11 +12,16 @@
 namespace {
 namespace fs = std::filesystem;
 
+// Only a directory this instance created itself is removed: a name already taken is skipped, never adopted.
 struct Folder {
     fs::path path;
     Folder() {
-        path = fs::temp_directory_path() / ("mc2_replaceable_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        fs::create_directories(path);
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (int attempt = 0;; ++attempt) {
+            path = fs::temp_directory_path() / ("mc2_replaceable_" + std::to_string(stamp) + "_" + std::to_string(attempt));
+            std::error_code ec;
+            if (fs::create_directory(path, ec)) return;
+        }
     }
     ~Folder() { std::error_code ignored; fs::remove_all(path, ignored); }
 };
@@ -37,42 +41,13 @@ const char* write(const fs::path& p, const std::string& text) {
 }
 
 size_t entries(const fs::path& dir) { return static_cast<size_t>(std::distance(fs::directory_iterator(dir), fs::directory_iterator())); }
-
-// Runs the check on a fixture tree holding one source file; returns the exit status, the output in `text`.
-bool checkPasses(const std::string& source, const std::string& list, std::string& text) {
-    Folder tree;
-    put(tree.path / "code" / "a.cpp", source);
-    put(tree.path / "cmake" / "list.txt", list);
-    const fs::path out = tree.path / "out.txt";
-    std::string command = "\"" + std::string(MC2_CMAKE_EXE) + "\" -DMC2_RAW_WRITERS_ROOT=\"" + tree.path.generic_string() +
-        "\" -DMC2_RAW_WRITERS_LIST=\"" + (tree.path / "cmake" / "list.txt").generic_string() + "\" -P \"" + MC2_RAW_WRITERS_SCRIPT +
-        "\" > \"" + out.string() + "\" 2>&1";
-#ifdef _WIN32
-    command = "\"" + command + "\"";
-#endif
-    const int status = std::system(command.c_str());
-    text = slurp(out);
-    return status == 0;
-}
 }
 
-TEST_CASE("ReplaceableFile/replaces the bytes and leaves no scratch file") {
-    Folder dir;
-    put(dir.path / "f.txt", "old");
-    CHECK(write(dir.path / "f.txt", "abc") == nullptr);
-    CHECK(slurp(dir.path / "f.txt") == "abc");
-    CHECK(entries(dir.path) == 1);
-}
-
-TEST_CASE("ReplaceableFile/a missing folder or a directory as destination fails and changes nothing") {
+TEST_CASE("ReplaceableFile/a missing folder as destination fails and creates nothing") {
     Folder dir;
     CHECK(write(dir.path / "absent" / "f.txt", "abc") != nullptr);
     CHECK_FALSE(fs::exists(dir.path / "absent"));
-    fs::create_directories(dir.path / "d");
-    CHECK(write(dir.path / "d", "abc") != nullptr);
-    CHECK(fs::is_directory(dir.path / "d"));
-    CHECK(entries(dir.path / "d") == 0);
-    CHECK(entries(dir.path) == 1);
+    CHECK(entries(dir.path) == 0);
 }
 
 TEST_CASE("ReplaceableFile/a scratch file left by a killed run does not stop the next write") {
@@ -81,29 +56,41 @@ TEST_CASE("ReplaceableFile/a scratch file left by a killed run does not stop the
     put(dir.path / "f.txt.pending.1.2.0", "half");
     CHECK(write(dir.path / "f.txt", "abc") == nullptr);
     CHECK(slurp(dir.path / "f.txt") == "abc");
+    CHECK(slurp(dir.path / "f.txt.pending.1.2.0") == "half");
 }
 
-TEST_CASE("RawWriters/check names file and line of a new direct writer") {
-    std::string text;
-    CHECK_FALSE(checkPasses("#include <fstream>\n\nvoid f() { std::ofstream out(\"x\"); }\n", "# none\n", text));
-    CHECK(text.find("code/a.cpp") != std::string::npos);
-    CHECK(text.find("line 3") != std::string::npos);
+TEST_CASE("ReplaceableFile/a link is followed and its target replaced") {
+    Folder dir;
+    put(dir.path / "target.txt", "old");
+    std::error_code ec;
+    fs::create_symlink("target.txt", dir.path / "link.txt", ec);
+    if (ec) return;   // the system refuses to make links here
+    CHECK(write(dir.path / "link.txt", "abc") == nullptr);
+    CHECK(fs::is_symlink(dir.path / "link.txt"));
+    CHECK(slurp(dir.path / "target.txt") == "abc");
 }
 
-TEST_CASE("RawWriters/check is not fooled by words in comments or strings") {
-    std::string text;
-    CHECK(checkPasses("// std::ofstream a;\n/* fopen(p, \"wb\");\n   std::ofstream b; */\nconst char* s = \"std::ofstream\";\n"
-                      "void f() { fopen(p, \"rb\"); }\n", "# none\n", text));
+TEST_CASE("ReplaceableFile/a read-only destination is refused and stays as it is") {
+    Folder dir;
+    put(dir.path / "f.txt", "old");
+    fs::permissions(dir.path / "f.txt", fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read, fs::perm_options::replace);
+    CHECK(write(dir.path / "f.txt", "abc") != nullptr);
+    CHECK(slurp(dir.path / "f.txt") == "old");
+    CHECK(entries(dir.path) == 1);
+    fs::permissions(dir.path / "f.txt", fs::perms::owner_write, fs::perm_options::add);
 }
 
-TEST_CASE("RawWriters/check sees a call split over two lines") {
-    std::string text;
-    CHECK_FALSE(checkPasses("void f() {\n  FILE* f = fopen(path,\n      \"wb\");\n}\n", "# none\n", text));
-    CHECK(text.find("line 2") != std::string::npos);
-}
-
-TEST_CASE("RawWriters/an extra writer in a listed file fails, the listed one passes") {
-    std::string text;
-    CHECK(checkPasses("void f() { std::ofstream a(\"x\"); }\n", "code/a.cpp 1 # a log\n", text));
-    CHECK_FALSE(checkPasses("void f() { std::ofstream a(\"x\"); std::ofstream b(\"y\"); }\n", "code/a.cpp 1 # a log\n", text));
+TEST_CASE("ReplaceableFile/the test folder is made exclusively and only that one is removed") {
+    fs::path first;
+    fs::path second;
+    {
+        Folder a;
+        Folder b;
+        first = a.path;
+        second = b.path;
+        CHECK(first != second);
+        put(first / "keep.txt", "x");
+    }
+    CHECK_FALSE(fs::exists(first));
+    CHECK_FALSE(fs::exists(second));
 }

@@ -71,6 +71,24 @@ bool ReplaceNativeFile(const std::filesystem::path& source, const std::filesyste
 bool ReplaceConfigFile(const std::string& source, const std::string& destination);
 const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes);
 
+// Where a staged write lands: a link is followed so the scratch file replaces its target, not the link; a write-protected file is
+// refused, as opening it for writing would have been.
+inline bool ResolveStagedDestination(const std::filesystem::path& requested, std::filesystem::path& destination)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    destination = requested;
+    if (fs::is_symlink(fs::symlink_status(requested, ec))) {
+        destination = fs::weakly_canonical(requested, ec);
+        if (ec) return false;
+    }
+    const auto status = fs::status(destination, ec);
+    if (fs::exists(status) && !fs::is_directory(status) &&
+        (status.permissions() & (fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write)) == fs::perms::none)
+        return false;
+    return true;
+}
+
 // A log file directory/name that nothing outside directory can be reached through. Nothing is removed or emptied by name: the
 // folder is opened without following a link or junction and held. Windows opens the file in it without following a link and
 // without truncating, sharing no delete (so no link of it can go while it is checked), and keeps and empties through its handle

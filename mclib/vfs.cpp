@@ -342,6 +342,23 @@ static void WriteModIndexCache(
     mc2::platform::WriteStagedFile(std::filesystem::u8path(cachePath), std::span(reinterpret_cast<const unsigned char*>(text.data()), text.size()));
 }
 
+// fgets over bytes already read.
+struct CacheText {
+    std::string bytes;
+    size_t at = 0;
+    char* gets(char* buffer, size_t size) {
+        if (at >= bytes.size() || size < 2) return nullptr;
+        size_t n = 0;
+        while (n + 1 < size && at < bytes.size()) {
+            const char c = bytes[at++];
+            buffer[n++] = c;
+            if (c == '\n') break;
+        }
+        buffer[n] = '\0';
+        return buffer;
+    }
+};
+
 // Load cache into idx (first-wins, same as IndexModData).
 // Returns number of entries loaded, or nullopt on format error.
 static std::optional<int> LoadModIndexCache(
@@ -354,52 +371,52 @@ static std::optional<int> LoadModIndexCache(
     bool* sigMismatch   // out: header/modid ok but signature differs (stale)
 ) {
     if (sigMismatch) *sigMismatch = false;
-    FILE* f = fopen(cachePath, "rb"); // path-audit: loose-only; physical mod-index cache, not game data.
-    if (!f) return std::nullopt;
+    // Same native path the writer replaces, read without holding the file: another install sharing this mod root may replace it meanwhile.
+    CacheText f{mc2::platform::ReadReplaceableFile(std::filesystem::u8path(cachePath))};
+    if (f.bytes.empty()) return std::nullopt;
 
     char line[MAX_PATH * 3];
     // header (a v1 cache fails here -> one-time rebuild after this change)
-    if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    if (!f.gets(line, sizeof(line))) return std::nullopt;
     line[strcspn(line, "\r\n")] = '\0';
-    if (strcmp(line, kCacheHeader) != 0) { fclose(f); return std::nullopt; }
+    if (strcmp(line, kCacheHeader) != 0) return std::nullopt;
     // modid
-    if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    if (!f.gets(line, sizeof(line))) return std::nullopt;
     line[strcspn(line, "\r\n")] = '\0';
-    if (strncmp(line, "modid ", 6) != 0) { fclose(f); return std::nullopt; }
-    if (std::string_view(line + 6) != expectedModId) { fclose(f); return std::nullopt; }
+    if (strncmp(line, "modid ", 6) != 0) return std::nullopt;
+    if (std::string_view(line + 6) != expectedModId) return std::nullopt;
     // sig (MOD-INDEX-CACHE-MTIME-1): stored tree signature vs the one just
     // recomputed from disk -- ANY mismatch means files changed since index time.
-    if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    if (!f.gets(line, sizeof(line))) return std::nullopt;
     line[strcspn(line, "\r\n")] = '\0';
     const auto storedSig = parseModCacheSigLine(line);
-    if (!storedSig) { fclose(f); return std::nullopt; }
+    if (!storedSig) return std::nullopt;
     if (!modCacheSignatureMatches(*storedSig, expectedSig)) {
         if (sigMismatch) *sigMismatch = true;
-        fclose(f);
         return std::nullopt;
     }
     // count
-    if (!fgets(line, sizeof(line), f)) { fclose(f); return std::nullopt; }
+    if (!f.gets(line, sizeof(line))) return std::nullopt;
     const std::string countRaw = line;   // a torn record (no newline) is a miss, never an empty cache
     line[strcspn(line, "\r\n")] = '\0';
-    if (strncmp(line, "count ", 6) != 0) { fclose(f); return std::nullopt; }
+    if (strncmp(line, "count ", 6) != 0) return std::nullopt;
     const auto parsedCount = parseModCacheCountLine(countRaw);
-    if (!parsedCount) { fclose(f); return std::nullopt; }
+    if (!parsedCount) return std::nullopt;
     const int count = *parsedCount;
 
     // Stage every row and publish only a complete cache: a truncated file (short count, torn row, read error) is a
     // clean miss. Publishing a prefix would silently drop mod files and invent shadow losers.
     struct Row { std::string key, path, modid; };
     std::vector<Row> rows;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strchr(line, '\n')) { fclose(f); return std::nullopt; }   // WriteModIndexCache terminates every row
+    while (f.gets(line, sizeof(line))) {
+        if (!strchr(line, '\n')) return std::nullopt;   // WriteModIndexCache terminates every row
         line[strcspn(line, "\r\n")] = '\0';
         if (!line[0]) continue;
         char* tab1 = strchr(line, '\t');
-        if (!tab1) { fclose(f); return std::nullopt; }
+        if (!tab1) return std::nullopt;
         *tab1 = '\0';
         char* tab2 = strchr(tab1+1, '\t');
-        if (!tab2) { fclose(f); return std::nullopt; }
+        if (!tab2) return std::nullopt;
         *tab2 = '\0';
         std::string key    = line;
         std::string path   = tab1 + 1;
@@ -413,13 +430,11 @@ static std::optional<int> LoadModIndexCache(
                 char b = dataDir[i] == '\\' ? '/' : dataDir[i];
                 same = a == b;
             }
-            if (!same) { fclose(f); return std::nullopt; }
+            if (!same) return std::nullopt;
         }
         rows.push_back(Row{ std::move(key), std::move(path), tab2 + 1 });
     }
-    const bool readFailed = ferror(f) != 0;
-    fclose(f);
-    if (readFailed || rows.size() != static_cast<size_t>(count)) return std::nullopt;
+    if (rows.size() != static_cast<size_t>(count)) return std::nullopt;
 
     int loaded = 0;
     for (auto& [key, path, modid] : rows) {

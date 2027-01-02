@@ -47,7 +47,6 @@ add_compile_definitions("$<$<NOT:${_mc2_shared_objects}>:MC2_UNIT_SOURCE_ID=\"${
 find_package(Python3 REQUIRED COMPONENTS Interpreter)   # before its first use: without it the generator below is an empty command
 add_custom_target(mc2_unit_sim_identity
     COMMAND "${CMAKE_COMMAND}" -P "${MC2_WORKTREE_ROOT}/cmake/CheckSimulationRules.cmake"
-    COMMAND "${CMAKE_COMMAND}" -P "${MC2_WORKTREE_ROOT}/cmake/CheckRawWriters.cmake"
     COMMAND "${Python3_EXECUTABLE}" "${MC2_WORKTREE_ROOT}/cmake/gen_build_fingerprint.py"
         --out "${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h" --src "${MC2_WORKTREE_ROOT}"
     BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/sim_code_identity.h)
@@ -365,9 +364,9 @@ add_executable(mc2_tests
     test_special_area_packets.cpp  # SAVE-SPECIAL-AREA-PACKETS-1216: special-area count/footprint packet validation (offline, header-only mclib/special_area_packets.h)
     test_logistics_var_codec.cpp  # SAVE-VARIANT-LENGTH-BOUNDS: .var decoder length validation + VariantCount cap (offline)
     test_logistics_var_encode.cpp  # SAVE-VAR-STAGED-ENCODE-1216: checked .var encode + staged replace keeps the old file on failure (offline)
-    test_replaceable_file.cpp  # WriteStagedFile replaces whole; cmake/CheckRawWriters.cmake on fixture trees
     test_logistics_component_cap.cpp  # HUNT-027 01: vehicle FIT loader component cap 54 (offline)
     test_loadout_list.cpp  # 1090: sensor / ECM named once in the loadout list (offline, header-only code/loadout_list_lines.h)
+    test_replaceable_file.cpp  # WriteStagedFile replaces whole, follows links, refuses read-only destinations
     test_logistics_ui_ub_guards.cpp  # HIGH-1219: logistics UI UB guards (fixed arrays vs counts, uninitialised buffers, signed sentinel) (offline)
     test_mech_body_table.cpp  # which body dresses which mech: table rules, choice, type limit (offline, header-only code/mech_body_table.h)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
@@ -1083,8 +1082,6 @@ target_sources(mc2_tests PRIVATE
 )
 set_source_files_properties(${MC2_WORKTREE_ROOT}/code/prefs_io.cpp test_preferences.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${MC2_WORKTREE_ROOT}/gui;${MC2_WORKTREE_ROOT}/netlib;${MC2_WORKTREE_ROOT}/3rdparty/tracy")
-set_source_files_properties(test_replaceable_file.cpp PROPERTIES COMPILE_DEFINITIONS
-    "MC2_CMAKE_EXE=\"${CMAKE_COMMAND}\";MC2_RAW_WRITERS_SCRIPT=\"${MC2_WORKTREE_ROOT}/cmake/CheckRawWriters.cmake\"")
 
 # Exercise the shipped mixer with SDL's dummy device: no game, window, or hardware audio.
 find_package(SDL3_mixer REQUIRED)

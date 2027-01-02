@@ -182,3 +182,31 @@ TEST_CASE("vfs/content digest: a corrupt packed member is digested from the byte
     CHECK(mc2::vfs::contentDigest("data/art/dig.tga") == digestOf("FALLBACK-B-longer"));
     CHECK(read("data/art/dig.tga") == "FALLBACK-B-longer");
 }
+
+TEST_CASE("vfs/mod index cache: the reader finds the cache of a non-ASCII mod folder and leaves it replaceable") {
+    Scratch s;
+    const std::string id = "m\xC3\xA4\xC3\xB6";   // UTF-8: the writer and the reader must address the same native file
+    fs::create_directories(fs::u8path("mods/" + id + "/data/art"));
+    save(fs::u8path("mods/" + id + "/data/art/t0.tga"), "t0");
+    s.activate(id.c_str());
+    const fs::path cache = fs::u8path("mods/" + id + "/.modindex-cache");
+    REQUIRE(fs::exists(cache));
+
+    // An entry only the file holds: resolving it proves the next load took the cache instead of walking the tree.
+    std::string text;
+    { std::ifstream in(cache, std::ios::binary); text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
+    const size_t countAt = text.find("\ncount ");
+    REQUIRE(countAt != std::string::npos);
+    const size_t rowsAt = text.find('\n', countAt + 1) + 1;
+    const size_t firstTab = text.find('\t', rowsAt);
+    const size_t secondTab = text.find('\t', firstTab + 1);
+    const std::string path = text.substr(firstTab + 1, secondTab - firstTab - 1);
+    const int count = std::atoi(text.c_str() + countAt + 7);
+    text.replace(countAt + 7, text.find('\n', countAt + 1) - countAt - 7, std::to_string(count + 1));
+    text += "data/art/cached_only.tga\t" + path + "\t" + id + "\n";
+    { std::ofstream out(cache, std::ios::binary | std::ios::trunc); out << text; }
+
+    std::ifstream held(cache, std::ios::binary);   // another reader is open while the cache is loaded
+    s.activate(id.c_str());
+    CHECK(read("data/art/cached_only.tga") == "t0");
+}
