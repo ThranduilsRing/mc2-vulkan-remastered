@@ -1067,7 +1067,7 @@ objective_status_type CMoveAllSurvivingMechsToArea::Status()
 			assert(pMover);
 
 			// Only a real enemy holds the extraction up: a neutral or allied unit near the area does not.
-			if (pMover->getCommanderId() != Commander::home->getId() && pMover->isEnemy(Team::home))
+			if (!mc2::owner::humanSide(static_cast<int>(pMover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()) && pMover->isEnemy(Team::home))
 			{
 				if (!MoverIsDeadOrDisabledOrFled(pMover)) 
 				{
