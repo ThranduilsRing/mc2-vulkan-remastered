@@ -96,3 +96,77 @@ tick per frame (the harness clock), may overshoot under `--sim-speed N`. Run it 
 - The three counts are process-lifetime observations, not constants: `windows` counts the window handle the startup got plus every SDL or fatal dialog shown (`Platform/Dialog.cpp`); `devices` counts Vulkan devices born (`VulkanContext::init`, also the lazy path); `audio` counts opened audio streams (`gameos_sound.cpp`).
 - The hidden window of the `sdlcheck` input-script command counts too (`gos_input.cpp`).
 - Limits: the SDL window call in `gos_render.cpp` is seen through the handle it returns; the Windows crash dialog (`Crash.cpp`) is not counted, but it opens only in a crash, and a crashed run prints no receipt. The gamepad and joystick subsystems count as a window (SDL opens a message-only helper window for them; `gos_gamepad.cpp`, `gos_joystick.cpp`). SDL file and folder pickers (they need ImGui) and the default mixer open inside `MIX_CreateMixerDevice` are not counted: none runs in a headless start. The claim covers the tracked engine paths only.
+
+## 7. Valid missions
+
+Measured 2027-01-01 at commit 174f5ed243 (the install's mc2.exe was built from it), on DESKTOP-P1N69B5 (AMD Ryzen 9 5900XT, 16 cores, 64 GB), install pc-lane-04, stock data only. Tool: `tools/sim_determinism.py run <m> --duration 60 --ticks 900 --headless-both` (mc2_24: 2600 ticks), run a against run b, both without a window. Pass A uses `run`, not `check`: only 5 stock missions carry a committed pin, so the pin comparison is a separate question. Load s = engine `mission_ready` time, run s = `mission_quit` minus `mission_ready` (engine clock), mean of the two starts a and b of the pass-A pair. Pass B = one windowed run a against windowless run b (`--headless`).
+
+| mission | pass A | pass B | waits-for-sound | media calls (playvideo / movie mode) | load s | run s |
+|---|---|---|---|---|---|---|
+| mc2_01 | PASS | PASS | waits-for-sound | 3 / 4 | 9.4 | 1.0 |
+| mc2_02 | PASS | - | - | 1 / 0 | 19.6 | 1.7 |
+| mc2_03 | PASS | PASS | waits-for-sound | 2 / 4 | 21.6 | 3.3 |
+| mc2_04 | PASS | - | - | 5 / 0 | 22.0 | 3.1 |
+| mc2_05 | PASS | - | - | 2 / 0 | 8.1 | 2.1 |
+| mc2_06 | PASS | - | - | 0 / 0 | 5.8 | 1.9 |
+| mc2_07 | PASS | - | - | 0 / 0 | 36.2 | 2.6 |
+| mc2_08 | PASS | - | - | 0 / 4 | 53.9 | 3.9 |
+| mc2_09 | PASS | - | - | 4 / 0 | 22.3 | 3.7 |
+| mc2_10 | PASS | - | - | 8 / 4 | 12.2 | 3.9 |
+| mc2_11 | PASS | - | waits-for-sound | 2 / 0 | 16.5 | 4.1 |
+| mc2_12 | PASS | - | - | 0 / 0 | 14.6 | 3.3 |
+| mc2_13 | PASS | - | - | 4 / 0 | 11.3 | 2.6 |
+| mc2_14 | PASS | - | - | 2 / 0 | 14.5 | 4.7 |
+| mc2_15 | PASS | - | - | 0 / 0 | 16.0 | 4.7 |
+| mc2_16 | PASS | - | - | 0 / 0 | 8.7 | 2.2 |
+| mc2_17 | PASS | PASS | - | 5 / 4 | 8.1 | 2.3 |
+| mc2_18 | PASS | - | - | 0 / 4 | 13.6 | 4.3 |
+| mc2_19 | PASS | - | - | 1 / 0 | 12.5 | 3.8 |
+| mc2_20 | PASS | - | - | 0 / 0 | 9.1 | 1.9 |
+| mc2_21 | PASS | - | waits-for-sound | 1 / 0 | 13.4 | 3.0 |
+| mc2_22 | PASS | - | - | 0 / 0 | 16.8 | 5.8 |
+| mc2_23 | PASS | - | - | 0 / 0 | 19.0 | 4.3 |
+| mc2_24 | PASS | - | - | 5 / 0 | 14.3 | 12.3 |
+
+Pass A: 24 of 24 stock missions PASS (identical SIMID chains over 901 frames, mc2_24 over 2601). Pass B: mc2_17, mc2_03, mc2_01 PASS (identical over 901 frames). Pass B missions are the three with the largest mission `.abl` of the passing ones (mc2_17 34862 bytes, mc2_03 27716, mc2_01 25369; source resolved: the stock `mc2_NN.abl` from the install's `mission.fst`, the corebrain and warrior libraries not followed).
+
+Sound search: builtins `isplayingvoiceover` (asks whether the voice channel still plays; the only one of the script builtins that asks), and for film `playvideo`, `setmoviemode`, `endmoviemode`, `forcemovieend` (the table counts these; a movie-mode call is an unreviewed media dependency, not a proven wait). Also listed, not asks: `playspeech`, `playbetty`, `playsoundeffect`, `playdigitalmusic`, `playwave`, `stopvoiceover`, `setradio`. `isplayingvoiceover` occurs in mc2_01 (11), mc2_03 (5), mc2_11 (1), mc2_21 (1). Library sources reached only by name (warriors) were not followed.
+
+Imported missions: UNTESTED. The install holds no mission from an import tool except the terrain fixture `gaea_peaks_01`, which is not a playable import; the player's own imported files are not in this install.
+
+Valid: 0 of 24 stock, 0 of 0 imported. Repeatable (pass A, no sound wait; windowless repeats itself, not yet shown equal to the windowed game): 20 of 24 stock. A mission is `headless-valid` only with a matched windowed comparison and reviewed media dependencies: mc2_17 passed B but calls movie mode and `playvideo` (media dependency unknown), mc2_01 and mc2_03 wait for sound. mc2_10 has the windowed proof at the top of this document from another commit; it is not re-measured here and it calls movie mode.
+
+Seconds (900 steps, windowless, starts a and b of each run, n = 4 starts per mission, the order asked 3; VSync does not apply; same machine):
+
+| mission | load s per start | median load s | run s per start | median run s |
+|---|---|---|---|---|
+| mc2_01 | 10.9 / 8.0 / 7.8 / 8.5 | 8.2 | 0.8 / 1.2 / 0.9 / 1.0 | 0.93 |
+| mc2_10 | 11.6 / 12.8 / 10.7 / 14.3 | 12.2 | 3.6 / 4.2 / 3.2 / 3.3 | 3.50 |
+| mc2_24 | 13.6 / 11.2 / 12.2 / 10.9 | 11.7 | 5.3 / 6.0 / 5.5 / 4.9 | 5.38 |
+
+Load seconds differ by up to 6 times between the two starts of one mission in pass A; the cause was not examined.
+
+The run s of mc2_24 in the first table is for 2600 steps, in the seconds table for 900.
+
+Machine-readable lines (`headless-valid` is empty for now; the tools read only these lines):
+
+headless-repeatable: mc2_02
+headless-repeatable: mc2_04
+headless-repeatable: mc2_05
+headless-repeatable: mc2_06
+headless-repeatable: mc2_07
+headless-repeatable: mc2_08
+headless-repeatable: mc2_09
+headless-repeatable: mc2_10
+headless-repeatable: mc2_12
+headless-repeatable: mc2_13
+headless-repeatable: mc2_14
+headless-repeatable: mc2_15
+headless-repeatable: mc2_16
+headless-repeatable: mc2_17
+headless-repeatable: mc2_18
+headless-repeatable: mc2_19
+headless-repeatable: mc2_20
+headless-repeatable: mc2_22
+headless-repeatable: mc2_23
+headless-repeatable: mc2_24
