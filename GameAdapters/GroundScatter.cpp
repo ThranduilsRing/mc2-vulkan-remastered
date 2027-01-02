@@ -15,6 +15,8 @@
 
 #include <cstdint>
 
+extern void gos_terrain_indirect_PrepareHardField();
+
 namespace GameAdapters {
 namespace GroundScatter {
 
@@ -43,6 +45,8 @@ bool load(const ActiveConfig& active, const PlacementInputs& inputs)
 
 bool loadMission(Terrain* land, MissionMap* gameMap)
 {
+    // Every load path (new mission, save load, editor) ends here; the hard-ground field needs the terrain only, whatever the plant options say.
+    gos_terrain_indirect_PrepareHardField();
     GosVegetation::latchGroundPebbles();
     const ActiveConfig active = deriveActive(mc2::gate::get<"MC2_VEGETATION_MODULE">(),
         mc2::gate::get<"MC2_VEGETATION_CARDS">(), GosVegetation::groundCoverName());

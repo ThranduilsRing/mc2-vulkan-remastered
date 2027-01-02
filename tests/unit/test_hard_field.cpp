@@ -3,7 +3,11 @@
 #include "GameOS/gameos/hard_sources.h"
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
+#include <string>
 #include <random>
 using namespace mc2hard;
 
@@ -314,4 +318,25 @@ TEST_CASE("hard field: the game's fetch shape, two word planes of stride side + 
     CHECK(digest(a) == digest(b));
     CHECK(decode(byteAt(a, kSlab, 3, 3, 10, 10)) >= 0.0f);   // inside the slab
     CHECK(decode(byteAt(a, kRoad, 3, 3, 10, 10)) < 0.0f);    // the road plane is empty there
+}
+
+TEST_CASE("hard field: PrepareHardField runs in the one function every load path calls, before the vegetation gate") {
+    const auto root = std::filesystem::path(MC2_REPO_ROOT);
+    const auto read = [&](const char* path) {
+        std::ifstream file(root / path);
+        REQUIRE(file.good());
+        return std::string((std::istreambuf_iterator<char>(file)), {});
+    };
+    const std::string scatter = read("GameAdapters/GroundScatter.cpp");
+    const auto body = scatter.find("bool loadMission(");
+    REQUIRE(body != std::string::npos);
+    const auto prepare = scatter.find("gos_terrain_indirect_PrepareHardField();", body);
+    const auto gated = scatter.find("return load(", body);
+    REQUIRE(prepare != std::string::npos);
+    CHECK(prepare < gated);
+    for (const auto* path : {"code/mission_init_load.cpp", "code/saveload_load.cpp", "editor/EditorData_terrain.cpp"}) {
+        CAPTURE(path);
+        CHECK(read(path).find("GroundScatter::loadMission(") != std::string::npos);
+    }
+    CHECK(read("GameAdapters/VegetationAdapter.cpp").find("PrepareHardField();") == std::string::npos);
 }

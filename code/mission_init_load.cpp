@@ -39,7 +39,6 @@
 #include "terrain_clutter_collect.h"
 
 extern "C" void mc2_vk_sky_acquire_hdri_early(void);
-extern void gos_terrain_indirect_PrepareHardField();
 
 using enum MissionLoadType;
 
@@ -1177,8 +1176,6 @@ void Mission::initFinalizeGeometry() {
 	// land and GameMap are both stable by this point (terrain init + MOVE_readData
 	// both completed above). No-op when MC2_VEGETATION_CARDS is unset.
 	const auto vegetationStart = std::chrono::steady_clock::now();
-	// The hard-ground field is built from the terrain alone, so at load for every vegetation setting.
-	{ ZoneScopedN("finalize.hardField"); MC2_LOAD_SCOPE("finalize.hardField"); gos_terrain_indirect_PrepareHardField(); }
 	{ ZoneScopedN("finalize.vegetation"); MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::GroundScatter::loadMission(land, GameMap); }
 	graphics::pump_loading_events();
 	if (mc2_diag::tagRequested("LOAD_TIMING"))
