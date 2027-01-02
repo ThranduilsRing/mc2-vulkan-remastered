@@ -206,15 +206,9 @@ def remove_dead_work():
 
 
 def end_with_children():
-    """Elsewhere a watcher ends this run's process group when the run's end of a pipe closes. Windows ends every program this run started when the run itself ends, however it ends: a kill of the tree alone can miss a
+    """Windows (the importer is offered there only) ends every program this run started when the run itself ends, however it ends: a kill of the tree alone can miss a
     program that a builder thread starts while the tree is being killed. Without a job object all works as before."""
     if os.name != "nt":
-        with contextlib.suppress(OSError):   # a session leader already has a group of its own
-            os.setpgid(0, 0)
-        read, alive = os.pipe()   # the other end is in no child: it closes when this process is gone, however it ends
-        subprocess.Popen([sys.executable, "-c", f"import os; os.read(0, 1) or os.killpg({os.getpgrp()}, 9)"], stdin=read, start_new_session=True)
-        os.close(read)
-        atexit.register(os.write, alive, b".")   # an orderly end has stopped its children: the watcher ends nothing else
         return
     import ctypes
     kernel = ctypes.WinDLL("kernel32")
@@ -583,12 +577,12 @@ def set_aside(target, names):
 def keep_players_files(target, state, fresh):
     """Before a publish: every installed file that `fresh` (the new files' digests) would change is copied away, unless the list has it
     with the digest it has now. Without a list nothing is known to be the importer's."""
-    there = {name.lower(): name for p in target.rglob("*") if p.is_file() and (name := p.relative_to(target).as_posix())}
-    new = {there[name.lower()]: digest for name, digest in fresh.items() if name.lower() in there}
-    now = file_digests(target, new)
+    there = [p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()]
+    new = {name.lower(): digest for name, digest in fresh.items()}
+    now = file_digests(target, [name for name in there if name.lower() in new])   # every spelling that the publish drops
     parts = [state["others"], *(m["files"] for m in state["mechs"].values())] if state else []
     known = {name.lower(): digest for part in parts for name, digest in part.items()}
-    set_aside(target, [name for name, digest in now.items() if digest not in (new[name], known.get(name.lower()))])
+    set_aside(target, [name for name, digest in now.items() if digest not in (new[name.lower()], known.get(name.lower()))])
 
 
 def new_state(state, fresh, mech, defaults, mod_json):
