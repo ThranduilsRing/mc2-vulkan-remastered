@@ -15,10 +15,12 @@ namespace fs = std::filesystem;
 // Only a directory this instance created itself is removed: a name already taken is skipped, never adopted.
 struct Folder {
     fs::path path;
-    Folder() {
+    // `firstCandidate` is a test seam: the name tried before the clock-derived ones.
+    explicit Folder(const fs::path& firstCandidate = {}) {
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         for (int attempt = 0;; ++attempt) {
-            path = fs::temp_directory_path() / ("mc2_replaceable_" + std::to_string(stamp) + "_" + std::to_string(attempt));
+            path = attempt == 0 && !firstCandidate.empty() ? firstCandidate
+                 : fs::temp_directory_path() / ("mc2_replaceable_" + std::to_string(stamp) + "_" + std::to_string(attempt));
             std::error_code ec;
             if (fs::create_directory(path, ec)) return;
         }
@@ -80,17 +82,13 @@ TEST_CASE("ReplaceableFile/a read-only destination is refused and stays as it is
     fs::permissions(dir.path / "f.txt", fs::perms::owner_write, fs::perm_options::add);
 }
 
-TEST_CASE("ReplaceableFile/the test folder is made exclusively and only that one is removed") {
-    fs::path first;
-    fs::path second;
+TEST_CASE("FixtureFolder/preserves an occupied candidate") {
+    Folder owner;
+    put(owner.path / "sentinel.txt", "x");
     {
-        Folder a;
-        Folder b;
-        first = a.path;
-        second = b.path;
-        CHECK(first != second);
-        put(first / "keep.txt", "x");
+        Folder other(owner.path);
+        CHECK(other.path != owner.path);
+        CHECK(fs::exists(other.path));
     }
-    CHECK_FALSE(fs::exists(first));
-    CHECK_FALSE(fs::exists(second));
+    CHECK(slurp(owner.path / "sentinel.txt") == "x");
 }
