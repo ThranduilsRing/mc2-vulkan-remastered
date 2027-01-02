@@ -111,6 +111,8 @@ float moverVisibility(float3 worldPos, float3 N) { return moverVisibilityEx(worl
 // the map-load snapshot of the GL per-vertex cement-word SSBO (GL binding 25).
 [[vk::binding(3, 3)]] Sampler2DArray<float4> u_cementArt;
 [[vk::binding(4, 3)]] StructuredBuffer<uint> uC_cementWordsF;
+[[vk::binding(33, 3)]] StructuredBuffer<uint> uH_hardRecords;   // hard-ground field records (hard_field.slang)
+[[vk::binding(34, 3)]] Sampler2D<float4> u_hardAtlas;           // its distance atlas
 
 // VK-PARITY-TERRAIN-2: the GL terrain light pool (GL binding 28) + world-XY light grid
 // (GL bindings 29/30). Per-parity host-visible copies of the SAME CPU arrays the GL

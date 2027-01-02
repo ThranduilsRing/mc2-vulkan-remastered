@@ -5,6 +5,7 @@
 #include "Gates/preferences_values.h"
 #include "terrain_field_store.h"
 #include "airfield_wear_table.h"
+#include "hard_field_game.h"
 
 #include "water_planar_terrain.h"
 #include "utils/colour_grade.h"
@@ -222,6 +223,12 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
     out->cementCpu          = cementMatchesMap ? fields->cementWords().data() : nullptr;
     out->cementBytes        = (cementMatchesMap ? fields->cementWords().size() : cementPlane) * sizeof(unsigned int);
     out->cementVersion      = fields->cementVersion();
+    {
+        const mc2hard::Field& hard = gos_terrain_indirect::HardField();
+        const bool have = hard.side > 0 && !hard.records.empty();
+        out->hardField        = have ? &hard : nullptr;
+        out->hardFieldVersion = have ? hard.version : 0;
+    }
     // AIRFIELD-WORN: the edge-distance table rides behind the two word planes (concrete_detail.slang reads it). Off = unchanged bytes.
     if (mc2airfield::active() && cementLive && cementMatchesMap) {
         static std::vector<uint32_t> joined;

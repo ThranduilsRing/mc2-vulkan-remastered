@@ -11,6 +11,7 @@
 #include "load_scope.h"
 #include "terrain_field_store.h"
 #include "airfield_wear_table.h"
+#include "hard_field.h"
 #include "Platform/DataPath.hpp"
 #include <cstdio>
 #include <cstring>
@@ -1057,7 +1058,50 @@ void import_baked_detail(TerrainIsland* s) {
 
 // Copy the store's cement words into the VK-owned buffer when the feed version changes
 // (map load), mirroring snapshot_height. A map without words gets an all-zero field.
+// Publishes the records and the atlas together: both are built aside, and the old ones stay bound if either cannot be made. The old
+// buffer retires on the open-frame ticket and the old image through the residency service, so frames in flight keep reading them.
+static bool publish_hard_field(TerrainIsland* s, const mc2hard::GpuImage& pack) {
+    mc2vk::ResidentTextureRef atlas;
+    if (!upload_sampled_image(s, atlas, VK_FORMAT_R8_UNORM, pack.atlasSide, pack.atlasSide, pack.atlas.data(), pack.atlas.size())) return false;
+    const VkDeviceSize bytes = pack.words.size() * sizeof(uint32_t);
+    mc2vk::OwnedBuffer fresh;
+    if (!replace_host_buffer(s, fresh, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "terrain.hardRecordBuf")) return false;
+    void* p = nullptr;
+    if (vmaMapMemory(s->allocator, fresh.allocation(), &p) != VK_SUCCESS) return false;
+    std::memcpy(p, pack.words.data(), static_cast<size_t>(bytes));
+    vmaUnmapMemory(s->allocator, fresh.allocation());
+    if (s->hardRecordBuf) mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->hardRecordBuf), s->hardRecordBytes);
+    s->hardRecordBuf = std::move(fresh);
+    s->hardRecordBytes = bytes;
+    s->hardAtlasTexture = std::move(atlas);
+    write_descriptors(s);
+    return true;
+}
+
+// Binding 31 and 32 are always valid descriptors: invalid records and a 1x1 zero image until a field is published.
+bool ensure_dummy_hard_field(TerrainIsland* s) {
+    if (!create_colormap_sampler(s)) return false;
+    if (s->hardRecordBuf && s->hardAtlasTexture) return true;
+    return publish_hard_field(s, mc2hard::GpuImage{});
+}
+
+// Whole-field upload on a version change: an edit is rare, so no region copies.
+bool snapshot_hard_field(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    if (feed.hardFieldVersion == s->hardFieldVersionCopied && s->hardRecordBuf && s->hardAtlasTexture) return true;
+    mc2hard::GpuImage pack = feed.hardField ? mc2hard::packForGpu(*feed.hardField) : mc2hard::GpuImage{};
+    if (!publish_hard_field(s, pack)) {
+        // A field that cannot be made is bound as invalid, never half of it.
+        pack = mc2hard::GpuImage{};
+        if (!publish_hard_field(s, pack)) { vlog("HARD_FIELD_GPU: upload failed; the previous field stays bound."); return false; }
+    }
+    s->hardFieldVersionCopied = feed.hardFieldVersion;
+    vlog("HARD_FIELD_GPU: records_bytes=%zu atlas_side=%u atlas_bytes=%zu version=%llu", pack.words.size() * sizeof(uint32_t), pack.atlasSide,
+         pack.atlas.size(), static_cast<unsigned long long>(feed.hardFieldVersion));
+    return true;
+}
+
 bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    snapshot_hard_field(s, feed);   // every caller of this runs once per load and per frame, so the field follows the same cadence
     if (feed.cementBytes == 0) return false;  // no map yet
     if (feed.cementVersion == s->cementVersionCopied && s->cementWordsReady) return true;
     // Ensure capacity (grow-only, like the height buffer).

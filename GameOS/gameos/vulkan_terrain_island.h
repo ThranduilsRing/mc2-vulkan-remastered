@@ -23,6 +23,8 @@
 #include <cstdint>
 #include <span>
 
+namespace mc2hard { struct Field; }
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -99,6 +101,8 @@ struct Mc2TerrainTier1Feed {
     const uint32_t*             cementCpu;             // terrain field store: per-vertex cement words (the GL binding-25 bytes)
     uint64_t                    cementBytes;           // mapSide*mapSide*sizeof(uint)
     uint64_t                    cementVersion;         // bumps when the cement-word field changes (snapshot key)
+    const mc2hard::Field*       hardField;             // the hard-ground distance field; null while it is not valid
+    uint64_t                    hardFieldVersion;      // its version, 0 when null (snapshot key)
     // VK-TERRAIN-LIGHTING sub-slice: make the VK terrain LIT (directional relief + baked
     // static sun shadow) to match GL. Gate MC2_VK_TERRAIN_LIGHTING (requires TIER1).
     int32_t                     lightingEnabled;       // 1 iff MC2_VK_TERRAIN_LIGHTING gate on

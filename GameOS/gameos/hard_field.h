@@ -554,6 +554,59 @@ inline float distanceAt(const Field& f, int plane, float wx, float wy, float hal
            (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
 }
 
+// What the card holds: one word buffer [magic, side, cells per row, valid, 2 * side * side records] and one R8 image of
+// 34 x 34 cells, block index b (from 2) at cell b - 2. The image is square and sized by the highest live block index, so a
+// freed low index under a surviving high one costs a cell of zeros and no record is rewritten.
+constexpr uint32_t kGpuMagic = 0x48463031u;   // "HF01"
+constexpr size_t kGpuByteCap = size_t(16) << 20;   // records and image together
+
+struct GpuImage {
+    std::vector<uint32_t> words{kGpuMagic, 0, 1, 0};
+    std::vector<uint8_t> atlas{0};
+    uint32_t cellsPerRow = 1;
+    uint32_t atlasSide = 1;
+    bool valid() const { return words.size() > 3 && words[3] == 1; }
+};
+
+// The pixel of sample (sx, sy) of block `index`; its 1-sample rim is the cell's first and last pixel.
+inline void gpuPixel(uint32_t cellsPerRow, uint32_t index, int sx, int sy, uint32_t& px, uint32_t& py) {
+    const uint32_t cell = index - 2;
+    px = (cell % cellsPerRow) * kBlockSide + 1 + sx;
+    py = (cell / cellsPerRow) * kBlockSide + 1 + sy;
+}
+
+// Invalid (the dummy) for an empty, overflowed or malformed field, and for one over the byte cap; decided before anything is allocated.
+inline GpuImage packForGpu(const Field& f) {
+    GpuImage out;
+    const size_t tiles = size_t(f.side) * f.side;
+    if (f.side <= 0 || f.records.size() != 2 * tiles) return out;
+    uint32_t top = 1;
+    for (const uint32_t r : f.records) {
+        const uint32_t index = r & kIndexMask;
+        if (index >= 2 && index - 2 < f.realBlocks()) top = std::max(top, index);
+    }
+    const uint32_t cells = std::max<uint32_t>(top - 1, 1);
+    uint32_t perRow = 1;
+    while (perRow * perRow < cells) ++perRow;
+    const size_t side = size_t(perRow) * kBlockSide;
+    if (4 * (4 + 2 * tiles) + side * side > kGpuByteCap) return out;
+    out.words.assign(4 + 2 * tiles, 0);
+    out.words[0] = kGpuMagic; out.words[1] = uint32_t(f.side); out.words[2] = perRow; out.words[3] = 1;
+    std::copy(f.records.begin(), f.records.end(), out.words.begin() + 4);
+    out.cellsPerRow = perRow;
+    out.atlasSide = uint32_t(side);
+    out.atlas.assign(side * side, 0);
+    for (const uint32_t r : f.records) {
+        const uint32_t index = r & kIndexMask;
+        if (index < 2 || index - 2 >= f.realBlocks()) continue;
+        uint32_t px, py;
+        gpuPixel(perRow, index, -1, -1, px, py);
+        const uint8_t* src = f.blocks.data() + size_t(index - 2) * kBlockBytes;
+        for (int y = 0; y < kBlockSide; ++y) std::memcpy(out.atlas.data() + (py + y) * side + px, src + y * kBlockSide, kBlockSide);
+    }
+    return out;
+}
+
 // Independent of block order: a real block is hashed by content, its index is zeroed.
 inline mc2::save::Digest digest(const Field& f) {
     mc2::save::Sha256 h;

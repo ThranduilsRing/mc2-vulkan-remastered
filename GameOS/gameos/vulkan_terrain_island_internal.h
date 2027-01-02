@@ -290,7 +290,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // (g_atlasGLTex). Sampled image + view + sampler; binding 2. Keyed by the GL tex
     // name so a re-built atlas (per-mission) re-imports.
     bool descriptorsDirty[mc2vk::kMaxFramesInFlight] = {};
-    std::array<VkImageView,10> boundTextures[mc2vk::kMaxFramesInFlight]{};
+    std::array<VkImageView,11> boundTextures[mc2vk::kMaxFramesInFlight]{};
     mc2vk::ResidentTextureRef colormapTexture;
     mc2vk::OwnedSampler     colormapSamp;
     float                   sampBias = 0.0f;   // mip bias the colormap / cement / matNormal / concreteDetail samplers were built with
@@ -335,6 +335,11 @@ struct TerrainIsland : mc2vk::IslandState {
     VkDeviceSize  cementCapBytes = 0;
     uint64_t      cementVersionCopied = UINT64_MAX; // last snapshotted cement-word version
     bool          cementWordsReady = false;       // set once the cement SSBO has a real snapshot
+    // Bindings 31 (records) and 32 (atlas) of the ground set: the hard-ground field, published together on a version change.
+    mc2vk::OwnedBuffer        hardRecordBuf;
+    mc2vk::ResidentTextureRef hardAtlasTexture;
+    VkDeviceSize              hardRecordBytes = 0;
+    uint64_t                  hardFieldVersionCopied = UINT64_MAX;
 
     // The STATIC sun shadow map at binding 5: the VK shadow island's map (shadowExternalView) when its build matches the frame's generation, else this
     // island's 1x1 dummy (shadowImg / shadowView) with enableShadows=0. Sampled through a depth-COMPARE sampler (compareOp=LESS_OR_EQUAL, LINEAR HW
@@ -485,6 +490,8 @@ int32_t missionGroundMask(bool earth, bool sand);
 bool ensure_dummy_forest_mask(TerrainIsland* s);
 void import_forest_mask(TerrainIsland* s);
 bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
+bool snapshot_hard_field(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
+bool ensure_dummy_hard_field(TerrainIsland* s);
 
 
 bool bind_static_shadow(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
@@ -496,10 +503,10 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 void import_baked_detail(TerrainIsland* s);
 void import_litter(TerrainIsland* s);
 // The images a set must be written again for when their residency changes; the ground and the overlays share the sets and this list.
-inline std::array<VkImageView,10> watchedViews(const TerrainIsland* s) {
+inline std::array<VkImageView,11> watchedViews(const TerrainIsland* s) {
     return {s->colormapTexture.view(), s->cementTexture.view(), s->shoreMaskTexture.view(), s->matNormalTexture.view(), s->materialTexture.view(),
             s->macroGradientTexture.view(), s->staticVisibilityDummy.view(), s->forestMaskTexture.view(), s->litterTexture.view(),
-            s->bakedDetailTexture.view()};
+            s->bakedDetailTexture.view(), s->hardAtlasTexture.view()};
 }
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
@@ -602,8 +609,8 @@ struct TerrainPipelineBuild {
     VkGraphicsPipelineCreateInfo gp{};
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key, VkDriverId driver);
-// Live terrain, three cache bindings and two optional cliff arrays.
-constexpr uint32_t maxTerrainBindings = 31;
+// Live terrain, the hard-ground field pair, three cache bindings and two optional cliff arrays.
+constexpr uint32_t maxTerrainBindings = 33;
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

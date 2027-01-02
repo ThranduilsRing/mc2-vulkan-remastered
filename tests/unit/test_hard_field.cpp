@@ -342,6 +342,51 @@ TEST_CASE("hard field: PrepareHardField runs in the one function every load path
     CHECK(read("GameAdapters/VegetationAdapter.cpp").find("PrepareHardField();") == std::string::npos);
 }
 
+TEST_CASE("hard field: the card packing keeps the records and puts each block on its cell") {
+    Field f;
+    f.side = 2;
+    f.records.assign(8, 0);
+    f.blocks.assign(size_t(kBlockBytes) * 6, 0);   // blocks 2..7; 3 and 4 are free, 7 survives
+    for (int i = 0; i < 6; ++i) std::fill_n(f.blocks.begin() + size_t(i) * kBlockBytes, kBlockBytes, uint8_t(10 + i));
+    f.blocks[size_t(5) * kBlockBytes + 1 * kBlockSide + 1] = 200;   // block 7, sample (0, 0)
+    f.blocks[size_t(5) * kBlockBytes + 32 * kBlockSide + 32] = 201; // block 7, sample (31, 31)
+    f.records[0] = 2; f.records[1] = 1; f.records[3] = 7 | (3u << 14);
+    const GpuImage pack = packForGpu(f);
+    REQUIRE(pack.valid());
+    CHECK(pack.words[0] == kGpuMagic);
+    CHECK(pack.words[1] == uint32_t(f.side));
+    CHECK(pack.words[2] == pack.cellsPerRow);
+    for (size_t i = 0; i < f.records.size(); ++i) CHECK(pack.words[4 + i] == f.records[i]);
+    CHECK(pack.words.size() == 4 + f.records.size());
+    // Highest live index 7 needs 6 cells: 3 per row, so the image is 3 cells wide and the freed 3 and 4 stay zero.
+    CHECK(size_t(pack.cellsPerRow) * pack.cellsPerRow >= 6);
+    CHECK(size_t(pack.cellsPerRow - 1) * (pack.cellsPerRow - 1) < 6);
+    CHECK(pack.atlas.size() == size_t(pack.atlasSide) * pack.atlasSide);
+    uint32_t px, py;
+    gpuPixel(pack.cellsPerRow, 2, 0, 0, px, py);
+    CHECK(px == 1); CHECK(py == 1);
+    gpuPixel(pack.cellsPerRow, 2, 31, 31, px, py);
+    CHECK(px == 32); CHECK(py == 32);
+    gpuPixel(pack.cellsPerRow, 2 + pack.cellsPerRow, 0, 0, px, py);
+    CHECK(px == 1); CHECK(py == 1 + kBlockSide);
+    CHECK(pack.atlas[size_t(1) * pack.atlasSide + 1] == 10);      // block 2 sample (0, 0) is its rim-shifted pixel
+    gpuPixel(pack.cellsPerRow, 7, 0, 0, px, py);
+    CHECK(pack.atlas[size_t(py) * pack.atlasSide + px] == 200);
+    gpuPixel(pack.cellsPerRow, 7, 31, 31, px, py);
+    CHECK(pack.atlas[size_t(py) * pack.atlasSide + px] == 201);
+    gpuPixel(pack.cellsPerRow, 3, 5, 5, px, py);
+    CHECK(pack.atlas[size_t(py) * pack.atlasSide + px] == 0);     // freed block: no bytes
+}
+
+TEST_CASE("hard field: an empty or overflowed field packs as the invalid dummy") {
+    const GpuImage none = packForGpu(Field{});
+    CHECK_FALSE(none.valid());
+    CHECK(none.words.size() == 4);
+    CHECK(none.words[3] == 0);
+    CHECK(none.atlasSide == 1);
+    CHECK(none.atlas.size() == 1);
+}
+
 TEST_CASE("hard audit: each differing sample lands in the class that explains it, and the rest is unexplained") {
     using namespace mc2hard::audit;
     constexpr int side = 8, n = side * kTile;

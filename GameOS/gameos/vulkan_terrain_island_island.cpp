@@ -442,6 +442,19 @@ void write_descriptors(TerrainIsland* s, int parity) {
         w[n].dstBinding = 5; w[n].descriptorCount = 1;
         w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &foamInfo; ++n;
     }
+    // The hard-ground field: the dummy (invalid records, 1x1 zero) is bound until a field is published.
+    const VkDescriptorBufferInfo hardRecords{s->hardRecordBuf.get(), 0, VK_WHOLE_SIZE};
+    if (s->hardRecordBuf) {
+        w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
+        w[n].dstBinding = 33; w[n].descriptorCount = 1;
+        w[n].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; w[n].pBufferInfo = &hardRecords; ++n;
+    }
+    const VkDescriptorImageInfo hardAtlas{s->colormapSamp.get(), s->hardAtlasTexture.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    if (s->hardAtlasTexture && s->colormapSamp) {
+        w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
+        w[n].dstBinding = 34; w[n].descriptorCount = 1;
+        w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &hardAtlas; ++n;
+    }
     VkDescriptorImageInfo scans[2]{};
     if (s->cliffLayout && s->concreteDetailTexture && s->concreteDetailSamp) {
         const auto dummy = s->concreteDetailTexture.view();
@@ -578,11 +591,15 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[maxTerrainBindings],
     b[23] = b[13]; b[23].binding = 5;    // the foam lace of the surf (shore_surf.slang ssLace)
     b[24] = b[13]; b[24].binding = 9;     // FOREST-FLOOR: litter array
     b[25] = b[13]; b[25].binding = 30;   // AIRFIELD-WORN: joints and cracks
-    b[26].binding = 27; b[26].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    // The hard-ground field: 33 = records, 34 = distance atlas. Before the cache-only entries so the no-cache layout stays a prefix.
+    b[26].binding = 33; b[26].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     b[26].descriptorCount = 1; b[26].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    b[27] = b[13]; b[27].binding = 28;
-    b[28] = b[13]; b[28].binding = 29;
-    count = cache ? 29 : 26;
+    b[27] = b[13]; b[27].binding = 34;
+    b[28].binding = 27; b[28].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[28].descriptorCount = 1; b[28].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[29] = b[13]; b[29].binding = 28;
+    b[30] = b[13]; b[30].binding = 29;
+    count = cache ? 31 : 28;
     if (cliffs) for (unsigned slot : {31u, 32u}) {
         b[count] = b[13];
         b[count++].binding = slot;
@@ -594,7 +611,7 @@ static bool cliffLayoutAvailable(VkPhysicalDevice phys, bool cache, bool rayQuer
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(phys, &props);
     const auto& l = props.limits;
-    const unsigned samplers = (cache ? 21u : 19u) + (rayQuery ? 8u : 0u);
+    const unsigned samplers = (cache ? 22u : 20u) + (rayQuery ? 8u : 0u);
     return samplers <= std::min({l.maxPerStageDescriptorSamplers, l.maxDescriptorSetSamplers,
                                  l.maxPerStageDescriptorSampledImages, l.maxDescriptorSetSampledImages});
 }
@@ -911,6 +928,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
     if (!ensure_dummy_shore_mask(s)) { setFallback("shore_mask_dummy_failed"); return false; }
     if (!ensure_dummy_materials(s)) { setFallback("material_dummy_failed"); return false; }
     if (!ensure_dummy_forest_mask(s)) { setFallback("forest_mask_dummy_failed"); return false; }
+    if (!ensure_dummy_hard_field(s)) { setFallback("hard_field_dummy_failed"); return false; }
     if (!s->cementBuf) {
         if (!make_buffer(s, s->cementBuf, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, "terrain.cementBuf")) {
             setFallback("cement_dummy_ssbo_failed"); return false;
@@ -964,7 +982,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         // VK-TERRAIN-FENCE-DEFER-1: TWO sets (one per parity slot), so pool sizes double.
         VkDescriptorPoolSize sizes[5]{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;  sizes[0].descriptorCount = 1 * mc2vk::kMaxFramesInFlight;
-        sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;          sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // (height + cement + visual-height) x2
+        sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;          sizes[1].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;  // (height + cement + visual-height + hard records) x2
         sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         for (uint32_t i = 0; i < lci.bindingCount; ++i)
             if (b[i].descriptorType == sizes[2].type) sizes[2].descriptorCount += mc2vk::kMaxFramesInFlight;
