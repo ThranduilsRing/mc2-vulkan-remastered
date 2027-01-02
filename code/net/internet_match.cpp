@@ -112,10 +112,9 @@ std::string relayRefusalLine(std::string_view reason, std::uint32_t afterMs) {
 }
 
 namespace {
-// Only the codes the list client and this class know pass: free text could carry a name, a ticket or an address.
+// Only the codes the list client itself sends pass: free text could carry a name, a ticket or an address.
 std::string_view errorLabel(std::string_view code) {
-    constexpr std::string_view known[] = {"full", "not_found", "old_version", "closed", "too_many", "ipv4_only", "bad_code", "no_service", "network", "timeout", "server", "bad_response"};
-    return std::ranges::find(known, code) != std::end(known) ? code : std::string_view("other");
+    return lobbyErrorKnown(code) ? code : std::string_view("other");
 }
 }
 

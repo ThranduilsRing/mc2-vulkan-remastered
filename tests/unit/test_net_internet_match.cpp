@@ -953,6 +953,14 @@ TEST_CASE("internet match: the player's notes hold fixed labels in order and no 
     REQUIRE(m.match.phase() == InternetMatch::Phase::Failed);
     CHECK(m.match.notes().back() == "lobby: ended, other");
     CHECK_FALSE(leaks(m.match));
+    for (const char* code : {"bad_request", "too_long"}) {   // codes the client itself sends keep their own label
+        Rig k;
+        k.match.startGuest(setup(), k.now);
+        k.step(3);
+        k.service.events.push_back(error(code));
+        k.step();
+        CHECK(k.match.notes().back() == std::string("lobby: ended, ") + code);
+    }
     const auto revision = m.match.notesRevision();
     m.match.startGuest(setup(), m.now);   // a new attempt starts a new list, even with nothing in it yet
     CHECK(m.match.notesRevision() != revision);

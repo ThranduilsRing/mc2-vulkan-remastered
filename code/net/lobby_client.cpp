@@ -350,6 +350,8 @@ struct Response {
 };
 }   // namespace
 
+bool lobbyErrorKnown(std::string_view code) { return errorText(std::string(code)) != nullptr; }
+
 std::string lobbyCleanText(std::string_view text, std::size_t maxChars) {
     std::string out;
     std::size_t chars = 0;

@@ -61,6 +61,8 @@ struct LobbyEvent {
     std::string errorText;                // one plain sentence
 };
 
+// Whether the list client itself sends this error code; the table is the client's own, so no second list can drift.
+bool lobbyErrorKnown(std::string_view code);
 // Screen text: no control, formatting or invalid characters, at most maxChars characters, no blanks at the ends.
 std::string lobbyCleanText(std::string_view text, std::size_t maxChars);
 // "k7q f2m" / "K7Q-F2M" -> "K7Q-F2M"; empty when it is not a code (6 characters without 0 O 1 I L).
