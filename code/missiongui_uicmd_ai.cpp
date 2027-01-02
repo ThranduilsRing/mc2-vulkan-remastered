@@ -13,6 +13,7 @@
 #include "missiongui_internal.h"
 #include "mech_internal.h"
 #include "Gates/gate.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"
 #include "net/runtime.h"
 #include "techbrain_layer.h"
