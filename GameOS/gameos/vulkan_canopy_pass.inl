@@ -357,13 +357,35 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
         const auto begun=std::chrono::steady_clock::now();
         std::vector<uint32_t> wood;
         for (uint32_t i=0;i<feed.typeCount;++i) if (pass->types[i].fit.count && !pass->types[i].leaves && pass->types[i].count) wood.push_back(i);
-        std::vector<std::array<std::vector<uint32_t>,mc2::canopy::woodSteps>> made(wood.size());
+        const auto vertexOf=[&](uint32_t type) {
+            return reinterpret_cast<const float*>(static_cast<const uint8_t*>(vb)+40ull*feed.packets[types[type].firstPacket].baseVertex);
+        };
+        std::vector<size_t> vertexCounts;
+        std::vector<uint64_t> models;
+        for (uint32_t type : wood) {
+            const auto& geo=pass->types[type];
+            const uint32_t* index=words.data()+geo.first;
+            const size_t vertices=*std::max_element(index,index+geo.count)+size_t{1};
+            vertexCounts.push_back(vertices);
+            models.push_back(mc2::content::fastHash({reinterpret_cast<const uint8_t*>(index),4ull*geo.count},
+                mc2::content::fastHash({reinterpret_cast<const uint8_t*>(vertexOf(type)),40*vertices})));
+        }
+        const uint64_t key=mc2::canopy::woodCacheKey(models);
+        const mc2cache::CacheKind woodKind{"wood-",".cwd",8,64ull<<20};
+        std::vector<mc2::canopy::WoodLists> made;
+        bool cached=false;
+        if (!wood.empty())
+            if (const auto file=mc2cache::readEntry("cache/canopy",woodKind,key))
+                cached=mc2::canopy::woodCacheRead(*file,key,vertexCounts,made);
+        std::atomic<bool> complete{true};
+        if (!cached) {
+        made.assign(wood.size(),{});
         mc2::jobs::parallel_for(mc2::jobs::Domain::Render,int(wood.size()),1,20000000,[&](int from,int to) {
             for (int j=from;j<to;++j) try {
                 const auto& geo=pass->types[wood[j]];
-                const auto* vertex=reinterpret_cast<const float*>(static_cast<const uint8_t*>(vb)+40ull*feed.packets[types[wood[j]].firstPacket].baseVertex);
+                const auto* vertex=vertexOf(wood[j]);
                 const uint32_t* index=words.data()+geo.first;
-                const size_t vertices=*std::max_element(index,index+geo.count)+size_t{1};
+                const size_t vertices=vertexCounts[j];
                 size_t count=geo.count;
                 for (unsigned k=0;k<mc2::canopy::woodSteps;++k) {
                     auto& out=made[j][k];
@@ -375,8 +397,12 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
                 }
             } catch (const std::bad_alloc&) {   // no memory: this kind keeps its full wood
                 for (auto& out : made[j]) out.clear();
+                complete=false;
             }
         });
+        // A run that fell back for lack of memory is not worth keeping.
+        if (complete && !wood.empty()) mc2cache::writeEntry("cache/canopy",woodKind,key,mc2::canopy::woodCachePack(key,made));
+        }
         size_t full=0, coarse[mc2::canopy::woodSteps]{};
         for (size_t j=0;j<wood.size();++j) {
             auto& geo=pass->types[wood[j]];

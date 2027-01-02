@@ -204,6 +204,55 @@ inline unsigned woodStep(const Fit& fit, const float* m, const float* clip, floa
     return step;
 }
 
+// The coarse lists depend only on the models, so they are kept in a side file of the game's cache folder. The key covers every model of
+// the set, the step count and the error table; a file that is cut, foreign or holds an index outside its kind's vertices is not used.
+using WoodLists = std::array<std::vector<uint32_t>, woodSteps>;
+inline uint64_t woodCacheKey(std::span<const uint64_t> models) {
+    std::array<float, woodSteps+1> table{};
+    table[0] = float(woodSteps);
+    for (unsigned k = 1; k <= woodSteps; ++k) table[k] = woodError(k);
+    const uint64_t h = content::fastHash({reinterpret_cast<const uint8_t*>(table.data()), sizeof table}, 0x6d63326e6f6f64ull);
+    return content::fastHash({reinterpret_cast<const uint8_t*>(models.data()), models.size_bytes()}, h);
+}
+inline std::vector<uint8_t> woodCachePack(uint64_t key, std::span<const WoodLists> kinds) {
+    std::vector<uint8_t> bytes;
+    const auto put = [&](uint64_t word, unsigned count) { for (unsigned i = 0; i < count; ++i) bytes.push_back(uint8_t(word >> (8*i))); };
+    put(0x444f4f57u, 4); put(key, 8); put(kinds.size(), 4);
+    for (const auto& kind : kinds)
+        for (const auto& list : kind) {
+            put(list.size(), 4);
+            for (uint32_t index : list) put(index, 4);
+        }
+    put(content::fastHash(bytes), 8);
+    return bytes;
+}
+// vertexCounts has one entry per kind, in the order they were packed.
+inline bool woodCacheRead(std::span<const uint8_t> bytes, uint64_t key, std::span<const size_t> vertexCounts, std::vector<WoodLists>& out) {
+    if (bytes.size() < 24) return false;
+    const auto get = [&](size_t at, unsigned count) { uint64_t word = 0; for (unsigned i = 0; i < count; ++i) word |= uint64_t(bytes[at+i]) << (8*i); return word; };
+    const size_t end = bytes.size()-8;
+    if (get(0,4) != 0x444f4f57u || get(4,8) != key || get(12,4) != vertexCounts.size() ||
+        get(end,8) != content::fastHash(bytes.first(end))) return false;
+    std::vector<WoodLists> made(vertexCounts.size());
+    size_t at = 16;
+    for (size_t j = 0; j < made.size(); ++j)
+        for (auto& list : made[j]) {
+            if (at+4 > end) return false;
+            const size_t count = size_t(get(at,4));
+            at += 4;
+            if (count%3 || count > (end-at)/4) return false;
+            list.resize(count);
+            for (auto& index : list) {
+                index = uint32_t(get(at,4));
+                at += 4;
+                if (index >= vertexCounts[j]) return false;
+            }
+        }
+    if (at != end) return false;
+    out = std::move(made);
+    return true;
+}
+
 // Near and far plants of one kind stand mixed, and each change between them is a command of its own: a fern field needs thousands. Past the
 // limit the whole view falls back to the ordinary drawing, which is slower and looks different.
 inline constexpr uint64_t maxCommands = 12000;

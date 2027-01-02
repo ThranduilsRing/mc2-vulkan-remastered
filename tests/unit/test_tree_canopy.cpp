@@ -315,6 +315,28 @@ TEST_CASE("Far wood moves less than a pixel and gets coarser only with distance"
     CHECK(before==woodSteps);
 }
 
+TEST_CASE("Coarse wood kept in a side file comes back equal and a bad file is refused") {
+    std::vector<WoodLists> kinds(2);
+    kinds[0][0]={0,1,2,2,1,3};
+    kinds[0][1]={0,1,2};
+    kinds[1][0]={4,5,6};
+    const uint64_t models[]={11,22};
+    const uint64_t key=woodCacheKey(models);
+    const size_t vertexCounts[]={4,7};
+    const auto bytes=woodCachePack(key,kinds);
+    std::vector<WoodLists> back;
+    REQUIRE(woodCacheRead(bytes,key,vertexCounts,back));
+    CHECK(back==kinds);
+    std::vector<WoodLists> none;
+    CHECK_FALSE(woodCacheRead(std::span(bytes).first(bytes.size()-1),key,vertexCounts,none));
+    CHECK_FALSE(woodCacheRead(std::span(bytes).first(bytes.size()/2),key,vertexCounts,none));
+    const uint64_t other[]={11,23};
+    CHECK_FALSE(woodCacheRead(bytes,woodCacheKey(other),vertexCounts,none));
+    const size_t fewer[]={4,6};   // an index reaches past its kind's vertices
+    CHECK_FALSE(woodCacheRead(bytes,key,fewer,none));
+    CHECK(none.empty());
+}
+
 TEST_CASE("The mission name is one object shared by the tree header and its own header") {
     const auto before=mc2::mission_name::currentMission;
     CHECK(&mc2::canopy::currentMission==&mc2::mission_name::currentMission);
