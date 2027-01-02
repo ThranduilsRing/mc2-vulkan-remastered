@@ -1563,12 +1563,30 @@ TEST_CASE("net a differing mod refuses both PCs by name before any transfer and 
     CHECK_FALSE(client.dataReady());
 }
 
+TEST_CASE("net checkHello refuses a differing or missing mod component by name in both sync modes") {
+    net::Identity local{{}, {}, "mc2_01", 0};
+    local.components = {{"mod:pack-a", {}}};
+    for (const bool sync : {true, false}) {
+        local.syncData = sync;
+        auto other = local;
+        other.components[0].digest[0] = 1;
+        const std::string sentence = "Both players need the same version of mod pack-a.";
+        CHECK(net::checkHello(net::hello(other), local) == sentence);
+        CHECK(net::checkHello(net::hello(local), other) == sentence);
+        other.components.clear();
+        CHECK(net::checkHello(net::hello(other), local) == sentence);
+        CHECK(net::checkHello(net::hello(local), other) == sentence);
+        CHECK(net::checkHello(net::hello(local), local).empty());
+    }
+}
+
 TEST_CASE("vfs match data lets a kept local key resolve through the installed files instead of hiding it") {
     struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
     vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath);
     CHECK_FALSE(vfs::openRead("data/objects/local-mod.csv").found());   // unlisted simulation file: hidden
     vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath, nullptr, {}, {}, {}, {}, {"data/objects/a.csv"});
     CHECK(vfs::openRead("data/objects/a.csv").layer != "match-cache");   // kept local: no longer answered by the cache
+    CHECK_FALSE(vfs::openRead("data/objects/local-mod.csv").found());   // an unlisted simulation file stays hidden beside it
     vfs::clearMatchData();
     vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath);
     CHECK(vfs::openRead("data/objects/a.csv").layer == "match-cache");

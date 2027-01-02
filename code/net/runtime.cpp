@@ -1297,7 +1297,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         files = readSimFiles(identity);
         identity.content = simDataHash(files);
     }
-    for (const auto& component : identity.components) if (!component.name.starts_with(modComponentPrefix))   // a mod is never named in a log
+    for (const auto& component : identity.components) if (!component.name.starts_with(modComponentPrefix))   // the digest lines leave out mod components; only the refusal sentence names a mod
         trace << "CONTENT " << component.name << ' ' << digestText(component.digest) << '\n';
     trace << "SIMULATION rules=" << simulationRules << " target=" << simulationTarget << " source=" << simSourceHash()
           << " changed=" << simSettingsText() << '\n';

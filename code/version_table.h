@@ -27,6 +27,7 @@ constexpr std::uint32_t last(const Row (&rows)[N]) { return rows[N - 1].number; 
 inline constexpr Row wire[] = {
     {18, "0.2.4", "as shipped"},
     {19, "ed0bc29fad", "game versions with the same simulation rules play together; hello carries capabilities"},
+    {20, "mod-files", "mod files never travel; the hello's mod:<owner> components are compared before any transfer"},
 };
 static_assert(dense(wire));
 
