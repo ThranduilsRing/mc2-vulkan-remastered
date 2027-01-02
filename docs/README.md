@@ -20,6 +20,7 @@
 
 ## Engine reference
 
+- [techniques/INDEX.md](techniques/INDEX.md) — every GPU pass name, its group, file:line, shaders and switch; one page per technique group
 - [tier1_env_vars.md](tier1_env_vars.md) — every `MC2_*` gate: defaults, polarity, the add-a-gate checklist
 - [cxx17-coding-rules.md](cxx17-coding-rules.md) — C++23 feature and style rules
 - [disciplines.md](disciplines.md) — process disciplines
