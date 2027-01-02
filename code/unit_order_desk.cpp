@@ -58,8 +58,7 @@ void writersLine(bool reset) {
 		for (auto& c : s_counts) c.store(0, std::memory_order_relaxed);   // writers without a column start the next mission at zero too
 	const unsigned absorbed = reset ? s_absorbed.exchange(0, std::memory_order_relaxed) : s_absorbed.load(std::memory_order_relaxed);
 	if (tagOn()) {
-		std::fprintf(stdout, "[ORDER_DESK] writers script=%u ingress=%u pilot=%u reissue=%u rule=%u unknown=%u absorbed=%u
-",
+		std::fprintf(stdout, "[ORDER_DESK] writers script=%u ingress=%u pilot=%u reissue=%u rule=%u unknown=%u absorbed=%u\n",
 			script, ingress, pilot, reissue, rule, unknown, absorbed);
 		std::fflush(stdout);
 	}
