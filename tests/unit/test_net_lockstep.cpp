@@ -756,6 +756,11 @@ TEST_CASE("net coop fixture: the compare names the first differing step and part
     for (const char* cut : {"END", "END agreed=1", "END agreed=1 link=open", "END agreed=1 link=open wait_ms=", "END agreed=1 link=open wait_ms=5x",
                             "END agreed=1 link=open wait_ms=0 extra"})
         CHECK(unusable(cutAfterT + cut + "\n"));
+    // A cut file has no newline at its end: digits alone do not make the row whole, in either argument.
+    const auto unterminated = cutAfterT + "END agreed=1 link=open wait_ms=13";
+    CHECK(unusable(unterminated));
+    CHECK(unusable(full.substr(0, full.size() - 1)));
+    CHECK(compare(unterminated, full).find("unusable trace=first") != std::string::npos);
     {   // the complete END is the positive case of the same loop
         std::istringstream a(full), b(cutAfterT + "END agreed=1 link=open wait_ms=137\n");
         CHECK(net::compareFixtureTraces(a, b).find("equal") != std::string::npos);

@@ -27,6 +27,7 @@ Rows readRows(std::istream& in) {
     std::string line;
     bool agreed = false;
     while (std::getline(in, line)) {
+        const bool terminated = !in.eof();   // the last line of a cut file has no newline
         std::istringstream row(line);
         std::string kind;
         row >> kind;
@@ -49,8 +50,8 @@ Rows readRows(std::istream& in) {
         } else if (kind == "END") {
             std::string agreedText, linkText, waitText, rest;
             row >> agreedText >> linkText >> waitText;
-            // Every field whole: a row cut inside its last number would still look agreed.
-            agreed = !rows.end.empty() && agreedText == "agreed=1" && linkText == "link=open" && waitText.starts_with("wait_ms=") &&
+            // Every field whole and the row ended: a row cut inside its last number is still digits, only the newline is missing.
+            agreed = terminated && !rows.end.empty() && agreedText == "agreed=1" && linkText == "link=open" && waitText.starts_with("wait_ms=") &&
                 waitText.size() > 8 && std::ranges::all_of(waitText.substr(8), [](unsigned char c) { return std::isdigit(c) != 0; }) && !(row >> rest);
             if (!agreed) { rows.fault = "the end was not agreed by both seats"; return rows; }
         }
