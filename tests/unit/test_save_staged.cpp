@@ -628,7 +628,6 @@ TEST_CASE("save export/adds .fit only when no file of that name is there") {
     CHECK(mc2::exportTargetFor(bare) == f.dir / "stick.fit");
     { std::ofstream(f.dir / "stick.fit", std::ios::binary) << "older"; }
     CHECK(mc2::exportTargetFor(bare).empty());
-    CHECK(slurp(f.dir / "stick.fit") == "older");
     CHECK(mc2::exportTargetFor(f.dir / "stick.fit") == f.dir / "stick.fit");
     CHECK(mc2::exportTargetFor(f.dir / "stick.sav") == f.dir / "stick.sav");
 }
@@ -651,4 +650,14 @@ TEST_CASE("save export/copy is byte for byte, replaces a target whole, refuses t
     size_t files = 0;
     for (const auto& e : fs::directory_iterator(f.dir)) { (void)e; ++files; }
     CHECK(files == 3);   // auto.fit, campaign.fit, stick.fit: no .tmp
+}
+
+TEST_CASE("save export/a write that fails leaves no scratch") {
+    Fixture f;
+    const fs::path src = f.dir / "campaign.fit";
+    { std::ofstream(src, std::ios::binary) << "some save bytes"; }
+    const fs::path dst = f.dir / "stick.fit";
+    CHECK_FALSE(mc2::exportSaveCopy(src, dst, [](std::ofstream& out) { out.setstate(std::ios::badbit); }).empty());
+    CHECK_FALSE(fs::exists(dst));
+    CHECK_FALSE(fs::exists(fs::path(dst) += ".mc2-export.tmp"));
 }

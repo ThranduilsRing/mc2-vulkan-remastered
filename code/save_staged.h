@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include "Platform/Process.hpp"
 #include "platform_str.h"
 #include <string>
@@ -139,7 +140,8 @@ inline std::filesystem::path exportTargetFor(std::filesystem::path picked)
 
 // Export of a save: copies `from` byte for byte beside `to` under a temporary name, compares the size and renames it over `to`.
 // `from` is only read. Returns "" on success, else one line saying why; no temporary file stays.
-inline std::string exportSaveCopy(const std::filesystem::path& from, const std::filesystem::path& to)
+inline std::string exportSaveCopy(const std::filesystem::path& from, const std::filesystem::path& to,
+                           const std::function<void(std::ofstream&)>& afterWrite = {})
 {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -156,8 +158,12 @@ inline std::string exportSaveCopy(const std::filesystem::path& from, const std::
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);	// path-audit: loose-only
         if (!out) return "The target cannot be written";
         if (size) out << in.rdbuf();
+        if (afterWrite) afterWrite(out);   // test seam: lets a write fail after the open
         out.flush();
-        if (!out) return fail("The target cannot be written (disk full?)");
+        // Windows cannot remove a file this stream still holds open, so close it before fail() removes it.
+        const bool good = static_cast<bool>(out);
+        out.close();
+        if (!good) return fail("The target cannot be written (disk full?)");
     }
     const auto written = fs::file_size(temp, ec);
     if (ec || written != size) return fail("The copy is incomplete");
