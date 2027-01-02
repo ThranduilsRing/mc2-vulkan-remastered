@@ -109,6 +109,7 @@ public static class Native
     // In:  int32 height, width, steps, count, float32 decay, then int32 pixel[count], float32 y[count], x[count] (where each
     //      flowing pixel reads from) and float32 seeds[height*width][2]. Out: float32 result[height*width][2].
     // Every other pixel keeps its seed. A pixel's two float32 values travel as one 8-byte double.
+    // A step computes only the pixels whose four taps hold other bits than a step ago; the rest would repeat themselves.
     public static void Streaks(Stream input, Stream output, int threads)
     {
         T[] Read<T>(int count) where T : unmanaged
@@ -138,31 +139,39 @@ public static class Native
         }
         var current = (double[])seeds.Clone();
         var next = (double[])seeds.Clone();
+        byte[] changed = new byte[seeds.Length], changes = new byte[seeds.Length];
+        Array.Fill(changed, (byte)1);
         int parts = threads * 4;
         var options = new ParallelOptions { MaxDegreeOfParallelism = threads };
         for (int step = 0; step < steps; step++)
         {
-            Parallel.For(0, parts, options, p => StreakStep(current, next, seeds, at, from, right, below, fy, fx, decay,
-                (int)((long)count * p / parts), (int)((long)count * (p + 1) / parts)));
+            Parallel.For(0, parts, options, p => StreakStep(current, next, seeds, changed, changes, at, from, right, below, fy, fx,
+                decay, (int)((long)count * p / parts), (int)((long)count * (p + 1) / parts)));
+            if (step == 0) Array.Clear(changed);   // only pixels in at[] ever change
             (current, next) = (next, current);
+            (changed, changes) = (changes, changed);
         }
         output.Write(MemoryMarshal.AsBytes(current.AsSpan()));
         output.Flush();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    static void StreakStep(double[] current, double[] next, double[] seeds, int[] at, int[] from, int[] right, int[] below,
-        double[] fy, double[] fx, float decay, int begin, int end)
+    static void StreakStep(double[] current, double[] next, double[] seeds, byte[] changed, byte[] changes, int[] at, int[] from,
+        int[] right, int[] below, double[] fy, double[] fx, float decay, int begin, int end)
     {
         var fade = Vector128.Create(decay);
         for (int i = begin; i < end; i++)
         {
-            int o = from[i], e = right[i], s = below[i];
+            int o = from[i], e = right[i], s = below[i], a = at[i];
+            if ((changed[o] | changed[o + e] | changed[o + s] | changed[o + s + e]) == 0)
+            { next[a] = current[a]; changes[a] = 0; continue; }
             double north = 1 - fy[i], west = 1 - fx[i], south = 1 - north, east = 1 - west;
             var sum = Pair(current[o]) * north * west + Pair(current[o + e]) * north * east
                 + Pair(current[o + s]) * south * west + Pair(current[o + s + e]) * south * east;
             var flowed = Vector128.Narrow(sum, sum) * fade;
-            next[at[i]] = Vector128.Max(Vector128.CreateScalarUnsafe(seeds[at[i]]).AsSingle(), flowed).AsDouble().ToScalar();
+            double value = Vector128.Max(Vector128.CreateScalarUnsafe(seeds[a]).AsSingle(), flowed).AsDouble().ToScalar();
+            next[a] = value;
+            changes[a] = BitConverter.DoubleToInt64Bits(value) == BitConverter.DoubleToInt64Bits(current[a]) ? (byte)0 : (byte)1;
         }
     }
 

@@ -42,60 +42,89 @@ def body_triangles(glb, weapons=False):
 
 
 def _texels(parts, size):
-    """Per triangle that covers texel centres: part index, triangle, pixel window, mask in it, barycentrics, UV edges."""
+    """Blocks of the texel centres the triangles cover, in triangle order: part index, the block's triangles and their UV edges,
+    then per texel its row among those triangles, its flat index and its barycentrics b1, b2."""
     for part, (_, _, uv, tris) in enumerate(parts):
-        for t in tris:
-            q = uv[t] * size
-            lo = np.maximum(np.floor(q.min(0)).astype(int), 0)
-            hi = np.minimum(np.ceil(q.max(0)).astype(int) + 1, size)
-            if hi[0] <= lo[0] or hi[1] <= lo[1] or hi[0] - lo[0] > 600 or hi[1] - lo[1] > 600:
-                continue
-            e1, e2 = q[1] - q[0], q[2] - q[0]
-            den = e1[0] * e2[1] - e1[1] * e2[0]
-            if abs(den) < 1e-9:
-                continue
-            xs, ys = np.meshgrid(np.arange(lo[0], hi[0]) + .5, np.arange(lo[1], hi[1]) + .5)
-            d0, d1 = xs - q[0, 0], ys - q[0, 1]
-            b1 = (d0 * e2[1] - d1 * e2[0]) / den
-            b2 = (e1[0] * d1 - e1[1] * d0) / den
-            ins = (b1 >= -.02) & (b2 >= -.02) & (b1 + b2 <= 1.02)
-            if ins.any():
-                yield part, t, (slice(lo[1], hi[1]), slice(lo[0], hi[0])), ins, b1, b2, e1, e2
+        q = uv[tris] * size
+        lo = np.maximum(np.floor(q.min(1)).astype(np.int64), 0)
+        hi = np.minimum(np.ceil(q.max(1)).astype(np.int64) + 1, size)
+        box = hi - lo
+        e1, e2 = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+        den = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+        use = np.flatnonzero((box > 0).all(1) & (box <= 600).all(1) & ~(np.abs(den) < 1e-9))
+        count = box[use, 0] * box[use, 1]
+        ends = np.cumsum(count)
+        start = 0
+        while start < len(use):   # blocks of about 200,000 candidate texels
+            stop = max(start + 1, int(np.searchsorted(ends, ends[start] - count[start] + 200_000, "right")))
+            u, n = use[start:stop], count[start:stop]
+            k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+            row = np.repeat(np.arange(len(u)), n)
+            t = u[row]
+            wide = box[t, 0]
+            px, py = lo[t, 0] + k % wide, lo[t, 1] + k // wide
+            d0, d1 = px + .5 - q[t, 0, 0], py + .5 - q[t, 0, 1]
+            b1 = (d0 * e2[t, 1] - d1 * e2[t, 0]) / den[t]
+            b2 = (e1[t, 0] * d1 - e1[t, 1] * d0) / den[t]
+            ins = np.flatnonzero((b1 >= -.02) & (b2 >= -.02) & (b1 + b2 <= 1.02))
+            yield part, tris[u], e1[u], e2[u], row[ins], py[ins] * size + px[ins], b1[ins], b2[ins]
+            start = stop
 
 
 def coverage(parts, size=SIZE):
     """The coverage mask of rasterize() alone."""
-    cov = np.zeros((size, size), bool)
-    for _, _, sl, ins, *_ in _texels(parts, size):
-        cov[sl] |= ins
-    return cov
+    cov = np.zeros(size * size, bool)
+    for *_, at, _, _ in _texels(parts, size):
+        cov[at] = True
+    return cov.reshape(size, size)
 
 
 def rasterize(parts, size=SIZE, values=None):
     """Per-texel world position, normal, coverage and the UV-space downhill direction (+ steepness).
     values: one number per vertex for each part (curvature()); its per-texel image is then returned as a fifth field."""
-    pos = np.zeros((size, size, 3), np.float32)
-    nrm = np.zeros((size, size, 3), np.float32)
-    cov = np.zeros((size, size), bool)
-    down = np.zeros((size, size, 3), np.float32)   # (du, dv) unit, steepness
-    img = None if values is None else np.zeros((size, size), np.float32)
-    for part, t, sl, ins, b1, b2, e1, e2 in _texels(parts, size):
+    pos = np.zeros((size * size, 3), np.float32)
+    nrm = np.zeros((size * size, 3), np.float32)
+    cov = np.zeros(size * size, bool)
+    down = np.zeros((size * size, 3), np.float32)   # (du, dv) unit, steepness
+    img = None if values is None else np.zeros(size * size, np.float32)
+    for part, tris, e1, e2, row, at, b1, b2 in _texels(parts, size):   # a texel listed twice keeps the later triangle
         p, n = parts[part][:2]
-        w = np.stack((1 - b1 - b2, b1, b2), -1)[ins]
-        pos[sl][ins] = w @ p[t]
-        nn = w @ n[t]
-        nrm[sl][ins] = nn / np.maximum(np.linalg.norm(nn, axis=-1, keepdims=True), 1e-8)
-        cov[sl] |= ins
+        w = np.stack((1 - b1 - b2, b1, b2), -1)
+        # The corners are weighed by one matrix product per triangle (other sums of the same numbers round pos differently);
+        # triangles with the same texel count go into one stacked product.
+        count = np.bincount(row, minlength=len(tris))
+        first = np.cumsum(count) - count
+        outp, outn = np.empty((len(at), 3)), np.empty((len(at), 3))
+        outv = None if img is None else np.empty(len(at))
+        for k in np.unique(count[count > 0]):
+            t = np.flatnonzero(count == k)
+            texel = first[t][:, None] + np.arange(k)
+            wk, corner = w[texel], tris[t]
+            outp[texel] = wk @ p[corner]
+            outn[texel] = wk @ n[corner]
+            if outv is not None:
+                outv[texel] = (wk @ values[part][corner][..., None])[..., 0]
+        pos[at] = outp
+        nrm[at] = outn / np.maximum(np.linalg.norm(outn, axis=-1, keepdims=True), 1e-8)
+        cov[at] = True
         if img is not None:
-            img[sl][ins] = w @ values[part][t]
+            img[at] = outv
         # d(height)/d(texel) from the vertex heights; downhill is the negative gradient
-        dh = p[t][1:, 1] - p[t][0, 1]
-        m = np.array([[e1[0], e1[1]], [e2[0], e2[1]]])
-        g = np.linalg.solve(m, dh)
-        mag = np.linalg.norm(g)
-        if mag > 1e-12:
-            down[sl][ins] = (-g[0] / mag, -g[1] / mag, 1.0)
-    return (pos, nrm, cov, down) if img is None else (pos, nrm, cov, down, img)
+        hit = np.flatnonzero(np.bincount(row, minlength=len(tris)))
+        if not len(hit):
+            continue
+        height = p[tris[hit], 1]
+        g = np.linalg.solve(np.stack((e1[hit], e2[hit]), 1), (height[:, 1:] - height[:, :1])[..., None])[..., 0]
+        mag = np.sqrt(np.vecdot(g, g))
+        steep = np.zeros(len(tris), bool)
+        steep[hit] = mag > 1e-12
+        way = np.zeros((len(tris), 3))
+        way[hit[steep[hit]]] = np.column_stack((-g[steep[hit]] / mag[steep[hit], None], np.ones(steep.sum())))
+        on = steep[row]
+        down[at[on]] = way[row[on]]
+    square = lambda a: a.reshape(size, size, *a.shape[1:])
+    fields = (square(pos), square(nrm), square(cov), square(down))
+    return fields if img is None else (*fields, square(img))
 
 
 def _noise(seed, size=SIZE, sigma=1.0):

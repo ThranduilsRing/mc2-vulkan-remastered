@@ -354,6 +354,51 @@ def _face(body, region, shade):
     return shade
 
 
+def _zbuffer(X, Y, Z, tris, w, h):
+    """All triangles (rows of three indices into the screen vertices X, Y, Z) at once: per pixel centre the depth and the row of
+    the nearest one, -1 where none; of two at the same depth the earlier row stays."""
+    xs, ys = X[tris], Y[tris]
+    x0 = np.maximum(np.ceil(xs.min(1) - .5).astype(np.int64), 0)
+    x1 = np.minimum(np.floor(xs.max(1) - .5).astype(np.int64), w - 1)
+    y0 = np.maximum(np.ceil(ys.min(1) - .5).astype(np.int64), 0)
+    y1 = np.minimum(np.floor(ys.max(1) - .5).astype(np.int64), h - 1)
+    ax, ay, bx, by = ys[:, 1] - ys[:, 2], xs[:, 2] - xs[:, 1], ys[:, 2] - ys[:, 0], xs[:, 0] - xs[:, 2]
+    d = ax * (xs[:, 0] - xs[:, 2]) + ay * (ys[:, 0] - ys[:, 2])
+    use = np.flatnonzero((x0 <= x1) & (y0 <= y1) & ~(np.abs(d) < 1e-12))
+    wide = x1[use] - x0[use] + 1
+    count = wide * (y1[use] - y0[use] + 1)
+    ends = np.cumsum(count)
+    zbuf, owner = np.full(w * h, -np.inf), np.full(w * h, -1)
+    start = 0
+    while start < len(use):   # blocks of about 200,000 candidate pixels
+        stop = max(start + 1, int(np.searchsorted(ends, ends[start] - count[start] + 200_000, "right")))
+        n = count[start:stop]
+        k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        t, wd = np.repeat(use[start:stop], n), np.repeat(wide[start:stop], n)
+        px, py = x0[t] + k % wd, y0[t] + k // wd
+        gx, gy = px + 0.5 - xs[t, 2], py + 0.5 - ys[t, 2]
+        l0 = (ax[t] * gx + ay[t] * gy) / d[t]
+        l1 = (bx[t] * gx + by[t] * gy) / d[t]
+        l2 = 1 - l0 - l1
+        z = l0 * Z[tris[t, 0]] + l1 * Z[tris[t, 1]] + l2 * Z[tris[t, 2]]
+        inside = np.flatnonzero((l0 >= 0) & (l1 >= 0) & (l2 >= 0) & (z > -np.inf))
+        at, z, t = (py * w + px)[inside], z[inside], t[inside]
+        order = np.lexsort((-z, at))   # stable: equal depths keep the row order
+        first = order[np.diff(at[order], prepend=-1) != 0]
+        first = first[z[first] > zbuf[at[first]]]
+        zbuf[at[first]], owner[at[first]] = z[first], t[first]
+        start = stop
+    return zbuf.reshape(h, w), owner.reshape(h, w)
+
+
+def _normals(p, tris):
+    """Unit face normals of the triangles and which of them have one (not degenerate). vecdot: the same sums as `@` of one vector."""
+    n = np.cross(p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]])
+    length = np.sqrt(np.vecdot(n, n))
+    ok = ~(length < 1e-12)
+    return n[ok] / length[ok, None], ok
+
+
 def _raster(parts, w, h, rear: bool):
     """Per-subsample lit value (n.L, light from the top-left), region and part (-1 empty), depth."""
     shown = [(i, part) for i, part in enumerate(parts) if not (rear and part[0] not in REAR_REGIONS)] or list(enumerate(parts))
@@ -376,47 +421,27 @@ def _raster(parts, w, h, rear: bool):
             scale_y = scale
         elif scale < 0.75 * scale_y:                     # a wide mech is narrowed a little to keep stock's full height
             scale_y = scale / 0.75
-    zbuf = np.full((h, w), -np.inf)
-    lam = np.zeros((h, w))
-    reg = np.full((h, w), -1, dtype=int)
-    pid = np.full((h, w), -1, dtype=int)
     view = np.array([0, 0, -1.0 if rear else 1.0])
     light = np.array([-0.5 * sx, 0.6, 0.6 * view[2]])
     light /= np.linalg.norm(light)
+    screen, rows, vals, regs, pids, base = [], [], [], [], [], 0
     for index, (region, p, tris, *ident) in shown:
-        part_id = ident[0] if ident else index
-        X = (p[:, 0] - cx) * sx * scale + w / 2
-        Y = h / 2 - (p[:, 1] - cy) * scale_y
-        Z = p[:, 2] if not rear else -p[:, 2]
-        for a, b, c in tris:
-            xs, ys = (X[a], X[b], X[c]), (Y[a], Y[b], Y[c])
-            x0, x1 = max(int(np.ceil(min(xs) - .5)), 0), min(int(np.floor(max(xs) - .5)), w - 1)
-            y0, y1 = max(int(np.ceil(min(ys) - .5)), 0), min(int(np.floor(max(ys) - .5)), h - 1)
-            if x0 > x1 or y0 > y1:
-                continue
-            n = np.cross(p[b] - p[a], p[c] - p[a])
-            nl = np.linalg.norm(n)
-            if nl < 1e-12:
-                continue
-            n /= nl
-            if n @ view < 0:
-                n = -n
-            val = float(n @ light)
-            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-            d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
-            if abs(d) < 1e-12:
-                continue
-            l0 = ((ys[1] - ys[2]) * (gx - xs[2]) + (xs[2] - xs[1]) * (gy - ys[2])) / d
-            l1 = ((ys[2] - ys[0]) * (gx - xs[2]) + (xs[0] - xs[2]) * (gy - ys[2])) / d
-            inside = (l0 >= 0) & (l1 >= 0) & (1 - l0 - l1 >= 0)
-            if not inside.any():
-                continue
-            z = l0 * Z[a] + l1 * Z[b] + (1 - l0 - l1) * Z[c]
-            win = inside & (z > zbuf[y0:y1 + 1, x0:x1 + 1])
-            zbuf[y0:y1 + 1, x0:x1 + 1][win] = z[win]
-            lam[y0:y1 + 1, x0:x1 + 1][win] = val
-            reg[y0:y1 + 1, x0:x1 + 1][win] = region
-            pid[y0:y1 + 1, x0:x1 + 1][win] = part_id
+        tris = np.asarray(tris, np.int64).reshape(-1, 3)
+        n, ok = _normals(p, tris)
+        n[np.vecdot(n, view) < 0] *= -1
+        screen.append(((p[:, 0] - cx) * sx * scale + w / 2, h / 2 - (p[:, 1] - cy) * scale_y, p[:, 2] if not rear else -p[:, 2]))
+        rows.append(tris[ok] + base)
+        vals.append(np.vecdot(n, light))
+        regs.append(np.full(len(n), region))
+        pids.append(np.full(len(n), ident[0] if ident else index))
+        base += len(p)
+    zbuf, owner = _zbuffer(*(np.concatenate(c) for c in zip(*screen)), np.concatenate(rows), w, h)
+    hit = owner >= 0
+    lam = np.zeros((h, w))
+    reg = np.full((h, w), -1, dtype=int)
+    pid = np.full((h, w), -1, dtype=int)
+    for out, values in ((lam, vals), (reg, regs), (pid, pids)):
+        out[hit] = np.concatenate(values)[owner[hit]]
     zbuf[reg < 0] = 0
     return lam, reg, pid, zbuf
 
@@ -433,49 +458,30 @@ def render(parts, w, h, rear: bool, mode: str):
     ext_x, ext_y = hi[0] - lo[0], hi[up] - lo[up]
     scale = min((w - 2) / max(ext_x, 1e-6), (h - 2) / max(ext_y, 1e-6))
     cx, cy = (hi[0] + lo[0]) / 2, (hi[up] + lo[up]) / 2
-    zbuf = np.full((h, w), -np.inf)
     img = np.zeros((h, w, 4), dtype=np.uint8)
     light = np.array([0.3, 0.6, 0.75 if not rear else -0.75])
     light /= np.linalg.norm(light)
+    screen, rows, colors, base = [], [], [], 0
     for region, p, tris in parts:
         if mode == "hud" and rear and region not in REAR_REGIONS:
             continue
-        X = (p[:, 0] - cx) * sx * scale + w / 2
-        Y = h / 2 - (p[:, up] - cy) * scale
-        Z = p[:, 2] if not rear else -p[:, 2]
-        for a, b, c in tris:
-            xs, ys = (X[a], X[b], X[c]), (Y[a], Y[b], Y[c])
-            x0, x1 = max(int(np.ceil(min(xs) - .5)), 0), min(int(np.floor(max(xs) - .5)), w - 1)
-            y0, y1 = max(int(np.ceil(min(ys) - .5)), 0), min(int(np.floor(max(ys) - .5)), h - 1)
-            if x0 > x1 or y0 > y1:
-                continue
-            n = np.cross(p[b] - p[a], p[c] - p[a])
-            nl = np.linalg.norm(n)
-            if nl < 1e-12:
-                continue
-            n /= nl
-            lam = abs(float(n @ light))
-            shade = 0 if lam > 0.66 else (1 if lam > 0.33 else 2)
-            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
-            d = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2])
-            if abs(d) < 1e-12:
-                continue
-            l0 = ((ys[1] - ys[2]) * (gx - xs[2]) + (xs[2] - xs[1]) * (gy - ys[2])) / d
-            l1 = ((ys[2] - ys[0]) * (gx - xs[2]) + (xs[0] - xs[2]) * (gy - ys[2])) / d
-            l2 = 1 - l0 - l1
-            inside = (l0 >= 0) & (l1 >= 0) & (l2 >= 0)
-            if not inside.any():
-                continue
-            z = l0 * Z[a] + l1 * Z[b] + l2 * Z[c]
-            sub = zbuf[y0:y1 + 1, x0:x1 + 1]
-            win = inside & (z > sub)
-            sub[win] = z[win]
-            if mode == "hud":
-                col = region_color(region, shade)
-            else:
-                v = int(70 + 170 * lam)
-                col = (v, int(v * 0.95), int(v * 0.88))
-            img[y0:y1 + 1, x0:x1 + 1][win] = (*col, 255)
+        tris = np.asarray(tris, np.int64).reshape(-1, 3)
+        n, ok = _normals(p, tris)
+        lam = np.abs(np.vecdot(n, light))
+        if mode == "hud":
+            col = np.array([region_color(region, shade) for shade in range(3)])[np.where(lam > 0.66, 0, np.where(lam > 0.33, 1, 2))]
+        else:
+            v = (70 + 170 * lam).astype(np.int64)
+            col = np.stack((v, (v * 0.95).astype(np.int64), (v * 0.88).astype(np.int64)), 1)
+        screen.append(((p[:, 0] - cx) * sx * scale + w / 2, h / 2 - (p[:, up] - cy) * scale, p[:, 2] if not rear else -p[:, 2]))
+        rows.append(tris[ok] + base)
+        colors.append(col)
+        base += len(p)
+    if screen:
+        _, owner = _zbuffer(*(np.concatenate(c) for c in zip(*screen)), np.concatenate(rows), w, h)
+        hit = owner >= 0
+        img[hit, :3] = np.concatenate(colors)[owner[hit]]
+        img[hit, 3] = 255
     return img
 
 

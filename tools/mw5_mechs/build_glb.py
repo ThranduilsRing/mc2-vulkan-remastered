@@ -182,7 +182,13 @@ def least_distance(a, b, limit):
     the modkit holds no scipy.spatial. Points go into cells of edge limit, so only neighbour cells can hold a pair."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     low = b.min(0) - limit
-    a = a[((a >= low) & (a <= b.max(0) + limit)).all(1)]
+    high, near = b.max(0) + limit, [a[:0]]
+    for start in range(0, len(a), 1 << 16):   # in blocks, one axis after the other: a body has tens of millions of points
+        c = a[start:start + (1 << 16)]
+        for axis in range(3):
+            c = c[np.flatnonzero((c[:, axis] >= low[axis]) & (c[:, axis] <= high[axis]))]
+        near.append(c)
+    a = np.concatenate(near)
     if not len(a):
         return np.inf
     span = np.floor((b.max(0) + limit - low) / limit).astype(np.int64) + 3
@@ -191,9 +197,11 @@ def least_distance(a, b, limit):
         return (np.floor((points - low) / limit).astype(np.int64) + 1) @ weight
     order = np.argsort(key := keys(a))
     a, key, home = a[order], key[order], keys(b)
+    order = np.argsort(home)   # searched in order: many times faster than at random places
+    b, home = b[order], home[order]
     best = np.inf
-    for step in np.stack(np.meshgrid(*[[-1, 0, 1]] * 3), -1).reshape(-1, 3) @ weight:
-        first, last = np.searchsorted(key, home + step, "left"), np.searchsorted(key, home + step, "right")
+    for step in np.stack(np.meshgrid([0], [-1, 0, 1], [-1, 0, 1]), -1).reshape(-1, 3) @ weight:   # x neighbours have keys in a row
+        first, last = np.searchsorted(key, home + step - 1, "left"), np.searchsorted(key, home + step + 1, "right")
         rows = np.flatnonzero(last > first)
         count = (last - first)[rows]
         ends = np.cumsum(count)
