@@ -126,18 +126,27 @@ bool MissionInterfaceManager::uiCmdUnitAi(UiCmdCtx& c)
 	}
 	if (!tmpl) { c.result = "blocked"; c.note = "no player mech to clone"; return true; }
 
+	// Stock units would join the fight and the layer picks the nearest enemy: the arena must be clear of every other mover and turret by
+	// twice the distance, else the verb is refused (nothing started) and says how near the nearest one is, so a command file can list centres.
+	float nearest = 1.0e30f; glm::vec3 nearestAt(0.0f);
+	const auto consider = [&](GameObjectPtr o) {
+		if (!o || !o->getExists()) return;
+		const glm::vec3 p = o->getPosition();
+		const float d = std::hypot(p.x - x, p.y - y);
+		if (d < nearest) { nearest = d; nearestAt = p; }
+	};
+	for (long i = 0; i < ObjectManager->getNumMovers(); i++) consider(ObjectManager->getMover(i));
+	for (long i = 0; i < ObjectManager->getNumTurrets(); i++) consider(ObjectManager->getTurret(i));
+	if (nearest < 2.0f * dist) {
+		c.result = "blocked";
+		c.note = std::format("arena not clear: nearest other unit {:.0f} away at ({:.0f},{:.0f})", static_cast<double>(nearest), static_cast<double>(nearestAt.x), static_cast<double>(nearestAt.y));
+		return true;
+	}
+
 	ua::s_arena = {};
 	ua::s_arena.started = true;
 	const std::string seedText = mc2::gate::str<"MC2_RNG_SEED">();
 	ua::s_arena.seed = seedText.empty() ? 0u : static_cast<std::uint32_t>(strtoul(seedText.c_str(), nullptr, 0));
-
-	// Stock units of the other teams would join the fight; put them to sleep before the clones exist (a later outside hit still voids the run).
-	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
-		MoverPtr m = ObjectManager->getMover(i);
-		if (m && m->getTeamId() != Team::home->getId()) m->setAwake(false);
-	}
-	for (long i = 0; i < ObjectManager->getNumTurrets(); i++)
-		if (auto* t = ObjectManager->getTurret(i)) t->setAwake(false);
 
 	std::vector<MoverPtr> movers[2];
 	for (int side = 0; side < 2; side++) {
