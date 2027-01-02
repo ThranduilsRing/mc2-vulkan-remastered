@@ -396,11 +396,14 @@ def interior_problems(path):
     return bad
 
 
-def validate(pack, dump=None, log=None):
+def validate(pack, dump=None, log=None, only=None):
+    """Check a pack's GLBs and package files; `only` (relative paths) leaves out the files that are not in it."""
     from tools.bt2018_mechs.glb_guard import skin_texture_problems, validate_glb
     broken = {}
     for glb in sorted(pack.rglob("*.glb")):
         rel = glb.relative_to(pack).as_posix()
+        if only is not None and rel not in only:
+            continue
         bad = interior_problems(glb) if fnmatch.fnmatch(glb.name, "cockpit_interior_*.glb") else             validate_glb(glb) + (skin_texture_problems(glb, [pack / "data" / "tgl"]) if (pack / "data" / "tgl").is_dir() else [])
         if bad:
             broken[rel] = bad
@@ -409,26 +412,47 @@ def validate(pack, dump=None, log=None):
     mark_personal_use(pack / "mod.json")
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
+    packages = [rel.rsplit("/", 1)[-1] for rel in sorted(only or ()) if rel.endswith(".package.json")]
+    if only is not None and not packages:   # a cockpit alone brings no package file
+        return
     run([sys.executable, ROOT / "tools/bt2018_import/check_mech_packages.py", "--deploy", pack / "data/tgl",
-         "--dump", dump or pack], log or pack.parent / "validate.log")
+         "--dump", dump or pack, *(["--only", ",".join(packages)] if packages else [])], log or pack.parent / "validate.log")
 
 
 def publish_mw5(pack, target, log):
-    """Merge into a sibling staging dir, validate the whole result, then swap it in: a full disk or a kill during the copy
-    leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores)."""
+    """Merge into a sibling staging dir, validate what is new in it, then swap it in: a full disk or a kill during the copy
+    leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores).
+    The stage shares the unchanged files with the installed pack (hard links), so nothing may write into one: a file the new pack
+    brings is never linked, and mod.json, which validate may rewrite, is a copy."""
     from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
     with target_lock(target):   # a second importer is refused; recover, stage, validate and swap never interleave
         recover_dir(target)
         stage = target.parent / f".{target.name}.new-{os.getpid()}"
+
+        def keep(old, new):
+            rel = Path(new).relative_to(stage)
+            if not (pack / rel).exists():
+                (shutil.copy2 if rel == Path("mod.json") else link_or_copy)(old, new)
         try:
             if target.exists():
-                shutil.copytree(target, stage)
+                shutil.copytree(target, stage, copy_function=keep)
             shutil.copytree(pack, stage, dirs_exist_ok=True)
-            validate(stage, log=log)
+            validate(stage, log=log, only={p.relative_to(pack).as_posix() for p in pack.rglob("*")})
             swap_dir(stage, target)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
             raise
+
+
+def check_installed(target, log, report):
+    """Once per run, after its last publish: every mech in the installed pack, also those of earlier runs."""
+    from tools.bt2018_mechs.build_pack import target_lock
+    print("Checking all installed MechWarrior 5 mechs", flush=True)
+    try:
+        with target_lock(target):
+            validate(target, log=log)
+    except Exception as exc:
+        report.append(("mw5", "(whole pack)", "FAIL", str(exc)))
 
 
 def recipe_dlcs(recipe):
@@ -525,6 +549,8 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
         finally:
             if pack.exists() and pack.resolve().is_relative_to(stage.resolve()):
                 shutil.rmtree(pack)
+    if any(row[0] == "mw5" and row[2] == "PASS" for row in report):
+        check_installed(install / "mods/mw5_mechs", work / "validate-all.log", report)
 
 
 def clans(game, work, env, recipes, report):
