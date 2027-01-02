@@ -575,15 +575,6 @@ auto FastFile::readFastRAW(DWORD fastFileHandle, void* bfr, DWORD size) -> long
 }
 
 //---------------------------------------------------------------------------
-auto FastFile::tellFast(DWORD fastFileHandle) -> long
-{
-	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)
-		return files[fastFileHandle].pos;
-
-	return -1;
-}
-
-//---------------------------------------------------------------------------
 auto FastFile::sizeFast(DWORD fastFileHandle) -> long
 {
 	if ((fastFileHandle >= 0) && (fastFileHandle < numFiles) && files[fastFileHandle].inuse)

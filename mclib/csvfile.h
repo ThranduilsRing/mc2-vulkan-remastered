@@ -116,12 +116,9 @@ class CSVFile : public File
 		}
 
 		long readLong (DWORD row, DWORD col, long &value);
-		long readULong (DWORD row, DWORD col, unsigned long &value);
-		
+
 		long readShort (DWORD row, DWORD col, short &value);
-		long readUShort (DWORD row, DWORD col, unsigned short &value);
-		
-		long readChar (DWORD row, DWORD col, char &value);
+
 		long readUChar (DWORD row, DWORD col, unsigned char &value);
 		
 		long readString (DWORD row, DWORD col, char *result, unsigned long bufferSize, bool keepQuotes = false);

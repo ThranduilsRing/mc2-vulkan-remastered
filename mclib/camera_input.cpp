@@ -324,66 +324,6 @@ void Camera::rotateNormal (void)
 }
 
 //---------------------------------------------------------------------------
-void Camera::movePosLeft(float amount, glm::vec3 &pos)
-{
-	glm::vec3 direction;
-	direction.x = -0.7071f;
-	direction.y = -0.7071f;
-	direction.z = 0.0;
-
-	OppRotate(direction,cameraRotation);
-	direction *= amount;
-
-	pos.x += direction.x;
-	pos.y += direction.y;
-}
-
-//---------------------------------------------------------------------------
-void Camera::movePosRight(float amount, glm::vec3 &pos)
-{
-	glm::vec3 direction;
-	direction.x = 0.7071f;
-	direction.y = 0.7071f;
-	direction.z = 0.0;
-
-	OppRotate(direction,cameraRotation);
-	direction *= amount;
-
-	pos.x += direction.x;
-	pos.y += direction.y;
-}
-
-//---------------------------------------------------------------------------
-void Camera::movePosUp(float amount, glm::vec3 &pos)
-{
-	glm::vec3 direction;
-	direction.x = -0.7071f;
-	direction.y = 0.7071f;
-	direction.z = 0.0;
-
-	OppRotate(direction,cameraRotation);
-	direction *= amount;
-
-	pos.x += direction.x;
-	pos.y += direction.y;
-}
-
-//---------------------------------------------------------------------------
-void Camera::movePosDown(float amount, glm::vec3 &pos)
-{
-	glm::vec3 direction;
-	direction.x = 0.7071f;
-	direction.y = -0.7071f;
-	direction.z = 0.0;
-
-	OppRotate(direction,cameraRotation);
-	direction *= amount;
-
-	pos.x += direction.x;
-	pos.y += direction.y;
-}
-
-//---------------------------------------------------------------------------
 void Camera::moveLeft(float amount)
 {
 	glm::vec3 direction;

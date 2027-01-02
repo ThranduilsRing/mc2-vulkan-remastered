@@ -82,8 +82,6 @@ class FullPathFileName
 
 		void destroy (void);
 
-		void changeExt (mc2::czstring from, mc2::czstring to);
-
 		~FullPathFileName (void);
 };
 

@@ -39,14 +39,6 @@ float zero = 0.0f;
 float one = 1.0f;
 float point1 = 0.000001f;
 
-//---------------------------------------------------------------------------
-void Camera::projectCamera (glm::vec3 &point)
-{
-	//--------------------------------------------------------------------
-	// This is already in -x,z,y reference frame.
-	point = mc2::math::transformVector(point, worldToCameraMatrix);
-}
- 
 //------------------------------------------------------------------------------
 void Camera::setOrthogonal(void)
 {
@@ -626,22 +618,6 @@ void Camera::calculateProjectionConstants (void)
 			if (viewProjectionRevision_ == 0) viewProjectionRevision_ = 1;
 		}
 	}
-}
-
-//---------------------------------------------------------------------------
-void Camera::calculateTopViewConstants (void)
-{
-	//-----------------------------------------------------------
-	// Make camera look down on terrain.
-	cameraDirection.yaw = cameraRotation * DEGREES_TO_RADS;
-	cameraDirection.pitch = -90.0f * DEGREES_TO_RADS;
-	
-	screenCenter.x = screenResolution.x / 2.0;
-	screenCenter.y = screenResolution.y / 2.0;
-	
-	setOrthogonal();		//Setup the camera Clip matrix.
-	
-	setCameraOrigin();
 }
 
 //---------------------------------------------------------------------------

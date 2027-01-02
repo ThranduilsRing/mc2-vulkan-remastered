@@ -86,7 +86,6 @@ class FitIniFile : public File
 		double textToDouble (mc2::czstring num);
 		
 		long textToLong (mc2::czstring num);
-		int textToInt(mc2::czstring num);
 		unsigned long textToULong (mc2::czstring num);
 		
 		short textToShort (mc2::czstring num);
@@ -172,25 +171,11 @@ class FitIniFile : public File
 		
 		long readIdIntArray (std::string_view varName, int *result, unsigned int numElements);
 		long readIdLongArray (std::string_view varName, long *result, unsigned long numElements);
-		long readIdULongArray (std::string_view varName, unsigned long *result, unsigned long numElements);
-		
-		long readIdShortArray (std::string_view varName, short *result, unsigned long numElements);
-		long readIdUShortArray (std::string_view varName, unsigned short *result, unsigned long numElements);
-		
+
 		long readIdCharArray (std::string_view varName, char *result, unsigned long numElements);
 		long readIdUCharArray (std::string_view varName, unsigned char *result, unsigned long numElements);
 		
-		unsigned long getIdFloatArrayElements (std::string_view varName);
-		
-		unsigned long getIdLongArrayElements (std::string_view varName);
-		unsigned long getIdULongArrayElements (std::string_view varName);
 											 
-		unsigned long getIdShortArrayElements (std::string_view varName);
-		unsigned long getIdUShortArrayElements (std::string_view varName);
-		
-		unsigned long getIdCharArrayElements (std::string_view varName);
-		unsigned long getIdUCharArrayElements (std::string_view varName);
-		
 		long writeBlock (std::string_view blockId);
 
 		long writeIdFloat (std::string_view varName, float value);
@@ -198,8 +183,6 @@ class FitIniFile : public File
 		long writeIdBoolean (std::string_view varName, bool value);
 		long writeIdLong (std::string_view varName, long value);
 		long writeIdULong (std::string_view varName, unsigned long value);
-		
-		long writeIdUShort (std::string_view varName, unsigned short value);
 		
 		long writeIdChar (std::string_view varName, char value);
 		long writeIdUChar (std::string_view varName, unsigned char value);

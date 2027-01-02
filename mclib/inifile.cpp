@@ -243,8 +243,6 @@ double FitIniFile::textToDouble (mc2::czstring num)
 	return(result);
 }
 
-int FitIniFile::textToInt(mc2::czstring text) { return static_cast<int>(textToLong(text)); }
-
 long FitIniFile::textToLong(mc2::czstring num)
 {
 	const char* hex = std::strstr(num, "0x");
@@ -759,16 +757,6 @@ long FitIniFile::writeIdULong (std::string_view varName, unsigned long value)
 {
 	char thisLine[255];
 	mc2::fmt::to_buf(thisLine, "ul {} = {:d}\r\n", varName, mc2::fmt::as_i32(value));
-	
-	long result = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
-	return(result);
-}
-
-//---------------------------------------------------------------------------
-long FitIniFile::writeIdUShort (std::string_view varName, unsigned short value)
-{
-	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "us {} = {:d}\r\n", varName, mc2::fmt::as_i32(value));
 	
 	long result = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
 	return(result);

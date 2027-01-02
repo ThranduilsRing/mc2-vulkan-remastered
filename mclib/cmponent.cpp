@@ -292,18 +292,6 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 
 //---------------------------------------------------------------------------
 
-bool MasterComponent::isOffensiveWeapon (void) {
-
-	//----------------------------------------------------------------------
-	// For now, we have just one defensive weapon--the anti-missile system.
-	// So, we can pretty much special-case this routine. If we add others,
-	// we will want to specify DEFENSIVE/OFFENSIVE for each weapon, and then
-	// check against this field...
-	return !isDefensiveWeapon();
-}
-
-//---------------------------------------------------------------------------
-
 bool MasterComponent::isDefensiveWeapon (void) {
 
 	//----------------------------------------------------------------------

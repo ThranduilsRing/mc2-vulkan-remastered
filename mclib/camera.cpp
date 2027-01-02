@@ -1353,24 +1353,10 @@ void Camera::setFarClipDistance(float farClipDistance)
 	DistanceFactor	= mc2FogInvSpan(MinHazeDistance, MaxClipDistance);
 }
 
-float Camera::getNearClipDistance()
-{
-	return NearPlaneDistance;
-}
-
-void Camera::setNearClipDistance(float nearClipDistance)
-{
-	NearPlaneDistance = nearClipDistance;
-}
-
 float Camera::getMaximumCameraAltitude()
 {
 	float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
 	float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
  	return testMax;
-}
-void Camera::setMaximumCameraAltitude(float maxAltitude)
-{
-	AltitudeMaximumLo = maxAltitude;
 }

@@ -865,23 +865,6 @@ void GlobalMap::calcSpecialAreas (MissionMapCellInfo* mapData) {
 	}
 }
 
-long GlobalMap::setTempArea (long tileR, long tileC, long cost) {
-
-	long numStartDoors = 0;
-	for (const auto & adjTileElem : adjTile) {
-		long adjR = tileR + adjTileElem[0];
-		long adjC = tileC + adjTileElem[1];
-		long adjArea = calcArea(adjR, adjC);
-		if (adjArea > -1) {
-		}
-	}
-	areas[numAreas].numDoors = numStartDoors;
-
-	areas[numAreas].sectorR = tileR / SECTOR_DIM;
-	areas[numAreas].sectorC = tileC / SECTOR_DIM;
-	return(numAreas);
-}
-
 bool GlobalMap::fillSpecialArea (long row, long col, long area, long specialID) {
 
 	if (!mc2::globalmap::areaCountInRange(area + 1))
@@ -1132,27 +1115,4 @@ void GlobalMap::endDoorProcessing (void) {
 		if (!doors_links)
 			doors_links = ownDoorLinkViews(static_cast<size_t>((numDoors + NUM_DOOR_OFFSETS)));
 	}
-}
-
-long GlobalMap::numAreaDoors (long area) {
-
-	long doorCount = 0;
-	for (long doorIndex = 0; doorIndex < numDoors; doorIndex++)
-		if ((doors[doorIndex].area[0] == area) || (doors[doorIndex].area[1] == area))
-			doorCount++;
-	if (doorCount > 255)
-		Fatal(doorCount, " Too many area doors ");
-	return(doorCount);
-}
-
-void GlobalMap::getAreaDoors (long area, DoorInfoPtr doorList) {
-
-	long doorCount = 0;
-	for (long doorIndex = 0; doorIndex < numDoors; doorIndex++)
-		if ((doors[doorIndex].area[0] == area) || (doors[doorIndex].area[1] == area)) {
-			doorList[doorCount].doorIndex = doorIndex;
-			long doorSide = (doors[doorIndex].area[1] == area);
-			doorList[doorCount].doorSide = doorSide;
-			doorCount++;
-		}
 }

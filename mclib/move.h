@@ -982,8 +982,6 @@ class MissionMap {
 
 		void lineOfSensor (glm::vec3 start, glm::vec3 target, long& numBlockingTiles, long& numBlockingObjects);
 
-		long getOverlayWeight (long row, long col, long moverOverlayWeightClass, long moverRelation);
-
 		void spreadState (long r, long c, long radius);
 
 		long placeObject (glm::vec3 position, float radius);
@@ -1090,12 +1088,6 @@ class MovePath {
 		bool isBlocked (long start, long range, bool* reachedEnd = nullptr);
 
 		long crossesBridge (long start, long range);
-
-		long crossesCell (long start, long range, long cellR, long cellC);
-
-		long crossesClosedClanGate (long start, long range);
-
-		long crossesClosedISGate (long start, long range);
 
 		long crossesClosedGate (long start, long range);
 
@@ -1502,8 +1494,6 @@ class GlobalMap {
 
 		long write (PacketFile* packetFile, long whichPacket = 0, mc2::save::NavigationFormat format = {});
 
-		long setTempArea (long row, long col, long cost);
-
 		bool fillNorthSouthBridgeArea (long row, long col, long area);
 
 		bool fillEastWestBridgeArea (long row, long col, long area);
@@ -1519,10 +1509,6 @@ class GlobalMap {
 		void calcSectorAreas (long sectorR, long sectorC);
 
 		void beginDoorProcessing (void);
-
-		long numAreaDoors (long area);
-
-		void getAreaDoors (long area, DoorInfoPtr dorrList);
 
 		void addDoor (long adjArea, long curArea, long row, long col, long length, long dir);
 
@@ -1541,8 +1527,6 @@ class GlobalMap {
 		void calcAreaDoors (void);
 
 		long calcLinkCost (long startDoor, long thruArea, long goalDoor);
-
-		void changeAreaLinkCost (long area, long cost);
 
 		void calcDoorLinks (void);
 
@@ -1566,8 +1550,6 @@ class GlobalMap {
 		void setPathExists (long fromArea, long toArea, unsigned char set);
 
 		unsigned char getPathExists (long fromArea, long toArea);
-
-		long exitDirection (long doorIndex, long fromArea);
 
 		void setStartDoor (long startArea);
 
@@ -1628,14 +1610,10 @@ class GlobalMap {
 			return(areaId);
 		}
 
-		void getDoorTiles (long area, long door, GlobalMapDoorPtr areaDoor);
-
 		void getSectorCoords (long area, long& sectorR, long& sectorC) {
 			sectorR = areas[area].sectorR;
 			sectorC = areas[area].sectorC;
 		}
-
-		glm::vec3 getDoorWorldPos (long area, long door, long* goalCell);
 
 		void openDoor (long door);
 
@@ -1674,8 +1652,6 @@ class GlobalMap {
 		bool isClosedArea (long area) {
 			return(!areas[area].open);
 		}
-
-		bool getAdjacentAreaCell (long area, long adjacentArea, long& cellRow, long& cellCol);
 
 		void print (char* fileName);
 

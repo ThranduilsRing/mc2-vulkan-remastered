@@ -989,30 +989,6 @@ void MissionMap::placeTerrainObject(long objectClass,
 									 long mineType) {
 }
 
-long MissionMap::getOverlayWeight (long cellR, long cellC, long moverOverlayWeightClass, long moverRelation) {
-
-	//long overlay = getOverlay(cellR, cellC);
-/*
-	if (overlay) {
-		long* overlayWeightTable = &OverlayWeightTable[moverOverlayWeightClass * NUM_OVERLAY_TYPES * MAPCELL_DIM * MAPCELL_DIM];
-		if ((overlayType >= OVERLAY_GATE_CLAN_NS_OPEN) && (overlayType <= OVERLAY_GATE_IS_EW_CLOSED)) {
-			overlayType = GateOverlayTable[moverRelation][overlayType - OVERLAY_GATE_CLAN_NS_OPEN];
-			if (overlayType == -1)
-				return(COST_BLOCKED * 2);
-			else {
-				long overlayCostIndex = OverlayWeightIndex[overlayType] + cellR * MAPCELL_DIM + cellC;
-				return(overlayWeightTable[overlayCostIndex]);
-			}
-			}
-		else {
-			long overlayCostIndex = OverlayWeightIndex[overlayType] + cellR * MAPCELL_DIM + cellC;
-			return(overlayWeightTable[overlayCostIndex]);
-		}
-	}
-*/
-  return(0);
-}
-
 void MissionMap::print (char* fileName) {
 
 	File debugFile;
@@ -1154,29 +1130,6 @@ long MovePath::crossesBridge (long start, long range) {
 	long lastStep = start + range;
 	lastStep = std::min(lastStep, numStepsWhenNotPaused);
 	//We need to redo this code when bridges are in cause they are objects now!!
-	return(-1);
-}
-
-long MovePath::crossesCell (long start, long range, long cellR, long cellC) {
-
-	if (start == -1)
-		start = curStep;
-	long lastStep = start + range;
-	lastStep = std::min(lastStep, numStepsWhenNotPaused);
-	for (long i = start; i < lastStep; i++) {
-		if ((cellR == stepList[i].cell[0]) && (cellC == stepList[i].cell[1]))
-			return(i);
-	}
-	return(-1);
-}
-
-long MovePath::crossesClosedClanGate (long start, long range) {
-
-	return(-1);
-}
-
-long MovePath::crossesClosedISGate (long start, long range) {
-
 	return(-1);
 }
 

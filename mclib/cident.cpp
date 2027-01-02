@@ -67,19 +67,6 @@ void FullPathFileName::init (mc2::czstring dir_path, mc2::czstring name, mc2::cz
 		return;
 	CharLower(fullName);
 }
-
-void FullPathFileName::changeExt (mc2::czstring from, mc2::czstring to)
-{
-	if (strlen(from) != strlen(to))
-		return;
-
-	char *ext = strstr(fullName,from);
-	if (ext)
-	{
-		for (unsigned long i=0;i<strlen(to);i++)
-			ext[i] = to[i];
-	}
-}
 //---------------------------------------------------------------------------
 //
 // Edit Log

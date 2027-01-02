@@ -297,20 +297,6 @@ long GlobalMap::calcLinkCost (long startDoor, long thruArea, long goalDoor) {
 	return(cost);
 }
 
-void GlobalMap::changeAreaLinkCost (long area, long cost) {
-
-	GlobalMapAreaPtr thruArea = &areas[area];
-    DoorInfoPtr thruDoorInfo = areas_doors[area];
-	long numDoors = thruArea->numDoors;
-	for (long i = 0; i < numDoors; i++) {
-		GlobalMapDoorPtr curDoor = &doors[thruDoorInfo[i].doorIndex];
-		DoorInfoLinksPtr& curDoor_links = doors_links[thruDoorInfo[i].doorIndex];
-		long doorSide = thruDoorInfo[i].doorSide;
-		for (long j = 0; j < curDoor->numLinks[doorSide]; j++)
-			curDoor_links[doorSide][j].cost = cost;
-	}
-}
-
 void GlobalMap::calcDoorLinks (void) {
 	s_openSector.clear();
 	s_openLinkCost.clear();
@@ -464,60 +450,6 @@ unsigned char GlobalMap::getPathExists (long fromArea, long toArea) {
 	unsigned char pathShift = (toArea % 4) * 2;
 	unsigned char pathBit = 0x03 << pathShift;
 	return((*pathByte & pathBit) >> pathShift);
-}
-
-long GlobalMap::exitDirection (long doorIndex, long fromArea) {
-
-	if (doors[doorIndex].area[0] == fromArea)
-		return(doors[doorIndex].direction[0]);
-	else if (doors[doorIndex].area[1] == fromArea)
-		return(doors[doorIndex].direction[1]);
-	return(-1);
-}
-
-void GlobalMap::getDoorTiles (long area, long door, GlobalMapDoorPtr areaDoor) {
-
-	*areaDoor = doors[areas_doors[area][door].doorIndex];
-}
-
-bool GlobalMap::getAdjacentAreaCell (long area, long adjacentArea, long& cellRow, long& cellCol) {
-
-	for (long i = 0; i < areas[area].numDoors; i++) {
-		long doorIndex = areas_doors[area][i].doorIndex;
-		long doorSide = areas_doors[area][i].doorSide;
-		if (doors[doorIndex].area[doorSide % 1] == adjacentArea) {
-			if ((doors[doorIndex].area[0] != area) && (doors[doorIndex].area[1] != area))
-				STOP(("bad adjacent area door", nullptr));
-			long goalSide = (doors[doorIndex].area[1] == adjacentArea);
-			cellRow = doors[doorIndex].row;
-			cellCol = doors[doorIndex].col;
-			if (doors[doorIndex].direction[0] == 1) {
-				// Door goes from west to east. For now, use the midpoint of the door
-				// for purposes of calcing the cost between doors...
-				cellRow += (doors[doorIndex].length / 2);
-				cellCol += goalSide;
-				}
-			else {
-				cellRow += goalSide;
-				cellCol += (doors[doorIndex].length / 2);
-			}
-			return(true);
-		}
-	}
-	return(false);
-}
-
-glm::vec3 GlobalMap::getDoorWorldPos (long area, long door, long* prevGoalCell) {
-
-	long cellR, cellC;
-	cellR = prevGoalCell[0];// + adjTile[areas[area].doors[door].direction][0];
-	cellC = prevGoalCell[1];// += adjTile[areas[area].doors[door].direction][1];
-	glm::vec3 pos;
-	pos = glm::vec3(0.0f);
-	pos.x = static_cast<float>(cellC) * Terrain::worldUnitsPerCell + Terrain::worldUnitsPerCell / 2 - Terrain::worldUnitsMapSide / 2;
-	pos.y = (Terrain::worldUnitsMapSide / 2) - (static_cast<float>(cellR) * Terrain::worldUnitsPerCell) - Terrain::worldUnitsPerCell / 2;
-	pos.z = land->getTerrainElevation(pos); // How do we get the elevation for this point? Do we care?
-	return(pos);
 }
 
 long GlobalMap::build (MissionMapCellInfo* mapData) {

@@ -1125,8 +1125,6 @@ class Camera
 			return ret;
 		}
 
-		void projectCamera (glm::vec3 &point);
-
 		// Read-only view of the world->clip matrix. Used by the per-frame
 		// inverseProject delta-cache (VPL-retirement Step 3 3b) to detect a
 		// camera-matrix change via memcmp without re-projecting every frame.
@@ -1246,7 +1244,6 @@ class Camera
 		void setOrthogonal(void);
 		virtual void setCameraOrigin (void);
 		void calculateProjectionConstants (void);
-		void calculateTopViewConstants (void);
 
 		void changeResolution (glm::vec3 newRes)
 		{
@@ -1617,11 +1614,6 @@ class Camera
 		void tiltDown (float amount);
 		void tiltNormal (void);
 		
-		void movePosLeft(float amount, glm::vec3 &pos);
-		void movePosRight(float amount, glm::vec3 &pos);
-		void movePosUp(float amount, glm::vec3 &pos);
-		void movePosDown(float amount, glm::vec3 &pos);
-		
 		virtual void moveLeft(float amount);
 		virtual void moveRight(float amount);
 		virtual void moveUp(float amount);
@@ -1655,10 +1647,7 @@ class Camera
 
 		float getFarClipDistance();
 		void setFarClipDistance(float farClipDistance);
-		float getNearClipDistance();
-		void setNearClipDistance(float nearClipDistance);
 		float getMaximumCameraAltitude();
-		void setMaximumCameraAltitude(float maxAltitude);
 
 		//--------------------------------------------
 		// Camera Scripting API

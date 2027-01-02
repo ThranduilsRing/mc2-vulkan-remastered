@@ -827,48 +827,6 @@ long CSVFile::readShort (DWORD row, DWORD col, short &value)
 }
 
 //---------------------------------------------------------------------------
-long CSVFile::readChar (DWORD row, DWORD col, char &value)
-{
-	long result = seekRowCol(row,col);
-	if (result == NO_ERR)
-	{
-		value = textToChar(dataBuffer);
-	}
-	else
-		value = 0.0f;
-	
-	return(NO_ERR);
-}
-
-//---------------------------------------------------------------------------
-long CSVFile::readULong (DWORD row, DWORD col, unsigned long &value)
-{
-	long result = seekRowCol(row,col);
-	if (result == NO_ERR)
-	{
-		value = textToULong(dataBuffer);
-	}
-	else
-		value = 0.0f;
-	
-	return(NO_ERR);
-}
-
-//---------------------------------------------------------------------------
-long CSVFile::readUShort (DWORD row, DWORD col, unsigned short &value)
-{
-	long result = seekRowCol(row,col);
-	if (result == NO_ERR)
-	{
-		value = textToUShort(dataBuffer);
-	}
-	else
-		value = 0.0f;
-	
-	return(NO_ERR);
-}
-
-//---------------------------------------------------------------------------
 long CSVFile::readUChar (DWORD row, DWORD col, unsigned char &value)
 {
 	long result = seekRowCol(row,col);

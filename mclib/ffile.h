@@ -113,7 +113,6 @@ public:
 		long seekFast(DWORD index, DWORD offset, DWORD origin = SEEK_SET);
 		long readFast(DWORD index, void* output, DWORD capacity);
 		long readFastRAW(DWORD index, void* output, DWORD capacity);
-		long tellFast(DWORD index);
 		long sizeFast(DWORD index);
 		long lzSizeFast(DWORD index);
 

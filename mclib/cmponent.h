@@ -548,8 +548,6 @@ class MasterComponent {
 			abbreviation[MAXLEN_COMPONENT_ABBREV - 1] = '\0';
 		}
 		
-		bool isOffensiveWeapon (void);
-
 		bool isDefensiveWeapon (void);
 
 		void multiplyWeaponRanges (float factor);
