@@ -15,6 +15,7 @@ extern bool g_terrainSandGround;   // mclib/terrain_init.cpp: sand map, bit 1024
 // VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vulkan_terrain_island_internal.h"
+#include "load_scope.h"
 #include "terrain_field_store.h"
 #include "../../mclib/terrain_normal_load.h"   // snowLayerBase
 #include "vulkan_mover_shadow.h"
@@ -358,16 +359,16 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
         ctx.retireIsland(mc2vk::IslandSlot::Water);
         ctx.retireIsland(mc2vk::IslandSlot::Terrain);
     }
-    if (!ensure_island_ready(w, h)) return 0;
+    { MC2_LOAD_SCOPE("terrain.ensureIsland"); if (!ensure_island_ready(w, h)) return 0; }
     auto* s = parkedIsland();
-    if (!snapshot_height(s, feed)) return 0;
+    { MC2_LOAD_SCOPE("terrain.snapshotHeight"); if (!snapshot_height(s, feed)) return 0; }
     // Each import is its own wait on the GPU or the disk: pump between them so the loading screen keeps presenting.
     namespace g = graphics;
-    import_colormap(s, feed); g::pump_loading_events();
+    { MC2_LOAD_SCOPE("terrain.importColormap"); import_colormap(s, feed); } g::pump_loading_events();
     import_cement(s, feed); g::pump_loading_events();
     snapshot_cement(s, feed);
     import_shore_mask(s, feed); g::pump_loading_events();
-    import_materials(s); g::pump_loading_events();
+    { MC2_LOAD_SCOPE("terrain.importMaterials"); import_materials(s); } g::pump_loading_events();
     import_forest_mask(s);
     import_concrete_detail(s); g::pump_loading_events();
     import_grass_albedo(s);
@@ -382,9 +383,8 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
         (void)mc2vk::rt::scene::prewarmTerrainSun();
         mc2vk::rt::scene::prewarmTerrainSunVisibility(feed, s->visualHeightReady);
     }
-    warm_patch_meshes(s, feed);
-    warm_command_buffers(s, w, h);
-    mc2vk::getOrCreateEngineVulkanContext().warmRecordCommandBuffers();
+    { MC2_LOAD_SCOPE("terrain.warmPatchMeshes"); warm_patch_meshes(s, feed); }
+    { MC2_LOAD_SCOPE("terrain.warmCommandBuffers"); warm_command_buffers(s, w, h); mc2vk::getOrCreateEngineVulkanContext().warmRecordCommandBuffers(); }
     return 1;
 }
 

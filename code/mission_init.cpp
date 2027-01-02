@@ -503,7 +503,7 @@ void Mission::initSkyAndTeamReset(MissionInitFrame& f) {
 		if ((theSkyNumber < 1) || (theSkyNumber > 21))
 			theSkyNumber = DEFAULT_SKY;
 	}
-	gos_PrefetchSkyNumber(static_cast<int>(theSkyNumber));   // the decode runs on the worker until missionLoaded takes it
+	{ MC2_LOAD_SCOPE("Mission::init skyPrefetch"); gos_PrefetchSkyNumber(static_cast<int>(theSkyNumber)); }   // the decode runs on the worker until missionLoaded takes it
 
 	loadProgress = 10.0f;
 
@@ -515,7 +515,7 @@ void Mission::initSkyAndTeamReset(MissionInitFrame& f) {
 	// in Mission::destroy -- the divergence/dual-free source. Now the single
 	// shared authority; also nulls the home aliases before they are re-pointed
 	// below at :2808/:2833.
-	Mission::resetTeamsAndCommanders();
+	{ MC2_LOAD_SCOPE("Mission::init resetTeamsAndCommanders"); Mission::resetTeamsAndCommanders(); }
 
 	// MC2_MISSION_CYCLE_TEST fixture (default OFF -> stock byte-identical): the
 	// real in-process proof for the class this slice retires. run_smoke launches

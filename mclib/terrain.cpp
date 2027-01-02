@@ -491,10 +491,10 @@ void Terrain::primeMissionTerrainCache (volatile float& progress, float progress
 	if (gos_terrain_indirect::IsEnabled() ||
 	    gos_terrain_indirect::IsParityCheckEnabled()) {
 		gos_terrain_indirect::ResetDenseRecipe();
-		gos_terrain_indirect::BuildDenseRecipe();
+		{ MC2_LOAD_SCOPE("Terrain::primeMissionTerrainCache denseRecipe"); gos_terrain_indirect::BuildDenseRecipe(); }
 		// The atlas (BuildColormapAtlas), the shore field (lodWaterShore in init), the water level (land->load) and the map bounds
 		// are all final here: the ground-colour cook runs beside the rest of the load. The island takes it only on an equal key.
-		mc2_vk_terrain_colormap_early_start();
+		{ MC2_LOAD_SCOPE("Terrain::primeMissionTerrainCache colormapEarlyStart"); mc2_vk_terrain_colormap_early_start(); }
 	}
 
 	// PR2c Stage 1c — mine static-bake lifecycle.
@@ -512,7 +512,7 @@ void Terrain::primeMissionTerrainCache (volatile float& progress, float progress
 	// deferred per the comment above to avoid the R7 build-timing trap). This decouples
 	// handle availability from TerrainQuad::setupTextures so mines still render after
 	// Phase 8z removes the per-quad setupTextures load. Idempotent (0xffffffff-guarded).
-	TerrainQuad::initMineTextureHandles();
+	{ MC2_LOAD_SCOPE("Terrain::primeMissionTerrainCache mineTextureHandles"); TerrainQuad::initMineTextureHandles(); }
 
 	// Slice A — cement-overlay static-bake lifecycle. CPU-clear only; do NOT
 	// build here. Mirrors the mine R7 timing-trap mitigation EXACTLY: the
