@@ -13,6 +13,7 @@ endif()
 
 set(SOURCES
     gameos.cpp
+    startup_clock.cpp
     gameos_graphics.cpp gameos_graphics_draw.cpp
     gameos_graphics_water.cpp
     gameos_graphics_bridge.cpp

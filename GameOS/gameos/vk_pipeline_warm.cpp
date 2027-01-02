@@ -26,9 +26,7 @@
 #include <sched.h>
 #endif
 
-// gameosmain.cpp: the process clock of the [TIME] lines.
-void startup_phase(std::string_view name);
-double startup_elapsed();
+#include "startup_clock.h"
 
 namespace mc2vk::warm {
 namespace {
