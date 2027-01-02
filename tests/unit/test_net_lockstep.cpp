@@ -773,18 +773,20 @@ TEST_CASE("net coop fixture: the compare names the first differing step and part
 }
 // Two seats with their own commanders: the issuer on the wire is the commander of the sending seat.
 TEST_CASE("net lockstep seats: the own commander is accepted, any other issuer is refused") {
+    // Seat 0 is always commander 0, so the guest's orders (seat 1) are the ones whose issuer the seat table decides.
     const owner::Seats pair{{0, 3}}, other{{0, 4}}, shared;
     const auto play = [](const owner::Seats& sending, const owner::Seats& receiving) {
-        net::Lockstep host(0, net::inputDelay, &sending), guest(1, net::inputDelay, &receiving);
+        net::Lockstep host(0, net::inputDelay, &receiving), guest(1, net::inputDelay, &sending);
         for (const auto& packet : host.takeOutgoing()) guest.receive(packet);
         for (const auto& packet : guest.takeOutgoing()) host.receive(packet);
-        REQUIRE(host.queue(command(1)));
+        REQUIRE(guest.queue(command(1)));
         host.seal(); guest.seal();
-        for (const auto& packet : host.takeOutgoing()) guest.receive(packet);
-        return guest.error();
+        for (const auto& packet : guest.takeOutgoing()) host.receive(packet);
+        return host.error();
     };
     CHECK(play(pair, pair).empty());
     CHECK(play(pair, other) == "MP forged order source, tick or sequence");
     CHECK(play(shared, pair) == "MP forged order source, tick or sequence");
+    CHECK(play(pair, shared) == "MP forged order source, tick or sequence");
     CHECK(play(shared, shared).empty());
 }
