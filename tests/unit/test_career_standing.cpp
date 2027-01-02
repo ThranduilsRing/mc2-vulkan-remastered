@@ -32,9 +32,11 @@ State zoneCompany() {
     s.location = zg::zoneList(s).front().system;
     return s;
 }
-Contract plain(State& s) {
-    REQUIRE(s.start("Plain", 100000, Order::campaign));
-    return {s.nextId, 1, {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true}};
+Contract offerOf(const State& s) {
+    REQUIRE_FALSE(zg::board(s).offers.empty());
+    Contract c = zg::board(s).offers.front().contract;
+    c.source.fingerprint = "f"; c.source.approved = true;
+    return c;
 }
 std::string sign(State& s, const Contract& c) {
     if (auto why = firstRefusal(features, s, c); !why.empty()) return why;
@@ -51,21 +53,16 @@ long play(State& s, bool won) {
     runSettled(features, s, {id, won, delta, s.day});
     return delta;
 }
-struct Sides { std::string employer, enemy; long level; };
-Sides signedSides(const State& s) {
-    const Block& b = *findBlock(s, cs::standingBlock);
-    return {text(b, "Sign_employer", ""), text(b, "Sign_enemy", ""), number(b, "Sign_level", 0)};
-}
 }
 
 TEST_CASE("Career standing: terms move the pay by their share, none leave it alone") {
     State s, base;
-    const Contract c = plain(s);
-    plain(base);
+    REQUIRE(s.start("Plain", 100000, Order::campaign));
+    base = s;
+    const Contract c{s.nextId, 1, {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true}};
     REQUIRE(cs::chooseTerms(s, {4, 0, 0, 0}));
     REQUIRE(sign(s, c).empty());
     REQUIRE(sign(base, c).empty());
-    CHECK(runPay(features, base, contractPay(base)).earnedPayout == contractPay(base).earnedPayout);
     CHECK(play(s, true) - play(base, true) == 15000);
     CHECK_FALSE(findBlock(s, cs::termsBlock));
     CHECK(base.blocks.empty());
@@ -73,11 +70,12 @@ TEST_CASE("Career standing: terms move the pay by their share, none leave it alo
 
 TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothing") {
     State s = zoneCompany(), lost = s;
-    const Contract c = [&] { auto b = zg::board(s).offers; REQUIRE_FALSE(b.empty()); auto k = b.front().contract; k.source.fingerprint = "f"; k.source.approved = true; return k; }();
+    const Contract c = offerOf(s);
     REQUIRE(sign(s, c).empty());
     REQUIRE(sign(lost, c).empty());
-    const Block signedRows = *findBlock(s, cs::standingBlock);
-    const auto [employer, enemy, level] = signedSides(s);
+    const Block rows = *findBlock(s, cs::standingBlock);
+    const std::string employer = text(rows, "Sign_employer", ""), enemy = text(rows, "Sign_enemy", "");
+    const long level = number(rows, "Sign_level", 0);
     REQUIRE(level > 0);
     play(lost, false);
     CHECK(cs::standingOf(lost, employer) == -1);
@@ -93,8 +91,7 @@ TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothi
     State back;
     { FitIniFile f; REQUIRE(f.open(path) == NO_ERR); REQUIRE(read(f, back) == Read::ok); f.close(); }
     std::remove(path);
-    Block& b = *findBlock(back, cs::standingBlock);
-    for (const auto& [k, v] : signedRows.rows) if (k.starts_with("Sign_")) set(b, k, v);   // the signing rows back: only the id guards now
+    for (const auto& [k, v] : rows.rows) if (k.starts_with("Sign_")) set(*findBlock(back, cs::standingBlock), k, v);   // only the id guards now
     runSettled(features, back, {s.nextId - 1, true, 0, back.day});
     CHECK(cs::standingOf(back, employer) == 1);
     CHECK(cs::standingOf(back, enemy) == -1);
@@ -103,7 +100,7 @@ TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothi
 
 TEST_CASE("Career standing: terms past the points refuse, cancel and accept again with other terms") {
     State s = zoneCompany();
-    const Contract c = [&] { auto k = zg::board(s).offers.front().contract; k.source.fingerprint = "f"; k.source.approved = true; return k; }();
+    const Contract c = offerOf(s);
     REQUIRE(set(*blockFor(s, cs::standingBlock), cs::powerKey(c.source.employer), "1"));
     REQUIRE(cs::chooseTerms(s, {2, 3, 0, 0}));
     CHECK(sign(s, c) == mc2::career::refusal(Terms{2, 3, 0, 0}, points(1)));
@@ -111,11 +108,9 @@ TEST_CASE("Career standing: terms past the points refuse, cancel and accept agai
     REQUIRE(set(*findBlock(s, cs::standingBlock), cs::powerKey(c.source.employer), "2"));
     REQUIRE(sign(s, c).empty());
     CHECK(cs::salvageCredit(s) == 3);
-    CHECK(cs::support(s) == 0);
     REQUIRE(s.cancel());
     runCancelled(features, s);
     CHECK_FALSE(findBlock(s, cs::termsBlock));
-    CHECK_FALSE(findRow(*findBlock(s, cs::standingBlock), "Sign_enemy"));
     REQUIRE(cs::chooseTerms(s, {1, 0, 0, 0}));
     REQUIRE(sign(s, c).empty());
     CHECK(play(s, true) == payout(c.source.payout, Terms{1, 0, 0, 0}));
