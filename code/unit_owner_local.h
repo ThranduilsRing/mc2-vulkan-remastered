@@ -7,4 +7,8 @@ namespace mc2::owner {
 constexpr bool mine(const Seats& seats, int localSeat, int commanderId) {
     return localSeat >= 0 && localSeat < seatCount && commanderId >= 0 && seats.commander[localSeat] == commanderId;
 }
+// Whose units this PC's unit bar holds: with co-op seats the local seat's commander, otherwise the home commander.
+constexpr bool onLocalBar(const Seats& seats, bool coopSeats, int localSeat, int homeCommander, int commanderId) {
+    return coopSeats ? mine(seats, localSeat, commanderId) : commanderId == homeCommander;
+}
 }

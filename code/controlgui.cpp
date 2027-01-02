@@ -1,5 +1,6 @@
 #include "tick_commit.h"
 #include "net/runtime.h"
+#include "unit_owner_local.h"
 /*************************************************************************************************\
 controlGui.cpp			: Implementation of the controlGui component.
 //---------------------------------------------------------------------------//
@@ -342,9 +343,16 @@ bool ControlGui::inRegion( int mouseX, int mouseY, bool bPaused )
 	return false;
 }
 
+// One choice of bar membership for load, join, reinforcement and removal: the local seat's units in a co-op match, else the home commander's.
+static bool onThisBar(MoverPtr mover)
+{
+	return Commander::home && mc2::owner::onLocalBar(mc2::owner::matchSeats(), mc2::net::coopSeats(),
+		static_cast<int>(mc2::net::localSlot()), static_cast<int>(Commander::home->getId()), static_cast<int>(mover->getCommanderId()));
+}
+
 void ControlGui::addMover (MoverPtr mover)
 {
-	if (mover->getCommanderId() == Commander::home->getId()) 
+	if (onThisBar(mover))
 	{
 		if ( turn > 3 && !mc2::net::active() )
 			mover->removeFromUnitGroup( 1 );
@@ -363,7 +371,7 @@ void ControlGui::addMover (MoverPtr mover)
 
 void ControlGui::removeMover (MoverPtr mover) {
 
-	if (mover->getCommanderId() == Commander::home->getId()) {
+	if (onThisBar(mover)) {
         auto unlink = [this, mover] { forceGroupBar.removeMover(mover); };
         if (!mc2::tick::defer(mc2::tick::Queue::MoverUi, unlink)) unlink();
     }
@@ -383,7 +391,7 @@ void ControlGui::initMechs(bool preserveSelection)
 		Mover* pMover = pTeam->getMover( i );
 		if (pMover && pMover->getExists() && pMover->isOnGUI())
 		{
-			if (commanderIsHome(pMover->getCommander()))
+			if (onThisBar(pMover))
 			{
 				if (!preserveSelection)
 					pMover->setSelected( 1 );

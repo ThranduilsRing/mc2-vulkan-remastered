@@ -127,6 +127,16 @@ TEST_CASE("unit owner: a co-op start is refused for a missing commander, an unpr
     for (const auto name : provenMissions) CHECK(coopRefusal(name, false, 2, 3) == nullptr);
 }
 
+TEST_CASE("unit owner: the local bar holds this seat's units only") {
+    Seats seats; REQUIRE(pairSeats(0x03, seats));
+    const int host = seats.commander[0], guest = seats.commander[1];
+    for (int commander = -1; commander <= commanderCount; ++commander) {
+        CHECK(onLocalBar(seats, true, 0, 0, commander) == (commander == host));
+        CHECK(onLocalBar(seats, true, 1, 0, commander) == (commander == guest));   // the guest's PC keeps Commander::home at 0
+        CHECK(onLocalBar(seats, false, 0, 5, commander) == (commander == 5));
+    }
+}
+
 TEST_CASE("unit owner: the roster owner and the mission-wide side follow the commander, not the position in a list") {
     Seats seats; REQUIRE(pairSeats(0x03, seats));
     for (int commander = -1; commander <= commanderCount; ++commander) CHECK(slotOf(seats, commander) == (commander == seats.commander[1] ? 1u : 0u));

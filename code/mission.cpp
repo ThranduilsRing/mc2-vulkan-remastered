@@ -1174,12 +1174,6 @@ void Mission::start (void)
         const auto rosterRefs = roster;
         // With seats the commander of each unit says who owns it, whatever the roster order or top-up.
         mc2::net::setRoster(std::move(roster), std::move(watchIds), mc2::net::coopSeats() ? std::move(slots) : std::vector<std::uint32_t>{});
-        if (mc2::net::coopSeats())
-            for (auto* mover : playerUnits())
-                if (!mc2::owner::mine(mc2::owner::matchSeats(), static_cast<int>(mc2::net::localSlot()), static_cast<int>(mover->getCommanderId()))) {
-                    mover->setSelected(false);
-                    missionInterface->removeMover(mover);   // the other seat's units stay on the map, not on this PC's bar
-                }
         // initMechs selected every home unit before the roster existed (and before a top-up copy): each PC selects only its own.
         for (const auto& ref : rosterRefs)
             if (auto* mover = resolveOrderRecipient(ref)) mover->setSelected(mc2::net::owns(ref, mc2::net::localSlot()) && mover->isOnGUI());
