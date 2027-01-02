@@ -1654,7 +1654,7 @@ long Mission::update (void)
 			const bool firstFrame = (LastTimeGetTime == 0xffffffff);
 			const double realSeconds = pollRealFrameSeconds(renderLength);
 			// Runtime bridge pause: no banked time, and only queued "step" ticks run (the frame part still runs).
-			const bool bridgeHold = !firstFrame && mc2::observation::bridgePaused();
+			const bool bridgeHold = !firstFrame && mc2::observation::bridgeHoldsClock(mc2::observation::bridgePaused(), mc2::net::active());
 			if (bridgeHold)
 				s_tickClock.reset();
 			if (mc2::net::active()) mc2::net::prepareTick(false);

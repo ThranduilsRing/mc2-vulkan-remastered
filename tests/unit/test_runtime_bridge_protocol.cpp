@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/runtime_bridge_protocol.h"
+#include "../../code/runtime_observation_scope.h"
 #include "../../3rdparty/include/nlohmann/json.hpp"
 
 namespace {
@@ -123,4 +124,9 @@ TEST_CASE("runtime_bridge/control pause holds, step is bounded and consumed, res
     CHECK_FALSE(control.takeSpeed(speed));
     control.noteTicks(3); control.noteTicks(0);
     CHECK(control.ticks() == 3);
+}
+TEST_CASE("runtime_bridge/a pause never holds the tick clock of a multiplayer game") {
+    CHECK(mc2::observation::bridgeHoldsClock(true, false));
+    CHECK_FALSE(mc2::observation::bridgeHoldsClock(true, true));
+    CHECK_FALSE(mc2::observation::bridgeHoldsClock(false, false));
 }
