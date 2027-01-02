@@ -5,6 +5,7 @@
 #include "net/runtime.h"
 #include "mission_results_gate.h"
 #include "gos_smoke.h"
+#include "feedback_log.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #include <string>
@@ -298,6 +299,7 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 	chatInfos[i].seconds = seconds > 0 ? seconds : 0;
 	chatInfos[i].chatTextColor = chatColor ? chatColor : 0xffffffff;
 	objectiveObservationSink("chat", "stored", "accepted", chatInfos[i].message);
+	mc2::feedback::note("chat", -1, chatInfos[i].message);
 
 	long totalHeight = chatEdit.font.height( chatInfos[i].message, chatEdit.width() );
 	long lineHeight = chatEdit.font.height( "A", chatEdit.width() );

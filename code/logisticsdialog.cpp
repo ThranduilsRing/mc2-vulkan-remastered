@@ -49,6 +49,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"gamesound.h"
 #include"UiDefs.h"
 #include "mc2fmt.h"
+#include "feedback_log.h"
 #include "file_pick_state.h"
 #include "menu_save.h"
 
@@ -354,6 +355,7 @@ void	LogisticsOKDialog::setText( int textID, int CancelButton, int OKButton )
 {
 	textObjects[0].setText( textID );
 	setDefsElementText( "game.mcl_dialog.text.text", textObjects[0].textString() );
+	mc2::feedback::note("box", textID, textObjects[0].textString());
 	buttons[0].setText( CancelButton );
 	buttons[1].setText( OKButton );
 	// the defs labels too: a question that set its own labels (setText with strings) must not leave them on the next one
@@ -369,6 +371,7 @@ void				LogisticsOKDialog::setText( mc2::czstring mainText )
 	textObjects[0].setText( mainText );
 	// the defs page draws the fit's static prompt ("quit") unless its text element is overridden too
 	setDefsElementText( "game.mcl_dialog.text.text", textObjects[0].textString() );
+	mc2::feedback::note("box", -1, textObjects[0].textString());
 }
 
 
@@ -463,6 +466,7 @@ void	LogisticsOneButtonDialog::setText( int textID, int CancelButton, int OKButt
 	buttons[0].setText( CancelButton );
 //	buttons[1].setText( OKButton );
 	setDefsElementText( "game.mcl_dialog_onebutton.text.text", textObjects[0].textString() );
+	mc2::feedback::note("box", textID, textObjects[0].textString());
 	char buttonText[256] = {};
 	cLoadString( CancelButton, buttonText, sizeof(buttonText) );
 	setDefsElementText( "game.mcl_dialog_onebutton.button.cancel_okay_whatever_button", buttonText );
@@ -486,6 +490,7 @@ void				LogisticsOneButtonDialog::setText( mc2::czstring mainText )
 		}
 		setDefsElementText( "game.mcl_dialog_onebutton.text.text", textObjects[0].textString() );
 	}
+	mc2::feedback::note("box", -1, textObjects[0].textString());
 }
 
 

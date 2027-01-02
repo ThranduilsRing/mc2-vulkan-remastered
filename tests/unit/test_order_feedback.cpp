@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../code/order_feedback.h"
+#include "../../mclib/feedback_log.h"
 #include "../../Gates/render_options.h"
 
 // The single bar folds pilot wounds into the mech length (BattleMech::getTotalEffectiveness); the pips are the pilot alone:
@@ -106,4 +107,11 @@ TEST_CASE("order feedback/a goal mark is shown only for a ground point the eye c
     CHECK_FALSE(groundPointSeen(0, 0, 20, 1000, 0, 0, 5000, 2, ridge));
     CHECK(groundPointSeen(0, 0, 200, 1000, 0, 0, 5000, 2, ridge));   // from high enough the same ridge is below the line
     CHECK_FALSE(groundPointSeen(0, 0, 20, 1000, 0, 0, 500, 2, flat));   // beyond the view
+}
+
+TEST_CASE("order feedback/feedback line: spaces and line breaks become underscores, text cut at 60, id -1") {
+    CHECK(mc2::feedback::feedbackLine("box", -1, "Mission saved.\nDone now") == "[FEEDBACK v1] kind=box id=-1 text=Mission_saved._Done_now");
+    CHECK(mc2::feedback::feedbackLine("betty", 4, "") == "[FEEDBACK v1] kind=betty id=4 text=");
+    const std::string longText(100, 'a');
+    CHECK(mc2::feedback::feedbackLine("chat", 0, longText) == "[FEEDBACK v1] kind=chat id=0 text=" + std::string(60, 'a'));
 }

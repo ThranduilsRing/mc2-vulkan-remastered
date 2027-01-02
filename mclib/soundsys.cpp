@@ -38,6 +38,7 @@
 #include <format>
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "feedback_log.h"
 #include "access_audio.h"            // ACCESS-09 UI sounds volume
 #include "sound_bank_source.h"
 #include "fst_hash.h"
@@ -823,10 +824,13 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 	}
 	if (objectiveLine)
 	{
+		mc2::feedback::note("betty_wait", static_cast<long>(bettySampleId));
 		// Other voices are speaking: the line waits for them instead of being lost (update plays it, at most kPendingBettyMaxSeconds later).
 		pendingBettyId = static_cast<long>(bettySampleId);
 		pendingBettyAt = scenarioTime;
 	}
+	else
+		mc2::feedback::note("betty_dropped", static_cast<long>(bettySampleId));
 	return(-1);
 }
 
@@ -873,6 +877,7 @@ long SoundSystem::startBettySample (unsigned long bettySampleId)
 		std::fprintf(stderr, "[AUDIO_CUE] resource=%p path=packet:Betty.pak/%lu caller=SoundSystem::playBettySample\n", static_cast<void*>(bettyHandle), bettySampleId);
 		gosAudio_AssignResourceToChannel( ourChannel, bettyHandle );
 		gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
+		mc2::feedback::note("betty", static_cast<long>(bettySampleId));
 			
 		return(BETTY_CHANNEL);
 	}
@@ -916,6 +921,7 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
 				supportHandle = supportResources[supportSampleId];
 				gosAudio_AssignResourceToChannel(ourChannel, supportHandle);
 				gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
+				mc2::feedback::note("support", static_cast<long>(supportSampleId));
 				return SUPPORT_CHANNEL;
 			}
 			if (!supportDataFile)
@@ -946,6 +952,7 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
 		std::fprintf(stderr, "[AUDIO_CUE] resource=%p path=packet:support/%lu file=%s caller=SoundSystem::playSupportSample\n", static_cast<void*>(supportHandle), supportSampleId, fileName ? fileName : "support.pak");
 		gosAudio_AssignResourceToChannel( ourChannel, supportHandle );
 		gosAudio_SetChannelPlayMode(ourChannel, gosAudio_PlayOnce);
+		mc2::feedback::note("support", static_cast<long>(supportSampleId));
 			
 		return(SUPPORT_CHANNEL);
 	}
@@ -1097,6 +1104,8 @@ long SoundSystem::playDigitalSample (unsigned long sampleId, glm::vec3 pos, bool
 			gosAudio_SetChannelSlider(ourChannel,gosAudio_Volume, sampleVolume) ;
 			channelSampleId[ourChannel] = sampleId;
 			channelInUse[ourChannel] = TRUE;
+			if (sampleId == BUTTON5 || sampleId == INVALID_GUI || sampleId == LOG_WRONGBUTTON || sampleId == LOG_SELECT || sampleId == INCOMING_AIRSTRIKE)
+				mc2::feedback::note("sound", static_cast<long>(sampleId));
 				
 			if (!sounds[sampleId].biteData.empty() && sounds[sampleId].resourceHandle)
 			{

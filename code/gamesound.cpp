@@ -20,6 +20,7 @@
 #include"warrior.h"
 #endif
 #include "radio_captions.h"
+#include "feedback_log.h"
 #include "Gates/preferences_values.h"
 
 #ifndef VIEWER
@@ -336,6 +337,8 @@ void GameSoundSystem::playNextDataClip (void)
 		if (!currentCaptioned && mc2::options::runtimePreferences().captions)
 			mc2::captions::hudQueue().push(mc2::captions::radioCaption(
 				currentMessage->pilot && currentMessage->pilot->getName() ? currentMessage->pilot->getName() : "", currentMessage->msgType));
+		if (!currentCaptioned)
+			mc2::feedback::note("radio", static_cast<long>(currentMessage->msgType));
 		currentCaptioned = true;
 #endif
 		if (currentMessage->pilot)
