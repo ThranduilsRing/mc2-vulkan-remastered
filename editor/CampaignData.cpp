@@ -6,6 +6,9 @@
 #include "CampaignData.h"
 
 #include "mc2fmt.h"
+#include "../code/save_staged.h"
+#include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 
 #include "assert.h"
 
@@ -198,33 +201,34 @@ bool CCampaignData::operator==(const CCampaignData &rhs) const {
 
 bool CCampaignData::Save(CString pathName) {
 	FitIniFile fitFile;
-	int result = fitFile.create(pathName.GetBuffer(0));
-	if (result != NO_ERR)
-	{
-		return false;
-	}
+	// Staged beside the target so a failed or cut write leaves the previous campaign file whole.
+	const std::string finalPath(pathName.GetString());
+	return mc2::saveStaged(finalPath,
+		[&](const auto& scratch) { return NO_ERR == fitFile.createWithCase(scratch.c_str()); },
+		[&]() -> long {
+			fitFile.writeBlock("Campaign");
+			fitFile.writeIdBoolean("NameUseResourceString", m_NameUseResourceString);
+			if (!m_NameUseResourceString) {
+				fitFile.writeIdString("CampaignName", m_Name.GetBuffer(0));
+			} else {
+				fitFile.writeIdLong("NameID", m_NameResourceStringID);
+			}
+			fitFile.writeIdLong("CBills", m_CBills);
+			fitFile.writeIdString( "FinalVideo", m_FinalVideo.GetBuffer(0));
+			fitFile.writeIdLong("GroupCount", static_cast<long>(m_GroupList.size()));
 
-	fitFile.writeBlock("Campaign");
-	fitFile.writeIdBoolean("NameUseResourceString", m_NameUseResourceString);
-	if (!m_NameUseResourceString) {
-		fitFile.writeIdString("CampaignName", m_Name.GetBuffer(0));
-	} else {
-		fitFile.writeIdLong("NameID", m_NameResourceStringID);
-	}
-	fitFile.writeIdLong("CBills", m_CBills);
-	fitFile.writeIdString( "FinalVideo", m_FinalVideo.GetBuffer(0));
-	fitFile.writeIdLong("GroupCount", static_cast<long>(m_GroupList.size()));
-
-	int index = 0;
-	for (auto it = m_GroupList.begin(); it != m_GroupList.end(); ++it, ++index) {
-		std::string blockName;
-		blockName = std::format("Group{}", index);
-		fitFile.writeBlock(blockName.c_str());
-		(*it).Save(fitFile, blockName.c_str());
-	}
-
-	fitFile.close();
-	return true;
+			int index = 0;
+			for (auto it = m_GroupList.begin(); it != m_GroupList.end(); ++it, ++index) {
+				std::string blockName;
+				blockName = std::format("Group{}", index);
+				fitFile.writeBlock(blockName.c_str());
+				(*it).Save(fitFile, blockName.c_str());
+			}
+			return 0;
+		},
+		[&]() { fitFile.close(); return !fitFile.writeFailed(); },
+		[](const auto& from, const auto& to) { return mc2::platform::ReplaceNativeFile(from, to); },
+		[](const auto& scratch) { mc2::platform::RemovePath(scratch.c_str()); });
 }
 
 bool CCampaignData::Read(CString pathName) {

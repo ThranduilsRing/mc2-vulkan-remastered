@@ -236,8 +236,14 @@ int CCampaignDialog::SaveAs()
 	int retval = selectFileDialog.DoModal();
 	if( IDOK == retval ) {
 		setCampaignDataValues(m_CampaignData, *this);
-		m_CampaignData.m_PathName = selectFileDialog.GetPathName();
-		m_CampaignData.Save(m_CampaignData.m_PathName);
+		const CString oldPath = m_CampaignData.m_PathName;
+		const CString newPath = selectFileDialog.GetPathName();
+		if (!m_CampaignData.Save(newPath)) {
+			m_CampaignData.m_PathName = oldPath;
+			AfxMessageBox(newPath + _T(" could not be saved; the file on disk is unchanged."));
+			return IDCANCEL;
+		}
+		m_CampaignData.m_PathName = newPath;
 		m_LastSavedCampaignData = m_CampaignData;
 	}
 	return retval;
@@ -378,7 +384,10 @@ int CCampaignDialog::Save()
 		retVal = SaveAs();
 	} else {
 		setCampaignDataValues(m_CampaignData, *this);
-		m_CampaignData.Save(m_CampaignData.m_PathName);
+		if (!m_CampaignData.Save(m_CampaignData.m_PathName)) {
+			AfxMessageBox(m_CampaignData.m_PathName + _T(" could not be saved; the file on disk is unchanged."));
+			return IDCANCEL;
+		}
 		m_LastSavedCampaignData = m_CampaignData;
 		retVal = IDOK;
 	}
@@ -403,7 +412,8 @@ int CCampaignDialog::PromptAndSaveIfNecessary()
 		if (IDYES == res) {
 			int saveRes = Save();
 			if (IDCANCEL == saveRes) {
-				endFlag = false;
+				// A failed save, or a cancelled file dialog, keeps the editor open.
+				return IDCANCEL;
 			}
 		}
 	}
