@@ -74,7 +74,8 @@ PUBLISHED_012_STRAYS_BASE_PT2 = frozenset({
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "mc2_updater.exe", "run-editor.bat",
                       "modkit/tools/convert_mc1.bat", "modkit/tools/convert_mw4.bat",
-                      "modkit/tools/convert_mw1.bat"}   # start files of tools/convert_game.py
+                      "modkit/tools/convert_mw1.bat", "modkit/tools/convert_mw3.bat",
+                      "modkit/tools/convert_mw4v.bat"}   # start files of tools/convert_game.py
 # Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
 # pinned by member path and content hash and accepted only inside paks/stock.mc2pak, so a mod or campaign copy still fails.
 STOCK_PAK_EXECUTABLES = {

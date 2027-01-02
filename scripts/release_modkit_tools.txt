@@ -1,7 +1,7 @@
 # The campaign converters of the modkit (tools/README-CONVERT.md) live in our tools repo, not here: folder modkit/ of this commit.
 # scripts/build_release.sh and scripts/release_update.py unpack it into modkit/ and stop unless it holds exactly these files.
-# Our code and number tables only: nothing of MechCommander 1 or MechWarrior 4 may come in here.
-commit 233d24dbf7d9ae7054001904fca154a0c929bd45
+# Our code and number tables only: nothing of MechCommander 1, MechWarrior 3 or MechWarrior 4 may come in here.
+commit 4a50a9fd8577205ad2c8756cbe527178c329b0df
 tools/README-CONVERT.md
 tools/convert_game.py
 tools/convert_lib/__init__.py
@@ -13,11 +13,16 @@ tools/convert_lib/pak_append.py
 tools/convert_lib/workers.py
 tools/convert_mc1.bat
 tools/convert_mw1.bat
+tools/convert_mw3.bat
 tools/convert_mw4.bat
+tools/convert_mw4v.bat
 tools/converters/__init__.py
 tools/converters/mc1.py
 tools/converters/mw1.py
+tools/converters/mw3.py
+tools/converters/mw3pm.py
 tools/converters/mw4.py
+tools/converters/mw4v.py
 tools/games.json
 tools/games_table.py
 tools/import_core/__init__.py
@@ -104,10 +109,28 @@ tools/mw1_convert/shapes.py
 tools/mw1_convert/sound.py
 tools/mw1_convert/workshop.py
 tools/mw1_convert/world.py
+tools/mw3_convert/__init__.py
+tools/mw3_convert/__main__.py
+tools/mw3_convert/campaign.py
+tools/mw3_convert/clips.py
+tools/mw3_convert/gait.py
+tools/mw3_convert/glb.py
+tools/mw3_convert/ground.py
+tools/mw3_convert/mechlib.py
+tools/mw3_convert/missions.py
+tools/mw3_convert/mod.py
+tools/mw3_convert/motion.py
+tools/mw3_convert/objects.py
+tools/mw3_convert/rig.py
+tools/mw3_convert/variants.py
+tools/mw3_convert/world.py
+tools/mw3_convert/zbd.py
 tools/mw4_convert/__init__.py
 tools/mw4_convert/__main__.py
+tools/mw4_convert/abl_check.py
 tools/mw4_convert/abl_text.py
 tools/mw4_convert/all_contracts.py
+tools/mw4_convert/archives.py
 tools/mw4_convert/armature.py
 tools/mw4_convert/bay.py
 tools/mw4_convert/bay_data.py
@@ -115,6 +138,7 @@ tools/mw4_convert/campaign.py
 tools/mw4_convert/erf.py
 tools/mw4_convert/errors.py
 tools/mw4_convert/fit.py
+tools/mw4_convert/game.py
 tools/mw4_convert/heights.py
 tools/mw4_convert/ids.py
 tools/mw4_convert/loadouts.py
@@ -132,6 +156,7 @@ tools/mw4_convert/script_layer_abl.py
 tools/mw4_convert/shell.py
 tools/mw4_convert/shop.py
 tools/mw4_convert/sounds.py
+tools/mw4_convert/story.py
 tools/mw4_convert/terrain_packet.py
 tools/mw4_convert/unit_scripts.py
 tools/mw4_convert/units_emit.py
