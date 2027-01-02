@@ -33,6 +33,7 @@ struct Arena {
 	std::uint32_t seed = 0;
 	long outside = 0;   // hits between a clone and anything but an opposing clone
 	std::string firstOutside;
+	long unattributed = 0;   // hits on a clone whose attacker no longer resolves
 	long homeHits = 0;   // any hit with a unit of the player's team on either end
 } s_arena;
 
@@ -57,6 +58,7 @@ void onHit(std::uint64_t attacker, std::uint64_t victim, float damage, long hitL
 	}
 	if (!a && !v) return;
 	if (!a || !v || a->side == v->side) {   // stock units or a friend inside the arena
+		if (!a && !ObjectManager->getByWatchID(static_cast<long>(attacker))) { ++s_arena.unattributed; return; }   // the shooter is gone: no unit to blame
 		++s_arena.outside;
 		if (s_arena.firstOutside.empty()) {
 			GameObjectPtr ao = ObjectManager->getByWatchID(static_cast<long>(attacker));
@@ -88,7 +90,7 @@ void stepEnd() {
 	const int n = static_cast<int>(s_arena.units.size() / 2);
 	s_arena.fight.end(elapsed, start[0] > 0 ? left[0] / start[0] : 0.0f, start[1] > 0 ? left[1] / start[1] : 0.0f, alive_[0], alive_[1], n);
 	mc2::fmt::print(stderr, "{}\n", s_arena.fight.line(s_arena.seed).c_str());
-	mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] audit homeHits={:d} outside={:d}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.homeHits)), mc2::fmt::as_i32(static_cast<int>(s_arena.outside)));
+	mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] audit homeHits={:d} outside={:d} unattributed={:d}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.homeHits)), mc2::fmt::as_i32(static_cast<int>(s_arena.outside)), mc2::fmt::as_i32(static_cast<int>(s_arena.unattributed)));
 	if (s_arena.outside > 0 || s_arena.fight.hits.empty())
 		mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] invalid outside={:d} hits={:d} first: {}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.outside)), mc2::fmt::as_i32(static_cast<int>(s_arena.fight.hits.size())), s_arena.firstOutside.c_str());
 	std::fflush(stderr);
