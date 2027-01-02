@@ -202,6 +202,19 @@ TEST_CASE("hang dump: an open load gets a fresh allowance after a pause") {
     for (now += 500; now <= 50000 + 30 * 60 * 1000 + 55000; now += 500) CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));
 }
 
+TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger detach") {
+    using mc2::hung::ExitTimer;
+    ExitTimer held{0, 0};
+    for (std::uint64_t now = 1000; now <= 3 * ExitTimer::kMs; now += 1000) CHECK_FALSE(held.due(now, true));   // a debugger holds the teardown
+    CHECK_FALSE(held.due(3 * ExitTimer::kMs + 1000, false));   // detached: counted from here
+    for (std::uint64_t now = 3 * ExitTimer::kMs + 2000; now < 4 * ExitTimer::kMs + 1000; now += 1000) CHECK_FALSE(held.due(now, false));
+    CHECK(held.due(4 * ExitTimer::kMs + 1000, false));
+    ExitTimer plain{0, 0};
+    bool fired = false;
+    for (std::uint64_t now = 1000; now <= 2 * ExitTimer::kMs && !fired; now += 1000) fired = plain.due(now, false);
+    CHECK(plain.lastMs == ExitTimer::kMs);   // an uninterrupted stall is reported at 60 s
+}
+
 TEST_CASE("present wait: a debugger or a resume gives the wait a fresh limit, a plain stand-still still ends it") {
     namespace d = mc2vk::present_thread::detail;
     std::mutex m;

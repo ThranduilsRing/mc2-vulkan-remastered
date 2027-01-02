@@ -4,6 +4,8 @@
 #include "Platform/DataPath.hpp"
 #include "Platform/Window.hpp"
 #include "Platform/Dialog.hpp"
+#include "Platform/Thread.hpp"
+#include <algorithm>
 #include "gos_render.h"
 #include "../../code/net/runtime.h"
 #include "../../code/net/user_paths.h"
@@ -151,9 +153,11 @@ static void begin_exit_timer()
     graphics::g_exitDisarmed.store(true, std::memory_order_release);
     const Uint64 startMs = SDL_GetTicks();
     std::thread([startMs] {
-        // Elapsed time is read from the loop-exit stamp before the first sleep too: a late thread start must not add a full wait.
-        for (Uint64 waited = SDL_GetTicks() - startMs; !mc2::hung::ExitTimer::due(waited); waited = SDL_GetTicks() - startMs)
-            std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::ExitTimer::kMs - waited));
+        // The wait counts from the loop-exit stamp (a late thread start adds nothing), looks at least every second, and restarts after a
+        // gap between two looks or while a debugger is attached (hung_watch.h ExitTimer).
+        mc2::hung::ExitTimer timer{startMs, startMs};
+        while (!timer.due(SDL_GetTicks(), mc2::platform::DebuggerAttached()))
+            std::this_thread::sleep_for(std::chrono::milliseconds((std::min)(mc2::hung::ExitTimer::kMs - (timer.lastMs - timer.startMs), std::uint64_t{1000})));
         crashbundle_hang_dump("program exit made no progress for 60 s");
     }).detach();
 }

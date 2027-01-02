@@ -14,6 +14,10 @@
 #include <future>
 #include <memory>
 #include <thread>
+#include <algorithm>
+#ifndef _WIN32
+#include <time.h>
+#endif
 #include "hung_watch.h"
 
 namespace mc2vk::present_thread::detail {
@@ -40,27 +44,42 @@ void workPumping(Work&& work, Pump&& pump) {
 struct NoProgress { constexpr uint64_t operator()() const { return 0; } };
 struct NeverPaused { constexpr bool operator()() const { return false; } };
 
+struct NeverLoading { constexpr bool operator()() const { return false; } };
+
+// Milliseconds on a clock that keeps counting through a system suspend (steady_clock on Linux does not), so a wake shows as a gap.
+struct RealNow {
+    uint64_t operator()() const {
+#ifdef _WIN32
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
+#else
+        timespec ts{};
+        clock_gettime(CLOCK_BOOTTIME, &ts);
+        return static_cast<uint64_t>(ts.tv_sec) * 1000u + static_cast<uint64_t>(ts.tv_nsec) / 1000000u;
+#endif
+    }
+};
+
 // Wait for pred() with `lock` held on entry and on return. Returns false only when `limit` passed with pred() still false.
-// `limit` counts from the last change of progress(): a wait whose other side keeps finishing steps is not a stand-still.
-template <class Pred, class Pump, class Progress = NoProgress, class Paused = NeverPaused>
+// `limit` counts from the last change of progress(): a wait whose other side keeps finishing steps is not a stand-still. It counts anew
+// after a gap between two looks of this thread (sleep and wake) and whenever paused() says a debugger holds the process. While loading()
+// says a marked shader build runs, the limit is the load allowance the frame watchdog gives (LoadHold::kCapMs), so neither ends it first.
+// The clock and the probes are passed in so tests/unit drive the decision with a fake clock.
+template <class Pred, class Pump, class Progress = NoProgress, class Paused = NeverPaused, class Now = RealNow, class Loading = NeverLoading>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
-                 Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}, Paused paused = {}) {
-    auto prevWall = std::chrono::system_clock::now();   // counts the time of a suspend where a monotonic clock may not
-    auto prev = Clock::now();   // one read for the deadline and the gap check: a suspend between two reads could not be seen
-    auto end = prev + limit;
+                 Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}, Paused paused = {}, Now nowMs = {}, Loading loading = {}) {
+    const auto limitMs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(limit).count());
+    uint64_t prev = nowMs();   // the deadline and the gap check start from one read: a suspend between two reads could not be seen
+    uint64_t anchor = prev;
     auto seen = progress();
     while (!pred()) {
-        const auto now = Clock::now();
-        // This thread did not run for seconds (sleep and wake), or a debugger holds the process: that is no stand-still of the other side.
-        const auto wall = std::chrono::system_clock::now();
-        const auto wallGap = std::chrono::duration_cast<std::chrono::milliseconds>(wall - prevWall).count();
-        prevWall = wall;
-        if (paused() || wallGap > static_cast<long long>(mc2::hung::HangClock::kGapMs) || mc2::hung::HangClock::jumped(std::chrono::duration_cast<std::chrono::milliseconds>(prev.time_since_epoch()).count(),
-                                         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count())) end = now + limit;
+        const uint64_t now = nowMs();
+        if (paused() || mc2::hung::HangClock::jumped(prev, now)) anchor = now;
         prev = now;
-        if (const auto step = progress(); step != seen) { seen = step; end = now + limit; }
-        if (now >= end) return false;
-        if (cv.wait_for(lock, (end - now) < slice ? (end - now) : slice, pred)) return true;
+        if (const auto step = progress(); step != seen) { seen = step; anchor = now; }
+        const uint64_t allow = loading() ? (std::max)(limitMs, mc2::hung::LoadHold::kCapMs) : limitMs;
+        if (now - anchor >= allow) return false;
+        const Clock::duration left = std::chrono::milliseconds(allow - (now - anchor));
+        if (cv.wait_for(lock, left < slice ? left : slice, pred)) return true;
         lock.unlock();
         pump();
         lock.lock();

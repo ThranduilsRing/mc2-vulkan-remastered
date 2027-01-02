@@ -112,7 +112,7 @@ std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(syscall(SYS_
 #endif
 void BelowNormalThreadPriority() {} // This priority adjustment is Windows-only.
 void LowestThreadPriority() { BackgroundThread(); }
-bool DebuggerAttached() { return false; }
+bool DebuggerAttached() { return false; }   // developers only: a stopped debugger on Linux is not probed, the gap check still covers a long stop
 ProcessMemory QueryProcessMemory() {
     ProcessMemory result;
     rusage usage{};

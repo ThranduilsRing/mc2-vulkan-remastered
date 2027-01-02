@@ -420,3 +420,39 @@ TEST_CASE("present body order: without the frame-top gate the rebuild waits on t
     w.release = true;
     CHECK(idleWithin(w.call, 2s));
 }
+
+// A fake clock that moves `step` ms per look, so the wait's decision runs without real time.
+namespace {
+struct FakeClock {
+    uint64_t t = 0, step = 1000;
+    uint64_t operator()() { const uint64_t v = t; t += step; return v; }
+};
+bool waitFake(FakeClock& clock, uint64_t limitMs, auto pred, auto paused, auto loading) {
+    std::mutex m;
+    std::condition_variable cv;
+    std::unique_lock lock(m);
+    return d::waitPumping(lock, cv, pred, [] {}, std::chrono::milliseconds(limitMs), 1ms, d::NoProgress{}, paused, std::ref(clock), loading);
+}
+}
+
+TEST_CASE("a marked present build can finish after the ordinary deadline") {
+    const auto never = [] { return false; };
+    FakeClock plain;
+    CHECK_FALSE(waitFake(plain, 5000, [&] { return plain.t >= 35000; }, never, never));   // unmarked: the ordinary deadline holds
+    FakeClock build;
+    CHECK(waitFake(build, 5000, [&] { return build.t >= 35000; }, never, [] { return true; }));
+    FakeClock stuck;
+    CHECK_FALSE(waitFake(stuck, 5000, never, never, [] { return true; }));   // a marked build that never ends is still reported
+    CHECK(stuck.t > mc2::hung::LoadHold::kCapMs);
+}
+
+TEST_CASE("present deadlines restart on resume and debugger detach") {
+    const auto never = [] { return false; };
+    FakeClock resumed;
+    bool slept = false;
+    CHECK(waitFake(resumed, 5000, [&] { if (!slept && resumed.t >= 4000) { resumed.t += 30 * 60 * 1000; slept = true; } return slept && resumed.t >= 30 * 60 * 1000 + 8000; }, never, never));
+    FakeClock dbg;
+    CHECK(waitFake(dbg, 5000, [&] { return dbg.t >= 24000; }, [&] { return dbg.t < 22000; }, never));   // detached just before the old limit would end it
+    FakeClock still;
+    CHECK_FALSE(waitFake(still, 5000, never, never, never));
+}
