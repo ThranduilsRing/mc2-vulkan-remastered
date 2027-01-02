@@ -110,9 +110,9 @@ TEST_CASE("old saves: every release up to this build has a campaign and a missio
 }
 TEST_CASE("old saves: malformed manifest rows fail closed") {
     const std::string good = "0.2.0 a.fit campaign 5 0123456789abcdef";
-    for (const std::string bad : {"", "0.2.0 a.fit campaign 5", "0.2.0 a.fit campaign x 0123456789abcdef", "0.2.0 a.fit other 5 0123456789abcdef", "0.2.0 a.fit campaign 5 0123456789abcdeg",
+    for (const std::string bad : {" ", "0.2.0 a.fit campaign 5", "0.2.0 a.fit campaign x 0123456789abcdef", "0.2.0 a.fit other 5 0123456789abcdef", "0.2.0 a.fit campaign 5 0123456789abcdeg",
                                   "0.2.0 a/b.fit campaign 5 0123456789abcdef", "0.2.0 a.fit campaign 5 0123456789abcdef extra"})
         for (const std::string& text : {bad, good + "\n" + bad}) { std::istringstream in(text); CHECK_FALSE(parseManifest(in).has_value()); }
-    std::istringstream in(good);
-    CHECK(parseManifest(in).has_value());
+    std::istringstream in(good), none("");
+    CHECK((parseManifest(in).has_value() && !parseManifest(none).has_value()));
 }
