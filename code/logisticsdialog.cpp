@@ -1080,7 +1080,6 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	if ( !rect )
 		return;
 	const auto [x, y, w, h] = *rect;
-	{ static bool once = false; if ( !once ) { once = true; const auto b = *loadFileButtonRect( 1 ); const auto c = *loadFileButtonRect( 2 ); mc2::fmt::print_err( "TMPRECT win={},{} r0={},{},{},{} r1={},{},{},{} r2={},{},{},{}\n", x - w * 0.2f, y, x, y, w, h, b.x, b.y, b.w, b.h, c.x, c.y, c.w, c.h ); } }
 	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
 	ImGui::SetNextWindowPos( ImVec2( x - w * 0.2f, y ) );
 	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 4.4f ) );
