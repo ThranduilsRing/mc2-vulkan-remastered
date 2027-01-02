@@ -20,7 +20,6 @@ TEST_CASE("carbon correctness: leg effectiveness follows leg damage") {
 }
 
 #include "../../code/unit_owner.h"
-namespace mc2::net { inline bool coopSeats() { return false; } }
 namespace {
 struct Commander { static Commander* home; int getId() const { return 0; } } homeCommander;
 Commander* Commander::home = &homeCommander;
