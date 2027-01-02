@@ -117,7 +117,7 @@ TEST_CASE("unit agent: a badly hurt unit outnumbered retreats to its post") {
 	p.effectiveness = 0.35f;
 	p.alliesAlive = 1;
 	p.enemiesNear = 3;
-	UnitState st;
+	UnitState st = reacted();
 	st.postSet = true;
 	st.post[0] = -1000.0f;
 	FocusBoard board;
