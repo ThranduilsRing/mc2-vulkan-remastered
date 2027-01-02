@@ -7,6 +7,7 @@
 #include "command_replay.h"
 #include "pilot_drive.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "net/script_view.h"
 #include "match_keys.h"
 #include "mission_results_gate.h"
@@ -571,7 +572,7 @@ void Mission::updateTermination() {
 		for (long i=0;i<ObjectManager->getNumMovers();i++)
 		{
 			MoverPtr mover = ObjectManager->getMover(i);
-			if (mover->getCommanderId() == Commander::home->getId())
+			if (mc2::owner::humanSide(static_cast<int>(mover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 				if (countsForPlayerSurvival(mover)) {
 					playerForceAllDead = false;
 					break;
@@ -610,7 +611,7 @@ void Mission::updateTermination() {
 				for (long i=0;i<ObjectManager->getNumMovers();i++)
 				{
 					MoverPtr mover = ObjectManager->getMover(i);
-					if (mover->getCommanderId() == Commander::home->getId())
+					if (mc2::owner::humanSide(static_cast<int>(mover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 						if (countsForPlayerSurvival(mover)) {
 							playerForceAllDead = false;
 							break;
