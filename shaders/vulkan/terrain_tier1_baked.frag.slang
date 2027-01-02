@@ -47,6 +47,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #define LM(b) ((kSp_lean & (b)) != 0 && kTerrainCache != 2)
 #endif
 #include "terrain/debug_view.slang"
+#include "terrain/hard_field.slang"   // the scene debug views 7 / 8 only (dvMode test); a lit pipeline compiles the read out
 // kSeaBed (MC2_SEA_BED_SKIP): the water dims what lies under it by exp(-k * colour depth * (1 + 1 / eye.z)). Where colour depth * path, in world
 // units, passes this, nothing of the bed can reach the picture: the bed is the map's colour and no more. 0 = as before.
 [[vk::constant_id(48)]] const int kSeaBed = 0;
@@ -619,7 +620,7 @@ void main() {
             bool cementOwnAlpha = (cw & 0x00800000u) != 0u;
             if (isTransition && cementOwnAlpha) {
                 // Snow on paving: the slab's straight edge frays by about a metre (two sizes of noise move the look-up), only where snow lies: dirt tracks keep their edge.
-                const float2 fray = !mv_snowSlabOn() || materials.z <= 0.02 ? float2(0.0) : smoothstep(0.02, 0.14, materials.z) * (
+                const float2 fray = !mv_snowSlabOn() || dvMode() == 8 || materials.z <= 0.02 ? float2(0.0) : smoothstep(0.02, 0.14, materials.z) * (
                     0.09 * (float2(mv_snowNoise(v_worldPos.xy / 19.0 + 91.0).x, mv_snowNoise(v_worldPos.xy / 19.0 + 37.0).x) - 0.5) +
                     0.035 * (float2(mv_snowNoise(v_worldPos.xy / 4.0 + 13.0).x, mv_snowNoise(v_worldPos.xy / 4.0 + 57.0).x) - 0.5));
                 float4 edge = concreteSample(cTileUV + fray, int2(ctX, ctY), 0, cGx, cGy);
@@ -695,6 +696,7 @@ void main() {
         }
     }
 
+    const float dvSlabCover = pureConcrete, dvRoadCover = roadCoverage;   // the ground's own planes, for the hard mismatch view
     // SEABED-CEMENT-1: cement words that bake under the sea (the mc2_02 dark square) take the seabed look, blending
     // in with water depth from the waterline so a pad that reaches the shore still reads as a pad in the shallows.
     float seaCover = LM(16) ? 0.0 : smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
@@ -1456,6 +1458,8 @@ void main() {
     if (cached && kTerrainCache == 3) lit *= tc.weight.x * float3(0.6, 1.0, 0.6) + tc.weight.y * float3(1.0, 1.0, 0.5) + tc.weight.z * float3(1.0, 0.6, 0.6);
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
+    if (dvMode() == 7) lit = hfBandsColor(hardGround(v_worldPos.xy));
+    if (dvMode() == 8) lit = hfMismatchColor(hardGround(v_worldPos.xy), lit, dvSlabCover, dvRoadCover, !cached);
     if (LM(64))   // class picture: magenta = everything off, yellow = shore kept
         lit = lit * 0.35 + 0.65 * ((kSp_lean & 16) != 0 ? float3(1.0, 0.0, 1.0) : float3(1.0, 1.0, 0.0));
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)

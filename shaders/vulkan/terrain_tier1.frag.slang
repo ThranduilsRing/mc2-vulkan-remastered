@@ -24,6 +24,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 [[vk::constant_id(38)]] const int kSp_debugView = 1;
 #define DV_ENABLED (kSp_debugView != 0)
 #include "terrain/debug_view.slang"
+#include "terrain/hard_field.slang"   // the scene debug views 7 / 8 only (dvMode test); a lit pipeline compiles the read out
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1
 #include "include/receiver_sun_shadow.slang"
@@ -476,6 +477,7 @@ void main([[vk::location(0)]] float3 worldPos,
         }
     }
 
+    const float dvSlabCover = pureConcrete, dvRoadCover = roadCoverage;   // the ground's own planes, for the hard mismatch view
     // SEABED-CEMENT-1: cement words that bake under the sea (the mc2_02 dark square) take the seabed look, blending
     // in with water depth from the waterline so a pad that reaches the shore still reads as a pad in the shallows.
     float seaCover = smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
@@ -1033,6 +1035,8 @@ void main([[vk::location(0)]] float3 worldPos,
     }
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
+    if (dvMode() == 7) lit = hfBandsColor(hardGround(v_worldPos.xy));
+    if (dvMode() == 8) lit = hfMismatchColor(hardGround(v_worldPos.xy), lit, dvSlabCover, dvRoadCover, true);
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and

@@ -55,6 +55,8 @@ enum class ViewMode : uint8_t {
     LightingOnly    = 9,  // lit with a middle-grey albedo: the light alone, through the same exposure/tonemap as Lit
     Wireframe       = 10, // lit, line-fill pipelines (devices with fillModeNonSolid only)
     MechDamage      = 11, // lit; a mech's albedo replaced by its damage (GpuMechInstance.visualDamage01: green pristine -> red wrecked)
+    HardBands       = 12, // ground: the hard-ground distance field as bands, its zero lines drawn
+    HardMismatch    = 13, // ground: red / orange where the field's slab / road plane disagrees with what the ground shader drew
 };
 
 inline const char* toString(ViewMode m) {
@@ -71,6 +73,8 @@ inline const char* toString(ViewMode m) {
         case ViewMode::LightingOnly:    return "LightingOnly";
         case ViewMode::Wireframe:       return "Wireframe";
         case ViewMode::MechDamage:      return "MechDamage";
+        case ViewMode::HardBands:       return "HardBands";
+        case ViewMode::HardMismatch:    return "HardMismatch";
     }
     return "unknown";
 }
@@ -78,6 +82,7 @@ inline const char* toString(ViewMode m) {
 // Shader code of a scene debug view (EnvironmentUBO.debugView.x, terrain/debug_view.slang):
 // 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only, 5 wireframe (lit shading, line-fill pipelines),
 // 6 mech damage (lit; mechs shade their damage ramp instead of their paint; mech_tier1.frag.slang).
+// 7 hard bands, 8 hard mismatch (the ground fragment shaders read the hard-ground field; terrain/hard_field.slang).
 // Non-scene modes render lit.
 inline int sceneDebugShaderCode(ViewMode m) {
     switch (m) {
@@ -87,7 +92,9 @@ inline int sceneDebugShaderCode(ViewMode m) {
         case ViewMode::LightingOnly: return 4;
         case ViewMode::Wireframe:    return 5;
         case ViewMode::MechDamage:   return 6;
-        default:                     return 0;
+        case ViewMode::HardBands:    return 7;
+        case ViewMode::HardMismatch: return 8;
+        default:                    return 0;
     }
 }
 
@@ -127,6 +134,8 @@ inline constexpr SceneDebugMode kSceneDebugModes[] = {
     { "Normals",              "normals",   ViewMode::Normals },
     { "Lighting only",        "lighting",  ViewMode::LightingOnly },
     { "Mech damage",          "damage",    ViewMode::MechDamage },
+    { "Hard field bands",     "hardbands", ViewMode::HardBands },
+    { "Hard field mismatch",  "hardmismatch", ViewMode::HardMismatch },
     { "Wireframe",            "wireframe", ViewMode::Wireframe },   // last: listed only where the device can draw it
 };
 inline constexpr int kSceneDebugModeCount = static_cast<int>(sizeof(kSceneDebugModes) / sizeof(kSceneDebugModes[0]));

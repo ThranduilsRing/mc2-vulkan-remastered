@@ -27,8 +27,8 @@ TEST_SUITE("SceneDebugView") {
 
 TEST_CASE("scene debug view: one shared mode and category table") {
     using namespace RenderCore;
-    CHECK(kSceneDebugModeCount == 7);
-    CHECK(kSceneDebugModeCount == 6 + 1);                       // Lit, clay, albedo, normals, lighting, mech damage + wireframe
+    CHECK(kSceneDebugModeCount == 9);
+    CHECK(kSceneDebugModeCount == 8 + 1);                       // Lit, clay, albedo, normals, lighting, mech damage, hard bands, hard mismatch + wireframe
     CHECK(std::string(kSceneDebugModes[kSceneDebugModeCount - 1].key) == "wireframe");   // last, so it can drop off unlisted
     CHECK(sceneDebugShaderCode(ViewMode::Wireframe) == 5);
     CHECK(sceneDebugShaderCode(ViewMode::LightingOnly) == 4);
@@ -36,6 +36,10 @@ TEST_CASE("scene debug view: one shared mode and category table") {
     CHECK(std::string(kSceneDebugModes[5].key) == "damage");
     CHECK(sceneDebugModeFromKey("Damage").value_or(-1) == 5);
     CHECK(std::string(toString(ViewMode::MechDamage)) == "MechDamage");
+    CHECK(sceneDebugShaderCode(ViewMode::HardBands) == 7);
+    CHECK(sceneDebugShaderCode(ViewMode::HardMismatch) == 8);
+    CHECK(sceneDebugModeFromKey("hardbands").value_or(-1) == 6);
+    CHECK(sceneDebugModeFromKey("HardMismatch").value_or(-1) == 7);
     CHECK(sceneDebugShaderCode(ViewMode::Visual) == 0);
     CHECK(kSceneDebugCategoryCount == 7);
     for (int i = 0; i < kSceneDebugCategoryCount; ++i) {
@@ -52,13 +56,13 @@ TEST_CASE("scene debug view: the wireframe option exists only where the device c
     using namespace RenderCore;
     WireframeScope restore;
     sceneWireframeSupported() = false;
-    CHECK(sceneDebugModeCount() == 6);
-    CHECK(sceneDebugModeSupported(5));                          // mech damage needs no device feature
-    CHECK_FALSE(sceneDebugModeSupported(6));
-    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 6);             // known, but unsupported
+    CHECK(sceneDebugModeCount() == 8);
+    CHECK(sceneDebugModeSupported(7));                          // the hard-field views need no device feature
+    CHECK_FALSE(sceneDebugModeSupported(8));
+    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 8);             // known, but unsupported
     sceneWireframeSupported() = true;
-    CHECK(sceneDebugModeCount() == 7);
-    CHECK(sceneDebugModeSupported(6));
+    CHECK(sceneDebugModeCount() == 9);
+    CHECK(sceneDebugModeSupported(8));
 }
 
 TEST_CASE("scene debug view: settings file round trip and hide-key lists") {

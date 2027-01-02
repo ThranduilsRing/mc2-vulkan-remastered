@@ -144,6 +144,14 @@
       "name": "u_airfieldCracks",
       "set": 0,
       "type": "sampler2DArray"
+    },
+    {
+      "array": [],
+      "binding": 34,
+      "class": "textures",
+      "name": "u_hardAtlas",
+      "set": 0,
+      "type": "sampler2D"
     }
   ],
   "outputs": [
@@ -230,7 +238,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_29204"
+          "type": "_29227"
         }
       ],
       "name": "poolLights",
@@ -272,6 +280,25 @@
         }
       ],
       "name": "lightGridIndices",
+      "set": 0
+    },
+    {
+      "binding": 33,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "uH_hardRecords",
       "set": 0
     }
   ],
@@ -1385,7 +1412,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_3473"
+          "type": "_3485"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1402,7 +1429,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1671"
+          "type": "_1683"
         },
         {
           "array": [],
@@ -1438,7 +1465,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1674"
+          "type": "_1686"
         },
         {
           "array": [],
@@ -1554,7 +1581,7 @@
           "name": "level",
           "offset": 0,
           "row_major": false,
-          "type": "_1674"
+          "type": "_1686"
         },
         {
           "array": [],
@@ -1563,7 +1590,7 @@
           "name": "rect",
           "offset": 48,
           "row_major": false,
-          "type": "_1674"
+          "type": "_1686"
         }
       ],
       "name": "TerrainCacheInfo_std140",
