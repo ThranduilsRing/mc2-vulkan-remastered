@@ -169,6 +169,7 @@ void Mission::save (mc2::czstring saveFileName)
 		SimulationPhase() { simPresentationPass = false; }
 		~SimulationPhase() { simPresentationPass = previous; }
 	} simulationPhase;
+	const graphics::HangLoadScope saveLoad;	// a slow write inside an ordinary frame is no hang
 	saveloadTrace("save", saveFileName, missionFileName);
 	// The room that matters is the volume the save is written to, which need not be the install's.
 	char currentPath[1024];

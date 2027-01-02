@@ -763,6 +763,7 @@ bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swa
             modules.push_back(m); r->stages[i].module=m;
         }
         r->wire(); VkPipeline replacement=VK_NULL_HANDLE;
+        const ::graphics::HangLoadScope reloadLoad;
         if(ok) ok=(r->isCompute?vkCreateComputePipelines(s.dev,s.cache,1,&r->c,nullptr,&replacement):vkCreateGraphicsPipelines(s.dev,s.cache,1,&r->g,nullptr,&replacement))==VK_SUCCESS;
         for(size_t i=0;i<originals.size();++i) r->stages[i].module=originals[i];
         r->wire();
@@ -970,6 +971,7 @@ static VkResult graphicsImpl(VkDevice dev,uint32_t n,const VkGraphicsPipelineCre
         const VkPipelineCache cache=s.cache; ++s.compiling;
         const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
         lock.unlock();
+        const ::graphics::HangLoadScope buildLoad;   // the wait on a warm-up compile is as long as the compile itself
         const uint32_t shown=shaderDone(shadersDone);
         mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
         adopted=takeWarm(dev,warmEntries,allocator,out);
@@ -1007,6 +1009,7 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     const VkPipelineCache cache=s.cache; ++s.compiling;
     const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();   // compile outside the infra mutex, as in graphics()
+    const ::graphics::HangLoadScope buildLoad;
     const uint32_t shown=shaderDone(shadersDone);
     mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shown,shaderTotal(shown));
     VkResult result=VK_SUCCESS;
@@ -1060,6 +1063,7 @@ VkPipeline wireframeTwin(VkPipeline fill) {
         for(auto& stage:stages) if(result==VK_SUCCESS) result=latest.update(stage);
         g.pStages=stages.data();
         VkPipeline twin=VK_NULL_HANDLE;
+        const ::graphics::HangLoadScope twinLoad;
         if(result==VK_SUCCESS) result=vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin);
         if(result==VK_SUCCESS) r.line=twin;
         else { r.wireFailed=true; if(mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[WIREFRAME_TWIN] line pipeline failed: result {}\n",mc2::fmt::as_u32(result)); }
