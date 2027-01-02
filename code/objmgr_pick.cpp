@@ -47,12 +47,6 @@ int GameObjectManager::moverOrdinal(GameObjectHandle handle) {
 	return (handle >= 0 && static_cast<size_t>(handle) < s_moverOrdinalByHandle.size()) ? s_moverOrdinalByHandle[handle] : -1;
 }
 
-std::vector<mc2::world::SpatialGrid::Candidate> GameObjectManager::nearbyBuildings(const glm::vec3& position, float radius) {
-	std::vector<mc2::world::SpatialGrid::Candidate> result;
-	nearbyBuildingsInto(position, radius, result);
-	return result;
-}
-
 void GameObjectManager::nearbyBuildingsInto(const glm::vec3& position, float radius, std::vector<mc2::world::SpatialGrid::Candidate>& out) {
 	if (buildingGridDirty) {
 		buildingGrid.clear();

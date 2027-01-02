@@ -164,7 +164,6 @@ class LogisticsScreen : public aObject
 	// GuiEditBox inside their main FIT.  No-ops when hasDefsUiPage() is false.
 	bool getDefsEditText(const std::string& key, std::string& text) const;
 	bool setDefsEditText(const std::string& key, const std::string& text);
-	bool isDefsEditBoxFocused(const std::string& key) const;
 	bool isAnyDefsEditBoxFocused() const;
 	void requestDefsEditFocus(const std::string& key);
 

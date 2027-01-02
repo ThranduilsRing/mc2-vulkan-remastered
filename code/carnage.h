@@ -174,8 +174,6 @@ class Carnage : public GameObject
 
  			virtual void handleStaticCollision (void);
 
-			void addTimeLeft (float seconds);
-
 			void finishNow (void);
 
         // Slot generations distinguish pool reuse without changing combat or save records.

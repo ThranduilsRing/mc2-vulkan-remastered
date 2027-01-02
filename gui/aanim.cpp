@@ -391,12 +391,6 @@ unsigned long aAnimation::getColor( float time ) const
 
 }
 
-void aAnimation::setReferencePoints( float X, float Y )
-{
-	refX = X;
-	refY = Y;
-}
-
 bool aAnimation::isDone() const
 {
 	if ( bLoops )

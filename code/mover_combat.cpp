@@ -556,13 +556,6 @@ long Mover::updateWeaponFireChunks (long which) {
 	return(NO_ERR);
 }
 
-long Mover::clearCriticalHitChunks (long which) {
-
-	long numChunks = numCriticalHitChunks[which];
-	numCriticalHitChunks[which] = 0;
-	return(numChunks);
-}
-
 long Mover::addCriticalHitChunk (long which, long bodyLocation, long criticalSpace) {
 
 	if (numCriticalHitChunks[which] == MAX_CRITICALHIT_CHUNKS)
@@ -583,25 +576,11 @@ long Mover::addCriticalHitChunks (long which, unsigned char* packedChunkBuffer, 
 	return(numCriticalHitChunks[which]);
 }
 
-long Mover::grabCriticalHitChunks (long which, unsigned char* packedChunkBuffer) {
-
-	if (numCriticalHitChunks[which] > 0)
-		memcpy(packedChunkBuffer, criticalHitChunks[which], numCriticalHitChunks[which]);
-	return(numCriticalHitChunks[which]);
-}
-
 long Mover::updateCriticalHitChunks (long which) {
 
 	numCriticalHitChunks[which] = 0;
 
 	return(NO_ERR);
-}
-
-long Mover::clearRadioChunks (long which) {
-
-	long numChunks = numRadioChunks[which];
-	numRadioChunks[which] = 0;
-	return(numChunks);
 }
 
 long Mover::addRadioChunk (long which, unsigned char msg) {
@@ -617,13 +596,6 @@ long Mover::addRadioChunks (long which, unsigned char* packedChunkBuffer, long n
 
 	for (long i = 0; i < numChunks; i++)
 		addRadioChunk(which, packedChunkBuffer[i]);
-	return(numRadioChunks[which]);
-}
-
-long Mover::grabRadioChunks (long which, unsigned char* packedChunkBuffer) {
-
-	if (numRadioChunks[which] > 0)
-		memcpy(packedChunkBuffer, radioChunks[which], numRadioChunks[which]);
 	return(numRadioChunks[which]);
 }
 
@@ -657,14 +629,6 @@ long Mover::getThreatRating (void) {
 	if ((scenarioTime - creationTime) < 5.0)
 		return(static_cast<long>((static_cast<float>(threatRating) * newThreatMultiplier)));
 	return(threatRating);
-}
-
-bool Mover::enemyRevealed (void)
-{
-
-	//NOTE: This function not used Anymore!!
-
-	return(false);
 }
 
 void Mover::setTeleportPosition (glm::vec3& newPos) {

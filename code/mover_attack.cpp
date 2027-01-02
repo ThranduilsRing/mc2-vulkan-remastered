@@ -556,25 +556,6 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 	return(result);
 }
 
-float Mover::calcRecoverPrice (void) {
-
-	float repairValue = 0;
-	for (long i = 0; i < numBodyLocations; i++) {
-		if (((i == MECH_BODY_LOCATION_LARM) || (i == MECH_BODY_LOCATION_RARM)) && (body[i].damageState == IS_DAMAGE_DESTROYED))
-			continue;
-		if ((i < numBodyLocations) && (body[i].curInternalStructure < body[i].maxInternalStructure))
-			repairValue += (body[i].maxInternalStructure - body[i].curInternalStructure);
-	}
-	float pointsToUse = repairValue / recoverCost;
-
-	// Points used should be rounded to nearest 1/4 point (for consistency in
-	// MultiPlayer)...
-	if ((pointsToUse > 0.0) && (pointsToUse < 0.25))
-		pointsToUse = 0.25;
-	pointsToUse = static_cast<float>((static_cast<long>(((pointsToUse + 0.125) / 0.25)))) / 4.0;
-	return(pointsToUse);
-}
-
 bool Mover::recover (void) {
 
 	inRecoverUpdate = true;

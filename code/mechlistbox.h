@@ -121,7 +121,6 @@ public:
 
 	void	dimItem( LogisticsMech* pMech, bool bDim );
 	void	undimAll();
-	void	disableItemsThatCostMoreThanRP();
 	void	disableItemsThatCanNotGoInFG();
 
 	void	setOrange( bool bOrange );

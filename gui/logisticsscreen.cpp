@@ -1326,12 +1326,6 @@ bool LogisticsScreen::setDefsEditText(const std::string& key, const std::string&
 	return defsUiPage->setEditText(key, text);
 }
 
-bool LogisticsScreen::isDefsEditBoxFocused(const std::string& key) const
-{
-	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
-	return defsUiPage->isEditBoxFocused(key);
-}
-
 bool LogisticsScreen::isAnyDefsEditBoxFocused() const
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;

@@ -1399,13 +1399,9 @@ public:
 			return(numCriticalHitChunks[which]);
 		}
 
-		long clearCriticalHitChunks (long which);
-
 		long addCriticalHitChunk (long which, long bodyLocation, long criticalSpace);
 
 		long addCriticalHitChunks (long which, unsigned char* packedChunkBuffer, long numChunks);
-
-		long grabCriticalHitChunks (long which, unsigned char* packedChunkBuffer);
 
 		virtual long updateCriticalHitChunks (long which);
 
@@ -1413,13 +1409,9 @@ public:
 			return(numRadioChunks[which]);
 		}
 
-		long clearRadioChunks (long which);
-
 		long addRadioChunk (long which, unsigned char msg);
 
 		long addRadioChunks (long which, unsigned char* packedChunkBuffer, long numChunks);
-
-		long grabRadioChunks (long which, unsigned char* packedChunkBuffer);
 
 		virtual long updateRadioChunks (long which);
 
@@ -1470,8 +1462,6 @@ public:
 //		virtual void getDamageClass (long& damageClass, bool& shutDown);
 
 		virtual bool refit (float pointsAvailable, float& pointsUsed, bool ammoOnly = false, int source = REFIT_VEHICLE);	// source: REFIT_BAY prices a repair bay
-
-		float calcRecoverPrice (void);
 
 		virtual bool recover (void);
 
@@ -1840,8 +1830,6 @@ public:
 		~Mover (void) {
 			destroy();
 		}
-
-		bool enemyRevealed (void);
 
 		virtual const char* getIfaceName(void) {
 			STOP(("%s", ""));

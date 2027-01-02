@@ -151,26 +151,6 @@ std::expected<void, int> LogisticsPilot::init( char* pilotFileName )
 
 }
 
-const char* LogisticsPilot::getSkillText( int skillID )
-{
-	gosASSERT( skillID <= NUM_SKILLS );
-	
-	if ( skillTexts[skillID] )
-	{
-		return skillTexts[skillID];
-	}
-
-//	char tmp[256];
- 
-//	cLoadString( IDS_SKILL0 + skillID, tmp, 256 );
-
-//	skillTexts[skillID] = tmp;
-	
-	return skillTexts[skillID];
-
-	
-}
-
 int	LogisticsPilot::getNumberMissions() const
 {
 	return missionsCompleted;

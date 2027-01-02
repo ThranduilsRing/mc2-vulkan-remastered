@@ -621,17 +621,6 @@ void Carnage::finishNow (void)
 }	
 		
 //---------------------------------------------------------------------------
-void Carnage::addTimeLeft (float timeLeft) 
-{
-	if (carnageType == CARNAGE_FIRE) 
-	{
-	}
-	else if (carnageType == CARNAGE_EXPLOSION) 
-	{
-	}
-}
-
-//---------------------------------------------------------------------------
 long Carnage::update(void)
 {
 	if (carnageType != CARNAGE_EXPLOSION) return true;

@@ -621,42 +621,6 @@ void MechListBox::undimAll()
 	}
 }
 
-void MechListBox::disableItemsThatCostMoreThanRP()
-{
-	bool bDisabledSel = 0;
-	for ( int i = 0; i < itemCount; i++ )
-	{
-		MechListBoxItem* item = static_cast<MechListBoxItem*>(items[i]);
-		if ( !item->pMech || ( !cheatInfiniteMoney() && item->pMech->getCost() > LogisticsData::instance->getCBills() ) )
-		{
-			items[i]->setState( aListItem::DISABLED );
-			if ( itemSelected == i )
-				bDisabledSel = true;
-		}
-		else
-		{
-			if ( items[i]->getState() == aListItem::DISABLED )
-				items[i]->setState( aListItem::ENABLED );
-		}
-	}
-
-	if ( bDisabledSel )
-	{
-		for (int i = 0; i < itemCount; i++ )
-		{
-			if ( items[i]->getState() != aListItem::DISABLED )
-			{
-				SelectItem( i );
-				bDisabledSel = 0;
-				break;
-			}
-		}
-
-		if ( bDisabledSel )
-			SelectItem( -1 );
-	}
-}
-
 void MechListBox::disableItemsThatCanNotGoInFG()
 {
 	bool bDisabledSel = 0;

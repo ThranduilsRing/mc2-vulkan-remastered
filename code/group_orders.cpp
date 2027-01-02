@@ -167,22 +167,6 @@ void MoverGroup::triggerAlarm (long alarmCode, unsigned long triggerId) {
 
 //---------------------------------------------------------------------------
 
-long MoverGroup::handleMateCrippled (unsigned long mateWID) {
-
-	triggerAlarm(PILOT_ALARM_FRIENDLY_VEHICLE_CRIPPLED, mateWID);
-	return(NO_ERR);
-}
-
-//---------------------------------------------------------------------------
-
-long MoverGroup::handleMateDisabled (unsigned long mateWID) {
-
-	//triggerAlarm(PILOT_ALARM_DEATH_OF_MATE, mateId);
-	return(NO_ERR);
-}
-
-//---------------------------------------------------------------------------
-
 long MoverGroup::handleMateDestroyed (unsigned long mateWID) {
 
 	triggerAlarm(PILOT_ALARM_DEATH_OF_MATE, mateWID);

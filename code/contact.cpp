@@ -925,35 +925,6 @@ void TeamSensorSystem::update (void) {
 
 //---------------------------------------------------------------------------
 
-long TeamSensorSystem::getVisualContacts (MoverPtr* moverList) {
-
-	long numVisualContacts = 0;
-	for (long i = 0; i < numContacts; i++) {
-		MoverPtr contact = static_cast<MoverPtr>(ObjectManager->get(contacts[i]));
-		if (!contact->getFlag(OBJECT_FLAG_REMOVED))
-			if (contact->getContactStatus(teamId, true) == CONTACT_VISUAL)
-				moverList[numVisualContacts++] = contact;
-	}
-	return(numVisualContacts);
-}
-
-//---------------------------------------------------------------------------
-
-long TeamSensorSystem::getSensorContacts (MoverPtr* moverList) {
-
-	static bool isSensor[NUM_CONTACT_STATUSES] = {false, true, true, true, true, false};
-	long numSensorContacts = 0;
-	for (long i = 0; i < numContacts; i++) {
-		MoverPtr contact = static_cast<MoverPtr>(ObjectManager->get(contacts[i]));
-		if (!contact->getFlag(OBJECT_FLAG_REMOVED))
-			if (isSensor[contact->getContactStatus(teamId, true)])
-				moverList[numSensorContacts++] = contact;
-	}
-	return(numSensorContacts);
-}
-
-//---------------------------------------------------------------------------
-
 bool TeamSensorSystem::meetsCriteria (GameObjectPtr looker, MoverPtr mover, long contactCriteria) {
 
 	if (!mover || !mover->getContactInfo()) {
@@ -1095,27 +1066,6 @@ void TeamSensorSystem::scanMover (Mover* mover) {
 	if (numSensors)
 		for (long i = 0; i < numSensors; i++)
 			sensors[i]->scanMover(mover);
-}
-
-//---------------------------------------------------------------------------
-
-void TeamSensorSystem::incNumEnemyContacts (void) {
-
-	numEnemyContacts++;
-	if ((Team::teams[teamId] == Team::home) && numEnemyContacts)
-		homeTeamInContact = true;
-}
-
-//---------------------------------------------------------------------------
-
-void TeamSensorSystem::decNumEnemyContacts (void) {
-
-	numEnemyContacts--;
-	if (!numEnemyContacts && (Team::teams[teamId] == Team::home))
-		homeTeamInContact = false;
-		
-	if (numEnemyContacts < 0)
-		Fatal(0, " Negative Team Contact Count ");
 }
 
 //---------------------------------------------------------------------------
@@ -1288,26 +1238,6 @@ long SensorSystemManager::init (bool debug) {
 
 	return(NO_ERR);
 }
-
-long SensorSystemManager::checkIntegrity (void)
-{
-	//See if every pointer in sensorPool is still OK.
-	// SOMETHING is trashing memory here.  Damned if I know what.
-	long result = 0;
-
-	for (long i=0;i<MAX_SENSORS;i++)
-	{
-		SensorSystem *sensor = getSensor(i);
-		if (sensor->owner)
-			result = 1;
-		else
-			result = 0;
-	}
-
-	return result;
-}
-
-//---------------------------------------------------------------------------
 
 SensorSystemPtr SensorSystemManager::newSensor (void) {
 

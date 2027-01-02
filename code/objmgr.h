@@ -514,7 +514,6 @@ class GameObjectManager {
 		void updateDestroyTestHook();
 		void updateReadbackSnapshot();
 		void updateActiveSweep();
-		void updateFrameJobsPrepass(int& frameJobsPrePassCount);
 		void updateTerrainObjects(int& frameJobsPrePassCount);
 		mc2::sim::TerrainTickList terrainTickList;   // SIM-TICK-CUT: handles that can tick, ascending
 		long terrainTickSpecial = -1, terrainTickGates = -1, terrainTickBlocks = -1;   // rebuild signature
@@ -552,7 +551,6 @@ class GameObjectManager {
 		std::vector<mc2::world::SpatialGrid::Candidate> nearbyMovers(const glm::vec3& position, float radius);
 		void nearbyMoversInto(const glm::vec3& position, float radius, std::vector<mc2::world::SpatialGrid::Candidate>& out);	// nearbyMovers into caller scratch
 		int moverOrdinal(GameObjectHandle handle);	// index in moverList (the nearbyMovers ordinal), -1 if not a mover
-		std::vector<mc2::world::SpatialGrid::Candidate> nearbyBuildings(const glm::vec3& position, float radius);
 		void nearbyBuildingsInto(const glm::vec3& position, float radius, std::vector<mc2::world::SpatialGrid::Candidate>& out);
 
 		GameObjectPtr getByWatchID (unsigned long watchID) {

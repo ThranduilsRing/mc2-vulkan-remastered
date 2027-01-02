@@ -298,10 +298,6 @@ class TeamSensorSystem {
 
 		void setTeam (TeamPtr newTeam);
 
-		void incNumEnemyContacts (void);
-
-		void decNumEnemyContacts (void);
-
 		void addContact (SensorSystemPtr sensor, MoverPtr contact, long contactIndex, long contactStatus);
 
 		SensorSystemPtr findBestSpotter (MoverPtr contact, long* status);
@@ -313,10 +309,6 @@ class TeamSensorSystem {
 		void addSensor (SensorSystemPtr sensor);
 
 		void removeSensor (SensorSystemPtr sensor);
-
-		long getVisualContacts (MoverPtr* moverList);
-
-		long getSensorContacts (MoverPtr* moverList);
 
 		bool hasSensorContact (long teamID);
 
@@ -407,8 +399,6 @@ class SensorSystemManager {
 				
 			return(sensorPool[id].get());
 		}
-
-		long checkIntegrity (void);
 
 		void addTeamSensor (long teamId, SensorSystemPtr sensor);
 

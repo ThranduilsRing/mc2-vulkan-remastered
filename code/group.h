@@ -127,8 +127,6 @@ class MoverGroup {
 
 		virtual long getMovers (MoverPtr* moverList);
 
-		MechWarriorPtr getPointPilot (void);
-
 		// Adds every member to one counter: 0..5 the unit's own status, 6 pilot withdrawn, 7 not awake, 8 does not exist.
 		void statusCount (std::span<int, 9> statusTally);
 
@@ -162,10 +160,6 @@ class MoverGroup {
 		//--------------
 		// Combat Events
 		void triggerAlarm (long alarmCode, unsigned long triggerId);
-
-		long handleMateCrippled (unsigned long mateWID);
-
-		long handleMateDisabled (unsigned long mateWID);
 
 		long handleMateDestroyed (unsigned long mateWID);
 

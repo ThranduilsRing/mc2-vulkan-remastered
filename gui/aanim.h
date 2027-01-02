@@ -42,8 +42,6 @@ public:
 	unsigned long getColor() const;
 	unsigned long getColor( float time ) const;
 
-	void setReferencePoints( float X, float Y );
-
 	float	getDirection(){ return direction; }
 	float	getCurrentTime() { return currentTime; }
 	float	getMaxTime();

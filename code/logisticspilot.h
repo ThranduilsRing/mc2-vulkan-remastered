@@ -102,7 +102,6 @@ class LogisticsPilot
 
 
 
-		static		const char* getSkillText( int skillID );
 		const std::string&	getFileName() const { return fileName; }
 
 		long		save( FitIniFile& file, long count );

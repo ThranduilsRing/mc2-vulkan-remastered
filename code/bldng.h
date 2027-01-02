@@ -294,8 +294,6 @@ class Building : public TerrainObject
 		virtual bool isTerrainObject (void) {
 			return(true);
 		}
-		
-		void createBuildingMarines (void);
 
 		virtual GameObjectPtr getParent (void);
 

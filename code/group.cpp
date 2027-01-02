@@ -190,15 +190,6 @@ long MoverGroup::getMovers (MoverPtr* moverList) {
 
 //---------------------------------------------------------------------------
 
-MechWarriorPtr MoverGroup::getPointPilot (void) {
-
-	if (pointWID)
-		return(ObjectManager->getByWatchID(pointWID)->getPilot());
-	return(nullptr);
-}
-
-//---------------------------------------------------------------------------
-
 void MoverGroup::statusCount (std::span<int, 9> statusTally) {
 
 	for (long i = 0; i < numMovers; i++) {
