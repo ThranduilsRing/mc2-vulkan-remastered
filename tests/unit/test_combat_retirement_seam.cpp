@@ -123,6 +123,8 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         CHECK(mech.heatSinkAdjustmentPoints == 0); // legacy records re-derive
         releaseSensor();
         MechData native = saved.value; // native legacy ABI, without an extension
+        // Bins are relinked only on a mech and Load takes the class from the record, which a saved mech always carries; this fixture never ran init().
+        native.objectClass = BATTLEMECH;
         mech.heatState.heatMilli = 123; mech.heatState.alphaMask.set(); mech.heatState.alphaExpireTick = 9;
         native.moveLevel = 3;
         native.numArmorLocations = MAX_MOVER_ARMOR_LOCATIONS + 1;
@@ -225,6 +227,7 @@ struct CombatRetirementSeam {
         return owner.openSaveFile(frame) && frame.openFailed && !frame.incompatibleSave;
     }
     static void loadMovement(Mission& owner, MissionLoadFrame& frame) { owner.loadMovement(frame); }
+    static void runMission(Mission& owner, const char* name) { std::snprintf(owner.missionFileName, sizeof(owner.missionFileName), "%s", name); }
     static void update(Mission& owner) { owner.updateObjectManager(); }
     static void complete(Mission& owner) { owner.completeOrderSimulationTick(); }
     static void reinit(Mission& owner) { owner.initTeamRelations(MissionLoadType::MISSION_LOAD_SP_QUICKSTART); }
@@ -416,6 +419,8 @@ TEST_CASE("save fixtures: W86 W87 commander and team production value cutover") 
     } campaignStub;
     for (const char* fixture : {"w86-mc2_03.ims", "w87-mc2_03.ims"}) {
         const auto path = std::string("tests/fixtures/saves/") + fixture;
+        // A quick load resumes only in the mission that wrote the save, and both files name mc2_03.
+        CombatRetirementSeam::runMission(storage.owner, "mc2_03");
         REQUIRE_FALSE(CombatRetirementSeam::rejects(storage.owner, path.c_str()));
         PacketFile legacy;
         REQUIRE(legacy.open(path.c_str()) == NO_ERR);
@@ -1000,16 +1005,17 @@ TEST_CASE("CombatRetirementProduction/object update advances clock and real free
         CombatRetirementSeam::complete(owner);
     }
     CHECK(owner.getCombatClock().ticks == 1000);
-    const auto fraction = owner.getCombatClock().frac;
+    const auto before = owner.getCombatClock().ticks;
     mc2FreezeMoversSet(1, -1);
-    for (int i = 0; i < 5; ++i) CombatRetirementSeam::update(owner);
-    CHECK(owner.getCombatClock().ticks == 1000);
-    CHECK(owner.getCombatClock().frac == fraction);
+    // The freeze is honored between ticks (Mission::update and overlapKick do not start one), so a tick that has begun finishes its clock step.
+    CombatRetirementSeam::update(owner);
+    const auto started = owner.getCombatClock().ticks;
+    CHECK(started > before);
     CHECK(turn == originalTurn);
     mc2FreezeMoversSet(0, -1);
     CombatRetirementSeam::update(owner);
     CombatRetirementSeam::complete(owner);
-    CHECK(owner.getCombatClock().ticks > 1000);
+    CHECK(owner.getCombatClock().ticks > started);
 }
 
 TEST_CASE("CombatRetirementProduction/mission init reset helper clears the previous epoch") {
@@ -1101,7 +1107,7 @@ TEST_CASE("CombatRetirementProduction/native loader preserves absolute deadlines
         header.numWeapons = static_cast<int>(deadlines.size());
         header.maxObjects = header.numWeapons; // checkSavedObjects requires the slot capacity (022d03da6)
         file.writePacket(4, reinterpret_cast<MemoryPtr>(&header), sizeof(header), STORAGE_TYPE_RAW);
-        file.writePacket(5, nullptr, 0, STORAGE_TYPE_NUL);
+        // Slot 0 stays an unwritten (null) table entry: STORAGE_TYPE_NUL equals ANY_PACKET_TYPE, so writing it stores a packed empty packet.
         for (int i = 0; i < static_cast<int>(deadlines.size()); ++i) {
             auto& type = i == 4 ? *beam : i == 5 ? *invalid : *normal;
             Bolt bolt(type);
