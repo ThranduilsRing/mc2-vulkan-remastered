@@ -51,7 +51,11 @@ struct Context {
     long mapSide = 0;
     int side = 0;
     std::vector<mc2hard::TileInfo> info[2];
-    std::vector<uint8_t> flat[2];   // per tile: 0 all outside, 1 all inside, 2 needs the decoder; the load reads every sample once
+    std::vector<uint8_t> flat[2];   // per tile: 0 all outside, 1 all inside, 2 needs the decoder
+    // A tile that needs the decoder is decoded once (32 x 32 levels) and kept: every window around it reads each sample again.
+    std::vector<int32_t> slot[2];   // tile -> pool tile, -1 none yet
+    std::vector<uint8_t> fresh[2];  // the pool tile answers for the tile's present words and art
+    std::vector<uint8_t> pool[2];
     std::unordered_map<uint32_t, std::shared_ptr<const RenderCore::KtxImage>> art;   // tiles drawn from their own overlay art
     std::vector<std::vector<uint8_t>> layers;   // alpha of each cement atlas cell at the shader's 16 level; empty = not cut yet
 };
@@ -153,6 +157,7 @@ const mc2hard::Field& HardField() {
         g_ctx.info[1].assign(tiles, {});
         g_ctx.flat[0].assign(tiles, 0);
         g_ctx.flat[1].assign(tiles, 0);
+        for (int p = 0; p < 2; ++p) { g_ctx.slot[p].assign(tiles, -1); g_ctx.fresh[p].assign(tiles, 0); }
         g_ctx.layers.assign(atlasOk ? static_cast<size_t>(grid) * grid : 0, {});
     }
 
@@ -223,15 +228,32 @@ const mc2hard::Field& HardField() {
                          : slab.source == static_cast<uint8_t>(mc2hard::SlabSource::Pure) ? 1 : 2;
         g_ctx.flat[1][t] = road.source == static_cast<uint8_t>(mc2hard::RoadSource::None) ? 0
                          : road.source == static_cast<uint8_t>(mc2hard::RoadSource::NoImage) ? 1 : 2;
+        g_ctx.fresh[0][t] = g_ctx.fresh[1][t] = 0;
     };
 
+    const auto decodeTile = [&](int pl, size_t t) -> const uint8_t* {
+        if (g_ctx.slot[pl][t] < 0) {
+            g_ctx.slot[pl][t] = static_cast<int32_t>(g_ctx.pool[pl].size() / (mc2hard::kTile * mc2hard::kTile));
+            g_ctx.pool[pl].resize(g_ctx.pool[pl].size() + mc2hard::kTile * mc2hard::kTile);
+        }
+        uint8_t* out = g_ctx.pool[pl].data() + static_cast<size_t>(g_ctx.slot[pl][t]) * mc2hard::kTile * mc2hard::kTile;
+        if (!g_ctx.fresh[pl][t]) {
+            const int ty = static_cast<int>(t) / side, tx = static_cast<int>(t) % side;
+            const auto source = static_cast<mc2hard::RoadSource>(g_ctx.info[1][t].source);
+            for (int sy = 0; sy < mc2hard::kTile; ++sy)
+                for (int sx = 0; sx < mc2hard::kTile; ++sx)
+                    out[sy * mc2hard::kTile + sx] = pl == 0
+                        ? mc2hard::slabLevel(transition, ty, tx, sx, sy, side16, wordAt, atlas16)
+                        : mc2hard::roadLevel(source, ty, tx, sx, sy, side16, wordAt, atlas16, art);
+            g_ctx.fresh[pl][t] = 1;
+        }
+        return out;
+    };
     const auto level = [&](int pl, int x, int y) -> uint8_t {
-        const int tx = x >> 5, ty = y >> 5;
-        const size_t t = static_cast<size_t>(ty) * side + tx;
+        const size_t t = static_cast<size_t>(y >> 5) * side + (x >> 5);
         const uint8_t flat = g_ctx.flat[pl][t];
         if (flat != 2) return flat ? 255 : 0;
-        if (pl == 0) return mc2hard::slabLevel(transition, ty, tx, x & 31, y & 31, side16, wordAt, atlas16);
-        return mc2hard::roadLevel(static_cast<mc2hard::RoadSource>(g_ctx.info[1][t].source), ty, tx, x & 31, y & 31, side16, wordAt, atlas16, art);
+        return decodeTile(pl, t)[(y & 31) * mc2hard::kTile + (x & 31)];
     };
     const auto info = [&](int pl, int tx, int ty) -> mc2hard::TileInfo { return g_ctx.info[pl][static_cast<size_t>(ty) * side + tx]; };
 
