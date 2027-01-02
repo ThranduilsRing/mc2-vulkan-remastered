@@ -76,6 +76,7 @@ void CareerDialog::refresh()
 	const std::string cancel = confirmLeave ? "" : mc2::career::page().cancel();
 	setDefsElementVisible( "game.mcl_career.button.cancel", !cancel.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.cancel", cancel.empty() );
+	if ( !cancel.empty() ) setDefsElementText( "game.mcl_career.button.cancel", cancel.c_str() );
 	const std::string order = confirmLeave ? "" : mc2::career::page().order();
 	setDefsElementVisible( "game.mcl_career.button.order", !order.empty() );
 	setDefsElementDisabled( "game.mcl_career.button.order", order.empty() );

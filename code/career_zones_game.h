@@ -211,8 +211,12 @@ inline void settled(State& s, const Settled& done) {
     for (const auto& o : before) if (!has(after, o.key)) left.push_back(titleOf(o));
     for (const auto& o : after) if (!has(before, o.key)) came.push_back(titleOf(o));
     auto lines = listOf(*b, "Line", maxLines);
-    lines.push_back(clean(level > 0 ? std::format("Day {}: {} level {} to {} ({}).", done.day, nameOf(where), level, now, done.won ? "won" : "lost")
-                                    : std::format("Day {}: outside a war zone, no level moved ({}).", done.day, done.won ? "won" : "lost")));
+    // The contract itself settles only what the map's own goals do not pay: the offer's figure is the whole pay.
+    long whole = 0;
+    for (const auto& o : before) if (o.key == key) whole = o.advertised;
+    const std::string paid = whole > 0 ? std::format(" Pay {} in all, mission goals included.", whole) : std::string();
+    lines.push_back(clean(level > 0 ? std::format("Day {}: {} level {} to {} ({}).{}", done.day, nameOf(where), level, now, done.won ? "won" : "lost", paid)
+                                    : std::format("Day {}: outside a war zone, no level moved ({}).{}", done.day, done.won ? "won" : "lost", paid)));
     lines.push_back(clean("Offers left: " + joined(left) + "; came: " + joined(came) + "."));
     setList(*b, "Line", maxLines, std::move(lines));
 }

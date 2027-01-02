@@ -201,3 +201,17 @@ TEST_CASE("Career blocks: the raw body limit is shared by read and write") {
         }
     }
 }
+
+TEST_CASE("Career blocks: a block the game's file layer wrote with CR CR LF line ends loads") {
+    State t = company();
+    REQUIRE(set(*blockFor(t, "a"), "k", "value"));
+    const auto clean = saved("crlf1", t);
+    std::string doubled;
+    for (const char c : clean) { if (c == '\r') doubled += '\r'; doubled += c; }   // every CR LF becomes CR CR LF
+    REQUIRE(doubled.size() > clean.size());
+    State back;
+    withFile("crlf2", doubled, [&](FitIniFile& f) { CHECK(read(f, back) == Read::ok); });
+    CHECK(text(*findBlock(back, "a"), "k", "?") == "value");
+    State lone;   // a CR inside a line is still no layer's doing
+    withFile("crlf3", replaceOnce(clean, "\"Blocks Co\"", "\"Blocks\rCo\""), [&](FitIniFile& f) { CHECK(read(f, lone) != Read::ok); });
+}

@@ -95,6 +95,9 @@ TEST_CASE("Career war zones: a won contract moves the zone's level, consumes the
     bool named = false;
     for (const auto& line : zg::changeLines(s)) named = named || line.find(std::format("level {} to {}", level, settledLevel(level, true))) != std::string::npos;
     CHECK(named);
+    bool paid = false;   // the offer's figure counts the map's own goals: the settlement line says so
+    for (const auto& line : zg::changeLines(s)) paid = paid || line.find("in all, mission goals included") != std::string::npos;
+    CHECK(paid);
     CHECK_FALSE(zg::row(s, "Sign_key"));
     for (const auto& o : zg::board(s).offers) CHECK(o.key != key);
 }

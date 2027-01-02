@@ -9,11 +9,6 @@ inline const ZoneOffer* zoneInfoOf(const std::vector<ZoneOffer>& info, const Con
         if (z.contract.source.mission == c.source.mission && z.contract.source.mod == c.source.mod) return &z;
     return nullptr;
 }
-// The strength is what the zone asked for; the mission itself is not remixed yet, so it is said on the same line.
-inline std::string strengthText(const ZoneOffer* z) {
-    return z && !z->asAuthored ? std::format("planned {} %: played as authored until the remix is in", z->strength)
-                               : "played as authored until the remix is in (100 %)";
-}
 inline std::vector<std::string> offersPageLines() {
     displayedOffer = {};
     if (!LogisticsData::instance || !LogisticsData::instance->career.active()) return {"No company yet."};
@@ -37,15 +32,22 @@ inline std::vector<std::string> offersPageLines() {
             out.push_back(std::format("{}{} | {}{} | Pay {} | {} days | until day {}", shown ? "> " : "  ", shownTitle(state, o.source), o.source.employer,
                 z && !z->against.empty() ? " against " + z->against : std::string(), z ? z->advertised : o.source.payout, o.days, z ? z->openUntil : 0));
         }
-        if (!offers.empty()) out.push_back(strengthText(zoneInfoOf(info, shownOffer(offers))));
         if (state.phase == Phase::settled && changes.size() >= 2 && previewNotice().empty()) {
             out.push_back(changes[changes.size() - 2]);
-            out.push_back(changes.back());
+            // One line of the same font would not hold both halves: the page keeps them on two.
+            const std::string& moved = changes.back();
+            const auto cut = moved.find("; came: ");
+            if (cut == std::string::npos) out.push_back(moved);
+            else { out.push_back(moved.substr(0, cut)); out.push_back("Offers came: " + moved.substr(cut + 8)); }
+        } else if (!offers.empty()) {
+            const auto* z = zoneInfoOf(info, shownOffer(offers));
+            out.push_back(std::format("Pay {} in all, mission goals included", z ? z->advertised : shownOffer(offers).source.payout));
         }
     } else if (state.phase == Phase::ready) {
         const auto info = data.zoneOffers();
+        const auto* z = zoneInfoOf(info, *state.contract);
         out.push_back(std::format("Contract frozen: {} | {} | {} days", shownTitle(state, state.contract->source), state.contract->source.employer, state.contract->days));
-        out.push_back(strengthText(zoneInfoOf(info, *state.contract)));
+        if (z) out.push_back(std::format("Pay {} in all, mission goals included", z->advertised));
     } else if (state.phase == Phase::debrief) {
         out.push_back(std::format("Contract {}: {} | {}", state.contract->id, shownTitle(state, state.contract->source), state.result.won ? "Won" : "Not won"));
         out.push_back("CONTINUE settles it: the pay is paid and the level of the zone moves.");

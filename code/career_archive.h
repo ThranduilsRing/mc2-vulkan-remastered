@@ -167,7 +167,21 @@ template<class File> Read read(File& file, State& state) {
         Measure sink; sink.text = &written;
         emit(sink, v);
         const auto body = captureRaw(file);
-        if (!body || (*body != written && *body != written + "\r\n")) return Read::bad;   // a section behind the block adds a blank line
+        // The game's file layer on Windows writes CR CR LF for the writer's CR LF: a CR directly in front of a line end, or of another such CR,
+        // is no data. A lone CR inside a line stays and is refused.
+        const auto plain = [](const std::string& in) {
+            std::string out;
+            bool beforeEnd = false;   // the character after this one (in the text) is a line end or a dropped CR
+            for (std::size_t i = in.size(); i-- > 0;) {
+                const bool drop = in[i] == '\r' && beforeEnd;
+                beforeEnd = in[i] == '\n' || drop;
+                if (!drop) out.push_back(in[i]);
+            }
+            return std::string(out.rbegin(), out.rend());
+        };
+        if (!body) return Read::bad;
+        const auto seen = plain(*body), wrote = plain(written);
+        if (seen != wrote && seen != wrote + "\n") return Read::bad;   // a section behind the block adds a blank line
     }
     if (!valid(v)) return Read::bad;
     state = std::move(v);
