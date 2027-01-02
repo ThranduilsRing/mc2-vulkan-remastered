@@ -998,7 +998,7 @@ target_sources(mc2_tests PRIVATE test_vfx_frozen_driver.cpp)
 target_link_libraries(mc2_tests PRIVATE enet plum-static)
 target_sources(mc2_tests PRIVATE
     test_heat_model.cpp test_sim_rng.cpp test_tactical_order_queue.cpp test_mission_order_ingress.cpp test_authored_route.cpp
-    test_command_replay.cpp test_control_verbs.cpp test_tacorder_wire.cpp test_tactic_table.cpp
+    test_command_replay.cpp test_control_verbs.cpp test_tacorder_wire.cpp test_tactic_table.cpp test_health_bar_place.cpp test_pending_betty.cpp
     ${MC2_WORKTREE_ROOT}/code/command_replay.cpp
     ${MC2_WORKTREE_ROOT}/code/sim_rng.cpp
     ${MC2_WORKTREE_ROOT}/code/tactical_order_queue.cpp

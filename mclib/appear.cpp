@@ -10,6 +10,7 @@
 // Include Files
 #ifndef APPEAR_H
 #include"appear.h"
+#include"health_bar_place.h"
 #endif
 
 #ifndef CAMERA_H
@@ -526,8 +527,9 @@ void Appearance::drawBarsFrom (const OverlayRecord& o)
 	const float		barScale = mc2::access::healthBarScale(mc2::options::current().healthBarSize);   // ACCESS-08, 1.0 = stock
 	float			trueWidth = WIDTH * eye->getScaleFactor() * 2 * barScale;
 	float			trueHeight = HEIGHT * eye->getScaleFactor() * barScale;
-	float			topY = o.upperLeft.y - offset - trueHeight;
-	float			leftX = (o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2;   // unrounded like the brackets: a floor jumps the bar a pixel against them
+	const HealthBarPlace place = healthBarPlace(o.upperLeft.x, o.upperLeft.y, o.lowerRight.x, trueWidth, trueHeight, offset);
+	float			topY = place.topY;
+	float			leftX = place.leftX;
 	
 	DWORD					color;
 	
