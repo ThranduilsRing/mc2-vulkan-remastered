@@ -18,6 +18,7 @@ target_sources(mc2_toy_scene PRIVATE
     "${CMAKE_SOURCE_DIR}/GameOS/gameos/gameosmain.cpp"
     "${CMAKE_SOURCE_DIR}/GameOS/gameos/gameosmain_init.cpp"
     "${CMAKE_SOURCE_DIR}/GameOS/gameos/gameosmain_frame.cpp"
+    "${CMAKE_SOURCE_DIR}/GameOS/gameos/gameosmain_events.cpp"
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/GameStartup.cpp")
 # mc2 links libcurl outside Windows. Imported targets are visible only in the folder that finds them.
 if(NOT WIN32 AND NOT TARGET CURL::libcurl)

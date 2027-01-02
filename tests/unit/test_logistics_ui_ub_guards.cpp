@@ -327,7 +327,7 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     REQUIRE_FALSE(slice(results, "void MissionResults::retryQuitSave()", "\n}").empty());
     CHECK(slice(logistics, "bool mc2_deferWindowClose(", "\n}").find("isActive") == std::string::npos);   // a won last mission is still active there
     CHECK(logistics.find("AtExit publishAskable") != std::string::npos);         // the close is held only while the pages are really up
-    CHECK(readSource("GameOS/gameos/gameosmain.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
+    CHECK(readSource("GameOS/gameos/gameosmain_events.cpp").find("std::exchange(g_windowCloseSeen, false)") != std::string::npos);   // a signal still ends the game
     CHECK(close.find("setMissionCompleted") == std::string::npos);               // the reward is not paid twice
     CHECK(close.find("promotePilot") == std::string::npos);                      // promotions were booked in begin(), not again here
     CHECK(close.find("Dialog") == std::string::npos);                            // a failed save never opens a box that blocks the close

@@ -1,0 +1,25 @@
+{
+ "base": "24d83af974",
+ "src": "GameOS/gameos/gameosmain.cpp",
+ "stem": "gameosmain",
+ "edits": [
+  [
+   "static bool g_exit{};",
+   "bool g_exit{};"
+  ],
+  [
+   "static std::string_view g_exitWhy = \"game_request\";",
+   "std::string_view g_exitWhy = \"game_request\";"
+  ],
+  [
+   "static bool g_focus_lost{};",
+   "bool g_focus_lost{};"
+  ],
+  [
+   "static mc2::focus::RegainMeter s_focusMeter;",
+   "mc2::focus::RegainMeter s_focusMeter;"
+  ]
+ ],
+ "_edits_reason": "File-level state both gameosmain.cpp (the frame loop reads it and ends the game) and gameosmain_events.cpp (request_exit, the focus events) use: each lost its static and is declared once in gameosmain_internal.h. g_exit is defined in gameosmain.cpp; g_exitWhy, g_focus_lost and s_focusMeter in gameosmain_events.cpp, where they are written. mc2_deferWindowClose stays defined in code/logistics.cpp; only its declaration moved.",
+ "split_commit": "PENDING"
+}

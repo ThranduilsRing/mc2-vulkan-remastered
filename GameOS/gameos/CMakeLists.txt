@@ -269,7 +269,7 @@ set_source_files_properties(
 # Vulkan bring-up + present shared by the game and the editor.
 list(APPEND SOURCES gos_host_vk.cpp present_thread.cpp)
 
-set(MAIN_SRC gameos_entry.cpp gameosmain.cpp gameosmain_init.cpp gameosmain_frame.cpp
+set(MAIN_SRC gameos_entry.cpp gameosmain.cpp gameosmain_init.cpp gameosmain_frame.cpp gameosmain_events.cpp
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/GameStartup.cpp")
 
 #find_package(SDL3 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)

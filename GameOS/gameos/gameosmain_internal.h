@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include "gameos.hpp"
+#include "focus_regain_meter.h"
 
 // Window audit probes used only by the GameOS frame driver.
 bool __stdcall gos_GetHudResClampEnabled();
@@ -160,6 +161,12 @@ extern SDL_Window* g_sdl_window;
 
 void startup_phase(std::string_view name);
 void process_events( void );
+
+// Exit and focus state: the loop in gameosmain.cpp reads and ends it, the event pump (gameosmain_events.cpp) sets it.
+extern bool g_exit;                   // gameosmain.cpp
+extern std::string_view g_exitWhy;    // gameosmain_events.cpp: the first requester's reason
+extern bool g_focus_lost;             // gameosmain_events.cpp: set while the window is unfocused
+extern mc2::focus::RegainMeter s_focusMeter;   // gameosmain_events.cpp
 
 // Helpers of main() (gameosmain_init.cpp / gameosmain_frame.cpp).
 void initDpiAwareness();

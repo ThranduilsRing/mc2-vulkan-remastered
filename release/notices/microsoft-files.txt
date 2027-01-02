@@ -13,6 +13,7 @@ GameOS/gameos/gameos_graphics_capi.cpp
 GameOS/gameos/gameos_input.cpp
 GameOS/gameos/gameos_res.cpp
 GameOS/gameos/gameosmain.cpp
+GameOS/gameos/gameosmain_events.cpp
 GameOS/gameos/gameosmain_internal.h
 GameOS/include/fileio.hpp
 GameOS/include/font3d.hpp
