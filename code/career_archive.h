@@ -185,21 +185,24 @@ template<class File> std::optional<std::string> captureRaw(File& file, const cha
     std::string body;
     // The block ends where the game's seekBlock ends it: at the next block's header line, else at the end of the file. Only the file's
     // last FITend line (close() appends it) is left out; an earlier FITend line is data that the lookups read past.
-    auto finish = [&] {
+    // The footer line is read before it can be told from data, so the scan gets slack for it and the bound is applied to what is kept.
+    constexpr std::size_t slack = 64;
+    auto finish = [&](bool footerToo) -> std::optional<std::string> {
         const auto footer = body.rfind("FITend");
-        if (footer != std::string::npos && (footer == 0 || body[footer - 1] == '\n') &&
+        if (footerToo && footer != std::string::npos && (footer == 0 || body[footer - 1] == '\n' || body[footer - 1] == '\r') &&
             body.find_first_not_of(" \t\r\n", footer + 6) == std::string::npos) body.resize(footer);
+        if (body.size() > maxRawBytes) return std::nullopt;
         return body;
     };
     for (std::size_t line = 0;;) {
         for (const bool eof = at >= end;;) {
-            if (line > maxRawBytes) return std::nullopt;
-            if (line >= body.size()) { if (eof) return finish(); break; }
-            if (body[line] == '[') { body.resize(line); return body; }
+            if (line > maxRawBytes + slack) return std::nullopt;
+            if (line >= body.size()) { if (eof) return finish(true); break; }
+            if (body[line] == '[') { body.resize(line); return finish(false); }
             const auto eol = body.find('\n', line);
             if (eol == std::string::npos) {
-                if (body.size() > maxRawBytes) return std::nullopt;         // this line alone already takes the block past the bound
-                if (eof) return finish();
+                if (body.size() > maxRawBytes + slack) return std::nullopt;   // this line alone already takes the block past the bound
+                if (eof) return finish(true);
                 break;
             }
             line = eol + 1;
