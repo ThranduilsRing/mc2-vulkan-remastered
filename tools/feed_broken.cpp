@@ -50,6 +50,8 @@ Bytes g_case;
 std::string g_reader, g_out;
 std::atomic<unsigned long long> g_caseNo{0};
 unsigned long long g_seed = 1;
+// Inputs a reader accepted past its first check: a count of zero means the reader only ever saw refusals.
+std::atomic<unsigned long long> g_accepted{0};
 
 // The tool stops when it cannot get an input to a reader: a missing file is never reported as a reader that came back.
 [[noreturn]] void fail(const char* what, const std::string& path)
@@ -249,6 +251,7 @@ void readCsv(const Bytes& in)
 	if (parent.open(in.data(), static_cast<int>(in.size())) != NO_ERR) return;
 	CSVFile csv;
 	if (csv.open(&parent, static_cast<unsigned long>(in.size())) == NO_ERR) {
+		++g_accepted;
 		for (DWORD row = 0; row < 64; ++row)
 			for (DWORD col = 0; col < 32; ++col) {
 				char text[64]; long l = 0; float f = 0; bool b = false; unsigned char uc = 0; short s = 0;
@@ -281,6 +284,7 @@ void readZip(const Bytes& in)
 	}
 	mc2::vfs::PakZip zip(file.string());
 	if (!zip.valid()) return;
+	++g_accepted;
 	for (const auto& [key, entry] : zip.entries()) (void)zip.read(entry);
 }
 
@@ -288,7 +292,7 @@ void readZip(const Bytes& in)
 void readTga(const Bytes& in)
 {
 	Image image;
-	(void)image.loadTGA(reinterpret_cast<const unsigned char*>(in.data()), in.size());
+	if (image.loadTGA(reinterpret_cast<const unsigned char*>(in.data()), in.size())) ++g_accepted;
 }
 
 // An options file: the text readers of CPrefs::load (preferences, rules, render options) and of the early start (parseStartup).
@@ -298,6 +302,7 @@ void readCfg(const Bytes& in)
 	FitIniFile file;
 	mc2::options::Preferences prefs;
 	if (!text.empty() && file.open(in.data(), static_cast<int>(in.size())) == NO_ERR) {
+		++g_accepted;
 		mc2::options::loadPreferences(file, prefs);
 		if (const auto raw = mc2::options::cfg::get(text, "AudioDevice"); raw && raw->starts_with('"') && raw->ends_with('"'))
 			(void)mc2::earlycfg::stringValue(*raw);
@@ -432,6 +437,6 @@ int main(int argc, char** argv)
 	}
 	done = true;
 	watch.join();
-	std::printf("[FEED] %llu inputs from %zu good files, seed %llu, %d s: nothing crashed, nothing hung\n", cases, good.size(), seed, seconds);
+	std::printf("[FEED] %llu inputs from %zu good files, seed %llu, %d s: nothing crashed, nothing hung (%llu accepted by the csv, zip, tga and cfg readers)\n", cases, good.size(), seed, seconds, g_accepted.load());
 	return 0;
 }
