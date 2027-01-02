@@ -49,6 +49,9 @@ constexpr bool prunable(bool stateIsGuest, bool callerIsGuest, unsigned age, uns
 }
 
 // Live simulation users per imported type. Batching follows the simulation only: a guest keeps its type loaded but is no user.
+// A stock type is no user either: only a mech with an object on a type the importer registered turns batching off.
+constexpr bool countsAsSimUser(bool hasObject, bool typeRegistered) { return hasObject && typeRegistered; }
+
 class SimUsers {
 public:
     void add(const void* type, int delta) {

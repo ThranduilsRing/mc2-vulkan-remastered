@@ -10,6 +10,7 @@
 #include "texture_assets.h"
 #include "mech_texname_derive.h"
 #include "mech3d_internal.h"
+#include "mech_guest.h"
 #include "texture_probe_memo.h"
 #include "appearance_rng.h"
 #include <format>
@@ -97,7 +98,8 @@ void Mech3DAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	mechRenderHandle = RenderCore::RenderObjectHandle::invalid();
 	mechType = static_cast<Mech3DAppearanceType *>(tree);
 	if (simUserType_) mc2mechanim::AddSimImportedUser(simUserType_, -1);
-	simUserType_ = (obj && mechType && mechType->mechShape[0]) ? static_cast<const void*>(mechType->mechShape[0].get()) : nullptr;
+	const void* typeShape = (mechType && mechType->mechShape[0]) ? static_cast<const void*>(mechType->mechShape[0].get()) : nullptr;
+	simUserType_ = (typeShape && mc2::guest::countsAsSimUser(obj != nullptr, mc2mechanim::IsImportedType(typeShape))) ? typeShape : nullptr;
 	if (simUserType_) mc2mechanim::AddSimImportedUser(simUserType_, 1);
 
 	// C3: cache owner handle for GPU-cull node-position early-outs.

@@ -35,6 +35,17 @@ TEST_CASE("clean-up removes only states of the caller's kind")
     CHECK_FALSE(prunable(false, true, 601, 600));
 }
 
+TEST_CASE("a stock mech type is no imported simulation user")
+{
+    SimUsers users;
+    int type = 0;
+    for (const bool hasObject : {false, true})
+        if (countsAsSimUser(hasObject, false)) users.add(&type, 1);
+    CHECK_FALSE(users.any());
+    CHECK_FALSE(countsAsSimUser(false, true));   // a preview has no object
+    CHECK(countsAsSimUser(true, true));
+}
+
 TEST_CASE("removing the last simulation user restores batching while a guest keeps the type")
 {
     SimUsers users;

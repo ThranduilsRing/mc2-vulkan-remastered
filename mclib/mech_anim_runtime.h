@@ -37,6 +37,7 @@ struct MechMotion {
 // Live simulation users of an imported type (a mech with an object, counted up by init and down by destroy). Batching of the
 // simulation pose follows these only: a guest keeps its type registered but is no user.
 void AddSimImportedUser(const void* typeKey, int delta);
+bool IsImportedType(const void* typeKey);   // the importer registered this type shape (stock types are not)
 bool AnySimImportedAnim();
 
 // Advance + re-bake every registered imported animated mech, once per frameStamp.

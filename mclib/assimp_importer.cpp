@@ -1966,6 +1966,13 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
 
 bool mc2mechanim::AnyImportedAnim() { return !g_importedAnims.empty(); }
 
+bool mc2mechanim::IsImportedType(const void* typeKey)
+{
+    for (const ImportedAnimEntry& e : g_importedAnims)
+        if (static_cast<const void*>(e.multi) == typeKey) return true;
+    return false;
+}
+
 namespace { mc2::guest::SimUsers g_simUsers; }
 void mc2mechanim::AddSimImportedUser(const void* typeKey, int delta) { g_simUsers.add(typeKey, delta); }
 bool mc2mechanim::AnySimImportedAnim() { return g_simUsers.any(); }
