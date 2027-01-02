@@ -255,7 +255,8 @@ void main(uint3 tid : SV_DispatchThreadID)
     float2 ndc = (float2(px) + jit) / float2(W, H) * 2.0 - 1.0;
     float4 pw = params[3] * ndc.x + params[4] * ndc.y + params[5] * 0.0 + params[6];
     float3 target = pw.xyz / pw.w;
-    float3 o = eye, d = normalize(target - eye);
+    // The point lies in front of the camera exactly when its homogeneous w is positive (its clip w is 1 / w); otherwise the ray runs the other way.
+    float3 o = eye, d = normalize(target - eye) * (pw.w < 0.0 ? -1.0 : 1.0);
 
     float3 sunT1, sunT2;
     basis(sunDir, sunT1, sunT2);
