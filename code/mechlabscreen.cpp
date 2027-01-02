@@ -134,9 +134,11 @@ static bool dragCancelled = false;
 static bool escapeUsedByDrag = false;
 static void showDropRefusal(std::string_view reason)
 {
+	// A held stepper asks again every frame: the log names a refusal once per showing.
+	if ( dropRefusalTime <= 0.f || dropRefusal != reason )
+		MC2_LOG(Ui, Info, "mechlab: refused: {}", reason);
 	dropRefusal = reason;
 	dropRefusalTime = 3.5f;
-	MC2_LOG(Ui, Info, "mechlab: refused: {}", reason);
 }
 static void showComponentRefusal(const LogisticsVariant* variant, const LogisticsComponent* component, int why)
 {
