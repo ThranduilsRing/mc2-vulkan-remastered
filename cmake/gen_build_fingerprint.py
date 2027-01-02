@@ -8,11 +8,11 @@ survives copies between deploy directories. Runs on EVERY build (add_custom_targ
 but the build time changed, so a no-op build stays one. "built=" is therefore the time of the last fingerprint change, not of the last link.
 
 MC2_SIM_CODE_HASH identifies sources for replay and diagnostics. Multiplayer checks simulation rules separately.
+The hash names the sources, not the system: which systems may play together is decided by code/net/sim_rules.h alone.
 """
 import argparse
 import hashlib
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -102,24 +102,44 @@ def sim_roots(src):
 
 def sim_files(src):
     """{file: its sha256} for the roots and every project header they reach."""
-    exists = {}
+    listings, resolved = {}, {}
+
+    def listing(folder):
+        if folder not in listings:
+            try:
+                names = os.listdir(f"{src}/{folder}" if folder else src)
+            except OSError:
+                names = []
+            listings[folder] = {n.lower(): n for n in names}
+        return listings[folder]
 
     def there(rel):
-        if rel not in exists:
-            exists[rel] = os.path.exists(f"{src}/{rel}")
-        return exists[rel]
+        """the name the folders hold for rel (case-insensitive, so all systems agree), or None."""
+        if rel not in resolved:
+            folder = ""
+            for part in rel.split("/"):
+                if part == "" or part == ".":
+                    continue
+                held = listing(folder).get(part.lower())
+                if held is None:
+                    folder = None
+                    break
+                folder = f"{folder}/{held}" if folder else held
+            resolved[rel] = folder if folder and os.path.isfile(f"{src}/{folder}") else None
+        return resolved[rel]
 
     seen, pending = {}, sim_roots(src)
     while pending:
-        rel = pending.pop()
-        if rel in seen or not there(rel):
+        rel = there(pending.pop())
+        if rel is None or rel in seen:
             continue
-        data = Path(src, rel).read_bytes()
+        # Line endings depend on the checkout's autocrlf; the hash names the sources, not the checkout.
+        data = Path(src, rel).read_bytes().replace(b"\r\n", b"\n")
         seen[rel] = hashlib.sha256(data).hexdigest()
         for name in {m.decode() for m in INCLUDE.findall(data)}:
             for base in (os.path.dirname(rel), *INCLUDE_BASES):
-                found = os.path.normpath(f"{base or '.'}/{name}").replace("\\", "/")
-                if there(found):
+                found = there(os.path.normpath(f"{base or '.'}/{name}").replace("\\", "/"))
+                if found is not None:
                     if not NOT_FOLLOWED.search(found):
                         pending.append(found)
                     break
@@ -261,7 +281,7 @@ def sim_math_errors(src, files):
 
 def sim_header(src, files):
     rows = "".join(read(p) + "\n" for p in sorted(Path(src, "Gates").glob("gate_rows_*.inc")))
-    manifest, names = platform.system() + "\n", ""
+    manifest, names = "", ""
     # The rows stay in the diagnostic source digest. The handshake compares only the switches that differ from their row
     # (session.cpp simSetting), so the order of this list no longer matters to it and a new name does not separate two versions.
     for name in SIM_GATES:
