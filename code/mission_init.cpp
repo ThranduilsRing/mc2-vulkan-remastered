@@ -38,6 +38,8 @@
 #include "mc2fmt.h"
 #include "appearance_rng.h"
 #include "../GameOS/gameos/load_scope.h"
+#include "../mclib/load_abort.h"
+#include <exception>
 
 using enum MissionLoadType;
 static bool devShellSimSpeed(mc2::czstring paramsJson,
@@ -458,6 +460,8 @@ void Mission::initMissionFile(glm::vec3* dropZoneList, MissionInitFrame& f) {
 
 	result = missionFile->open(missionFileName);
 	if (result != NO_ERR)
+		mc2::load_abort::refuse("the mission file could not be opened");   // returns unless a load guard is open
+	if (result != NO_ERR)
 		STOP(("Unable to open Mission File %s",missionFileName));
 
 	long rotate45 = 0;
@@ -819,6 +823,9 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 	auto& result = f.result;
 	result = missionFile->seekBlock("MissionSettings");
 	MC2_VERIFY(result == NO_ERR, "Mission::init: mission .fit missing [MissionSettings] block");
+	// Without the block the resource points below stay unset: nothing playable follows. Nothing of the campaign is touched before this line.
+	if (result != NO_ERR)
+		mc2::load_abort::refuse("the mission file has no [MissionSettings] block");
 
 	result = missionFile->readIdUChar("scenarioTuneNum",missionTuneNum);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [MissionSettings] missing scenarioTuneNum");
@@ -1114,6 +1121,11 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	ZoneScopedN("Mission::init"); MC2_LOAD_SCOPE("Mission::init");
 	mc2airfield::setMission(missionName);   // MC2_AIRFIELD_WORN: drawing only
 	MissionInitFrame f;
+	// The frame owns the mission file; a load that ends by exception must not leave the member pointing at it.
+	struct DropMissionFile {
+		FitIniFilePtr& file;
+		~DropMissionFile() { if (std::uncaught_exceptions()) file = nullptr; }
+	} dropMissionFile{missionFile};
 	mc2::stops::reset();
 	mc2::content::resetMission();
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)

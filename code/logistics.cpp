@@ -710,7 +710,13 @@ long Logistics::update (void)
 
 				lastMissionResult = 0;
 
-				if (!beginMission(nullptr, 0, nullptr)) {
+				const int began = beginMission(nullptr, 0, nullptr);
+				if (began == kLoadRefused) {
+					// Back on the main menu with the reason; the next start begins a fresh load.
+					missionBegin->beginSplash();
+					return(logisticsState);
+				}
+				if (!began) {
 					missionBegin->beginAtConnectionScreen();
 					return(logisticsState);
 				}

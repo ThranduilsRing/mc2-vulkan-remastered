@@ -8,6 +8,9 @@
 #include <filesystem>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/gos_render.h"
+#include "mission_load_guard.h"
+#include "game_rules.h"
+#include "menu_save.h"
 
 using enum MissionLoadType;
 
@@ -155,7 +158,33 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	}
 
 	graphics::main_phase("mission_load_init");
-	mission->init(const_cast<char*>(LogisticsData::instance->getCurrentMission().c_str()), missionLoadType, dropZoneID, dropZoneList, commandersToLoad, numMoversPerCommander[numPlayers - 1]);
+	// What Mission::init changes outside the mission: a refused load gives it back, so the campaign is as it was.
+	const auto rulesBefore = mc2::rules::current();
+	const bool rulesPublishedBefore = mc2::rules::g_published;
+	const auto strikesBefore = LogisticsData::instance->strikes;
+	const auto pointsBefore = LogisticsData::instance->getResourcePoints();
+	const auto heldBefore = LogisticsData::instance->scriptMoney.held;
+	const std::string missionToLoad = LogisticsData::instance->getCurrentMission();
+	const auto load = [&] {
+		mission->init(missionToLoad.c_str(), missionLoadType, dropZoneID, dropZoneList, commandersToLoad, numMoversPerCommander[numPlayers - 1]);
+	};
+	// A failed match load needs the other players told before anyone returns: it stays as it is.
+	std::optional<mc2::LoadFailure> refused;
+	if (MPlayer)
+		load();
+	else
+		refused = mc2::guardedMissionLoad(load);
+	if (refused) {
+		MC2_LOG(Core, Error, "[LOAD_ABORT] mission={} reason={}", missionToLoad, refused->reason);
+		mission->destroy();
+		mc2::rules::publish(rulesBefore);
+		mc2::rules::g_published = rulesPublishedBefore;
+		LogisticsData::instance->strikes = strikesBefore;
+		LogisticsData::instance->setResourcePoints(pointsBefore);
+		LogisticsData::instance->scriptMoney.held = heldBefore;
+		mc2::pendingSaveNotice = std::format("This mission could not be loaded: {}. Your campaign is unchanged.", refused->reason);
+		return kLoadRefused;
+	}
 	extern int g_lightProbeSetupPath; g_lightProbeSetupPath = 3; // [GPUPROPS v1] post mission->init
 
 	LogisticsData::instance->rpJustAdded = 0;

@@ -98,6 +98,7 @@ class Logistics
 		}
 
 		static int _stdcall beginMission( void*, int, void*[] );
+		static constexpr int kLoadRefused = -1;		// beginMission: a solo load ended with a reason (mc2::pendingSaveNotice), the menu is next
 
 		int DoBeginMission();
 		void playFullScreenVideo( mc2::czstring fileName );
