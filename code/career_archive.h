@@ -183,19 +183,23 @@ template<class File> std::optional<std::string> captureRaw(File& file, const cha
     const unsigned long end = file.getLength();
     unsigned long at = file.getLogicalPosition();
     std::string body;
+    // The block ends where the game's seekBlock ends it: at the next block's header line, else at the end of the file. Only the file's
+    // last FITend line (close() appends it) is left out; an earlier FITend line is data that the lookups read past.
+    auto finish = [&] {
+        const auto footer = body.rfind("FITend");
+        if (footer != std::string::npos && (footer == 0 || body[footer - 1] == '\n') &&
+            body.find_first_not_of(" \t\r\n", footer + 6) == std::string::npos) body.resize(footer);
+        return body;
+    };
     for (std::size_t line = 0;;) {
-        // Classify every line that is in `body`: the block ends where the next block or the FITend terminator (close() appends it) begins.
         for (const bool eof = at >= end;;) {
             if (line > maxRawBytes) return std::nullopt;
-            const std::size_t avail = body.size() - line;
-            if (avail < 7 && !eof) break;                                  // too little of this line to classify it yet
-            // FITend ends the body only as a whole word (close() writes it as "FITend \r\n"): `FITend-extra` is a field of the body.
-            const bool terminator = body.compare(line, 6, "FITend") == 0 && (avail == 6 || std::string_view(" \t\r\n").find(body[line + 6]) != std::string_view::npos);
-            if (body.compare(line, 1, "[") == 0 || terminator) { body.resize(line); return body; }
+            if (line >= body.size()) { if (eof) return finish(); break; }
+            if (body[line] == '[') { body.resize(line); return body; }
             const auto eol = body.find('\n', line);
             if (eol == std::string::npos) {
                 if (body.size() > maxRawBytes) return std::nullopt;         // this line alone already takes the block past the bound
-                if (eof) return body;
+                if (eof) return finish();
                 break;
             }
             line = eol + 1;

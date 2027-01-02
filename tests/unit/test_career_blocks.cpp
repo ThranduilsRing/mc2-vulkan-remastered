@@ -152,6 +152,8 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
                                                  "\"three\"\r\n", "\"three\"\r")},
         {"lone CR before the end", replaceOnce(good, "\"three\"\r\n", "\"three\"\r")},
         {"line that only starts with FITend", std::string(good).insert(good.rfind("FITend"), "FITend-extra\r\nst Block0V0 = \"second\"\r\n")},
+        {"FITend line then a field", std::string(good).insert(good.rfind("FITend"), "FITend \r\nst Block0V0 = \"second\"\r\n")},
+        {"field behind the footer", good + "st Block0V0 = \"second\"\r\n"},
     };
     for (const auto& [why, bytes] : damaged) {
         CAPTURE(why);
@@ -163,7 +165,11 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         CHECK(state.company == "untouched");
         REQUIRE(raw);
         const auto from = bytes.find("[Career]\r\n") + 10;
-        CHECK(bytes.compare(from, raw->size(), *raw) == 0);   // the kept body is the file's own bytes
+        // The body ends where the game's block ends: the next header, else the file's last FITend line.
+        const auto header = bytes.find("\n[", from);
+        const auto footer = bytes.rfind("FITend");
+        const auto stop = header != std::string::npos ? header + 1 : (bytes.find_first_not_of(" \t\r\n", footer + 6) == std::string::npos ? footer : bytes.size());
+        CHECK(*raw == bytes.substr(from, stop - from));
         build("malw", [&](FitIniFile& f) { CHECK(save(f, State{}, *raw) == Save::kept_raw); });
     }
 }
