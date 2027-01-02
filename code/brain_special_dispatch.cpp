@@ -2226,7 +2226,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
             case TACTICAL_ORDER_POWERDOWN: {
                 TacticalOrder o;
                 o.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_POWERDOWN);
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=Brain.CorePower order=POWERDOWN tick=%u wid=%d\n",
                              intent.brainTick, intent.warriorId);
                 std::fflush(stderr);
@@ -2235,7 +2235,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
             case TACTICAL_ORDER_EJECT: {
                 TacticalOrder o;
                 o.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_EJECT);
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=Unit.Eject order=EJECT tick=%u wid=%d\n",
                              intent.brainTick, intent.warriorId);
                 std::fflush(stderr);
@@ -2244,7 +2244,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
             case TACTICAL_ORDER_GUARD: {
                 TacticalOrder o;
                 o.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_GUARD);
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=OPORD.CoreGuard order=GUARD tick=%u wid=%d\n",
                              intent.brainTick, intent.warriorId);
                 std::fflush(stderr);
@@ -2263,7 +2263,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
                 o.moveParams.wait = false;
                 o.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
                 o.pack(nullptr, nullptr);
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=OPORD.CoreMoveTo order=MOVETO_POINT pos=(%g %g %g) tick=%u wid=%d\n",
                              intent.waypoint[0], intent.waypoint[1], intent.waypoint[2],
                              intent.brainTick, intent.warriorId);
@@ -2279,7 +2279,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
                 o.attackParams.range  = FIRERANGE_OPTIMAL;
                 o.attackParams.pursue = true;
                 o.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=OPORD.CoreAttack order=ATTACK_OBJECT targetWID=%d tick=%u wid=%d\n",
                              intent.targetWID, intent.brainTick, intent.warriorId);
                 std::fflush(stderr);
@@ -2288,7 +2288,7 @@ void commitBrainIntents(MechWarrior* warrior, MechBrainRuntime* runtime) {
             case TACTICAL_ORDER_WITHDRAW: {
                 TacticalOrder o;
                 o.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_WITHDRAW, false);
-                warrior->setGeneralTacOrder(o);
+                warrior->setGeneralTacOrder(o, mc2::order_desk::OrderWriter::TechScriptVerb);
                 std::fprintf(stderr, "[BRAIN_INTENT_COMMIT] verb=Unit.Retreat order=WITHDRAW tick=%u wid=%d\n",
                              intent.brainTick, intent.warriorId);
                 std::fflush(stderr);

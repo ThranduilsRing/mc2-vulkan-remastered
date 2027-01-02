@@ -829,12 +829,12 @@ TEST_CASE("AuthoredOrderProduction/standing route moves and survives general wri
     const auto sequence = world.execution().eventSequence;
     ::TacticalOrder replacement;
     replacement.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_STOP, false);
-    for (int i = 0; i < 25; ++i) world.pilot->setGeneralTacOrder(replacement);
+    for (int i = 0; i < 25; ++i) world.pilot->setGeneralTacOrder(replacement, mc2::order_desk::OrderWriter::GoalPlan);
     CHECK(world.execution().eventSequence == sequence);
     CHECK_FALSE(world.pilot->generalReceived());
     world.alarm();
     const auto suspended = world.execution().eventSequence;
-    for (int i = 0; i < 25; ++i) world.pilot->setGeneralTacOrder(replacement);
+    for (int i = 0; i < 25; ++i) world.pilot->setGeneralTacOrder(replacement, mc2::order_desk::OrderWriter::GoalPlan);
     const bool general_slot_authored = world.pilot->getTacOrder(ORDERSTATE_GENERAL)->code == TACTICAL_ORDER_PATROL_PATH;
     CHECK(general_slot_authored);
     CHECK(world.execution().eventSequence == suspended);

@@ -213,7 +213,7 @@ bool MissionInterfaceManager::uiCmdUnitAi(UiCmdCtx& c)
 			order.attackParams.pursue = true;
 			order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
 			order.targetWID = static_cast<decltype(order.targetWID)>(movers[1 - side][i]->getWatchID());
-			movers[side][i]->getPilot()->setGeneralTacOrder(order);
+			movers[side][i]->getPilot()->setGeneralTacOrder(order, mc2::order_desk::OrderWriter::GameRule);
 		}
 	}
 	ua::s_arena.startAt = scenarioTime;

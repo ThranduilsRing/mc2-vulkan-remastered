@@ -353,6 +353,7 @@ void MechWarrior::init (bool create) {
 	newTacOrderReceived[ORDERSTATE_ALARM] = false;
 
 	tacOrder[ORDERSTATE_GENERAL].init();
+	generalWriter = mc2::order_desk::OrderWriter::Unknown;
 	tacOrder[ORDERSTATE_PLAYER].init();
 	tacOrder[ORDERSTATE_ALARM].init();
 	lastTacOrder.init();
@@ -874,6 +875,7 @@ void MechWarrior::clear (void) {
 	newTacOrderReceived[ORDERSTATE_ALARM] = false;
 
 	tacOrder[ORDERSTATE_GENERAL].init();
+	generalWriter = mc2::order_desk::OrderWriter::Unknown;
 	tacOrder[ORDERSTATE_PLAYER].init();
 	tacOrder[ORDERSTATE_ALARM].init();
 	lastTacOrder.init();

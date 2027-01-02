@@ -25,7 +25,7 @@ uint32_t timeMs = 0;
 int armor = 100;
 }  // namespace brainrows
 
-void MechWarrior::setGeneralTacOrder(TacticalOrder order) {
+void MechWarrior::setGeneralTacOrder(TacticalOrder order, mc2::order_desk::OrderWriter) {
     brainrows::Order o{order.code, static_cast<long>(order.targetWID), {}};
     if (order.code == TACTICAL_ORDER_MOVETO_POINT && order.moveParams.wayPath.numPoints > 0)
         for (int i = 0; i < 3; ++i) o.point[i] = order.moveParams.wayPath.points[i];

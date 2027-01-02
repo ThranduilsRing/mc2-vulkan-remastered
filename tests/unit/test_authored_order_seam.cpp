@@ -1356,9 +1356,14 @@ TEST_CASE("AuthoredOrderProduction/mission admission resolves recipient and reco
         replacement.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_STOP, false);
         auto* savedMission = mission;
         mission = &owner;
-        pilot.setGeneralTacOrder(replacement);
+        using mc2::order_desk::OrderWriter;
+        CHECK(pilot.getGeneralWriter() == OrderWriter::Ingress);
+        pilot.setGeneralTacOrder(replacement, OrderWriter::GoalPlan);
         mission = savedMission;
         CHECK(pilot.getTacOrder(ORDERSTATE_GENERAL)->code == TACTICAL_ORDER_PATROL_PATH);
+        CHECK(pilot.getGeneralWriter() == OrderWriter::Ingress);   // absorbed by the route: the earlier owner stays
+        pilot.setGeneralTacOrder(replacement, OrderWriter::Script);
+        CHECK(pilot.getGeneralWriter() == OrderWriter::Ingress);
         CHECK(owner.routeExecution(previous.key)->eventSequence == sequence);
         input.sequence = 6; input.action = RouteAction::AlarmCleared;
         CHECK_FALSE(owner.onRouteEvent(input)); CHECK_FALSE(owner.onRouteEvent(input));
@@ -1758,4 +1763,18 @@ TEST_CASE("TacticSelect/stored percentage attributes map monotonically to the 0.
     CHECK(pursue(50, 40) > 0.0f);
     CHECK(pursue(10, 50) <= pursue(20, 50));        // more aggressive never weighs pursuit lower
     CHECK(pursue(20, 50) <= pursue(100, 50));
+}
+TEST_CASE("AuthoredOrderProduction/general order owner follows the write that was let through") {
+    using mc2::order_desk::OrderWriter;
+    Pilot pilot;
+    ::TacticalOrder stop, other;
+    stop.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_STOP, false);
+    other.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_POWERUP, false);
+    CHECK(pilot.getGeneralWriter() == OrderWriter::Unknown);
+    pilot.setGeneralTacOrder(stop, OrderWriter::Script);
+    CHECK(pilot.getGeneralWriter() == OrderWriter::Script);
+    pilot.setGeneralTacOrder(stop, OrderWriter::Reissue);   // the same order re-sent keeps its owner
+    CHECK(pilot.getGeneralWriter() == OrderWriter::Script);
+    pilot.setGeneralTacOrder(other, OrderWriter::Reissue);  // a different one is no re-send
+    CHECK(pilot.getGeneralWriter() == OrderWriter::Reissue);
 }

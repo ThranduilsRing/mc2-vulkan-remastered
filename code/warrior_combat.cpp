@@ -441,6 +441,7 @@ void MechWarrior::updateActions (void) {
 		clearMoveOrders();
 		clearAttackOrders();
 		tacOrder[ORDERSTATE_GENERAL].init();
+		generalWriter = mc2::order_desk::OrderWriter::Unknown;
 		tacOrder[ORDERSTATE_PLAYER].init();
 		tacOrder[ORDERSTATE_ALARM].init();
 		setMainGoal(GOAL_ACTION_NONE, nullptr, nullptr, -1.0);

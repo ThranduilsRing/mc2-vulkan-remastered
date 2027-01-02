@@ -736,6 +736,7 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	
 	memcpy(newTacOrderReceived, data.newTacOrderReceived, sizeof(newTacOrderReceived));
 	memcpy(tacOrder, data.tacOrder, sizeof(tacOrder));
+	generalWriter = mc2::order_desk::OrderWriter::Unknown;   // the record carries no owner
 	copySavedTacticalOrder(lastTacOrder, data.lastTacOrder);
 	copySavedTacticalOrder(curTacOrder, data.curTacOrder);
 	memcpy(alarm, data.alarm, sizeof(alarm));

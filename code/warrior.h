@@ -94,6 +94,7 @@ extern float scenarioTime;
 
 class BldgAppearance;
 #include "warrior_queue_markers.h"
+#include "unit_order_desk.h"
 
 //***************************************************************************
 
@@ -648,6 +649,7 @@ class MechWarrior {
 
 		bool					newTacOrderReceived[NUM_ORDERSTATES];
 		TacticalOrder			tacOrder[NUM_ORDERSTATES];
+		mc2::order_desk::OrderWriter generalWriter = mc2::order_desk::OrderWriter::Unknown;	// who wrote the general slot; live only, never saved
 		TacticalOrder			lastTacOrder;
 		TacticalOrder			curTacOrder;
 		PilotAlarm				alarm[NUM_PILOT_ALARMS];
@@ -1746,7 +1748,11 @@ class MechWarrior {
 
 		void setCurTacOrder (TacticalOrder tacOrder);
 
-		void setGeneralTacOrder (TacticalOrder tacOrder);
+		void setGeneralTacOrder (TacticalOrder tacOrder, mc2::order_desk::OrderWriter writer);
+
+		mc2::order_desk::OrderWriter getGeneralWriter (void) const { return generalWriter; }
+
+		void setGeneralWriter (mc2::order_desk::OrderWriter writer) { generalWriter = writer; }
 		
 		void setPlayerTacOrder (TacticalOrder tacOrder, bool fromQueue = false);
 

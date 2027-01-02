@@ -144,11 +144,15 @@ public:
         auto* mover = access_.resolve(ref);
         auto* stored = mover->getPilot()->getTacOrder(e.payload.origin == OrderOrigin::Player ? 1 : 0);
         const auto previousCode = stored->code;
+        const auto previousOwner = mover->getPilot()->getGeneralWriter();
         // A distinct marker detects suppressed handoffs even when the old order matches.
         stored->code = static_cast<decltype(stored->code)>(0);
         const auto result = mover->handleTacticalOrder(legacy, 0, false);
         const bool installed = stored->code != static_cast<decltype(stored->code)>(0);
-        if (!installed) stored->code = previousCode;
+        if (!installed) {
+            stored->code = previousCode;
+            mover->getPilot()->setGeneralWriter(previousOwner);
+        }
         if (result != 0 || !installed)
             return {RecipientStatus::Rejected, reason(MoverOrderRejection::HandlerFailure)};
         if (stored->code != legacy.code || stored->origin != legacy.origin ||

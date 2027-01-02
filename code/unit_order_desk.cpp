@@ -31,9 +31,8 @@ void arm() {
 		writersLine(false);
 }
 
-void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller) {
+void countWrite(bool absorbed, OrderWriter w, int orderCode, unsigned unitId, const void* caller) {
 	arm();
-	const OrderWriter w = current();
 	if (absorbed)
 		s_absorbed.fetch_add(1, std::memory_order_relaxed);
 	else
@@ -54,13 +53,15 @@ void writersLine(bool reset) {
 	};
 	const unsigned script = n(OrderWriter::Script), ingress = n(OrderWriter::Ingress), pilot = n(OrderWriter::PilotLance);
 	const unsigned reissue = n(OrderWriter::Reissue), rule = n(OrderWriter::GameRule), unknown = n(OrderWriter::Unknown);
+	const unsigned goalplan = n(OrderWriter::GoalPlan), hold = n(OrderWriter::EnhancedHold), verb = n(OrderWriter::TechScriptVerb);
+	const unsigned magic = n(OrderWriter::MagicRule), retreat = n(OrderWriter::LayerRetreat), attack = n(OrderWriter::LayerAttack);
 	if (reset)
 		for (auto& c : s_counts) c.store(0, std::memory_order_relaxed);   // writers without a column start the next mission at zero too
 	const unsigned absorbed = reset ? s_absorbed.exchange(0, std::memory_order_relaxed) : s_absorbed.load(std::memory_order_relaxed);
 	if (tagOn()) {
 		auto i = [](unsigned v) { return mc2::fmt::as_i32(static_cast<long>(v)); };
-		mc2::fmt::print_out("[ORDER_DESK] writers script={:d} ingress={:d} pilot={:d} reissue={:d} rule={:d} unknown={:d} absorbed={:d}\n",
-			i(script), i(ingress), i(pilot), i(reissue), i(rule), i(unknown), i(absorbed));
+		mc2::fmt::print_out("[ORDER_DESK] writers script={:d} ingress={:d} pilot={:d} reissue={:d} rule={:d} goalplan={:d} hold={:d} verb={:d} magic={:d} retreat={:d} attack={:d} unknown={:d} absorbed={:d}\n",
+			i(script), i(ingress), i(pilot), i(reissue), i(rule), i(goalplan), i(hold), i(verb), i(magic), i(retreat), i(attack), i(unknown), i(absorbed));
 	}
 }
 }  // namespace

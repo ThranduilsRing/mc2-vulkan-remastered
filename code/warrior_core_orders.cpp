@@ -216,7 +216,7 @@ long MechWarrior::coreMoveTo (glm::vec3 location, unsigned long params) {
 		moveParams |= MOVEPARAM_JUMP;
 	PathManager->request(this, -1, moveParams, 20);
 	if (setOrder) {
-		setGeneralTacOrder(tacOrder);
+		setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 		if (useGoalPlan)
 			setMainGoal(GOAL_ACTION_MOVE, nullptr, &location, -1.0);
 		else
@@ -297,7 +297,7 @@ long MechWarrior::coreMoveToObject (GameObjectPtr object, unsigned long params) 
 	requestMovePath(-1, moveParams, 15);
 	moveOrders.goalObjectPosition = object->getPosition();
 	if (setOrder) {
-		setGeneralTacOrder(tacOrder);
+		setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 		if (useGoalPlan)
 			setMainGoal(GOAL_ACTION_MOVE, object, nullptr, -1.0);
 		else
@@ -328,7 +328,7 @@ long MechWarrior::coreEject (void) {
 
 	myVehicle->handleEjection();
 
-	setGeneralTacOrder(tacOrder);
+	setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 	return(1);
 }
 
@@ -371,7 +371,7 @@ long MechWarrior::corePower (bool powerUp) {
 		else
 			myVehicle->shutDown();
 	}
-	setGeneralTacOrder(tacOrder);
+	setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 	return(0);
 }
 
@@ -495,7 +495,7 @@ long MechWarrior::coreAttack (GameObjectPtr target, unsigned long params) {
 
 	setLastTarget(target, obliterate);
 
-	setGeneralTacOrder(tacOrder);
+	setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 
 	if (useGoalPlan)
 		setMainGoal(GOAL_ACTION_ATTACK, target, nullptr, -1.0);
@@ -548,7 +548,7 @@ long MechWarrior::coreCapture (GameObjectPtr object, unsigned long params) {
 	if (curTacOrder.equals(&tacOrder))
 		return(0);
 
-	setGeneralTacOrder(tacOrder);
+	setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 
 	if (useGoalPlan)
 		setMainGoal(GOAL_ACTION_CAPTURE, object, nullptr, 250.0);

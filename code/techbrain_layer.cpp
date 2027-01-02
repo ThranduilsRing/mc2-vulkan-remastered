@@ -199,7 +199,7 @@ void MechWarrior::techBrainThink() {
 				order.moveParams.wait = false;
 				order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
 				order.pack(nullptr, nullptr);
-				{ mc2::order_desk::SourceScope src_("techlayer_201"); setGeneralTacOrder(order); }
+				{ mc2::order_desk::SourceScope src_("techlayer_201"); setGeneralTacOrder(order, mc2::order_desk::OrderWriter::LayerRetreat); }
 				st.tacticAt = now;
 				st.target = 0;
 				if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] {} wid={} to=({:.0f},{:.0f})\n", mc2::fmt::safe(st.morale.state == tb::MoraleState::Routed ? "rout" : "retreat"), vehicleWID, static_cast<double>(to.x), static_cast<double>(to.y));
@@ -277,7 +277,7 @@ void MechWarrior::techBrainThink() {
 	}
 	order.targetWID = static_cast<decltype(order.targetWID)>(targetWID);
 	order.attackParams.tactic = static_cast<TacticType>(tactic);
-	{ mc2::order_desk::SourceScope src_("techlayer_279"); setGeneralTacOrder(order); }
+	{ mc2::order_desk::SourceScope src_("techlayer_279"); setGeneralTacOrder(order, mc2::order_desk::OrderWriter::LayerAttack); }
 	st.target = targetWID;
 	if (mc2_diag::tagRequested("SMARTER_AI"))
 		mc2::fmt::print_err("[SMARTER_AI] attack wid={} target={} level={} tactic={} morale={:.2f} t={:.2f}\n", vehicleWID, targetWID, mc2::fmt::as_i32(level), mc2::fmt::safe(tactic_table::name(tactic)), static_cast<double>(st.morale.value), static_cast<double>(now));

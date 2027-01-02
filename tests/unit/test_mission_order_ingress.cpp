@@ -14,6 +14,9 @@ struct PilotEndpoint {
         for (auto& order : orders) { order.code = TACTICAL_ORDER_NONE; order.origin = ORDER_ORIGIN_SELF; }
     }
     ::TacticalOrder* getTacOrder(long state) { return &orders[state]; }
+    mc2::order_desk::OrderWriter owner = mc2::order_desk::OrderWriter::Unknown;
+    mc2::order_desk::OrderWriter getGeneralWriter() const { return owner; }
+    void setGeneralWriter(mc2::order_desk::OrderWriter w) { owner = w; }
 };
 struct ActorEndpoint {
     PilotEndpoint pilot;
@@ -34,8 +37,11 @@ struct ActorEndpoint {
         CHECK(priority == 0);
         CHECK_FALSE(queued);
         ++calls;
+        const bool general = order.origin != ORDER_ORIGIN_PLAYER;
+        // The setter stores the owner of a general write; a handler that then installs nothing must not leave it behind.
+        if (general) pilot.owner = suppress ? mc2::order_desk::OrderWriter::GameRule : mc2::order_desk::current();
         if (!suppress) {
-            auto& stored = pilot.orders[order.origin == ORDER_ORIGIN_PLAYER ? 1 : 0];
+            auto& stored = pilot.orders[general ? 0 : 1];
             stored = order;
             if (corruptMode) stored.moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
             if (order.code == TACTICAL_ORDER_MOVETO_POINT) points.push_back(order.moveParams.wayPath.points[0]);
@@ -229,6 +235,8 @@ TEST_CASE("production adapter installs routes and rejects unsupported modes and 
                 if (!matchingMode) stored->moveParams.wayPath.mode[0] = TRAVEL_MODE_SLOW;
                 const auto previousTime = stored->time;
                 const auto previousMode = stored->moveParams.wayPath.mode[0];
+                const auto previousOwner = suppressed.actor.pilot.owner;
+                CHECK(previousOwner == (origin == OrderOrigin::Player ? mc2::order_desk::OrderWriter::Unknown : mc2::order_desk::OrderWriter::Ingress));
                 suppressed.actor.suppress = true;
                 suppressed.submit(e); suppressed.frame();
                 CHECK(suppressed.actor.calls == 2);
@@ -238,6 +246,7 @@ TEST_CASE("production adapter installs routes and rejects unsupported modes and 
                 CHECK(stored->code == (kind == OrderKind::Stop ? TACTICAL_ORDER_STOP : TACTICAL_ORDER_MOVETO_POINT));
                 CHECK(stored->time == previousTime);
                 CHECK(stored->moveParams.wayPath.mode[0] == previousMode);
+                CHECK(suppressed.actor.pilot.owner == previousOwner);
             }
         }
     }

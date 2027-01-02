@@ -309,7 +309,7 @@ long MechWarrior::runBrain (void) {
 							 mc2::warrior_ai::goalPlanWritesOrder(mc2::brainpolicy::techBrain() && mc2::rules::current().ai >= 2, tacOrder.code == curTacOrder.code,
 							 tacOrder.targetWID == curTacOrder.targetWID, tacOrder.getWayPoint(0) == curTacOrder.getWayPoint(0), layerWithdraws)
 								 && !mc2::warrior_ai::goalPlanMoveKeepsWithdraw(curTacOrder.code == TACTICAL_ORDER_WITHDRAW, tacOrder.code == TACTICAL_ORDER_MOVETO_POINT))
-						{ mc2::order_desk::SourceScope src_("goalplan"); setGeneralTacOrder(tacOrder); }
+						{ mc2::order_desk::SourceScope src_("goalplan"); setGeneralTacOrder(tacOrder, mc2::order_desk::OrderWriter::GoalPlan); }
 				}
 				}
 			else if (result > 0) {
@@ -536,7 +536,7 @@ long MechWarrior::runBrain (void) {
 					if (task->type == BrainTaskType::BRAIN_TASK_HOLD) {
 						TacticalOrder holdOrder;
 						holdOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_STOP);
-						{ mc2::order_desk::SourceScope src_("enhanced_hold"); setGeneralTacOrder(holdOrder); }
+						{ mc2::order_desk::SourceScope src_("enhanced_hold"); setGeneralTacOrder(holdOrder, mc2::order_desk::OrderWriter::EnhancedHold); }
 						mc2::fmt::print_err("[BRAIN_RT] HOLD_TASK applied wid={:d}\n", mc2::fmt::as_i32(vehicleWID));
 						std::fflush(stderr);
 					}
@@ -576,7 +576,7 @@ long MechWarrior::runBrain (void) {
 				order.attackParams.range = FIRERANGE_OPTIMAL;
 				order.attackParams.pursue = true;
 				order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-				{ mc2::order_desk::SourceScope src_("warrior_brain_578"); setGeneralTacOrder(order); }
+				{ mc2::order_desk::SourceScope src_("warrior_brain_578"); setGeneralTacOrder(order, mc2::order_desk::OrderWriter::MagicRule); }
 				if (mc2_diag::tagRequested("SMARTER_AI"))
 					mc2::fmt::print_err("[SMARTER_AI] wid={} target={}\n", vehicleWID, order.targetWID);
 			}
@@ -668,6 +668,7 @@ long MechWarrior::mainDecisionTree (void) {
 	if ((teamId == -1) || !brainsEnabled[teamId]) {
 		clearCurTacOrder(false);
 		tacOrder[ORDERSTATE_GENERAL].init();
+		generalWriter = mc2::order_desk::OrderWriter::Unknown;
 		tacOrder[ORDERSTATE_PLAYER].init();
 		tacOrder[ORDERSTATE_ALARM].init();
 		setMainGoal(GOAL_ACTION_NONE, nullptr, nullptr, -1.0);
@@ -849,6 +850,7 @@ long MechWarrior::mainDecisionTree (void) {
 				// fall back to the general order--the brain must re-order
 				// it)...
 				tacOrder[ORDERSTATE_GENERAL].init();
+				generalWriter = mc2::order_desk::OrderWriter::Unknown;
 				// Now grab the player order...
 				newTacOrder = tacOrder[ORDERSTATE_PLAYER];
 				orderState = ORDERSTATE_PLAYER;
@@ -865,6 +867,7 @@ long MechWarrior::mainDecisionTree (void) {
 				// Make sure we have no general order we fall back to when
 				// we finish this, per Tim's request...
 				tacOrder[ORDERSTATE_GENERAL].init();
+				generalWriter = mc2::order_desk::OrderWriter::Unknown;
 				newTacOrder = tacOrder[ORDERSTATE_PLAYER];
 			}
 			break;

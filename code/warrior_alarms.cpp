@@ -102,7 +102,7 @@ void MechWarrior::clearCurTacOrder (bool updateTacOrder) {
 		switch (orderState) {
 			case ORDERSTATE_GENERAL:
 				if (!newTacOrderReceived[ORDERSTATE_GENERAL])
-					tacOrder[ORDERSTATE_GENERAL].init();
+					{ tacOrder[ORDERSTATE_GENERAL].init(); generalWriter = mc2::order_desk::OrderWriter::Unknown; }
 				break;
 			case ORDERSTATE_PLAYER:
 				if (!newTacOrderReceived[ORDERSTATE_PLAYER]) {
@@ -205,7 +205,7 @@ void MechWarrior::setCurTacOrder (TacticalOrder newTacOrder) {
 	}
 }
 
-void MechWarrior::setGeneralTacOrder (TacticalOrder newTacOrder) {
+void MechWarrior::setGeneralTacOrder (TacticalOrder newTacOrder, mc2::order_desk::OrderWriter writer) {
 
 #if defined(_MSC_VER) && !defined(__clang__)
     const void* deskCaller = _ReturnAddress();
@@ -213,7 +213,7 @@ void MechWarrior::setGeneralTacOrder (TacticalOrder newTacOrder) {
     const void* deskCaller = __builtin_return_address(0);
 #endif
     const auto countDesk = [&](bool absorbed) {
-        mc2::order_desk::countWrite(absorbed, static_cast<int>(newTacOrder.code),
+        mc2::order_desk::countWrite(absorbed, writer, static_cast<int>(newTacOrder.code),
             getVehicle() ? static_cast<unsigned>(getVehicle()->getWatchID(false)) : 0u, deskCaller);
     };
     if (mission) if (auto* r = mission->ownedRoute(this)) {
@@ -225,6 +225,10 @@ void MechWarrior::setGeneralTacOrder (TacticalOrder newTacOrder) {
         return;
     }
 	countDesk(false);
+	// A re-sent order keeps its owner; a different order written under the Reissue door is its own.
+	const bool sameOrder = tacOrder[ORDERSTATE_GENERAL].code == newTacOrder.code && tacOrder[ORDERSTATE_GENERAL].targetWID == newTacOrder.targetWID;
+	if (writer != mc2::order_desk::OrderWriter::Reissue || !sameOrder)
+		generalWriter = writer;
 	tacOrder[ORDERSTATE_GENERAL] = newTacOrder;
 	newTacOrderReceived[ORDERSTATE_GENERAL] = true;
 	// MOD-HEALTH-1: first AI/script-issued general order (tools/mod_smoke.py health check).

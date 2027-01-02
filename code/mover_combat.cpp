@@ -261,7 +261,7 @@ if (queuePlayerOrder)
 				}
 				break;
 			case ORDER_ORIGIN_COMMANDER:
-				pilot->setGeneralTacOrder(tacOrder);
+				pilot->setGeneralTacOrder(tacOrder, mc2::order_desk::current());
 				break;
 			case ORDER_ORIGIN_SELF:
 				pilot->setAlarmTacOrder(tacOrder, priority);

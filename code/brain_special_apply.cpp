@@ -17,7 +17,7 @@ void applyCorePower(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bo
     } else {
         TacticalOrder pdOrder;
         pdOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_POWERDOWN);
-        { mc2::order_desk::SourceScope src_("verb_powerdown"); warrior->setGeneralTacOrder(pdOrder); }
+        { mc2::order_desk::SourceScope src_("verb_powerdown"); warrior->setGeneralTacOrder(pdOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
         mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=Brain.CorePower effect=POWERDOWN wid={:d}\n", mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
@@ -35,7 +35,7 @@ void applyUnitEject(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bo
     } else {
         TacticalOrder ejectOrder;
         ejectOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_EJECT);
-        { mc2::order_desk::SourceScope src_("verb_eject"); warrior->setGeneralTacOrder(ejectOrder); }
+        { mc2::order_desk::SourceScope src_("verb_eject"); warrior->setGeneralTacOrder(ejectOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
         mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=Unit.Eject effect=EJECT wid={:d}\n", mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
@@ -53,7 +53,7 @@ void applyCoreGuard(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bo
     } else {
         TacticalOrder guardOrder;
         guardOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_GUARD);
-        { mc2::order_desk::SourceScope src_("verb_guard"); warrior->setGeneralTacOrder(guardOrder); }
+        { mc2::order_desk::SourceScope src_("verb_guard"); warrior->setGeneralTacOrder(guardOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
         mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=OPORD.CoreGuard effect=GUARD wid={:d}\n", mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
@@ -116,7 +116,7 @@ void applyCoreMoveTo(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, b
                 moveOrder.moveParams.wait = false;
                 moveOrder.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
                 moveOrder.pack(nullptr, nullptr);
-                { mc2::order_desk::SourceScope src_("verb_move"); warrior->setGeneralTacOrder(moveOrder); }
+                { mc2::order_desk::SourceScope src_("verb_move"); warrior->setGeneralTacOrder(moveOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
                 mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=OPORD.CoreMoveTo effect=MOVETO_POINT pos=({:g} {:g} {:g}) wid={:d}\n", mx, my, mz, mc2::fmt::as_i32(wid));
                 std::fflush(stderr);
                 appliedEffect = true;
@@ -181,7 +181,7 @@ void applyCoreAttack(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, b
             attackOrder.attackParams.range  = FIRERANGE_OPTIMAL;
             attackOrder.attackParams.pursue = true;
             attackOrder.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
-            { mc2::order_desk::SourceScope src_("verb_attack"); warrior->setGeneralTacOrder(attackOrder); }
+            { mc2::order_desk::SourceScope src_("verb_attack"); warrior->setGeneralTacOrder(attackOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
             mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=OPORD.CoreAttack effect=ATTACK_OBJECT targetWID={:d} wid={:d}\n", mc2::fmt::as_i32(parsedWID), mc2::fmt::as_i32(wid));
             std::fflush(stderr);
             appliedEffect = true;
@@ -200,7 +200,7 @@ void applyUnitRetreat(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, 
     } else {
         TacticalOrder retreatOrder;
         retreatOrder.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_WITHDRAW, false);
-        { mc2::order_desk::SourceScope src_("verb_retreat"); warrior->setGeneralTacOrder(retreatOrder); }
+        { mc2::order_desk::SourceScope src_("verb_retreat"); warrior->setGeneralTacOrder(retreatOrder, mc2::order_desk::OrderWriter::TechScriptVerb); }
         mc2::fmt::print_err("[BRAIN_DISPATCH_APPLY] verb=Unit.Retreat effect=WITHDRAW wid={:d}\n", mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     }
