@@ -12,4 +12,6 @@ tests/fixtures/zlib/*.z -text
 mods/magic-brain-1.45/data/missions/corebrain.abx -text
 # One line per gate, added by many branches at once: keep both sides. gate_table.cpp sorts the rows and refuses a name twice.
 Gates/gate_rows_*.inc merge=union
+# One line per mission system, added by many branches at once: keep both sides (the order of the rows is the run order).
+code/mission_systems.inc merge=union
 docs/tier1_env_vars.md merge=union

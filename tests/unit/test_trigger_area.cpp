@@ -211,16 +211,17 @@ TEST_CASE("trigger area: a place outside 1..15, a place used twice or type 0 ref
 TEST_CASE("trigger area: the mission save writes TRIG and the load reads it beside the stances") {
 	const std::string save = readRepoFile("code/saveload.cpp");
 	const std::string load = readRepoFile("code/saveload_load.cpp");
-	const auto saveStance = save.find("tagStance, mc2::stance::kSectionVersion");
+	const auto saveSystems = save.find("mc2::systems::writeBlocks(");
 	const auto saveTrig = save.find("sections.add(mc2::save::tagTriggerAreas");
-	REQUIRE(saveStance != std::string::npos);
+	REQUIRE(saveSystems != std::string::npos);
 	REQUIRE(saveTrig != std::string::npos);
+	CHECK(saveSystems < saveTrig);
 	CHECK(save.find("triggerAreaMgr->saveSection()") != std::string::npos);
-	const auto loadStance = load.find("sections.find(mc2::save::tagStance)");
+	const auto loadSystems = load.find("mc2::systems::readBlocks(");
 	const auto loadTrig = load.find("sections.find(mc2::save::tagTriggerAreas)");
-	REQUIRE(loadStance != std::string::npos);
+	REQUIRE(loadSystems != std::string::npos);
 	REQUIRE(loadTrig != std::string::npos);
-	CHECK(loadTrig > loadStance);
+	CHECK(loadTrig > loadSystems);
 	CHECK(load.find("triggerAreaMgr->restoreSection(", loadTrig) != std::string::npos);
 }
 

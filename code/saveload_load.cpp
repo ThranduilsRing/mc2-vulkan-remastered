@@ -3,6 +3,7 @@
 #include "veg_dumps.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
+#include "mission_systems.h"
 #include "pilot_drive.h"
 #include "save_archive.h"
 #include "save_intermediate.h"
@@ -846,14 +847,8 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* techBrain = sections.find(mc2::save::tagTechBrain)) {
         if (!mc2::save::restoreTechBrainSection(techBrain->payload, techBrain->version)) reject("techbrain_section");
     } // default: fresh TechBrain state (a save from before TBR1 or with the option off)
-    mc2::stance::clearAll();
-    if (const auto* stances = sections.find(mc2::save::tagStance)) {
-        if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
-    } // default: every unit Default (a save from before stances)
-    script_reveal::beginMission();
-    if (const auto* probes = sections.find(mc2::save::tagProbeCells)) {
-        if (!script_reveal::missionProbeCells().restoreSection(probes->payload)) reject("probe_cells_section");
-    } // default: no cell probed yet (a save from before the section)
+    // Each row runs fresh() then restore(): a missing block leaves the mission-start default (stances all Default, no cell probed).
+    mc2::systems::readBlocks(sections, mc2::systems::all(), reject);
     if (const auto* triggers = sections.find(mc2::save::tagTriggerAreas)) {
         if (!Mover::triggerAreaMgr || !Mover::triggerAreaMgr->restoreSection(triggers->payload, triggers->version)) reject("trigger_section");
     } else { // default: the fresh manager loadAblAndManagers built

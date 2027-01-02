@@ -39,6 +39,9 @@ void blob(Archive& a, Bytes& bytes) {
 const KnownSection* known(std::uint32_t tag) {
     for (const auto& k : knownSections)
         if (k.tag == tag) return &k;
+    if (tag)
+        for (const auto& k : systemSections)
+            if (k.tag == tag) return &k;
     return nullptr;
 }
 

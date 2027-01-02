@@ -3,6 +3,7 @@
 #include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
+#include "mission_systems.h"
 #include "save_staged.h"
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
@@ -421,10 +422,7 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagBrain, mc2::save::brainSectionVersion, false, std::move(brain));
     if (auto techBrain = mc2::save::saveTechBrainSection(); !techBrain.empty())
         sections.add(mc2::save::tagTechBrain, mc2::save::techBrainSectionVersion, false, std::move(techBrain));
-    if (auto stances = mc2::stance::saveSection(); !stances.empty())
-        sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
-    if (auto probes = script_reveal::missionProbeCells().saveSection(); !probes.empty())
-        sections.add(mc2::save::tagProbeCells, script_reveal::ProbeCells::kSectionVersion, false, std::move(probes));
+    mc2::systems::writeBlocks(sections, mc2::systems::all());
     if (auto triggers = Mover::triggerAreaMgr ? Mover::triggerAreaMgr->saveSection() : mc2::save::Bytes{}; !triggers.empty())
         sections.add(mc2::save::tagTriggerAreas, TriggerAreaManager::kSectionVersion, false, std::move(triggers));
     {

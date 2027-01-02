@@ -940,6 +940,8 @@ target_sources(mc2_tests PRIVATE
     test_object_value_codec.cpp
     test_save_other_systems.cpp  # save and network numbers are the same on every system (fixtures read on Windows, record byte sizes)
     ${MC2_WORKTREE_ROOT}/code/save_sections.cpp
+    ${MC2_WORKTREE_ROOT}/code/mission_systems.cpp
+    test_mission_systems.cpp  # mission system rows: write/read blocks, row order, known() through the rows
     ${MC2_WORKTREE_ROOT}/code/mover_dynamics_init.cpp
     test_abl_outarrays.cpp
     test_abl_bounds.cpp  # ABL capacity checks: array counts, local sum, eternal/library tables, restore quarantine, STOP formats

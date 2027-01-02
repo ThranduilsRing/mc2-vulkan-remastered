@@ -1211,7 +1211,7 @@ set_source_files_properties(code/update_check.cpp code/update_window.cpp PROPERT
 set_source_files_properties(code/update_window.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RELEASE_VERSION=\"${PROJECT_VERSION}\"")
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
-    code/combat_sim_hash.cpp code/save_sections.cpp)
+    code/combat_sim_hash.cpp code/save_sections.cpp code/mission_systems.cpp)
 
 # The scripted-movement fixture substitutes its own mission test object.
 add_library(mc2_mission_test STATIC code/mission_update_test.cpp)

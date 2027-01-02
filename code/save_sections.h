@@ -82,7 +82,25 @@ inline constexpr std::uint32_t tagWeaponNodes = fourcc('W', 'N', 'O', 'D');
 // Sections this build reads and the newest payload version of each. A newer version, or an unknown section flagged
 // required, rejects the file before the running mission is torn down; an unknown optional section is skipped.
 struct KnownSection { std::uint32_t tag; std::uint32_t maxVersion; };
-inline constexpr std::array<KnownSection, 23> knownSections{{{tagProbeCells, 1}, {tagUnitMarks, 1}, {tagTriggerAreas, 1}, {tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 3}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
+inline constexpr std::array<KnownSection, 21> knownSections{{{tagUnitMarks, 1}, {tagTriggerAreas, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 3}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
+
+// Sections of the mission systems, read from the same rows Mission::save and the load run (mission_systems.inc); tag 0 = no block.
+#define MC2_MISSION_SYSTEM(name, tag, version) KnownSection{tag, version},
+inline constexpr KnownSection systemSections[] = {
+#include "mission_systems.inc"
+};
+#undef MC2_MISSION_SYSTEM
+constexpr bool systemSectionsDistinct() {
+    for (std::size_t i = 0; i < std::size(systemSections); ++i) {
+        if (!systemSections[i].tag) continue;
+        for (std::size_t j = 0; j < i; ++j)
+            if (systemSections[j].tag == systemSections[i].tag) return false;
+        for (const auto& k : knownSections)
+            if (k.tag == systemSections[i].tag) return false;
+    }
+    return true;
+}
+static_assert(systemSectionsDistinct(), "a mission_systems.inc tag repeats another row or stands in knownSections");
 
 // Handles retain the compacted pool prefixes, free-slot order and mover-list order.
 // Object records themselves remain in stable handle order for legacy readers.
