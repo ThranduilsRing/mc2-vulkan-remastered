@@ -2070,8 +2070,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
                                mc2::czstring callerKey, MechBrainRuntime* flowState, bool* finished) {
     if (finished) *finished = false;
     if (!body.lines || body.lines->size() != body.verbs.size()) {
-        if (!body.verbs.empty()) std::fprintf(stderr, "[BRAIN_DISPATCH] wid=%d: a body that was never compiled does not run
-", wid);
+        if (!body.verbs.empty()) std::fprintf(stderr, "[BRAIN_DISPATCH] wid=%d: a body that was never compiled does not run\n", wid);
         return false;
     }
     ApplyRun run;
@@ -2087,8 +2086,8 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     run.callGate = s_dispatchCallGate() && (index != nullptr);
     run.fsmGate = s_brainFsmGate();
     // Per-tick visited set for the cycle guard: the root's own key too, also for a unit's body (its caller passes none).
-    const char* rootKey = callerKey && callerKey[0] != ' ' ? callerKey : rootKeyOf(body, index);
-    if (rootKey[0] != ' ') run.visited.push_back(std::string(rootKey));
+    const char* rootKey = callerKey && callerKey[0] != '\0' ? callerKey : rootKeyOf(body, index);
+    if (rootKey[0] != '\0') run.visited.push_back(std::string(rootKey));
     const BodyEnd end = applyBodyLines(run, body, -1, 0, callerKey);
     // A STOP of the root or the end of its lines finishes the run unless a WAIT of the root or of a called body is still closed.
     if (finished) *finished = end == BodyEnd::EndRun || !run.waiting;
