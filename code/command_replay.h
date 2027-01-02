@@ -19,6 +19,8 @@ struct Identity {
     // Header rows in the order written: release, commit, rules, family, settings, match. `start` is the caller's.
     std::function<std::vector<std::pair<std::string, std::string>>()> rows;
     std::function<std::filesystem::path()> directory;   // the folder of the automatic recordings
+    // Where the crash module hears which battle file is open: ("battle_file", "replays/battle-<k>.mc2replay"), cleared with "".
+    std::function<void(std::string_view, std::string_view)> note;
 };
 void setIdentity(Identity identity);
 // start: "mission" when the mission was started by a driver that repeats it, else "unknown-company".

@@ -7,6 +7,7 @@
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/gos_hdri.h"
+#include "../GameOS/gameos/crash_content.h"   // crashbundle_note_vk
 // Mission: Mission::init, the mission load sequence.
 // Declared in the class headers; shared names in mission_internal.h.
 #include "mission_internal.h"
@@ -109,6 +110,7 @@ mc2::replay::Identity replayIdentity() {
 		if (!gos_GetUserDataDirectory(root)) throw std::runtime_error("user folder unavailable");
 		return std::filesystem::path(root.data()) / "replays";
 	};
+	identity.note = [](std::string_view key, std::string_view value) { crashbundle_note_vk(key, value); };
 	return identity;
 }
 }

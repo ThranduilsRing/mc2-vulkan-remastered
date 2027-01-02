@@ -4,6 +4,10 @@
 #include "doctest.h"
 #include "crash_session_sentinel.h"
 #include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <thread>
 
@@ -96,4 +100,42 @@ TEST_CASE("vk record close: the filter path never waits on a held lock and still
     CHECK(removed == 2);
     CHECK(m.try_lock());
     m.unlock();
+}
+
+TEST_CASE("battle file copy: byte-equal, too large, missing, and nothing outside replays/") {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("mc2-unit-battle-copy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root / "replays");
+    const auto dest = root / "out.mc2replay";
+    std::string body(1024, 'x');
+    for (size_t i = 0; i < body.size(); ++i) body[i] = static_cast<char>('a' + i % 23);
+    { std::ofstream(root / "replays" / "battle-1.mc2replay", std::ios::binary) << body; }
+    { std::ofstream(root / "secret.mc2replay", std::ios::binary) << body; }
+    CHECK(copyBattleFile(root, "replays/battle-1.mc2replay", dest, 8 << 20) == "copied");
+    std::ifstream in(dest, std::ios::binary);
+    CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == body);
+    in.close();
+    fs::remove(dest);
+    CHECK(copyBattleFile(root, "replays/battle-1.mc2replay", dest, 100) == "too large");
+    CHECK_FALSE(fs::exists(dest));
+    CHECK(copyBattleFile(root, "replays/battle-2.mc2replay", dest, 8 << 20) == "none");
+    for (const char* bad : {"C:/Windows/battle-1.mc2replay", "/etc/battle-1.mc2replay", "replays/../secret.mc2replay",
+                            "replays/battle-1.mc2replay/..", "replays\battle-1.mc2replay", "replays/battle-x.mc2replay"}) {
+        CAPTURE(bad);
+        CHECK(copyBattleFile(root, bad, dest, 8 << 20) == "none");
+        CHECK_FALSE(battleNoteValid(bad));
+    }
+    CHECK_FALSE(fs::exists(dest));
+    fs::remove_all(root);
+}
+
+TEST_CASE("battle note: round trip, profile binding, checkpoint step of a cut file") {
+    const BattleNote note{"replays/battle-3.mc2replay", profileTag("C:/Users/A/AppData")};
+    const auto back = parseBattleNote("present=none\n" + formatBattleNote(note));
+    CHECK(back.name == note.name);
+    CHECK(back.profile == note.profile);
+    CHECK(back.profile != profileTag("C:/Users/B/AppData"));
+    CHECK(parseBattleNote("battle_file=C:/x/battle-3.mc2replay\nbattle_profile=1\n").name.empty());
+    CHECK(lastCheckpointStep("C 1 ab\nH 30 1 2\nH 60 1 2\nH 90 1 2") == 60);   // the row without its line end is cut off
+    CHECK(lastCheckpointStep("C 1 ab\n") == -1);
 }

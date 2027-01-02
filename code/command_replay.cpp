@@ -51,6 +51,16 @@ struct Session {
 };
 Session session;
 Identity identity;
+// The crash module keeps the name until it is cleared, so every way a recording ends (footer, failure, a new mission) clears it.
+bool battleNoted = false;
+void noteBattle(std::string_view name) {
+    if (!identity.note) return;
+    battleNoted = !name.empty();
+    identity.note("battle_file", name);
+}
+void clearBattleNote() {
+    if (battleNoted) noteBattle({});
+}
 // A path, a drive or a line break in a header value would carry the player's folders into a file that is shared.
 void checkMetaText(std::string_view key, std::string_view text) {
     bool bad = text.find_first_of("/\\\r\n") != std::string_view::npos;
@@ -342,6 +352,7 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
 }
 
 void begin(std::string_view mission, std::uint32_t seed, std::string_view start, bool automatic) {
+    clearBattleNote();
     session = Session{};
     const auto record = gate::str<"MC2_COMMAND_REPLAY_RECORD">();
     const auto play = gate::str<"MC2_COMMAND_REPLAY_PLAY">();
@@ -352,6 +363,7 @@ void begin(std::string_view mission, std::uint32_t seed, std::string_view start,
         try {
             if (!identity.directory) throw std::runtime_error("no user folder");
             openRecording(identity.directory(), false, mission, seed, start, keep);
+            noteBattle("replays/" + session.path.filename().string());
         } catch (const std::exception& error) {
             session = Session{};
             std::fprintf(stderr, "[REPLAY_KEEP v1] not recording: %s\n", error.what());
@@ -490,6 +502,7 @@ bool inexact() { return session.inexact; }
 void failRecording(std::string_view reason) {
     if (!session.record.is_open() || session.failed) return;
     session.failed = true;
+    clearBattleNote();
     std::fprintf(stderr, "[COMMAND_REPLAY] record_failed reason=%.*s\n",
         static_cast<int>(reason.size()), reason.data());
     std::fflush(stderr);
@@ -604,6 +617,7 @@ void end() {
     if (!session.record.is_open()) return;
     if (session.failed) session.record.close();
     else finishRecording();
+    clearBattleNote();
 }
 bool endedTruncated() { return session.truncated; }
 }

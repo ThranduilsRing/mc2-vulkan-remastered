@@ -560,3 +560,37 @@ TEST_CASE("command replay battle recorder leaves files that came with a copied l
     std::filesystem::remove_all(friends);
     std::filesystem::remove_all(mine);
 }
+
+TEST_CASE("command replay tells the crash module which battle file is open") {
+    ReplayEnvironment fixture;
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("mc2-unit-battle-note-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) / "replays";
+    std::filesystem::create_directories(directory);
+    std::vector<std::pair<std::string, std::string>> notes;
+    Here here; here.directory = directory;
+    useIdentity(here);
+    auto identity = mc2::replay::Identity{};
+    identity.content = [] { return std::string("engine-digest"); };
+    identity.directory = [directory] { return directory; };
+    identity.note = [&notes](std::string_view key, std::string_view value) { notes.emplace_back(key, value); };
+    mc2::replay::setIdentity(identity);
+    {
+        mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"3"};
+        mc2::replay::begin("unit", 123);
+        REQUIRE(mc2::replay::active());
+        REQUIRE(notes.size() == 1);
+        CHECK(notes[0] == std::pair<std::string, std::string>{"battle_file", "replays/battle-1.mc2replay"});
+        mc2::replay::end();
+        REQUIRE(notes.size() == 2);
+        CHECK(notes[1] == std::pair<std::string, std::string>{"battle_file", ""});
+    }
+    // A tool's own recording is not a player's battle: no report file.
+    notes.clear();
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    REQUIRE(mc2::replay::active());
+    mc2::replay::end();
+    CHECK(notes.empty());
+    std::filesystem::remove_all(directory.parent_path());
+}

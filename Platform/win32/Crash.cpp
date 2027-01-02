@@ -18,6 +18,7 @@
 
 #include "Platform/Crash.hpp"
 #include "Platform/DataPath.hpp"
+#include "Platform/FileSystem.hpp"
 #include "gos_crashpad.h"
 #include "render_backend_select.h"
 #include "mclib/sim_overlap.h"
@@ -313,6 +314,11 @@ static std::filesystem::path vk_state_path()
 }
 
 static mc2::crash::VkLastState g_vkState;
+// The open battle recording. Published whole by crashbundle_note_vk (normal code, root resolved there); the filter only reads it.
+static mc2::crash::BattleNote g_battle;     // guarded by g_vkStateMutex
+static char g_battleName[72];               // "replays/battle-<k>.mc2replay" or empty
+static char g_battleRootA[MAX_PATH];        // the user folder the name lives under
+constexpr uint64_t kBattleCopyLimit = 8u << 20;
 static mc2::crash::SystemNotes g_system;    // guarded by g_vkStateMutex
 static char g_systemText[1024];             // what the crash filter prints: no lock and no allocation there
 
@@ -322,7 +328,8 @@ static void flush_vk_state()
 {
     if (!g_cfg.initialized || g_vkStateClosed || !g_sentinelOpen) return;
     try {
-        const std::string text = mc2::crash::formatVkState(g_vkState) + mc2::crash::formatSystemNotes(g_system);
+        const std::string text = mc2::crash::formatVkState(g_vkState) + mc2::crash::formatSystemNotes(g_system) +
+                                 mc2::crash::formatBattleNote(g_battle);
         if (FILE* f = _wfopen(vk_state_path().c_str(), L"wb")) { fwrite(text.data(), 1, text.size(), f); fclose(f); }
     } catch (...) {}
 }
@@ -331,6 +338,24 @@ void crashbundle_note_vk(std::string_view key, std::string_view value)
 {
     std::lock_guard<std::mutex> lock(g_vkStateMutex);
     try {
+        if (key == "battle_file") {
+            // Both an empty value and one that is not the generated name clear the note: nothing outside replays/ is ever copied.
+            mc2::crash::BattleNote next;
+            char root[MAX_PATH] = {};
+            if (mc2::crash::battleNoteValid(value) && mc2::platform::GetUserDataDirectory(root)) {
+                next.name = std::string(value);
+                next.profile = mc2::crash::profileTag(root);
+            }
+            if (next.name == g_battle.name && next.profile == g_battle.profile) return;
+            g_battle = next;
+            g_battleName[0] = '\0';   // the filter sees either nothing or a whole note
+            if (!next.name.empty()) {
+                memcpy(g_battleRootA, root, sizeof root);
+                memcpy(g_battleName, next.name.c_str(), next.name.size() + 1);
+            }
+            flush_vk_state();
+            return;
+        }
         if (!mc2::crash::setVkState(g_vkState, key, value.substr(0, 200))) return;
         const std::string text = mc2::crash::formatVkState(g_vkState);
         const size_t n = (std::min)(text.size(), sizeof g_vkStateText - 1);
@@ -774,6 +799,7 @@ static bool write_exit_record(std::string_view body, EXCEPTION_POINTERS* ep,
     return written;
 }
 
+static bool g_previousHasBattle = false;   // the report folder holds battle.mc2replay
 static std::wstring g_previousReport;   // the report made at this start for a session that ended without closing
 
 // Once per dead session (its record is gone after this start), only with a person in front of the PC.
@@ -785,7 +811,9 @@ static void show_previous_session_notice()
         mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">()) return;
     const std::wstring text = L"The game did not close properly last time: it froze, it was ended from outside, or the PC went off.\n\n"
         L"A report is in:\n" + g_previousReport +
-        L"\n\nIf it froze or crashed, please send us crash.txt from that folder. Nothing is sent by itself.\n\nOpen the folder and the report page now?";
+        L"\n\nIf it froze or crashed, please send us crash.txt from that folder. Nothing is sent by itself."
+        + (g_previousHasBattle ? std::wstring(L"\n\nThe folder also holds battle.mc2replay: the orders you gave in that battle, so that we can play it again.") : std::wstring())
+        + L"\n\nOpen the folder and the report page now?";
     if (MessageBoxW(nullptr, text.c_str(), L"MC2 Remastered", MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION | MB_SETFOREGROUND) != IDYES) return;
     mc2::platform::OpenFolder(g_previousReport.c_str());
     mc2::platform::OpenFolder(kReportPage);
@@ -840,8 +868,32 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
                 (vkState.empty() ? std::string() : "\nLast state of that session:\n" + vkState);
             if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped), [&] {
                     const bool ok = write_exit_record(body, nullptr, dir / "diagnostic_trace.jsonl");
-                    if (ok) g_previousReport = g_crash_folderW;
-                    return ok;
+                    if (!ok) return false;
+                    // The dead session's battle file, only under the profile that made it, copied before the report is announced.
+                    const auto battle = mc2::crash::parseBattleNote(vkState);
+                    char root[MAX_PATH] = {};
+                    if (!battle.name.empty() && mc2::platform::GetUserDataDirectory(root) &&
+                        mc2::crash::profileTag(root) == battle.profile) {
+                        const auto copy = std::filesystem::path(g_crash_folderW) / "battle.mc2replay";
+                        const auto result = mc2::crash::copyBattleFile(root, battle.name, copy, kBattleCopyLimit);
+                        if (result == "too large") append_battle_line("too large", -1);
+                        else if (result == "copied") {
+                            std::string tail(64 * 1024, ' ');
+                            const bool partial = std::filesystem::file_size(copy, ec) > tail.size();
+                            if (FILE* f = _wfopen(copy.c_str(), L"rb")) {
+                                if (partial) fseek(f, -static_cast<long>(tail.size()), SEEK_END);
+                                tail.resize(fread(tail.data(), 1, tail.size(), f));
+                                fclose(f);
+                            } else tail.clear();
+                            if (partial) tail.erase(0, (std::min)(tail.size(), tail.find('
+') == std::string::npos ? tail.size() : tail.find('
+') + 1));
+                            append_battle_line(nullptr, mc2::crash::lastCheckpointStep(tail));
+                            g_previousHasBattle = true;
+                        }
+                    }
+                    g_previousReport = g_crash_folderW;
+                    return true;
                 })) continue;
         }
         std::filesystem::remove(path, ec);
@@ -883,6 +935,81 @@ void crashbundle_session_open()
     } catch (...) { return; }
     static const bool registered = (std::atexit(session_exit_check), at_quick_exit(session_exit_check), true);
     (void)registered;
+}
+
+// crash.txt gains the attachment line only after the copy succeeded (or said "too large"). No allocation: the filter calls it.
+static void append_battle_line(const char* status, int64_t steps)
+{
+    char line[160];
+    int n;
+    if (status) {
+        n = mc2::fmt::to_buf(line, "\nbattle file: {}\n", mc2::fmt::safe(status));
+    } else if (steps >= 0) {
+        n = mc2::fmt::to_buf(line, "\nbattle file: battle.mc2replay steps={} (the orders of this battle, no names, no paths)\n", steps);
+    } else {
+        n = mc2::fmt::to_buf(line, "\nbattle file: battle.mc2replay steps=unknown (the orders of this battle, no names, no paths)\n");
+    }
+    if (n <= 0 || n >= static_cast<int>(sizeof line)) return;
+    HANDLE h = CreateFileA(g_crash_txtA, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD wrote = 0;
+    WriteFile(h, line, static_cast<DWORD>(n), &wrote, nullptr);
+    CloseHandle(h);
+}
+
+static bool is_link_or_missing(const char* path)
+{
+    const DWORD a = GetFileAttributesA(path);
+    return a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
+// The crash filter's copy of the open battle file into the crash folder: Win32 calls and static buffers only, no lock, no allocation.
+// A partial destination is deleted. The recorder's unflushed last row is not in the file: lost by design.
+static void copy_battle_in_filter()
+{
+    static char buf[64 * 1024];
+    char name[sizeof g_battleName];
+    memcpy(name, g_battleName, sizeof name);
+    name[sizeof name - 1] = '\0';
+    if (!mc2::crash::battleNoteValid(name) || !g_battleRootA[0]) return;
+    char dir[MAX_PATH], src[MAX_PATH], dst[MAX_PATH];
+    mc2::fmt::to_buf_n(dir, _countof(dir), "{}\\replays", mc2::fmt::safe(g_battleRootA));
+    mc2::fmt::to_buf_n(src, _countof(src), "{}\\replays\\{}", mc2::fmt::safe(g_battleRootA), mc2::fmt::safe(name + 8));
+    mc2::fmt::to_buf_n(dst, _countof(dst), "{}\\battle.mc2replay", mc2::fmt::safe(g_crash_folderA));
+    if (is_link_or_missing(dir) || is_link_or_missing(src)) return;
+    HANDLE in = CreateFileA(src, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(in, &size)) { CloseHandle(in); return; }
+    if (static_cast<uint64_t>(size.QuadPart) > kBattleCopyLimit) { CloseHandle(in); append_battle_line("too large", -1); return; }
+    HANDLE out = CreateFileA(dst, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) { CloseHandle(in); return; }
+    uint64_t total = 0;
+    bool ok = true;
+    for (;;) {
+        DWORD got = 0;
+        if (!ReadFile(in, buf, sizeof buf, &got, nullptr)) { ok = false; break; }
+        if (got == 0) break;
+        total += got;
+        DWORD wrote = 0;
+        if (total > kBattleCopyLimit || !WriteFile(out, buf, got, &wrote, nullptr) || wrote != got) { ok = false; break; }
+    }
+    CloseHandle(out);
+    if (!ok) { CloseHandle(in); DeleteFileA(dst); return; }
+    // The last whole checkpoint row is in the file's tail; a tail that starts mid-row drops its first line.
+    const uint64_t tailAt = total > sizeof buf ? total - sizeof buf : 0;
+    LARGE_INTEGER to;
+    to.QuadPart = static_cast<LONGLONG>(tailAt);
+    DWORD got = 0;
+    int64_t steps = -1;
+    if (SetFilePointerEx(in, to, nullptr, FILE_BEGIN) && ReadFile(in, buf, sizeof buf, &got, nullptr)) {
+        std::string_view tail(buf, got);
+        if (tailAt) tail.remove_prefix((std::min)(tail.size(), tail.find('\n') == std::string_view::npos ? tail.size() : tail.find('\n') + 1));
+        steps = mc2::crash::lastCheckpointStep(tail);
+    }
+    CloseHandle(in);
+    append_battle_line(nullptr, steps);
 }
 
 // The session has its record (clean end or bundle): no later note may leave a stray .vk. The filter path never blocks or allocates.
@@ -931,6 +1058,7 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
 
         // 2) Write crash.txt
         write_file_all(g_crash_txtA, crashtxt, static_cast<DWORD>(n));
+        copy_battle_in_filter();   // before session_close: that is the last moment the note is certain to be whole
         session_close(false);   // this bundle is the session's record
 
         // 3) Write last_trace.txt
