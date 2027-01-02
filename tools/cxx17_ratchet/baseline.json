@@ -1865,13 +1865,25 @@
   "code/mainmenu.cpp": {
    "LG03": 7,
    "LG05": 1,
-   "LG06": 1,
+   "LG06": 3,
+   "LG11": 1,
    "LG12a": 1,
-   "LG12b": 1,
+   "LG12b": 1
+  },
+  "code/mainmenu.h": {},
+  "code/mainmenu_backdrop.cpp": {
+   "LG06": 1,
    "LG19": 2,
    "LG20": 2
   },
-  "code/mainmenu.h": {},
+  "code/mainmenu_campaign.cpp": {
+   "LG06": 4,
+   "LG11": 1
+  },
+  "code/mainmenu_internal.h": {
+   "LG06": 1
+  },
+  "code/mainmenu_match.cpp": {},
   "code/mc2movie.cpp": {
    "LG11": 1
   },
@@ -2398,6 +2410,9 @@
   "code/trigger.cpp": {},
   "code/trigger.h": {},
   "code/turret.cpp": {},
+  "code/turret.h": {
+   "LG17": 1
+  },
   "code/turret_damage.cpp": {},
   "code/turret_internal.h": {},
   "code/turret_save.cpp": {},
@@ -2405,9 +2420,6 @@
    "LG03": 1
   },
   "code/turret_update.cpp": {
-   "LG17": 1
-  },
-  "code/turret.h": {
    "LG17": 1
   },
   "code/turret_value_codec.h": {},
