@@ -6,6 +6,9 @@
 #include <string_view>
 #include <span>
 #include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace mc2::platform {
 int OpenLooseRead(const char* path, bool binary = false);
@@ -78,15 +81,20 @@ inline bool ResolveStagedDestination(const std::filesystem::path& requested, std
     namespace fs = std::filesystem;
     std::error_code ec;
     destination = requested;
-    if (fs::is_symlink(fs::symlink_status(requested, ec))) {
-        destination = fs::weakly_canonical(requested, ec);
+    // Link by link, so a link whose target does not exist yet still lands on that target.
+    for (int hops = 0; fs::is_symlink(fs::symlink_status(destination, ec)); ++hops) {
+        if (hops == 40) return false;
+        const fs::path target = fs::read_symlink(destination, ec);
         if (ec) return false;
+        destination = target.is_absolute() ? target : destination.parent_path() / target;
     }
     const auto status = fs::status(destination, ec);
-    if (fs::exists(status) && !fs::is_directory(status) &&
-        (status.permissions() & (fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write)) == fs::perms::none)
-        return false;
-    return true;
+    if (!fs::exists(status) || fs::is_directory(status)) return true;
+#ifdef _WIN32
+    return (status.permissions() & fs::perms::owner_write) != fs::perms::none;
+#else
+    return access(destination.c_str(), W_OK) == 0;   // the user's own right, not the file's mode bits
+#endif
 }
 
 // A log file directory/name that nothing outside directory can be reached through. Nothing is removed or emptied by name: the

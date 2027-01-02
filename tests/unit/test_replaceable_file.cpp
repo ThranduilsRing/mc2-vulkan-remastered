@@ -63,6 +63,17 @@ TEST_CASE("ReplaceableFile/a link is followed and its target replaced") {
     CHECK(slurp(dir.path / "target.txt") == "abc");
 }
 
+TEST_CASE("ReplaceableFile/a dangling link is followed and its target created") {
+    Folder dir;
+    std::error_code ec;
+    fs::create_directory(dir.path / "shared", ec);
+    fs::create_symlink(fs::path("shared") / "target.txt", dir.path / "link.txt", ec);
+    if (ec) return;   // the system refuses to make links here
+    CHECK(write(dir.path / "link.txt", "abc") == nullptr);
+    CHECK(fs::is_symlink(dir.path / "link.txt"));
+    CHECK(slurp(dir.path / "shared" / "target.txt") == "abc");
+}
+
 TEST_CASE("ReplaceableFile/a read-only destination is refused and stays as it is") {
     Folder dir;
     put(dir.path / "f.txt", "old");
