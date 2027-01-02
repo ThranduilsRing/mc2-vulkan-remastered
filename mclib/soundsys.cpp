@@ -1,5 +1,6 @@
 #include "mc2_czstring.h"
 #include "../code/tick_commit.h"
+#include "../code/feedback_rules.h"
 #include "Gates/preferences_legacy.h"
 #include "sim_overlap.h"
 #include "gameos_music_cache.h"
@@ -816,13 +817,14 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 	if (queued || !useSound)
 		return(-1);
 	const bool objectiveLine = bettySampleId == BETTY_OBJECTIVE_COMPLETE || bettySampleId == BETTY_CANNOT_COMP_OBJ;
-	if (bettyVoicesFree())
+	const mc2::feedback::BettyLine line = mc2::feedback::bettyLine(objectiveLine, bettyVoicesFree());
+	if (line == mc2::feedback::BettyLine::Play)
 	{
 		if (objectiveLine)
 			pendingBettyId = -1;	// the newer objective line replaces an older waiting one
 		return startBettySample(bettySampleId);
 	}
-	if (objectiveLine)
+	if (line == mc2::feedback::BettyLine::Wait)
 	{
 		mc2::feedback::note("betty_wait", static_cast<long>(bettySampleId));
 		// Other voices are speaking: the line waits for them instead of being lost (update plays it, at most kPendingBettyMaxSeconds later).

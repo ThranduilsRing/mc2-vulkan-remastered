@@ -8,6 +8,7 @@
 #include "mc2fmt.h"
 #include "mech3d.h"
 #include "brain_execution_policy.h"
+#include "feedback_rules.h"
 #include <utility>
 #include <string_view>
 #include "tick_commit.h"
@@ -630,12 +631,6 @@ bool MissionInterfaceManager::canRepair( GameObject* pMover )
 	if ( !pMover->isMover() )
 		return 0;
 
-	if ( Team::home->isEnemy( pMover->getTeam() ) )
-		return 0;
-
-	if (pMover->isDisabled() || pMover->isDestroyed())
-		return 0;
-
 	int watchID = 0;
 	Team* pTeam = Team::home;
 	for (long i = 0; i < pTeam->getRosterSize(); i++)
@@ -650,10 +645,8 @@ bool MissionInterfaceManager::canRepair( GameObject* pMover )
 		}
 	}
 	
-	if  ( (static_cast<Mover*>(pMover))->needsRefit() || ( (static_cast<Mover*>(pMover))->refitBuddyWID == watchID && watchID) )
-		return true;
-
-	return 0;
+	return mc2::feedback::repairOffered( !(pMover->isDisabled() || pMover->isDestroyed()), Team::home->isEnemy( pMover->getTeam() ),
+		(static_cast<Mover*>(pMover))->needsRefit(), (static_cast<Mover*>(pMover))->refitBuddyWID == watchID && watchID );
 
 }
 void MissionInterfaceManager::doRepair(GameObject* who)
@@ -675,20 +668,18 @@ void MissionInterfaceManager::doRepair(GameObject* who)
 
 bool MissionInterfaceManager::canRepairBay( GameObject* bay)
 {
-	if (bay && bay->getRefitPoints() > 0.0f)
+	if (!bay)
+		return false;
+
+	bool anySelectedNeedsRefit = false;
+	Team* pTeam = Team::home;
+	for (long i = 0; i < pTeam->getRosterSize() && !anySelectedNeedsRefit; i++)
 	{
-		Team* pTeam = Team::home;
-		for (long i = 0; i < pTeam->getRosterSize(); i++)
-		{
-			Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
-			if ( pMover && pMover->isSelected() && pMover->needsRefit() && commanderIsHome(pMover->getCommander()) )
-			{
-				return true;
-			}
-		}
+		Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
+		anySelectedNeedsRefit = pMover && pMover->isSelected() && pMover->needsRefit() && commanderIsHome(pMover->getCommander());
 	}
 
-	return false;
+	return mc2::feedback::bayOffered( bay->getRefitPoints(), anySelectedNeedsRefit );
 }
 void MissionInterfaceManager::doRepairBay(GameObject* who)
 {

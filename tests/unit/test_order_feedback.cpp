@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "../../code/order_feedback.h"
+#include "../../code/feedback_rules.h"
 #include "../../mclib/feedback_log.h"
 #include "../../Gates/render_options.h"
 
@@ -114,4 +115,41 @@ TEST_CASE("order feedback/feedback line: spaces and line breaks become underscor
     CHECK(mc2::feedback::feedbackLine("betty", 4, "") == "[FEEDBACK v1] kind=betty id=4 text=");
     const std::string longText(100, 'a');
     CHECK(mc2::feedback::feedbackLine("chat", 0, longText) == "[FEEDBACK v1] kind=chat id=0 text=" + std::string(60, 'a'));
+}
+
+TEST_CASE("order feedback/rules: radio limits, repair and bay offers, Betty lines") {
+    using namespace mc2::feedback;
+    enum : long { kNone, kOut, kContact, kAttack, kAck, kBlocked, kIllegal, kOther };
+    const RadioIds ids{kOut, kContact, kAttack, kAck, kBlocked, kIllegal};
+    struct Radio { const char* name; long msg, last; double lastTime, now, contact, underFire; bool out; RadioCall want; };
+    const Radio radio[] = {
+        {"weapons out once", kOut, kNone, 0, 100, 0, 0, true, RadioCall::Limited},
+        {"weapons out first time", kOut, kNone, 0, 100, 0, 0, false, RadioCall::Speak},
+        {"contact 14.9 s ago", kContact, kNone, 0, 100, 85.1, 0, false, RadioCall::Limited},
+        {"contact exactly 15 s ago", kContact, kNone, 0, 100, 85, 0, false, RadioCall::Speak},
+        {"under attack 19.9 s ago", kAttack, kNone, 0, 100, 0, 80.1, false, RadioCall::Limited},
+        {"under attack exactly 20 s ago", kAttack, kNone, 0, 100, 0, 80, false, RadioCall::Speak},
+        {"same message 9.9 s ago", kOther, kOther, 90.1, 100, 0, 0, false, RadioCall::LimitedAfterStamp},
+        {"same message exactly 10 s ago", kOther, kOther, 90, 100, 0, 0, false, RadioCall::Speak},
+        {"other message 1 s ago", kOther, kOut, 99, 100, 0, 0, false, RadioCall::Speak},
+        {"target ack repeats", kAck, kAck, 99, 100, 0, 0, false, RadioCall::Speak},
+        {"move blocked repeats", kBlocked, kBlocked, 99, 100, 0, 0, false, RadioCall::Speak},
+        {"illegal order repeats", kIllegal, kIllegal, 99, 100, 0, 0, false, RadioCall::Speak},
+    };
+    for (const auto& r : radio) {
+        CAPTURE(r.name);
+        CHECK(radioCallLimited(r.msg, r.last, r.lastTime, r.now, r.contact, r.underFire, r.out, ids) == r.want);
+    }
+    for (const bool alive : {false, true})
+        for (const bool enemy : {false, true})
+            for (const bool refit : {false, true})
+                for (const bool buddy : {false, true})
+                    CHECK(repairOffered(alive, enemy, refit, buddy) == (alive && !enemy && (refit || buddy)));
+    CHECK(bayOffered(1.0f, true));
+    CHECK_FALSE(bayOffered(0.0f, true));
+    CHECK_FALSE(bayOffered(1.0f, false));
+    CHECK(bettyLine(false, true) == BettyLine::Play);
+    CHECK(bettyLine(true, true) == BettyLine::Play);
+    CHECK(bettyLine(true, false) == BettyLine::Wait);
+    CHECK(bettyLine(false, false) == BettyLine::Drop);
 }

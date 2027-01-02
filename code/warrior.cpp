@@ -18,6 +18,7 @@
 #include "unit_owner.h"
 #include "bounded_text.h"
 #include "alert_pings.h"
+#include "feedback_rules.h"
 #include "Gates/preferences_values.h"
 
 
@@ -708,8 +709,6 @@ void SituationOrders::init (void) {
 
 void MechWarrior::radioMessage (long message, bool propogateIfMultiplayer) 
 {
-bool limitFrequency = true;
-
 	if (message >= RADIO_MESSAGE_COUNT)
 		return;
 
@@ -717,38 +716,31 @@ bool limitFrequency = true;
 	{
 		if (underHomeCommand()) 
 		{
-			switch (message) 
+			static constexpr mc2::feedback::RadioIds radioIds{
+				RADIO_WEAPONS_OUT, RADIO_SENSOR_CONTACT, RADIO_UNDER_ATTACK,
+				RADIO_TARGET_ACK, RADIO_MOVE_BLOCKED, RADIO_ILLEGAL_ORDER};
+			const mc2::feedback::RadioCall call = mc2::feedback::radioCallLimited(
+				message, radioLog.lastMessageType, radioLog.lastMessageTime, scenarioTime, radioLog.lastContact,
+				radioLog.lastUnderFire, radioLog.weaponsOut, radioIds);
+			if (call == mc2::feedback::RadioCall::Limited)
+				return;
+			switch (message)
 			{
 				case RADIO_WEAPONS_OUT:
-					if (radioLog.weaponsOut)
-						return;
 					radioLog.weaponsOut = true;
 					break;
 				case RADIO_SENSOR_CONTACT:
-					if (radioLog.lastContact > (scenarioTime - 15.0))
-						return;
 					radioLog.lastContact = scenarioTime;
 					break;
 				case RADIO_UNDER_ATTACK:
-					if (radioLog.lastUnderFire > (scenarioTime - 20.0))
-						return;
 					radioLog.lastUnderFire = scenarioTime;
 					if (getTeam() && getTeam() == Team::home && !mc2::net::active())
 						mc2::sim::autoPauseRequest();   // ACCESS-15: the interface pauses only if AutoPauseUnderAttack is on
 					break;
 			}
-			switch (message)
-			{
-			case RADIO_TARGET_ACK:
-			case RADIO_MOVE_BLOCKED:
-			case RADIO_ILLEGAL_ORDER:
-				limitFrequency = false;
-			}
-
-			if (limitFrequency != 0 && radioLog.lastMessageType == message &&
-					radioLog.lastMessageTime > (scenarioTime - 10.0))
+			if (call == mc2::feedback::RadioCall::LimitedAfterStamp)
 				return;
-				
+
 			radioLog.lastMessageTime = scenarioTime;
             // Radios are mission-owned. A reused pilot slot receives another radio.
             auto speak = [this, requestedRadio = radio, vehicle = vehicleWID, message] {
