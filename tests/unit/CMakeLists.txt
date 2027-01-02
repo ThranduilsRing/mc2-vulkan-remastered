@@ -1810,10 +1810,11 @@ mc2_height_slice(techscript_aliases code/brain_special_dispatch.cpp "struct Alia
 mc2_height_slice(techscript_resolve code/brain_special_dispatch.cpp "// resolveVerbAliasToken — first-token" "// bodyHasPowerdown\n")
 mc2_height_slice(techscript_words code/brain_special_dispatch.cpp "static const char* const kRecognizedVerbs[]" "static bool isRecognizedVerb(")
 mc2_height_slice(techscript_reader code/brain_special_dispatch.cpp "// THE READER." "// BRAINSPECIAL-FLOW-WAIT-1 helpers.")
+mc2_height_slice(techscript_callkey code/brain_special_dispatch.cpp "static bool parseCallVerbKey(" "bool ModOwnerHasCapability(std::string_view dataPath")
 mc2_height_slice(techscript_scan code/brain_special_dispatch.cpp "static const int kMaxLineLen" "// Legacy FitIniFile-based loader.")
 mc2_height_slice(techscript_variants code/brain_special_dispatch.cpp "static bool s_brainVariantOfGate()" "// Append non-colliding global")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/techscript_scan.inc"
-    CONTENT "${techscript_find}\n${techscript_messages}\n${techscript_aliases}\n${techscript_words}\n${techscript_resolve}\n${techscript_reader}\n${techscript_scan}\n${techscript_variants}")
+    CONTENT "${techscript_find}\n${techscript_messages}\n${techscript_aliases}\n${techscript_words}\n${techscript_resolve}\n${techscript_callkey}\n${techscript_reader}\n${techscript_scan}\n${techscript_variants}")
 target_sources(mc2_tests PRIVATE test_techscript_scan.cpp)
 set_source_files_properties(test_techscript_scan.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 
