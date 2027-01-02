@@ -917,6 +917,7 @@ endif()
 # Save schema and ABL output bounds exercise their shared production helpers.
 target_sources(mc2_tests PRIVATE
     test_save_archive.cpp
+    test_match_pause.cpp   # the co-op pause rule: budget, agreed step, stall clock, field order
     test_unit_stance.cpp
     test_trigger_area.cpp  # trigger-area map bounds and the TRIG save round trip (header-only)
     test_terrain_cache_key.cpp
