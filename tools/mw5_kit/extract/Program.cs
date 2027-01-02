@@ -36,6 +36,11 @@ public static class Program
         try
         {
             if (args is ["--fixture", var fixture]) { Native.Fixture(fixture); return 0; }
+            if (args is ["--streaks", var threads])   // no game files: bake_extras.py sends and receives arrays through the pipes
+            {
+                Native.Streaks(Console.OpenStandardInput(), Console.OpenStandardOutput(), int.Parse(threads));
+                return 0;
+            }
             if (args.Length < 6 || args.Length % 2 != 0)
                 throw new ArgumentException("--install DIR --paks DIR (--request JSON | --static OBJ[,OBJ...]) --out DIR [--ue 4.26|5.5] [--usmap FILE] [--aes HEX]");
             var a = Enumerable.Range(0,args.Length/2).ToDictionary(i=>args[2*i],i=>args[2*i+1]);

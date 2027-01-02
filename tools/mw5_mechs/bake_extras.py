@@ -3,12 +3,14 @@
 macro colour variation and projected decals from the shared mech decal atlas. Works in the pack GLB's UV space
 (rest pose, Y up, +X forward) on the images bake_material.py wrote.
 
-  edge_wear(glb)            -> float [0,1] convex-edge mask in UV space (feeds the bake's scratch channel)
+  edge_wear(img, cov)       -> float [0,1] convex-edge mask in UV space (feeds the bake's scratch channel)
   weather(glb, alb, orm)    -> streaks (dark grime + rust) and macro variation applied to uint8 alb/orm arrays
   decals(glb, alb, orm, d)  -> projected decals from an atlas, d = list of placements (see DECALS)
 """
 import argparse
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -17,6 +19,8 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import console_child  # noqa: E402
 from build_glb import read_accessor  # noqa: E402
 from sockets import load_glb  # noqa: E402
 
@@ -37,13 +41,9 @@ def body_triangles(glb, weapons=False):
     return out
 
 
-def rasterize(parts, size=SIZE):
-    """Per-texel world position, normal, coverage and the UV-space downhill direction (+ steepness)."""
-    pos = np.zeros((size, size, 3), np.float32)
-    nrm = np.zeros((size, size, 3), np.float32)
-    cov = np.zeros((size, size), bool)
-    down = np.zeros((size, size, 3), np.float32)   # (du, dv) unit, steepness
-    for p, n, uv, tris in parts:
+def _texels(parts, size):
+    """Per triangle that covers texel centres: part index, triangle, pixel window, mask in it, barycentrics, UV edges."""
+    for part, (_, _, uv, tris) in enumerate(parts):
         for t in tris:
             q = uv[t] * size
             lo = np.maximum(np.floor(q.min(0)).astype(int), 0)
@@ -59,34 +59,61 @@ def rasterize(parts, size=SIZE):
             b1 = (d0 * e2[1] - d1 * e2[0]) / den
             b2 = (e1[0] * d1 - e1[1] * d0) / den
             ins = (b1 >= -.02) & (b2 >= -.02) & (b1 + b2 <= 1.02)
-            if not ins.any():
-                continue
-            w = np.stack((1 - b1 - b2, b1, b2), -1)[ins]
-            sl = (slice(lo[1], hi[1]), slice(lo[0], hi[0]))
-            pos[sl][ins] = w @ p[t]
-            nn = w @ n[t]
-            nrm[sl][ins] = nn / np.maximum(np.linalg.norm(nn, axis=-1, keepdims=True), 1e-8)
-            cov[sl] |= ins
-            # d(height)/d(texel) from the vertex heights; downhill is the negative gradient
-            dh = p[t][1:, 1] - p[t][0, 1]
-            m = np.array([[e1[0], e1[1]], [e2[0], e2[1]]])
-            g = np.linalg.solve(m, dh)
-            mag = np.linalg.norm(g)
-            if mag > 1e-12:
-                down[sl][ins] = (-g[0] / mag, -g[1] / mag, 1.0)
-    return pos, nrm, cov, down
+            if ins.any():
+                yield part, t, (slice(lo[1], hi[1]), slice(lo[0], hi[0])), ins, b1, b2, e1, e2
+
+
+def coverage(parts, size=SIZE):
+    """The coverage mask of rasterize() alone."""
+    cov = np.zeros((size, size), bool)
+    for _, _, sl, ins, *_ in _texels(parts, size):
+        cov[sl] |= ins
+    return cov
+
+
+def rasterize(parts, size=SIZE, values=None):
+    """Per-texel world position, normal, coverage and the UV-space downhill direction (+ steepness).
+    values: one number per vertex for each part (curvature()); its per-texel image is then returned as a fifth field."""
+    pos = np.zeros((size, size, 3), np.float32)
+    nrm = np.zeros((size, size, 3), np.float32)
+    cov = np.zeros((size, size), bool)
+    down = np.zeros((size, size, 3), np.float32)   # (du, dv) unit, steepness
+    img = None if values is None else np.zeros((size, size), np.float32)
+    for part, t, sl, ins, b1, b2, e1, e2 in _texels(parts, size):
+        p, n = parts[part][:2]
+        w = np.stack((1 - b1 - b2, b1, b2), -1)[ins]
+        pos[sl][ins] = w @ p[t]
+        nn = w @ n[t]
+        nrm[sl][ins] = nn / np.maximum(np.linalg.norm(nn, axis=-1, keepdims=True), 1e-8)
+        cov[sl] |= ins
+        if img is not None:
+            img[sl][ins] = w @ values[part][t]
+        # d(height)/d(texel) from the vertex heights; downhill is the negative gradient
+        dh = p[t][1:, 1] - p[t][0, 1]
+        m = np.array([[e1[0], e1[1]], [e2[0], e2[1]]])
+        g = np.linalg.solve(m, dh)
+        mag = np.linalg.norm(g)
+        if mag > 1e-12:
+            down[sl][ins] = (-g[0] / mag, -g[1] / mag, 1.0)
+    return (pos, nrm, cov, down) if img is None else (pos, nrm, cov, down, img)
 
 
 def _noise(seed, size=SIZE, sigma=1.0):
     return ndimage.gaussian_filter(np.random.default_rng(seed).random((size, size)).astype(np.float32), sigma, mode="wrap")
 
 
-def streaks(nrm, cov, down, seed, steps=200, step_px=1.6, decay=.99, density=.035):
-    """Thin runs that start on up-facing ledges and flow along world-down inside each UV island."""
+STREAK = {"steps": 200, "step_px": 1.6, "decay": .99}
+
+
+def _streak_seeds(nrm, cov, seed, density):
     rng = np.random.default_rng(seed)
     ledge = np.clip((nrm[..., 1] - .25) * 2, 0, 1) * cov
     seeds = (rng.random(cov.shape) < density) * (ledge + .12 * cov) * (.5 + .5 * rng.random(cov.shape))
-    seeds = seeds.astype(np.float32)
+    return seeds.astype(np.float32)
+
+
+def _flow(seeds, nrm, cov, down, steps, step_px, decay):
+    """Carry one seed image down the islands. compiled_flow() gives the same bits faster; this one needs no extractor."""
     dx, dy = down[..., 0] * step_px, down[..., 1] * step_px
     gy, gx = np.mgrid[0:cov.shape[0], 0:cov.shape[1]].astype(np.float32)
     flowing = (down[..., 2] > 0) & (nrm[..., 1] < .85)
@@ -94,12 +121,52 @@ def streaks(nrm, cov, down, seed, steps=200, step_px=1.6, decay=.99, density=.03
     for _ in range(steps):
         prev = ndimage.map_coordinates(cur, [gy - dy, gx - dx], order=1, mode="nearest")
         cur = np.where(flowing, np.maximum(seeds, prev * decay), seeds) * cov
+    return cur
+
+
+def compiled_flow(pair, nrm, cov, down, steps, step_px, decay):
+    """_flow() of two seed images at once in Mw5Extract --streaks (Native.cs); None when that program is missing, older or fails.
+    MW5_BAKE_THREADS: cores it may use (default 2, the share of one import worker)."""
+    dll = os.environ.get("MW5_EXTRACT_DLL")
+    if not dll:
+        return None
+    h, w = cov.shape
+    at = np.flatnonzero((down[..., 2] > 0) & (nrm[..., 1] < .85) & cov)
+    y = (at // w).astype(np.float32) - down[..., 1].ravel()[at] * step_px
+    x = (at % w).astype(np.float32) - down[..., 0].ravel()[at] * step_px
+    data = b"".join((np.int32([h, w, steps, len(at)]).tobytes(), np.float32(decay).tobytes(), at.astype(np.int32).tobytes(),
+                     y.tobytes(), x.tobytes(), np.stack(pair, -1).tobytes()))
+    try:
+        done = subprocess.run(["dotnet", dll, "--streaks", os.environ.get("MW5_BAKE_THREADS") or "2"], input=data, timeout=900,
+                              capture_output=True, **console_child.child_kwargs(redirected=True))
+        problem = done.stderr.decode("utf-8", "replace").strip()[:200] if done.returncode or len(done.stdout) != 8 * h * w else None
+    except (OSError, subprocess.SubprocessError) as exc:
+        problem = type(exc).__name__
+    if problem is not None:
+        print("streaks: the compiled loop did not run, using the slower Python one:", problem)
+        return None
+    out = np.frombuffer(done.stdout, np.float32).reshape(h, w, 2)
+    return out[..., 0], out[..., 1]
+
+
+def _streak_look(cur):
     return np.clip(ndimage.gaussian_filter(cur, .7) * 1.6, 0, 1)
 
 
-def edge_wear(glb, size=SIZE):
-    """Convex-edge mask: mean curvature of welded vertices, rasterised over UV."""
-    parts = body_triangles(glb)
+def streaks(nrm, cov, down, seed, density=.035, **flow):
+    """Thin runs that start on up-facing ledges and flow along world-down inside each UV island."""
+    return _streak_look(_flow(_streak_seeds(nrm, cov, seed, density), nrm, cov, down, **{**STREAK, **flow}))
+
+
+def grime_and_rust(nrm, cov, down):
+    """streaks() of both layers."""
+    pair = [_streak_seeds(nrm, cov, 11, .035), _streak_seeds(nrm, cov, 23, .015)]
+    flowed = compiled_flow(pair, nrm, cov, down, **STREAK) or [_flow(seeds, nrm, cov, down, **STREAK) for seeds in pair]
+    return [_streak_look(cur) for cur in flowed]
+
+
+def curvature(parts):
+    """Mean curvature of the welded vertices: one value per vertex, for each part."""
     allp = np.concatenate([p for p, _, _, _ in parts])
     alln = np.concatenate([n for _, n, _, _ in parts])
     key = np.round(allp * 400).astype(np.int64)
@@ -124,32 +191,13 @@ def edge_wear(glb, size=SIZE):
                 np.add.at(curv, u, s)
                 np.add.at(cnt, u, 1)
     curv /= np.maximum(cnt, 1)
-    vert = curv[inv]
-    img = np.zeros((size, size), np.float32)
-    cov = np.zeros((size, size), bool)
-    base = 0
-    for p, _, uv, tris in parts:
-        for t in tris:
-            q = uv[t] * size
-            lo = np.maximum(np.floor(q.min(0)).astype(int), 0)
-            hi = np.minimum(np.ceil(q.max(0)).astype(int) + 1, size)
-            if hi[0] <= lo[0] or hi[1] <= lo[1] or hi[0] - lo[0] > 600 or hi[1] - lo[1] > 600:
-                continue
-            e1, e2 = q[1] - q[0], q[2] - q[0]
-            den = e1[0] * e2[1] - e1[1] * e2[0]
-            if abs(den) < 1e-9:
-                continue
-            xs, ys = np.meshgrid(np.arange(lo[0], hi[0]) + .5, np.arange(lo[1], hi[1]) + .5)
-            d0, d1 = xs - q[0, 0], ys - q[0, 1]
-            b1 = (d0 * e2[1] - d1 * e2[0]) / den
-            b2 = (e1[0] * d1 - e1[1] * d0) / den
-            ins = (b1 >= -.02) & (b2 >= -.02) & (b1 + b2 <= 1.02)
-            w = np.stack((1 - b1 - b2, b1, b2), -1)[ins]
-            img[lo[1]:hi[1], lo[0]:hi[0]][ins] = w @ vert[base + t]
-            cov[lo[1]:hi[1], lo[0]:hi[0]] |= ins
-        base += len(p)
+    return np.split(curv[inv], np.cumsum([len(p) for p, *_ in parts])[:-1])
+
+
+def edge_wear(img, cov):
+    """Convex-edge mask from rasterize()'s picture of curvature()."""
     edge = np.clip((img - 1.2) / 2.5, 0, 1) * cov          # convex only, above a ridge threshold
-    chip = np.clip((_noise(7, size, 1.2) - .42) * 6, 0, 1)  # broken, not a ruler line
+    chip = np.clip((_noise(7, len(img), 1.2) - .42) * 6, 0, 1)  # broken, not a ruler line
     return np.clip(ndimage.gaussian_filter(edge, .8) * 2, 0, 1) * chip
 
 
@@ -157,8 +205,7 @@ def weather(fields, alb, orm, rust_tex, macro_tex, streak_strength=1.0, macro_st
     """Apply grime/rust streaks and macro variation. alb/orm are uint8 RGBA arrays; returns new copies."""
     pos, nrm, cov, down = fields
     alb, orm = alb.astype(np.float32) / 255, orm.astype(np.float32) / 255
-    grime = streaks(nrm, cov, down, 11)
-    rust = streaks(nrm, cov, down, 23, density=.015)
+    grime, rust = grime_and_rust(nrm, cov, down)
     low = np.clip((_noise(5, SIZE, 40) - .5) * 14 + .5, 0, 1)          # patchy: rust only in some bands
     rust = rust * low
     t = lambda im: np.asarray(Image.open(im).convert("RGB").resize((SIZE, SIZE)), np.float32) / 255  # noqa: E731
@@ -194,21 +241,28 @@ DECALS = [
 ]
 
 
-def seat(fields, d, min_hits=1500):
-    """Re-seat a decal that bounding-box scaling left off the surface: centre it on the outermost matching surface near its place."""
-    pos, nrm, cov, _ = fields
+def facing_texels(fields, axis):
+    """(flat texel numbers, their positions) of the covered surface that faces a projector looking along `axis`."""
+    pos, nrm, cov = fields[:3]
+    used = np.flatnonzero(axis)   # the placements look along one world axis: one channel, not three
+    at = np.flatnonzero(cov & ((nrm[..., used] * axis[used]).sum(-1) < -.55))
+    return at, pos.reshape(-1, 3)[at]
+
+
+def seat(points, d, min_hits=1500):
+    """Re-seat a decal that bounding-box scaling left off the surface: centre it on the outermost matching surface near its place.
+    points: the positions from facing_texels()."""
     axis = np.asarray(d["axis"], np.float32)
     right = np.cross([0, 1, 0], axis)
     right = right / np.linalg.norm(right)
-    rel = pos - np.asarray(d["at"], np.float32)
-    facing = cov & ((nrm * axis).sum(-1) < -.55)
+    rel = points - np.asarray(d["at"], np.float32)
     across, up = (rel * right).sum(-1), rel[..., 1]
-    if (facing & (np.abs((rel * axis).sum(-1)) < d["depth"]) & (np.abs(across) < d["size"][0] / 2) & (np.abs(up) < d["size"][1] / 2)).sum() >= min_hits:
+    if ((np.abs((rel * axis).sum(-1)) < d["depth"]) & (np.abs(across) < d["size"][0] / 2) & (np.abs(up) < d["size"][1] / 2)).sum() >= min_hits:
         return d
-    near = facing & (np.abs(across) < d["size"][0] * 1.6) & (np.abs(up) < d["size"][1] * 2.5)
+    near = (np.abs(across) < d["size"][0] * 1.6) & (np.abs(up) < d["size"][1] * 2.5)
     if not near.any():
         return d
-    p = pos[near]
+    p = points[near]
     along = (p * axis).sum(-1)
     outer = p[along < along.min() + .35]
     if len(outer) < 40:
@@ -220,27 +274,30 @@ def seat(fields, d, min_hits=1500):
 
 
 def decals(fields, alb, orm, atlas, placements=DECALS):
-    pos, nrm, cov, down = fields
     atlas = np.asarray(Image.open(atlas).convert("RGBA"), np.float32) / 255
     alb, orm = alb.astype(np.float32) / 255, orm.astype(np.float32) / 255
     srgb_to_lin = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)  # noqa: E731
+    alb_rows, orm_rows, facing = alb.reshape(-1, 4), orm.reshape(-1, 4), {}   # views; the placements share four directions
     for d in placements:
-        d = seat(fields, d)
+        axis = np.asarray(d["axis"], np.float32)
+        key = tuple(d["axis"])
+        if key not in facing:
+            facing[key] = facing_texels(fields, axis)
+        texels, points = facing[key]
+        d = seat(points, d)
         x0, y0, x1, y1 = d["cell"]
         cell = atlas[y0:y1, x0:x1]
         ys, xs = np.nonzero(cell[..., 3] > .05)
         if len(ys) == 0:
             continue
         cell = cell[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-        axis = np.asarray(d["axis"], np.float32)
         right = np.cross([0, 1, 0], axis)
         right = right / np.linalg.norm(right)
-        rel = pos - np.asarray(d["at"], np.float32)
+        rel = points - np.asarray(d["at"], np.float32)
         a = (rel * right).sum(-1) / d["size"][0] + .5
         b = .5 - rel[..., 1] / d["size"][1]
         depth = np.abs((rel * axis).sum(-1))
-        facing = (nrm * axis).sum(-1) < -.55
-        hit = cov & facing & (depth < d["depth"]) & (a >= 0) & (a < 1) & (b >= 0) & (b < 1)
+        hit = (depth < d["depth"]) & (a >= 0) & (a < 1) & (b >= 0) & (b < 1)
         if not hit.any():
             print("decal missed", d["name"])
             continue
@@ -248,10 +305,10 @@ def decals(fields, alb, orm, atlas, placements=DECALS):
         py = np.clip((b[hit] * cell.shape[0]).astype(int), 0, cell.shape[0] - 1)
         c = cell[py, px]
         al = c[:, 3:4] * .92
-        cur = alb[hit][:, :3]
-        alb[hit, :3] = cur * (1 - al) + c[:, :3] * al
-        orm[hit, 1] = orm[hit, 1] * (1 - al[:, 0]) + .62 * al[:, 0]
-        orm[hit, 2] = orm[hit, 2] * (1 - al[:, 0])
+        on = texels[hit]
+        alb_rows[on, :3] = alb_rows[on, :3] * (1 - al) + c[:, :3] * al
+        orm_rows[on, 1] = orm_rows[on, 1] * (1 - al[:, 0]) + .62 * al[:, 0]
+        orm_rows[on, 2] = orm_rows[on, 2] * (1 - al[:, 0])
         print("decal", d["name"], int(hit.sum()), "texels")
     u8 = lambda a_: np.uint8(np.clip(a_, 0, 1) * 255 + .5)  # noqa: E731
     return u8(alb), u8(orm)
