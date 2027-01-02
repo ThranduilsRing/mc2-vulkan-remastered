@@ -98,9 +98,9 @@ class MechPurchaseScreen: public LogisticsScreen
 
 	// HELPER FUNCTIONS
 
-		void addSelectedMech();
+		bool addSelectedMech();
 		void removeSelectedMech();
-		void addMech( LogisticsMech* pMech );
+		bool addMech( LogisticsMech* pMech );
 		void removeMech( LogisticsMech* pMech );
 		void endDrag();
 		bool selectFirstBuyableMech();

@@ -22,6 +22,7 @@ MechPurchaseScreen.cpp			: Implementation of the MechPurchaseScreen component.
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
 #include "resource_messages.h"
+#include "feedback_rules.h"
 #include "campaign_shell.h"
 #include "imgui.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -623,8 +624,10 @@ int	MechPurchaseScreen::handleMessage( unsigned long what, unsigned long who )
 				}
 
 				else
-					addSelectedMech();
-					soundSystem->playDigitalSample( LOG_SELECT );		
+				{
+					const bool bought = addSelectedMech();
+					soundSystem->playDigitalSample( mc2::feedback::purchaseSound( bought ) == mc2::feedback::PurchaseSound::Select ? LOG_SELECT : INVALID_GUI );
+				}
 				break;
 			case MB_MSG_REMOVE:
 				removeSelectedMech();
@@ -648,25 +651,20 @@ int	MechPurchaseScreen::handleMessage( unsigned long what, unsigned long who )
 
 //-------------------------------------------------------------------------------------------------
 
-void MechPurchaseScreen::addSelectedMech()
+bool MechPurchaseScreen::addSelectedMech()
 {
 	LogisticsMech* pMech = purchaseSelection;
-	if ( pMech )
-	{
-		addMech( pMech );
-	}
-
-
+	return pMech && addMech( pMech );
 }
 
-void MechPurchaseScreen::addMech( LogisticsMech* pMech )
+bool MechPurchaseScreen::addMech( LogisticsMech* pMech )
 {
 	if ( status != RUNNING )
-		return;
+		return false;
 	if (!LogisticsData::instance->purchaseMech(pMech->getVariant()))
 	{
 		flashTime = .0001f;
-		return;
+		return false;
 	}
 
 		for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
@@ -674,14 +672,15 @@ void MechPurchaseScreen::addMech( LogisticsMech* pMech )
 			LogisticsMech* rowMech = (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech();
 			if ( rowMech && rowMech->getVariant() == pMech->getVariant() )
 			{
-				return;
+				return true;
 			}
 		}
 
 		if ( !matchesCategory( pMech ) )
-			return;
+			return true;
 		MechListBoxItem* pItem = new MechListBoxItem( pMech, 1 );
 		inventoryListBox.AddItem( pItem );
+		return true;
 }
 
 //-------------------------------------------------------------------------------------------------
