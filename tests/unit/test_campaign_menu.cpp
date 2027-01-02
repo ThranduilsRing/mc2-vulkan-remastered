@@ -22,7 +22,7 @@ void campaignMod(const fs::path& root, const std::string& id, const std::string&
 }
 }
 
-// Trigger: GuiRuntime/PlayerSettings.h, GuiRuntime/PlayerFrontEnd.h, code/logisticsdialog.cpp campaign list, code/mainmenu.cpp layer switch.
+// Trigger: GuiRuntime/PlayerSettings.h, GuiRuntime/PlayerFrontEnd.h, code/logisticsdialog.cpp campaign list, code/mainmenu_campaign.cpp layer switch.
 TEST_CASE("campaign menu/lists stock and every installed mod campaign, standalone rows untagged") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_campaign_menu_fixture" / "mods";
@@ -204,7 +204,7 @@ TEST_CASE("campaign menu/bundled campaign retains its edition and version") {
     fs::remove_all(root);
 }
 
-// Trigger: GuiRuntime/PlayerSettings.h modCampaignEntries, code/mainmenu.cpp mountCampaign.
+// Trigger: GuiRuntime/PlayerSettings.h modCampaignEntries, code/mainmenu_campaign.cpp mountCampaign.
 // The seven installed campaign mods as their manifests and campaign FIT headers read: each Game List row loads exactly the file it names.
 // The gate's raw Omnitech folder (no manifest) is Magic's and sits in the Omnitech family; installed twice from identical files (raw
 // folder and its import) a campaign is one row, the import's. Two builds of one campaign that differ (29 and 30 missions) both stay, named.
@@ -286,7 +286,7 @@ TEST_CASE("campaign menu/a mixed-case campaign FIT, mission FIT and declared pac
     fs::remove_all(root.parent_path());
 }
 
-// Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu.cpp in-session pack mount.
+// Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu_campaign.cpp in-session pack mount.
 TEST_CASE("campaign menu/Solo Missions offers each playable mission of every installed mission pack") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_mission_menu_fixture" / "mods";
@@ -476,7 +476,7 @@ TEST_CASE("campaign menu/a campaign whose declared packs are missing is listed a
     fs::remove_all(root.parent_path().parent_path());
 }
 
-// Trigger: code/mainmenu.cpp startCareerCompany. Item 1060: a session without a mod starts Carver V from New Campaign, then a career.
+// Trigger: code/mainmenu_campaign.cpp startCareerCompany. Item 1060: a session without a mod starts Carver V from New Campaign, then a career.
 TEST_CASE("campaign menu/a campaign career stays on the layers of the campaign the player started, never on a solo pack's") {
     using namespace PlayerFrontEnd;
     const ModLayers session{"", "hd-textures"}, mounted{"carver-v", "mco-compat"};
@@ -484,7 +484,7 @@ TEST_CASE("campaign menu/a campaign career stays on the layers of the campaign t
     CHECK(careerStart(false, mounted, session) == session);
 }
 
-// Trigger: code/mainmenu.cpp mountCampaign/beginCampaignRules, GuiRuntime/PlayerFrontEnd.h StagedCampaign. HUNT-028 C01.
+// Trigger: code/mainmenu_campaign.cpp mountCampaign/beginCampaignRules, GuiRuntime/PlayerFrontEnd.h StagedCampaign. HUNT-028 C01.
 namespace {
 struct FakeMenu {   // mirrors the menu: the mounted layers and a roster that every layer switch rebuilds (reloadForModLayers)
     PlayerFrontEnd::ModLayers mounted{"", "hd-textures"};

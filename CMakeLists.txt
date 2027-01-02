@@ -725,6 +725,9 @@ set(SOURCES
     "code/battle_value.cpp"
     "code/battle_value_tiers.cpp"
     code/mainmenu.cpp
+    code/mainmenu_backdrop.cpp
+    code/mainmenu_campaign.cpp
+    code/mainmenu_match.cpp
     code/coop_page.cpp
     "code/mods_window.cpp"
     code/update_check.cpp

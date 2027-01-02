@@ -46,7 +46,7 @@ TEST_CASE("Career hub: every action goes through the adapter, never the solo res
     const std::string menu = readSource("/code/mainmenu.cpp");
     CHECK(menu.find("startCareerCompany(std::string(mc2::career::newCompany), mc2::career::previewOrder(), prefs.gameRules, mechlopedia, std::exchange(mc2::career::zg::startZones(), false))") != std::string::npos);
     CHECK(menu.find("startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia, zonesBoot )") != std::string::npos);   // the boot hook proves the same start
-    const std::string start = body(menu, "std::string startCareerCompany(");
+    const std::string start = body(readSource("/code/mainmenu_campaign.cpp"), "std::string startCareerCompany(");
     CHECK(start.find("data.chosenCampaign()") < start.find("switchModLayers("));   // the switch forgets which campaign the player chose
     CHECK(hub.find("data.careerOffers()") != std::string::npos);
     CHECK(hub.find("data.acceptCareerContract(shownOffer(offers))") != std::string::npos);
@@ -92,7 +92,7 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     const std::string hubBranch = menu.substr(load, menu.find("status = missionEntryStatus();", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
     CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
-    CHECK(menu.find("externalCopy || !mc2::rules_switch::state().repairLoad") != std::string::npos);   // repair mode never skips the slot ownership check of an outside copy
+    CHECK(readSource("/code/mainmenu_campaign.cpp").find("externalCopy || !mc2::rules_switch::state().repairLoad") != std::string::npos);   // repair mode never skips the slot ownership check of an outside copy
     CHECK(menu.find("loadCampaignSave(file, mechlopedia, true)") != std::string::npos);                 // and the boot load is that outside copy
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
@@ -193,9 +193,10 @@ TEST_CASE("Career r6: every adapter hub transaction saves itself; the window onl
 
 TEST_CASE("Career hub (astra r8 HIGH): both load paths build and open the dialog; the window is never open without an instance") {
     const std::string menu = readSource("/code/mainmenu.cpp");
-    const auto fn = menu.find("bool MainMenu::openCareerHub()");
+    const std::string campaign = readSource("/code/mainmenu_campaign.cpp");
+    const auto fn = campaign.find("bool MainMenu::openCareerHub()");
     REQUIRE(fn != std::string::npos);
-    const std::string open = menu.substr(fn, menu.find("// New Campaign", fn) - fn);
+    const std::string open = campaign.substr(fn, campaign.find("// New Campaign", fn) - fn);
     CHECK(open.find("CareerDialog::init()") != std::string::npos);
     CHECK(open.find("CareerDialog::instance()->begin()") != std::string::npos);
     CHECK(open.find("previewOpen") == std::string::npos);   // only begin() opens it, after init succeeded
@@ -204,12 +205,13 @@ TEST_CASE("Career hub (astra r8 HIGH): both load paths build and open the dialog
     std::size_t at = 0, sites = 0;
     while ((at = menu.find("mc2::career::loadReachesHub() && openCareerHub()", at)) != std::string::npos) { ++sites; ++at; }
     CHECK(sites == 2);                                       // the boot-load hook and the load dialog
-    CHECK(menu.find("mc2::career::previewOpen = true;") == std::string::npos);   // no other way to open it without the dialog
+    CHECK(menu.find("mc2::career::previewOpen = true;") == std::string::npos);
+    CHECK(campaign.find("mc2::career::previewOpen = true;") == std::string::npos);   // no other way to open it without the dialog
 }
 
 TEST_CASE("Campaign switch (1574 MED 5): pack A's weapons never reach pack B's shop") {
     // switchModLayers takes back the weapon table and the ADD rows before the catalog reload, which fills them only when empty.
-    const std::string sw = body(readSource("/code/mainmenu.cpp"), "bool switchModLayers(");
+    const std::string sw = body(readSource("/code/mainmenu_campaign.cpp"), "bool switchModLayers(");
     const auto reload = sw.find("LogisticsData::instance->reloadForModLayers();");
     REQUIRE(reload != std::string::npos);
     CHECK(sw.find("MasterComponent::freeMasterList();") < reload);

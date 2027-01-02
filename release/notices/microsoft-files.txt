@@ -200,6 +200,10 @@ code/logisticsvariant_stats.cpp
 code/los_kernel.cpp
 code/mainmenu.cpp
 code/mainmenu.h
+code/mainmenu_backdrop.cpp
+code/mainmenu_campaign.cpp
+code/mainmenu_internal.h
+code/mainmenu_match.cpp
 code/mc2movie.cpp
 code/mc2movie.h
 code/mech.cpp

@@ -9,7 +9,7 @@ mcl_menu_stars_r*c*.tga  (starfield backdrop)
                  copyrighted; public domain in the US, credit requested). Not ESA/Webb CC BY 4.0 material.
   Edits        : upper-sky crop (940x420), mirror-tiled, desaturated, dimmed, resampled 1.5x, tiled.
 
-mcl_menu_backdrop_d.ktx2  (MENU-BACKDROP-1: full-screen nebula backdrop, crop D, owner pick; kMenuBackdrop in code/mainmenu.cpp)
+mcl_menu_backdrop_d.ktx2  (MENU-BACKDROP-1: full-screen nebula backdrop, crop D, owner pick; kMenuBackdrop in code/mainmenu_backdrop.cpp)
   Source image : "Carina Nebula Complex", NASA Nancy Grace Roman Space Telescope, released 2026-12-07
   Source URL   : https://science.nasa.gov/asset/roman/carina-nebula-complex/ (100% JPEG, 45680 x 28406)
   Credit line  : Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI),
@@ -23,7 +23,7 @@ mcl_menu_planet_*.tga, mcl_menu_moon.tga
   sharpened, with synthesized fine detail and grain (scripts: E:/mc2-archive-2026-10/proofs/menu-planet-modern-1/cont1/scripts).
   No third-party texture and no AI upscaler.
 
-mcl_menu_planet_anim_00..35.ktx2  (MENU-BACKDROP-4: Carver V planet limb loop, layout A; drawn by renderPlanetBackground in code/mainmenu.cpp)
+mcl_menu_planet_anim_00..35.ktx2  (MENU-BACKDROP-4: Carver V planet limb loop, layout A; drawn by renderPlanetBackground in code/mainmenu_backdrop.cpp)
   Source video : "Earth Day 2017 - 4K Earth Views From Space", NASA Johnson Space Center, ISS 4K Earth views (3840x2160, 29.97 fps)
   Source URL   : https://commons.wikimedia.org/wiki/File:Earth_Day_2017_-_4K_Earth_Views_From_Space.webm (PD-NASA)
   Credit line  : Earth imagery courtesy NASA. No endorsement implied. No NASA logos, audio or identifiable crew used.

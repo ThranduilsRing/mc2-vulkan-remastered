@@ -268,6 +268,16 @@ Split commit: `aa9130de3`.
 | `logisticsvariant_stats.cpp` | LogisticsVariant: the variant stat getters, component placement checks and lookups, save, and the LogisticsVehicle setup. |
 | `logisticsvariant_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
+## `code/mainmenu.cpp`
+
+| Piece | What it holds |
+|---|---|
+| `mainmenu.cpp` | keeps the menu itself: the constructors, begin/end, handleMessage, update and render with the state they share with the pieces |
+| `mainmenu_backdrop.cpp` | MainMenu: the menu's space backdrop, the planet limb still and MainMenu::renderPlanetBackground. |
+| `mainmenu_campaign.cpp` | MainMenu: the mod-layer switch, the campaign start and save load riding on it, the career trip host and the Game Rules step of New Campaign. |
+| `mainmenu_match.cpp` | MainMenu: the lobby proof rows, the stopped-match sentence, the result page and the host-left dialog. |
+| `mainmenu_internal.h` | shared include bundle, extern globals and declarations of the pieces |
+
 ## `code/mechbayscreen.cpp`
 
 Split commit: `b43d4b40c`.
@@ -296,6 +306,9 @@ Split commit: `e8aaccaa1`.
 | Piece | What it holds |
 |---|---|
 | `mission.cpp` | keeps the mission globals, speed and script values, render, difficulty setup, start/destroy |
+| `mission_end.cpp` | (no description comment) |
+| `mission_facts.cpp` | mission_facts.cpp -- the one reader of a mission. Engine-free: text in, mc2::facts::Facts out. |
+| `mission_facts_game.cpp` | mission_facts_game.cpp -- the game's side of the one mission reader: the object types and the brain files come from the running game, the answer is the same mc2::facts::Facts the offline tool gets from the same files. |
 | `mission_init.cpp` | Mission: Mission::init, the mission load sequence. |
 | `mission_init_load.cpp` | Mission: the second half of the Mission::init load sequence -- warriors and brains, movers and parts, terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp. |
 | `mission_init_parts.cpp` | Mission Part initialization shared by the engine and offline fixtures. |

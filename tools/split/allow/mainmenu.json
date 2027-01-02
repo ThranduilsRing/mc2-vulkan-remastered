@@ -1,0 +1,18 @@
+{
+ "base": "9d98dd914d",
+ "src": "code/mainmenu.cpp",
+ "stem": "mainmenu",
+ "scripts": [
+  "scripts/run_mp_lobby_stop_proof.py",
+  "scripts/mechbay_preview_harness.py",
+  "scripts/smoke_lib/menu_shot.py",
+  "scripts/tests/test_gate_mods_slim.py",
+  "scripts/tests/test_network_startup.py",
+  "scripts/tests/test_rules_wiring.py"
+ ],
+ "_scripts_reason": "Files under scripts/ belong to the tools repository and are not edited here. The first four cite mainmenu.cpp in comments or as a trigger path only. test_network_startup.py:83 and test_rules_wiring.py:119 read the source text and need the new names (see the hand-in).",
+ "_linkage": "These were in the unnamed namespace or static and are external now because the parent calls them from update/render/handleMessage: menuTune, modSwitchStage, switchModLayers, soloLayers, mountCampaign, dropUninstalledRuleMods, startCareerCompany, loadCampaignSave, tripHost, showCampaignRefusal (campaign piece); campaignProofRow, coopProofWidget, takeStoppedMatchText (match piece). ModSwitchLoad, CoopWidgetSeen and StoppedMatch are class definitions moved into mainmenu_internal.h. switchModLayers, startCareerCompany and loadCampaignSave lost their default argument on the definition: it stands on the declaration in mainmenu_internal.h.",
+ "_shared_variables": "Defined once in mainmenu.cpp, declared extern in mainmenu_internal.h: coopWidgets and stoppedMatch (match piece), rulesFrom and stagedCampaign (campaign piece). A piece shares at most two; none needed a statement to change.",
+ "_kept": "stopDialogShown, s_bootCareerHandoff, tripEntryDrawn, suppressMenuUpdate, coopOpen and missionEntryStatus are used by the menu itself only and stay in mainmenu.cpp. missingPackOf, packFolderGone, ruleModNeedsFolder, saveLayers and the planet still and backdrop helpers are used inside their own piece only and stay file-local there.",
+ "split_commit": "PENDING"
+}
