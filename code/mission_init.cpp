@@ -1,5 +1,6 @@
 #include "brain_execution_policy.h"
 #include "mc2_stop_count.h"
+#include "../GameOS/include/mc2_mission_scope.h"
 #include "game_rules.h"
 #include "content_error.h"
 #include "content_limit.h"
@@ -1129,6 +1130,7 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	} dropMissionFile{missionFile};
 	mc2::stops::reset();
 	mc2::content::resetMission();
+	mc2::mission_scope::begin();
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)
 	if (loadType == MISSION_LOAD_SP_QUICKSTART &&
 		(!LogisticsData::instance || !LogisticsData::instance->hasCampaignRules())) {

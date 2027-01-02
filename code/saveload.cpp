@@ -54,6 +54,7 @@
 #include "missionbegin.h"
 #include "../GameAdapters/MechRenderAdapter.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
+#include "../GameOS/include/mc2_mission_scope.h"
 extern float MaxExtractUnitDistance;
 extern bool GeneralAlarm;
 // The mission clocks accumulate float ticks; the legacy "{:f}" text keeps six decimals, which is coarser than one ulp below
@@ -880,6 +881,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 void Mission::loadDestroyAndRestore() {
 	soundSystem->stopSupportSample();
 	destroy();
+	mc2::mission_scope::begin();
 	resetOrderIngress();
 
 	{

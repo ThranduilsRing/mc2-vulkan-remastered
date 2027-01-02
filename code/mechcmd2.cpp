@@ -18,6 +18,7 @@
 #include "object_texture_tier.h"
 #include "net/user_paths.h"
 #include "startup_preload.h"
+void registerMissionScopeRows();   // code/mission_scope_rows.cpp
 #include "Platform/GameStartup.hpp"
 #include "Platform/Dialog.hpp"
 #include "Platform/FileSystem.hpp"
@@ -1093,6 +1094,7 @@ void __stdcall InitializeGameEngine()
 		{ ZoneScopedN("InitializeGameEngine missionLogistics");
 		ownedMission = std::make_unique_for_overwrite<Mission>();
 		mission = ownedMission.get();
+		registerMissionScopeRows();
 		
 		ownedLogistics = std::make_unique_for_overwrite<Logistics>();
 		logistics = ownedLogistics.get();

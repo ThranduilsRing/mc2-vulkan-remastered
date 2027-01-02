@@ -55,6 +55,9 @@
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/utils/colour_grade.h"
 #include "mission_load_guard.h"
+#include "../GameOS/include/mc2_mission_scope.h"
+#include <cstring>
+#include <string>
 
 namespace {
 struct MissionOrderAccess {
@@ -1379,6 +1382,10 @@ void Mission::resetTeamsAndCommanders()
 //----------------------------------------------------------------------------------
 void Mission::destroy (bool initLogistics)
 {
+	// The name is cleared below; an empty menu mission is destroyed too and has nothing to report.
+	char endedMission[sizeof(missionFileName)];
+	std::memcpy(endedMission, missionFileName, sizeof(endedMission));
+	endedMission[sizeof(endedMission) - 1] = 0;
 	saveInMissionSave = false;
 	// A load that ends before Mission::start (refused, or a quickload that cannot be restored) must not leave the load-progress art on the menu.
 	loadProgress = mc2::progressAfterAbortedLoad(loadProgress);
@@ -1548,7 +1555,21 @@ void Mission::destroy (bool initLogistics)
 		CObjective::s_markerFont = nullptr;
 	}
 
-
+	// Last, so the check sees everything the list above did not clear.
+	if (endedMission[0]) {
+		mc2::mission_scope::Left left[mc2::mission_scope::kMaxRows];
+		const std::size_t k = mc2::mission_scope::end(left);
+		std::string rows;
+		for (std::size_t i = 0; i < k && i < mc2::mission_scope::kMaxRows; ++i) {
+			if (i) rows += ',';
+			rows += left[i].name;
+			rows += ':';
+			rows += std::to_string(left[i].count);
+		}
+		if (rows.empty()) rows = "-";
+		mc2::fmt::print_err("[MISSION_LEFT v1] mission={} gen={} left={} rows={}\n", mc2::fmt::safe(endedMission),
+			static_cast<unsigned>(mc2::mission_scope::generation()), static_cast<unsigned>(k), mc2::fmt::safe(rows.c_str()));
+	}
 }
 
 //----------------------------------------------------------------------------------

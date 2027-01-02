@@ -619,6 +619,7 @@ set(SOURCES
     "code/match_keys.cpp"
     "code/mission_movers.cpp"
     "code/mission_init.cpp"
+    "code/mission_scope_rows.cpp"
     "code/mission_init_load.cpp"
     "code/startup_preload.cpp"
     "code/mission_init_parts.cpp"
