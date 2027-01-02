@@ -42,4 +42,6 @@ inline long netDelta(const State& s, Pay pay, long ledgerFunds) {
 
 // True when a step left the money, the day and the phase as they were.
 inline bool stepKept(const State& before, const State& after) { return before.funds == after.funds && before.day == after.day && before.phase == after.phase; }
+// stepKept, and the state still passes valid(): a state the save refuses can never be written again.
+inline bool stepSafe(const State& before, const State& after) { return stepKept(before, after) && valid(after); }
 }

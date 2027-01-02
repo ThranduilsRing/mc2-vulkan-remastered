@@ -64,10 +64,8 @@ inline const std::string* row(const State& s, std::string_view key) {
     return b ? findRow(*b, key) : nullptr;
 }
 inline bool isZones(const State& s) { return s.order == Order::allMaps && row(s, "Mode") && *row(s, "Mode") == "1"; }
-inline void setRow(Block& b, std::string_view key, std::string value) {
-    for (auto& [k, v] : b.rows) if (k == key) { v = std::move(value); return; }
-    b.rows.emplace_back(std::string(key), std::move(value));
-}
+// Every row goes through the block rules of career::set: a row the save refuses would make the whole company unsavable.
+inline bool setRow(Block& b, std::string_view key, std::string value) { return set(b, key, value); }
 inline void dropRow(Block& b, std::string_view key) {
     std::erase_if(b.rows, [&](const auto& r) { return r.first == key; });
 }
@@ -112,11 +110,17 @@ inline std::optional<Zone> zoneAt(const State& s, std::string_view system) {
 inline std::string keyOf(const State& s, const Contract& c) {
     return s.location + "@" + std::to_string(month(s)) + "/" + completedKey(Order::allMaps, c.source.mod, c.source.mission);
 }
+// What the block stores of an offer's key: a pack folder or a map file may hold '[' or '=' or be long, the block takes neither.
+inline std::string tagOf(std::string_view key) {
+    std::uint64_t h = 1469598103934665603ull;
+    for (const unsigned char c : key) h = (h ^ c) * 1099511628211ull;
+    return std::format("{:016x}", h);
+}
 inline bool consumed(const State& s, std::string_view key) {
     const Block* b = findBlock(s, blockName);
     if (!b) return false;
     const auto used = listOf(*b, "Used", maxUsed);
-    return std::find(used.begin(), used.end(), key) != used.end();
+    return std::find(used.begin(), used.end(), tagOf(key)) != used.end();
 }
 inline const std::vector<MissionBv>& bvRows() {
     static const std::vector<MissionBv> rows = [] {
@@ -178,7 +182,7 @@ inline void signedOffer(State& s, const Contract& c) {
     const std::string key = keyOf(s, c), where = s.location;
     const long level = zone ? zone->level : 0;   // 0: signed outside a zone, no level moves
     if (Block* b = findBlock(s, blockName)) {
-        setRow(*b, "Sign_key", key);
+        setRow(*b, "Sign_key", tagOf(key));
         setRow(*b, "Sign_zone", where);
         setRow(*b, "Sign_level", std::to_string(level));
     }
@@ -189,7 +193,7 @@ inline void cancelled(State& s) {
 // Runs once: the signing rows it reads are dropped by it.
 inline void settled(State& s, const Settled& done) {
     if (!isZones(s) || !row(s, "Sign_key")) return;
-    const std::string key = *row(s, "Sign_key"), where = row(s, "Sign_zone") ? *row(s, "Sign_zone") : s.location;
+    const std::string tag = *row(s, "Sign_key"), where = row(s, "Sign_zone") ? *row(s, "Sign_zone") : s.location;
     long level = 0;
     if (const auto* v = row(s, "Sign_level")) std::from_chars(v->data(), v->data() + v->size(), level);
     State prev = s;   // the board as the company saw it when it signed
@@ -202,7 +206,7 @@ inline void settled(State& s, const Settled& done) {
     const long now = level > 0 ? settledLevel(level, done.won) : 0;
     if (level > 0) setRow(*b, "Lv_" + where, std::to_string(now));
     auto used = listOf(*b, "Used", maxUsed);
-    used.push_back(key);
+    used.push_back(tag);
     setList(*b, "Used", maxUsed, std::move(used));
     for (const char* k : {"Sign_key", "Sign_zone", "Sign_level"}) dropRow(*b, k);
     const auto after = board(s).offers;
@@ -213,7 +217,7 @@ inline void settled(State& s, const Settled& done) {
     auto lines = listOf(*b, "Line", maxLines);
     // The contract itself settles only what the map's own goals do not pay: the offer's figure is the whole pay.
     long whole = 0;
-    for (const auto& o : before) if (o.key == key) whole = o.advertised;
+    for (const auto& o : before) if (tagOf(o.key) == tag) whole = o.advertised;
     const std::string paid = whole > 0 ? std::format(" Pay {} in all, mission goals included.", whole) : std::string();
     lines.push_back(clean(level > 0 ? std::format("Day {}: {} level {} to {} ({}).{}", done.day, nameOf(where), level, now, done.won ? "won" : "lost", paid)
                                     : std::format("Day {}: outside a war zone, no level moved ({}).{}", done.day, done.won ? "won" : "lost", paid)));

@@ -136,7 +136,7 @@ std::string LogisticsData::startCareer( std::string company, const mc2::rules::G
 		auto trial = career;
 		ensureZonesWorld();
 		cr::runStarted( cr::features, trial, { ground->campaign, career.order, zones && order == cr::Order::allMaps } );
-		if ( !cr::stepKept( career, trial ) )
+		if ( !cr::stepSafe( career, trial ) )
 		{
 			career = {};
 			return "the company could not be started: a career feature changed the money, the day or the phase";
@@ -223,7 +223,7 @@ std::string LogisticsData::acceptCareerContract( const mc2::career::Contract& of
 	if ( !trial.accept( offer ) ) return "this contract can no longer be picked";
 	const auto frozen = trial;   // accept moves the phase itself; the steps must leave it there
 	cr::runSigned( cr::features, trial, offer );
-	if ( !cr::stepKept( frozen, trial ) ) return "this contract can no longer be picked";
+	if ( !cr::stepSafe( frozen, trial ) ) return "this contract can no longer be picked";
 	career = std::move( trial );
 	MC2_LOG(Core, Info, "[CAREER v1] event=contract_accepted id={} mission={}", offer.id, offer.source.mission);
 	saveHubTransaction();
@@ -237,7 +237,7 @@ std::string LogisticsData::cancelCareerContract()
 	if ( !trial.cancel() ) return "no frozen contract can be dropped now";
 	const auto dropped = trial;
 	cr::runCancelled( cr::features, trial );
-	if ( !cr::stepKept( dropped, trial ) ) return "no frozen contract can be dropped now";
+	if ( !cr::stepSafe( dropped, trial ) ) return "no frozen contract can be dropped now";
 	career = std::move( trial );
 	MC2_LOG(Core, Info, "[CAREER v1] event=contract_cancelled next_id={}", career.nextId);
 	saveHubTransaction();
@@ -421,7 +421,7 @@ std::string LogisticsData::settleCareer()
 	if ( !trial.settle( id, before + delta ) ) return "the contract cannot be settled: a save bound would be passed";
 	const auto settledOnly = trial;
 	cr::runSettled( cr::features, trial, { id, career.result.won, delta, trial.day } );
-	if ( !cr::stepKept( settledOnly, trial ) ) return "the contract cannot be settled: a career feature changed the money, the day or the phase";
+	if ( !cr::stepSafe( settledOnly, trial ) ) return "the contract cannot be settled: a career feature changed the money, the day or the phase";
 	if ( delta > 0 ) addCBills( static_cast<int>( delta ) );
 	else if ( delta < 0 ) decrementCBills( static_cast<int>( -delta ) );
 	if ( getCBills() != trial.funds )

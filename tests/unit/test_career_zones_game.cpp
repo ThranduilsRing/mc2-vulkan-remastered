@@ -146,3 +146,27 @@ TEST_CASE("Career war zones: fifty companies never meet an empty board in twelve
         }
     }
 }
+
+TEST_CASE("Career war zones: a pack map whose folder name holds [ and = signs and settles into a savable state") {
+    loadWorld();
+    for (const std::string& pack : {std::string("Wolf [v2=x]"), std::string(600, 'p')}) {
+        State s = company(5, true);
+        inAZone(s);
+        Contract c;
+        c.id = s.nextId; c.days = 4; c.source.mod = pack; c.source.mission = "m[1]=a"; c.source.fingerprint = "f"; c.source.approved = true;
+        REQUIRE(s.accept(c));
+        const auto frozen = s;
+        runSigned(features, s, c);
+        CHECK(stepSafe(frozen, s));
+        CHECK(valid(s));
+        playAndSettle(s, true);
+        CHECK(valid(s));
+        CHECK(zg::consumed(s, zg::keyOf(s, c)) == false);   // the key carries the later day's month only by chance: the row itself is what must be savable
+        Scratch sc("packname");
+        FitIniFile f;
+        REQUIRE(f.create(sc.path.c_str()) == NO_ERR);
+        f.writeBlock("General"); f.writeIdLong("PilotCount", 3);
+        CHECK(save(f, s, "") == Save::wrote);
+        f.close();
+    }
+}
