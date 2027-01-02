@@ -40,7 +40,7 @@ inline long levelOf(long seed, std::string_view system, long month) { return min
 }   // namespace zones_detail
 
 struct Zone { std::string system, sideA, sideB; long level = 1; long month = 0; bool operator==(const Zone&) const = default; };
-struct MissionBv { std::string mission; long bv = 0; };   // no row = unknown
+struct MissionBv { std::string mission; long bv = 0; std::string pack; };   // pack "" = the base game; no row = unknown
 struct ZoneOffer {
     Contract contract;          // level and light stay 0; payout is the part of `advertised` the contract itself pays (Terms adjusts this one)
     long strength = 100;        // percent of the mission's battle value
@@ -141,7 +141,7 @@ inline ZoneBoard offers(const Zone& zone, const ZoneInputs& in) {
     for (const auto& m : in.maps) {
         if (m.pack.empty() && m.dropLimit < in.lightestOwned) continue;   // a base map its lance cannot be brought to; a pack's employer brings the mechs
         Candidate c{&m, false, false, 0, completedKey(Order::allMaps, m.pack, m.mission)};
-        for (const auto& row : in.bv) if (row.bv > 0 && row.mission == m.mission) c.known = true, c.bv = row.bv;
+        for (const auto& row : in.bv) if (row.bv > 0 && completedKey(Order::allMaps, row.pack, row.mission) == c.key) c.known = true, c.bv = row.bv;
         c.won = std::any_of(in.won.begin(), in.won.end(), [&](const std::string& w) { return mc2::str::iequals(w, c.key); });
         all.push_back(std::move(c));
     }
@@ -152,7 +152,7 @@ inline ZoneBoard offers(const Zone& zone, const ZoneInputs& in) {
         std::optional<Pick> best;
         for (std::size_t a = 0; a < all.size(); ++a) {
             const Candidate& c = all[a];
-            if (used[a] || (i == 0 && c.map->dropLimit < in.lightestOwned)) continue;
+            if (used[a] || (i == 0 && !c.map->pack.empty())) continue;   // a pack map comes with the employer's mechs: not the own lance
             Pick p{a, c.known ? (c.won ? 1 : 0) : 2, 0, 100, target};
             if (c.known) {
                 p.strength = std::clamp(target * 100 / c.bv, minStrength, maxStrength);

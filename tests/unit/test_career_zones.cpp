@@ -170,3 +170,16 @@ TEST_CASE("Career zones: a sector with Side rows is at war where two sides stand
     CHECK(!refused.has_value());
     CHECK(!refused.error().empty());
 }
+
+TEST_CASE("Career zones: a pack's map is not the own lance and does not take the strength of a base map of the same name") {
+    Fixture f;
+    const auto zone = zones(f.home, f.clock, 4, 1).value().front();
+    // Only the pack's maps, one of them named like a base map that has a row: the first slot stays empty and says why.
+    std::vector<CareerMap> packs{{f.maps[0].mission, "p1", 300, 30000, "packA"}, {"other_1", "p2", 300, 30000, "packA"}, {"other_2", "p3", 300, 30000, "packB"}};
+    f.maps = packs;
+    const auto board = offers(zone, f.inputs(4, 1, {}, 30));
+    CHECK(!board.shortage.empty());
+    CHECK(board.offers.size() == 2);
+    for (const auto& o : board.offers) CHECK(o.strength == 100);   // no row names these: unknown, as authored
+    CHECK(board.offers.size() == 2);
+}
