@@ -14,6 +14,7 @@
 #include <future>
 #include <memory>
 #include <thread>
+#include "hung_watch.h"
 
 namespace mc2vk::present_thread::detail {
 using Clock = std::chrono::steady_clock;
@@ -44,9 +45,14 @@ template <class Pred, class Pump, class Progress = NoProgress>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
                  Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}) {
     auto end = Clock::now() + limit;
+    auto prev = Clock::now();
     auto seen = progress();
     while (!pred()) {
         const auto now = Clock::now();
+        // This thread did not run for seconds (sleep and wake): that is no stand-still of the other side.
+        if (mc2::hung::HangClock::jumped(std::chrono::duration_cast<std::chrono::milliseconds>(prev.time_since_epoch()).count(),
+                                         std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count())) end = now + limit;
+        prev = now;
         if (const auto step = progress(); step != seen) { seen = step; end = now + limit; }
         if (now >= end) return false;
         if (cv.wait_for(lock, (end - now) < slice ? (end - now) : slice, pred)) return true;

@@ -37,10 +37,21 @@ struct Watch {
 // a pumped wait on a sim worker or the GPU keeps the window answering but must not hide a hang (11-29 review).
 struct HangClock {
     static constexpr std::uint64_t kFrameMs = 12000;
+    // Two ticks of a 0.5 s watch further apart than this mean the process was not running (sleep, suspend, a frozen box): the time
+    // in between is no stall of ours, every deadline starts anew.
+    static constexpr std::uint64_t kGapMs = 5000;
+    static bool jumped(std::uint64_t prevMs, std::uint64_t nowMs) { return nowMs - prevMs > kGapMs; }
     std::uint32_t lastFrame = 0;
     std::uint64_t frameChangedMs = 0;
     bool dumped = false;
-    bool step(std::uint64_t now, std::uint32_t frame, std::uint64_t lastLoadMs) {
+    bool ticked = false;
+    std::uint64_t lastTickMs = 0;
+    // A stopped debugger stands the game still as well; the clock restarts when it lets go.
+    bool step(std::uint64_t now, std::uint32_t frame, std::uint64_t lastLoadMs, bool debugger = false) {
+        const bool paused = debugger || (ticked && jumped(lastTickMs, now));
+        ticked = true;
+        lastTickMs = now;
+        if (paused) { lastFrame = frame; frameChangedMs = now; return false; }
         if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; dumped = false; return false; }
         if (frame == 0 || dumped || now - (std::max)(frameChangedMs, lastLoadMs) <= kFrameMs) return false;
         return dumped = true;
@@ -71,6 +82,13 @@ struct ExitTimer {
     static constexpr std::uint64_t kMs = LoadHold::kCapMs;
     static bool due(std::uint64_t waitedMs) { return waitedMs >= kMs; }
     static bool ordinaryVerdict(bool disarmed, bool stepFired) { return stepFired && !disarmed; }
+    // The waiting thread's own clock: a jump between two of its looks or an attached debugger starts the wait anew.
+    std::uint64_t startMs = 0, lastMs = 0;
+    bool due(std::uint64_t now, bool debugger) {
+        if (debugger || HangClock::jumped(lastMs, now)) startMs = now;
+        lastMs = now;
+        return due(now - startMs);
+    }
 };
 
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.

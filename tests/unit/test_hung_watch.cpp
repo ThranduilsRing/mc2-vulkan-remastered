@@ -88,7 +88,9 @@ TEST_CASE("hang dump: load progress renews the hold but a stuck load still dumps
     }
     CHECK_FALSE(dumped);
     CHECK(at == 70000);
-    CHECK(clock.step(135000, 7, hold.stamp(135000, 1, 70000)));
+    dumped = false;
+    for (std::uint64_t now = 70500; now <= 135000 && !dumped; now += 500) dumped = clock.step(now, 7, hold.stamp(now, 1, 70000));
+    CHECK(dumped);   // ticked on, as the watch does: a jump between two ticks would start the clocks anew
     CHECK(hold.stamp(80000, 0, 79000) == 79000);   // closed: the last checkpoint
     CHECK(hold.stamp(80000, 0, 1234) == 70000);   // or the last sample that found the load held
     CHECK(hold.stamp(80500, 2, 1234) == 80500);   // a new scope gets a fresh cap
@@ -120,4 +122,52 @@ TEST_CASE("hang dump: the ordinary watchdog is silent once the loop ended, the e
     CHECK_FALSE(mc2::hung::ExitTimer::ordinaryVerdict(false, false));
     CHECK_FALSE(mc2::hung::ExitTimer::due(mc2::hung::LoadHold::kCapMs - 1));
     CHECK(mc2::hung::ExitTimer::due(mc2::hung::LoadHold::kCapMs));
+}
+
+// Sleep and wake, a debugger stop, a long build inside a frame: the game runs on, no dump. A real stall is still reported.
+TEST_CASE("hang dump: a gap between ticks, a debugger and a build inside a frame are no hang, a stuck frame still dumps") {
+    using mc2::hung::HangClock;
+    using mc2::hung::LoadHold;
+    HangClock slept{0, 0};
+    slept.step(0, 7, 0);
+    slept.step(500, 7, 0);
+    CHECK_FALSE(slept.step(500 + 30 * 60 * 1000, 7, 0));   // woke after 30 min, the frame has not moved yet
+    CHECK_FALSE(slept.step(500 + 30 * 60 * 1000 + 500, 7, 0));
+    bool dumped = false;
+    for (std::uint64_t now = 500 + 30 * 60 * 1000 + 1000; now <= 500 + 30 * 60 * 1000 + 13000 && !dumped; now += 500) dumped = slept.step(now, 7, 0);
+    CHECK(dumped);   // a hang after the wake is counted from the wake
+
+    HangClock dbg{0, 0};
+    dbg.step(0, 7, 0);
+    for (std::uint64_t now = 500; now <= 120000; now += 500) CHECK_FALSE(dbg.step(now, 7, 0, true));
+    CHECK_FALSE(dbg.step(120500, 7, 0, false));   // detached: the clock starts anew
+    dumped = false;
+    std::uint64_t at = 0;
+    for (std::uint64_t now = 121000; now <= 140000 && !dumped; now += 500) if ((dumped = dbg.step(now, 7, 0))) at = now;
+    CHECK(at == 132500);
+
+    for (const std::uint64_t buildMs : {30000u, 90000u}) {   // a pipeline build or a save holds a load scope open
+        LoadHold hold;
+        HangClock clock{0, 0};
+        clock.step(0, 7, 0);
+        bool fired = false;
+        for (std::uint64_t now = 500; now <= buildMs; now += 500) fired |= clock.step(now, 7, hold.stamp(now, 1, 0));
+        CHECK(fired == (buildMs > LoadHold::kCapMs));
+    }
+
+    HangClock stuck{0, 0};
+    stuck.step(0, 7, 0);
+    bool fired = false;
+    std::uint64_t firedAt = 0;
+    for (std::uint64_t now = 500; now <= 13000 && !fired; now += 500) if ((fired = stuck.step(now, 7, 0))) firedAt = now;
+    CHECK(firedAt == 12500);   // ordinary frame, 12 s as today
+
+    mc2::hung::ExitTimer exit{0, 0};
+    for (std::uint64_t now = 500; now < LoadHold::kCapMs; now += 500) CHECK_FALSE(exit.due(now, false));
+    CHECK(exit.due(LoadHold::kCapMs, false));
+    mc2::hung::ExitTimer woke{0, 0};
+    for (std::uint64_t now = 500; now <= 30000; now += 500) woke.due(now, false);
+    CHECK_FALSE(woke.due(95000, false));   // the clock jumped: 60 s start anew
+    for (std::uint64_t now = 95500; now < 95000 + LoadHold::kCapMs; now += 500) CHECK_FALSE(woke.due(now, false));
+    CHECK(woke.due(95000 + LoadHold::kCapMs, false));
 }

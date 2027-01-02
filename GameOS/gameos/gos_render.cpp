@@ -35,6 +35,7 @@
 #include <string_view>
 #include "gos_crashbundle.h"
 #include "hung_watch.h"
+#include "Platform/Thread.hpp"
 #include <string>
 #include <atomic>
 #include <chrono>
@@ -161,6 +162,8 @@ static constexpr Uint64 kWorkProgressMs = 240'000;
 
 void loading_work(const std::function<void()>& work)
 {
+    // Every caller is one long driver or cook call (both pipeline builds among them): inside an ordinary frame it gets the load allowance.
+    const HangLoadScope longCall;
     if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) {
         work();
         return;
@@ -367,7 +370,7 @@ static void start_main_stall_watchdog()
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
             const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
-            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs)))
+            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs, mc2::platform::DebuggerAttached())))
                 crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
         }
     }).detach();
