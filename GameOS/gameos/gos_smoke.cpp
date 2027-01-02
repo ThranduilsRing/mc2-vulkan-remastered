@@ -25,7 +25,6 @@
 #include "diagnostic_trace.h"
 #include "hitch_stats.h"
 #include "vulkan_context.h"
-#include "Platform/GameStartup.hpp"
 #include "Platform/Process.hpp"
 #include "Platform/Thread.hpp"
 
@@ -169,10 +168,12 @@ void parseArgs(int argc, char** argv) {
         std::fflush(stdout);
         std::exit(2);
     }
+    bool multiplayerRequested = false;   // read from argv so every platform refuses the same way
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--host") == 0 || std::strcmp(argv[i], "--join") == 0) multiplayerRequested = true;
     if (!g_state.thenMission.empty() &&
         (!g_state.enabled || g_state.tickBudget <= 0 || !g_state.fixedTimestep || g_state.durationSec <= 0 ||
-         g_state.thenMission.front() == '-' || mc2::platform::HasNativeStartupArgument("--host") ||
-         mc2::platform::HasNativeStartupArgument("--join"))) {
+         g_state.thenMission.front() == '-' || multiplayerRequested)) {
         mc2::fmt::print_out("[SMOKE v1] event=summary result=fail reason=argv_error stage=parseArgs detail=\"--then needs smoke mode, --ticks, --duration above 0, the fixed clock and a mission stem, and no multiplayer\"\n");
         std::fflush(stdout);
         std::exit(2);

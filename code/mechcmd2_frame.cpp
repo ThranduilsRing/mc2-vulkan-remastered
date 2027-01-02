@@ -664,7 +664,7 @@ void __stdcall DoGameLogic()
 			if (mission && options.runMission && mc2::net::missionUpdates(s_keptForResult, mission->isActive()))
 			{
 				// Smoke --then: the first mission's tick budget is spent; the second one replaces it in this process.
-				if (std::string thenStem; SmokeMode::takeMissionChange(thenStem))
+				if (std::string thenStem; !mc2::net::active() && SmokeMode::takeMissionChange(thenStem))
 				{
 					mc2::overlap::waitWorker();   // the early kick of the last frame may still run A's tick
 					mc2::tick::commitTickQueues();
