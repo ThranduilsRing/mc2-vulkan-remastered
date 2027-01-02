@@ -33,6 +33,8 @@ struct Arena {
 	std::uint32_t seed = 0;
 	long outside = 0;   // hits between a clone and anything but an opposing clone
 	std::string firstOutside;
+	const void* missionAtStart = nullptr;   // a restart or a save load replaces the mission: the watch ids below then mean nothing
+	std::uint32_t generation = 0;
 	long unattributed = 0;   // hits on a clone whose attacker no longer resolves
 	long homeHits = 0;   // any hit with a unit of the player's team on either end
 } s_arena;
@@ -47,8 +49,17 @@ GameObjectPtr alive(const Unit& u) {
 }
 }
 
+namespace {
+// True (and disarmed, with no result line) once the mission the fight began in is gone.
+bool missionChanged() {
+	if (s_arena.missionAtStart == mission && s_arena.generation == mc2::brainpolicy::generation()) return false;
+	armed = false;
+	return true;
+}
+}
+
 void onHit(std::uint64_t attacker, std::uint64_t victim, float damage, long hitLocation) {
-	if (!armed) return;
+	if (!armed || missionChanged()) return;
 	const Unit* a = find(attacker);
 	const Unit* v = find(victim);
 	if (ObjectManager && Team::home) {   // the COMBAT line's a_team / t_team 0 test, taken here because the trace file is not kept by the harness
@@ -77,7 +88,7 @@ void onHit(std::uint64_t attacker, std::uint64_t victim, float damage, long hitL
 }
 
 void stepEnd() {
-	if (!armed) return;
+	if (!armed || missionChanged()) return;
 	int alive_[2] = {0, 0};
 	float left[2] = {0.0f, 0.0f}, start[2] = {0.0f, 0.0f};
 	for (const Unit& u : s_arena.units) {
@@ -147,6 +158,8 @@ bool MissionInterfaceManager::uiCmdUnitAi(UiCmdCtx& c)
 
 	ua::s_arena = {};
 	ua::s_arena.started = true;
+	ua::s_arena.missionAtStart = mission;
+	ua::s_arena.generation = mc2::brainpolicy::generation();
 	const std::string seedText = mc2::gate::str<"MC2_RNG_SEED">();
 	ua::s_arena.seed = seedText.empty() ? 0u : static_cast<std::uint32_t>(strtoul(seedText.c_str(), nullptr, 0));
 
@@ -180,6 +193,10 @@ bool MissionInterfaceManager::uiCmdUnitAi(UiCmdCtx& c)
 				c.result = "blocked"; c.note = "spawn failed or unit not healthy; arena abandoned";
 				return true;
 			}
+			// The rotation sign is the engine's: turn towards the other side along x, and flip if the vector says otherwise.
+			const float deg = side == 0 ? 90.0f : -90.0f;
+			nm->setRotation(deg);
+			if ((nm->getRotationVector().x > 0.0f) != (side == 0)) nm->setRotation(-deg);
 			movers[side].push_back(nm);
 			ua::s_arena.units.push_back({static_cast<std::uint64_t>(nm->getWatchID()), side, rating});
 		}

@@ -554,14 +554,15 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 		mc2_diag::writeEvent("COMBAT", 1, 0, _cbf);
 	}
 
-	if (mc2::unit_ai_fight::armed)
-		mc2::unit_ai_fight::onHit(shotInfo->attackerWID, getWatchID(false), shotInfo->damage, static_cast<long>(shotInfo->hitLocation));
-
 	if ((getTeam() && Team::noPain[getTeamId()]) || localInvulnerable)
 		return(NO_ERR);
 
 	if (!MPlayer && CantTouchThis && pilot->onHomeTeam())
 		return(NO_ERR);
+
+	// After every early return above and the damage/location check below, so only hits the engine applies are measured.
+	if (mc2::unit_ai_fight::armed && shotInfo->damage > 0 && shotInfo->hitLocation != -1 && !isDestroyed())
+		mc2::unit_ai_fight::onHit(shotInfo->attackerWID, getWatchID(false), shotInfo->damage, static_cast<long>(shotInfo->hitLocation));
 
 	GameObjectPtr attacker = ObjectManager->getByWatchID(shotInfo->attackerWID);
 	BadGuy = attacker;
