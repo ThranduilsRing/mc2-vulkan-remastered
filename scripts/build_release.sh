@@ -574,12 +574,12 @@ MW5X_TMP="$STAGE/mw5extract.tmp"
     -p:DebugType=none -o "$MW5X_TMP/out" --artifacts-path "$MW5X_TMP/art" > "$MW5X_TMP.log" 2>&1 ) \
     || { cat "$MW5X_TMP.log"; echo "[modkit] FAIL: Mw5Extract could not be published (.NET 8 SDK and the NuGet cache are needed on the build machine)"; exit 1; }
 ( cd "$MW5X_TMP/out" && rm -f *.pdb createdump.exe mscordbi.dll mscordaccore*.dll )
-# The licence texts of every package and of the runtime are kept whole in release/notices/Mw5Extract-licenses.txt, whose first line
+# The licence texts of every package and of the runtime are kept whole in release/notices/extractor-licenses.txt, whose first line
 # names the packages.lock.json they were written for: another package set stops the release until the texts are renewed.
 MW5X_LOCK_SUM="$(tr -d '\r' < "$REPO/tools/mw5_kit/extract/packages.lock.json" | sha256sum | cut -d' ' -f1)"
-[ "$(head -n 1 "$REPO/release/notices/Mw5Extract-licenses.txt" | tr -d '\r')" = "packages.lock.json (CR removed) sha256 $MW5X_LOCK_SUM" ] \
-    || { echo "[modkit] FAIL: release/notices/Mw5Extract-licenses.txt was not written for this packages.lock.json"; exit 1; }
-cp "$REPO/release/notices/Mw5Extract-licenses.txt" "$MW5X_TMP/out/LICENSES.txt"
+[ "$(head -n 1 "$REPO/release/notices/extractor-licenses.txt" | tr -d '\r')" = "packages.lock.json (CR removed) sha256 $MW5X_LOCK_SUM" ] \
+    || { echo "[modkit] FAIL: release/notices/extractor-licenses.txt was not written for this packages.lock.json"; exit 1; }
+cp "$REPO/release/notices/extractor-licenses.txt" "$MW5X_TMP/out/LICENSES.txt"
 mkdir -p "$STAGE/engine/modkit/bin/Mw5Extract"
 cp -r "$MW5X_TMP/out/." "$STAGE/engine/modkit/bin/Mw5Extract/"
 rm -rf "$MW5X_TMP" "$MW5X_TMP.log"
