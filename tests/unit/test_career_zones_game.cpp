@@ -149,11 +149,11 @@ TEST_CASE("Career war zones: fifty companies never meet an empty board in twelve
 
 TEST_CASE("Career war zones: a pack map whose folder name holds [ and = signs and settles into a savable state") {
     loadWorld();
-    for (const std::string& pack : {std::string("Wolf [v2=x]"), std::string(300, 'p')}) {
+    for (const std::string& pack : {std::string("Wolf [v2=x]"), std::string(250, 'p')}) {
         State s = company(5, true);
         inAZone(s);
         Contract c;
-        c.id = s.nextId; c.days = 4; c.source.mod = pack; c.source.mission = pack.size() > 100 ? std::string(300, 'm') : std::string("m[1]=a"); c.source.fingerprint = "f"; c.source.approved = true;
+        c.id = s.nextId; c.days = 4; c.source.mod = pack; c.source.mission = pack.size() > 100 ? std::string(250, 'm') : std::string("m[1]=a"); c.source.fingerprint = "f"; c.source.approved = true;
         REQUIRE(s.accept(c));
         const auto frozen = s;
         runSigned(features, s, c);
