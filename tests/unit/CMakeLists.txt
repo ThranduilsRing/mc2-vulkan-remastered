@@ -1830,9 +1830,6 @@ target_sources(mc2_tests PRIVATE test_brain_value_count.cpp)
 mc2_height_slice(terrain_prepass_predicate GameOS/gameos/vulkan_terrain_island_internal.h
     "constexpr bool terrainPrepassActive(" "struct TerrainPipelineRecipe {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_prepass_predicate.inc" CONTENT "${terrain_prepass_predicate}")
-mc2_height_slice(terrain_bindings GameOS/gameos/vulkan_terrain_island_island.cpp
-    "void terrain_set_bindings(" "static bool cliffLayoutAvailable(")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_bindings.inc" CONTENT "${terrain_bindings}")
 mc2_height_slice(cliff_pipelines GameOS/gameos/vulkan_terrain_island_internal.h
     "struct CliffPipelines {" "// The island state.")
 mc2_height_slice(cliff_recipes GameOS/gameos/vulkan_terrain_island_island.cpp

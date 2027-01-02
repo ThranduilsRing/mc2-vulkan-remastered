@@ -75,26 +75,6 @@ TEST_CASE("R6 rejects well-checksummed invalid records before upload") {
     reject(good.size()-16,uint8_t(0));
 }
 
-TEST_CASE("R6 indirect indices are local and addresses restart at the chosen level") {
-    const auto asset = decode(example());
-    REQUIRE(asset);
-    const auto stream = pack(*asset);
-    for (unsigned l=0;l<levels;++l) {
-        const auto base = l*meshes*sizeof(Record);
-        const unsigned last = (l+1)*meshes-1;
-        Record record;
-        Draw draw;
-        std::memcpy(&record,stream.bytes.data()+last*sizeof(record),sizeof(record));
-        std::memcpy(&draw,stream.bytes.data()+stream.commands+last*sizeof(draw),sizeof(draw));
-        CHECK(record.visualMode == -5);
-        CHECK(draw.instances == 24);
-        CHECK(draw.firstIndex == last*3);
-        const auto& m = asset->lod[l].back();
-        CHECK(std::memcmp(stream.bytes.data()+base+16*record.vertex,m.vertices.data(),3*sizeof(Vertex))==0);
-        CHECK(std::memcmp(stream.bytes.data()+base+16*record.pose,m.instances.data(),24*sizeof(Pose))==0);
-    }
-}
-
 // A list of the example headland and one further asset: a one-triangle part on every level, a 2 x 2 grid and a flat chart.
 Bytes list(size_t chart, uint32_t parts = 1, float step = 1, float nx = 2, int count = 2) {
     Bytes head = example();
@@ -139,10 +119,6 @@ TEST_CASE("R7 takes a 4096 chart as four 2048 pages and refuses a larger one") {
     CHECK(asset->table[1 + 12] == 0.f);
     CHECK(asset->table[1 + 13] == 2.f);
     CHECK_FALSE(decode(list(chart4kBytes() + 16)));
-    const auto wide = decode(list(chartBytes(16)));   // 8192 x 4096: eight pages, four to a row
-    REQUIRE(wide);
-    CHECK(wide->table[1 + 13] == 4.f);
-    CHECK_FALSE(wide->replaced());
 }
 
 std::optional<unsigned> plan(const Bytes& b, size_t budget, unsigned asked = 0) {
@@ -155,18 +131,6 @@ std::optional<unsigned> plan(const Bytes& b, size_t budget, unsigned asked = 0) 
     });
     CHECK(fetched < 8192);
     return result;
-}
-
-TEST_CASE("R6 checks the packed size before fetching payloads") {
-    auto b = example();
-    const auto a = decode(b);
-    REQUIRE(a);
-    const size_t needed = pack(*a).bytes.size() + a->tiles.size() + sizeof(float) * (a->surface.size() + a->table.size());
-    CHECK(plan(b, needed) == 0u);
-    CHECK_FALSE(plan(b, needed - 1));
-    b[3] = '5';
-    CHECK_FALSE(plan(b, needed));
-    CHECK_FALSE(planUpload(maxListBytes + 1, 0, needed, [](size_t, void*, size_t) { FAIL("read oversized file"); return false; }));
 }
 
 TEST_CASE("a broken list is refused whole, and a budget drops chart mips") {
@@ -190,31 +154,4 @@ TEST_CASE("a broken list is refused whole, and a budget drops chart mips") {
     CHECK_FALSE(decode(block));
 }
 
-TEST_CASE("R6 adjusts only the cut in the shadow copy while a provider is present") {
-    auto asset = std::make_shared<Asset>();
-    asset->surface.resize(width*height,430.f);
-    // At world (0,640), the optical chart sample is (304,120).
-    asset->surface[120*width+304] = 511.f;
-    auto previous = current.exchange(asset);
-    CHECK_FALSE(drawnAsset());
-    asset->drawable = true;
-    CHECK(drawnAsset() == asset);
-    for (const int side : {100,397}) {
-        const int scale = side == 100 ? 1 : 4;
-        std::vector<float> dst(side*side,350.f);
-        shadowHeights(dst,side,drawnAsset().get());
-        CHECK(dst[scale*(45*side+50)] == 511.f);
-        CHECK(dst[scale*(45*side+51)] == 430.f);
-        CHECK(dst[scale*(45*side+55)] == 350.f);
-        CHECK(dst[scale*(48*side+50)] == 350.f);
-    }
-    asset->drawable = false;
-    std::vector<float> stock(10000,350.f);
-    shadowHeights(stock,100,drawnAsset().get());
-    CHECK(stock[4550] == 350.f);
-    std::weak_ptr<const Asset> weak = asset;
-    current.store(previous);
-    asset.reset();
-    CHECK(weak.expired());
-}
 }

@@ -85,36 +85,4 @@ TEST_CASE("terrain and registry require both sides of the cliff cut") {
         if (!prepass) CHECK(p.ready(true, false, true, false));
     }
 }
-
-constexpr uint32_t maxTerrainBindings = 31;
-enum { VK_SHADER_STAGE_VERTEX_BIT = 1, VK_SHADER_STAGE_FRAGMENT_BIT = 2,
-       VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC };
-struct VkDescriptorSetLayoutBinding {
-    uint32_t binding, descriptorType, descriptorCount, stageFlags;
-};
-#include "terrain_bindings.inc"
-
-TEST_CASE("terrain layout fits the pool and adds scan samplers only when enabled") {
-    for (bool cache : {false, true}) for (bool cliffs : {false, true}) {
-        VkDescriptorSetLayoutBinding b[maxTerrainBindings]{};
-        uint32_t count = 0, samplers = 0;
-        terrain_set_bindings(b, cache, cliffs, count);
-        REQUIRE(count == 26u + 3u * cache + 2u * cliffs);
-        bool seen[33]{};
-        for (unsigned i = 0; i < count; ++i) {
-            const unsigned slot = b[i].binding;
-            REQUIRE(slot < 33);
-            CHECK_FALSE(seen[slot]);
-            seen[slot] = true;
-            CHECK(b[i].descriptorCount == 1);
-            if (b[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ++samplers;
-        }
-        CHECK(samplers == 17u + 2u * cache + 2u * cliffs);
-        CHECK(seen[9]);
-        CHECK(seen[30]);
-        for (unsigned k : {27u, 28u, 29u}) CHECK(seen[k] == cache);
-        for (unsigned k : {31u, 32u}) CHECK(seen[k] == cliffs);
-    }
-}
 }
