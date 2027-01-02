@@ -131,7 +131,7 @@ std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& 
         for (auto ref : e.recipients) {   // both reference forms resolve to the unit
             auto* mover = resolve(ref);
             mc2::owner::Recipient r{-1, -1, mover != nullptr && mover->getExists(), false, false, false};
-            if (r.exists) r = {mover->getCommanderId(), mover->getTeamId(), true, mover->isDestroyed(), mover->getAwake(), mover->isOnGUI()};
+            if (r.exists) r = {static_cast<int>(mover->getCommanderId()), static_cast<int>(mover->getTeamId()), true, mover->isDestroyed(), mover->getAwake(), mover->isOnGUI()};
             recipients.push_back(r);
         }
         const bool seat = e.sourceId >= mc2::net::peerSourceBase && e.sourceId < mc2::net::peerSourceBase + mc2::owner::seatCount;
