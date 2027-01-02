@@ -81,6 +81,7 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     const std::string hubBranch = menu.substr(load, menu.find("status = missionEntryStatus();", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
     CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
+    CHECK(menu.find("repairLoad = !carryOn &&") != std::string::npos);           // a career copy continued by the hook keeps its slot ownership check
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
     CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 900);        // the boot-load hook routes the same way, after the career hook's handoff
@@ -94,6 +95,13 @@ TEST_CASE("Career boot hook (2647): the length is a gate, and a loaded company i
     const std::string body = menu.substr(hook, menu.find("boot-career: FAILED", hook) - hook);
     CHECK(body.find("MC2_BOOT_CAREER_CONTRACTS") != std::string::npos);
     CHECK(body.find(">= 2") == std::string::npos);                                // the bare 2
+    CHECK(body.find(">= mc2::gate::get<\"MC2_BOOT_CAREER_CONTRACTS\">()") != std::string::npos);   // the stop compares with the gate itself
+    const auto limit = body.find("boot-career: done");
+    REQUIRE(limit != std::string::npos);
+    CHECK(body.substr(limit - 200, 200).find("s_bootCareerStopped = true") != std::string::npos);   // the limit latches: a later debrief is the player's
+    const auto settle = body.find("data.settleCareer()");
+    REQUIRE(settle != std::string::npos);
+    CHECK(body.substr(settle, 200).find("hubSaveFailed") != std::string::npos);  // a settlement whose autosave failed is not counted
     const auto start = body.find("startCareerCompany( bootCareer");
     REQUIRE(start != std::string::npos);
     const auto kept = body.find("career.active()");

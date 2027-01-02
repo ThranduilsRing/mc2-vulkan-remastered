@@ -1128,13 +1128,14 @@ void MainMenu::update()
 			if ( name.size() < 4 || S_stricmp( name.c_str() + name.size() - 4, ".fit" ) != 0 )
 				name += ".fit";
 			FitIniFile file;
-			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h).
-			mc2::rules_switch::state().repairLoad = std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
+			const bool carryOn = !mc2::gate::str<"MC2_BOOT_CAREER">().empty();   // the career hook goes on with this company
+			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h). Not when the
+			// career hook goes on with it: repair mode skips the slot ownership check, and a copy would settle over its original's slot.
+			mc2::rules_switch::state().repairLoad = !carryOn && std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
 			const bool bootLoaded = NO_ERR == file.open( name.c_str(), READ, 50, true ) && loadCampaignSave(file, mechlopedia);
 			if ( bootLoaded && mc2::rules_switch::state().repairLoad )
 				LogisticsData::instance->noteRulesSwitch();
 			mc2::rules_switch::state().repairLoad = false;
-			const bool carryOn = !mc2::gate::str<"MC2_BOOT_CAREER">().empty();   // the career hook goes on with this company
 			if ( bootLoaded )
 			{
 				file.close();
@@ -1199,7 +1200,7 @@ void MainMenu::update()
 	// (LogisticsData::startCareer), freezes the first offered contract and launches it the way the career window does, then
 	// enters MissionBegin for that mission. Proof runs pair it with MC2_SOAK_AUTOWIN; a refusal is printed and the menu stays.
 	// GAMEPLAY-18.6: when the contract's mission returns here at debrief, the hook settles it and launches the next offer; after the
-	// second contract settles it prints "boot-career: done" (and a soak run ends), so one run proves two contracts in a row.
+	// MC2_BOOT_CAREER_CONTRACTS-th contract settles (default 2) it prints "boot-career: done" (a soak run ends) and the hook is over.
 	{
 		static bool s_bootCareerFired = false;
 		static int s_bootCareerSettled = 0;
@@ -1235,9 +1236,13 @@ void MainMenu::update()
 					why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
 			}
 			if ( settleNow && why.empty() )
+			{
 				why = data.settleCareer();
+				if ( why.empty() && data.hubSaveFailed ) why = "the settlement is not saved: the autosave failed";   // never counted, never built on
+			}
 			if ( settleNow && why.empty() && ++s_bootCareerSettled >= mc2::gate::get<"MC2_BOOT_CAREER_CONTRACTS">() )
 			{
+				s_bootCareerStopped = true;   // the limit ends the hook: later debriefs belong to the player
 				mc2::fmt::print_err( "boot-career: done contracts={} cbills={}\n", s_bootCareerSettled, data.getCBills() );
 				if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() )
 					gos_TerminateApplication();
