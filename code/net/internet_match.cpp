@@ -3,6 +3,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdio>
+#include <format>
 
 namespace mc2::net {
 namespace {
@@ -110,6 +111,22 @@ std::string relayRefusalLine(std::string_view reason, std::uint32_t afterMs) {
     return "lobby: relay ended after " + std::to_string(afterMs) + " ms, reason " + std::string(label);
 }
 
+namespace {
+// Only the codes the list client and this class know pass: free text could carry a name, a ticket or an address.
+std::string_view errorLabel(std::string_view code) {
+    constexpr std::string_view known[] = {"full", "not_found", "old_version", "closed", "too_many", "ipv4_only", "bad_code", "no_service", "network", "timeout", "server", "bad_response"};
+    return std::ranges::find(known, code) != std::end(known) ? code : std::string_view("other");
+}
+}
+
+void InternetMatch::note(std::string line) {
+    std::fprintf(stderr, "%s\n", line.c_str());
+    if (notes_.size() >= maxNotes) notes_.erase(notes_.begin());
+    notes_.push_back(std::move(line));
+    ++notesRevision_;
+}
+void InternetMatch::resetNotes() { notes_.clear(); ++notesRevision_; }
+
 void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     stopCurrent();
     setup_ = std::move(setup);
@@ -125,10 +142,11 @@ void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     phase_ = Phase::Opening;
     status_ = "Opening the connection ...";
 }
-void InternetMatch::startHost(Setup setup, std::uint32_t nowMs) { playNow_ = false; begin(std::move(setup), true, nowMs); }
-void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { playNow_ = false; begin(std::move(setup), false, nowMs); }
+void InternetMatch::startHost(Setup setup, std::uint32_t nowMs) { playNow_ = false; resetNotes(); begin(std::move(setup), true, nowMs); }
+void InternetMatch::startGuest(Setup setup, std::uint32_t nowMs) { playNow_ = false; resetNotes(); begin(std::move(setup), false, nowMs); }
 void InternetMatch::startPlayNow(Setup joinSetup, Setup hostSetup, std::uint32_t nowMs) {
     cancel();
+    resetNotes();
     host_ = registered_ = closed_ = serviceClosed_ = natOn_ = false;
     clearList();
     listError_.clear();
@@ -228,7 +246,8 @@ void InternetMatch::cancel() {
     playNowGames_.clear();
     attemptedGames_.clear();
 }
-void InternetMatch::fail(std::string text) {
+void InternetMatch::fail(std::string text, std::string_view label) {
+    note("lobby: ended, " + std::string(label));
     release();
     error_ = std::move(text);
     status_.clear();
@@ -254,7 +273,7 @@ const LobbyGame* InternetMatch::picked() const {
 void InternetMatch::startMeeting(const std::string& guest, const std::string& address, const std::vector<std::string>& local, const std::string& gameId,
                                  const std::string& ticket, std::uint32_t nowMs) {
     std::uint64_t number = 0;
-    if (!meetingNumber(guest, number)) { fail("The game list sent something this game does not understand."); return; }
+    if (!meetingNumber(guest, number)) { fail("The game list sent something this game does not understand.", "bad_meeting"); return; }
     std::vector<std::string> partner;
     const auto peer = parseEndpoint(address);
     const auto report = nat_.natReport();
@@ -272,9 +291,9 @@ void InternetMatch::startMeeting(const std::string& guest, const std::string& ad
     if (partner.size() > 7) partner.resize(7);
     partner.push_back(address);
     // For a player's report: which way was tried, never an address.
-    std::fprintf(stderr, "lobby: meeting, same public address %s, %zu home addresses received, %zu addresses tried, router port %s\n",
+    note(std::format("lobby: meeting, same public address {}, {} home addresses received, {} addresses tried, router port {}",
         !publicEndpoint_ ? "unknown" : peer && peer->ip == publicEndpoint_->ip ? "yes" : "no", local.size(), partner.size(),
-        !report.routerPort ? "none" : publicEndpoint_ && publicEndpoint_->port == report.routerPort ? "the same as seen outside" : "another than seen outside");
+        !report.routerPort ? "none" : publicEndpoint_ && publicEndpoint_->port == report.routerPort ? "the same as seen outside" : "another than seen outside"));
     tried_.insert(guest);
     phase_ = Phase::Meeting;
     status_ = "Finding the other player ...";
@@ -353,12 +372,14 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
         if (!picked()) picked_.clear();
         listed_ = true;
         listError_.clear();
+        if (phase_ != Phase::Idle) note("lobby: list answered, " + std::to_string(event.games.size()) + " games");
         if (playNow_ && phase_ == Phase::Listing) playNowChoose(nowMs);
         break;
     case Kind::ListError:
+        if (phase_ != Phase::Idle) note("lobby: list error, " + std::string(errorLabel(event.errorCode)));
         if (listWanted_) { clearList(); listError_ = internetErrorText(event.errorCode, event.errorText); }
         // PLAY NOW hosts only after a list that answered: a failed one says nothing about open games.
-        if (playNow_ && phase_ == Phase::Listing) { playNow_ = false; fail(internetErrorText(event.errorCode, event.errorText)); }
+        if (playNow_ && phase_ == Phase::Listing) { playNow_ = false; fail(internetErrorText(event.errorCode, event.errorText), errorLabel(event.errorCode)); }
         break;
     case Kind::Reopening:
         code_.clear();
@@ -368,6 +389,7 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
         // Also the second time: the service forgot the game and gave a new code.
         if (phase_ == Phase::Registering || phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
             serviceWarning_.clear();
+            note("lobby: hosted, code received");
             code_ = codeText(event.hosted.code);
             ownIds_.insert(event.hosted.id);
             registered_ = true;
@@ -389,16 +411,18 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
                 queue_.push_back(guest);
         break;
     case Kind::Joined:
+        if (phase_ == Phase::Joining) note("lobby: joined, partner data received");
         if (phase_ == Phase::Joining) startMeeting(event.joined.guest, event.joined.address, event.joined.local, event.joined.gameId, event.joined.relayTicket, nowMs);
         break;
     case Kind::Closed:
         serviceWarning_.clear();
         code_.clear();
         // The service ended the wait of the host (the list is switched off): the code is dead, say so.
-        if (host_ && phase_ == Phase::Waiting) fail(internetErrorText("closed", {}));
+        if (host_ && phase_ == Phase::Waiting) fail(internetErrorText("closed", {}), "closed");
         else if (host_ && phase_ == Phase::Meeting) { notice_ = internetErrorText("closed", {}); serviceClosed_ = true; }
         break;
     case Kind::Error: {
+        if (phase_ != Phase::Idle) note("lobby: service error, " + std::string(errorLabel(event.errorCode)));
         if (playNow_ && !host_ && phase_ == Phase::Joining) { playNowJoinFailed(nowMs); break; }
         const std::string text = internetErrorText(event.errorCode, event.errorText);
         // The client retries too_many and bad_response of a wait by itself; a failed registration ends with a Closed from the client.
@@ -406,10 +430,10 @@ void InternetMatch::onEvent(const LobbyEvent& event, std::uint32_t nowMs) {
                                event.errorCode == "no_service" || event.errorCode == "too_many" || event.errorCode == "bad_response";
         if (event.errorCode == "no_service" || phase_ == Phase::Registering || phase_ == Phase::Joining ||
             (phase_ == Phase::Waiting && code_.empty())) {
-            fail(text);
+            fail(text, errorLabel(event.errorCode));
         } else if (phase_ == Phase::Waiting || phase_ == Phase::Meeting) {
             if (transient) serviceWarning_ = text;   // the game list is lost: the meeting itself needs only the other side; a renewal clears it
-            else fail(text);
+            else fail(text, errorLabel(event.errorCode));
         }
         break;
     }
@@ -441,7 +465,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
     if (phase_ == Phase::Connected) {
         if (host_ && nowMs - began_ >= Meeting::limitMs && !nat_.peerPresent()) {
             nat_.natCancel();
-            fail("The other player did not finish connecting. Press HOST GAME to try again.");
+            fail("The other player did not finish connecting. Press HOST GAME to try again.", "not_finished");
         }
         return;
     }
@@ -460,7 +484,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
         } else if (nat_.opening()) {
             began_ = nowMs;   // the files are still being read: the limit counts only the time nothing is being opened
         } else if (nowMs - began_ >= openWaitMs) {
-            fail(openFailedText);
+            fail(openFailedText, "open_failed");
         }
         break;
     case Phase::Finding: {
@@ -471,9 +495,9 @@ void InternetMatch::step(std::uint32_t nowMs) {
         if (!((report.stunDone && routerSettled) || cutoff)) break;
         publicEndpoint_ = parseEndpoint(report.publicEndpoint);
         const int port = chosenPort(report);
-        std::fprintf(stderr, "%s\n", stunLogLine(report, nowMs - began_).c_str());
+        note(stunLogLine(report, nowMs - began_));
         if (port <= 0 || port > 65535) {
-            fail("Your internet address could not be found. Check your internet connection. Typed addresses and the home network button still work.");
+            fail("Your internet address could not be found. Check your internet connection. Typed addresses and the home network button still work.", "no_port");
             break;
         }
         if (host_) {
@@ -535,8 +559,8 @@ void InternetMatch::step(std::uint32_t nowMs) {
         // Read before endRelay() clears them: the log says what the relay did at both ends of a meeting.
         const bool terminal = report.state == Meeting::State::Reached || report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled;
         if (terminal) {
-            std::fprintf(stderr, "%s\n", relayLogLine(!relayRequest_.ticket.empty(), relayUnavailable_, report).c_str());
-            if (!report.turnFailure.empty()) std::fprintf(stderr, "%s\n", relayRefusalLine(report.turnFailure, report.turnFailureMs).c_str());
+            note(relayLogLine(!relayRequest_.ticket.empty(), relayUnavailable_, report));
+            if (!report.turnFailure.empty()) note(relayRefusalLine(report.turnFailure, report.turnFailureMs));
         }
         if (report.state == Meeting::State::Reached) {
             endRelay();
@@ -550,17 +574,17 @@ void InternetMatch::step(std::uint32_t nowMs) {
         } else if (report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled) {
             ++meetingsFailed_;
             endRelay();
-            std::fprintf(stderr, "lobby: meeting failed, %u packets came from an address that was not given\n", report.strangers);
+            note(std::format("lobby: meeting failed, {} packets came from an address that was not given", report.strangers));
             if (playNow_ && !host_) { playNowJoinFailed(nowMs); break; }
             const std::string reason = (report.reason.empty() ? std::string("The other player could not be reached.") : report.reason) + " " + homeHint;
             if (host_ && serviceClosed_) {   // the code died during the meeting: waiting again would show a code nobody can use
-                fail(internetErrorText("closed", {}));
+                fail(internetErrorText("closed", {}), "closed");
             } else if (host_) {
                 notice_ = reason;
                 phase_ = Phase::Waiting;
                 status_ = "Waiting for the other player ...";
             } else {
-                fail(reason);
+                fail(reason, "unreachable");
             }
         }
         break;

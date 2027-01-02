@@ -16,7 +16,11 @@
 #include "imgui.h"
 #include "net/runtime.h"
 #include "net/internet_match.h"
+#include "net/internet_check.h"
+#include "Platform/SaveDir.hpp"
+#include <array>
 #include "net/lobby_client.h"
+#include "gameos.hpp"
 #include "match_stop.h"
 #include "diagnostic_trace.h"
 #include "../GameOS/gameos/player_screenshot.h"   // connectionLine
@@ -156,16 +160,29 @@ bool internetBusy() {
     return page.match && (page.match->busy() || page.match->phase() == mc2::net::InternetMatch::Phase::Failed ||
                           page.match->phase() == mc2::net::InternetMatch::Phase::Connected);
 }
+// The player's check file: the user folder of saves and settings, never the rotating folder of a session. A failed write is skipped.
+void internetCheckWrite(const mc2::net::InternetMatch& match) {
+    static std::uint32_t written = 0;
+    if (match.notesRevision() == written) return;
+    written = match.notesRevision();
+    std::array<char, 1024> userDir{};
+    if (!gos_GetUserDataDirectory(userDir)) return;
+    mc2::net::writeInternetCheck(mc2::platform::Utf8Path(userDir.data()) / "internet-check.txt", mc2::net::internetBuildText(), match.notes());
+}
 // Every frame the page is open, after pumpLobby.
 void internetStep(bool list) {
     auto& page = internetPage;
     if (!page.match) return;
     const auto& state = mc2::net::lobbyState();
-    if (!state.error.empty() && (page.match->busy() || page.match->phase() == mc2::net::InternetMatch::Phase::Connected)) page.match->cancel();
+    if (!state.error.empty() && (page.match->busy() || page.match->phase() == mc2::net::InternetMatch::Phase::Connected)) {
+        page.match->note("lobby: ended, lobby transport error");
+        page.match->cancel();
+    }
     const auto phase = page.match->phase();
     const bool listing = phase == mc2::net::InternetMatch::Phase::Idle || phase == mc2::net::InternetMatch::Phase::Listing;
     page.match->setListing(listing && list, mc2::net::protocolVersion, internetNow());
     page.match->step(internetNow());
+    internetCheckWrite(*page.match);
 }
 // The page is closed or a match started: nothing keeps running.
 void internetClose() {

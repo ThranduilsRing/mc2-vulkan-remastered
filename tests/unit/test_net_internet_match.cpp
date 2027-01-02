@@ -1,6 +1,10 @@
 // Trigger paths: code/net/internet_match.*.
 #include "doctest.h"
 #include "net/internet_match.h"
+#include "net/internet_check.h"
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 using namespace mc2::net;
@@ -913,4 +917,68 @@ TEST_CASE("internet match: a name lookup that is still running is waited for, an
     q.now += InternetMatch::publicPortWaitMs;
     q.step();
     CHECK(q.match.phase() == InternetMatch::Phase::Failed);
+}
+TEST_CASE("internet match: the player's notes hold fixed labels in order and no address, name, ticket or credential") {
+    const std::string secrets[] = {"203.0.113.9", "4000", "Sentinelname", "TICKETSECRET", "CREDSECRET"};
+    const auto leaks = [&](const InternetMatch& m) {
+        for (const auto& line : m.notes()) for (const auto& s : secrets) if (line.find(s) != std::string::npos || line.find('\n') != std::string::npos) return true;
+        return false;
+    };
+    Rig r;
+    auto named = setup(); named.name = "Sentinelname";
+    r.match.startHost(named, r.now);
+    r.step(3);
+    r.service.events.push_back(hosted("K7QF2M"));
+    r.step();
+    r.service.events.push_back(guests(g1, "203.0.113.9:4000"));
+    r.step(2);
+    r.nat.meeting.state = Meeting::State::Failed;
+    r.nat.meeting.reason = "No answer from 203.0.113.9:4000 TICKETSECRET";
+    r.step();
+    std::size_t at = 0;
+    for (const char* prefix : {"lobby: stun", "lobby: hosted", "lobby: meeting, ", "lobby: relay", "lobby: meeting failed"}) {
+        const auto found = std::ranges::find_if(r.match.notes().begin() + at, r.match.notes().end(), [&](const std::string& n) { return n.starts_with(prefix); });
+        REQUIRE(found != r.match.notes().end());
+        at = found - r.match.notes().begin() + 1;
+    }
+    CHECK(std::ranges::none_of(r.match.notes(), [](const std::string& n) { return n.starts_with("lobby: ended"); }));
+    CHECK_FALSE(leaks(r.match));
+    Rig m;   // a guest: the list answers with free text, only its label may pass
+    m.match.startGuest(setup(), m.now);
+    m.step(3);
+    auto bad = error("weird");
+    bad.errorText = "token=TICKETSECRET 203.0.113.9:4000\nCREDSECRET";
+    m.service.events.push_back(bad);
+    m.step();
+    REQUIRE(m.match.phase() == InternetMatch::Phase::Failed);
+    CHECK(m.match.notes().back() == "lobby: ended, other");
+    CHECK_FALSE(leaks(m.match));
+    const auto revision = m.match.notesRevision();
+    m.match.startGuest(setup(), m.now);   // a new attempt starts a new list, even with nothing in it yet
+    CHECK(m.match.notesRevision() != revision);
+    CHECK(m.match.notes().empty());
+}
+TEST_CASE("internet match: at most 40 notes stay, the oldest go first") {
+    Rig r;
+    auto revision = r.match.notesRevision();
+    for (int i = 0; i < 50; ++i) { r.match.note("n" + std::to_string(i)); CHECK(r.match.notesRevision() != revision); revision = r.match.notesRevision(); }
+    REQUIRE(r.match.notes().size() == InternetMatch::maxNotes);
+    CHECK(r.match.notes().front() == "n10");
+}
+TEST_CASE("internet check file: whole rewrite, and a refused write leaves the old file") {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "mc2-internet-check-test";
+    fs::create_directories(dir);
+    const auto file = dir / "internet-check.txt";
+    const auto content = [&] { std::ifstream in(file, std::ios::binary); std::ostringstream out; out << in.rdbuf(); return out.str(); };
+    REQUIRE(writeInternetCheck(file, "0123456789abcdef", {"lobby: a", "lobby: b"}) == nullptr);
+    CHECK(content() == "MechCommander 2 internet check, rules/settings 0123456789abcdef\nlobby: a\nlobby: b\n");
+    REQUIRE(writeInternetCheck(file, "0123456789abcdef", {}) == nullptr);
+    CHECK(content() == "MechCommander 2 internet check, rules/settings 0123456789abcdef\n");
+    fs::permissions(file, fs::perms::owner_read, fs::perm_options::replace);
+    const auto before = content();
+    CHECK(writeInternetCheck(file, "0123456789abcdef", {"lobby: c"}) != nullptr);
+    CHECK(content() == before);
+    fs::permissions(file, fs::perms::owner_all, fs::perm_options::replace);
+    fs::remove_all(dir);
 }
