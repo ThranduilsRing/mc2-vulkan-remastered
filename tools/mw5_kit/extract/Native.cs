@@ -104,7 +104,8 @@ public static class Native
     }
 
     // The streak loop of tools/mw5_mechs/bake_extras.py for grime and rust together, bit for bit SciPy's
-    // map_coordinates(order=1, mode="nearest") on float32: weights and sums in double, (value*wy)*wx, rows before columns.
+    // map_coordinates(order=1, mode="nearest") on float32: weights and sums in double, (value*wy)*wx, rows before columns,
+    // the second weight is 1 - the first, and a tap past the last row or column repeats the edge.
     // In:  int32 height, width, steps, count, float32 decay, then int32 pixel[count], float32 y[count], x[count] (where each
     //      flowing pixel reads from) and float32 seeds[height*width][2]. Out: float32 result[height*width][2].
     // Every other pixel keeps its seed. A pixel's two float32 values travel as one 8-byte double.
@@ -116,19 +117,21 @@ public static class Native
             input.ReadExactly(MemoryMarshal.AsBytes(values.AsSpan()));
             return values;
         }
+        threads = Math.Clamp(threads, 1, Environment.ProcessorCount);
         var head = Read<int>(4);
         int h = head[0], w = head[1], steps = head[2], count = head[3];
-        if (h < 2 || w < 2 || steps < 0 || count < 0 || count > (long)h * w || threads < 1) throw new InvalidDataException("Invalid streak header");
+        if (h < 2 || w < 2 || steps < 0 || count < 0 || count > (long)h * w) throw new InvalidDataException("Invalid streak header");
         float decay = Read<float>(1)[0];
-        int[] at = Read<int>(count), from = new int[count];
+        int[] at = Read<int>(count), from = new int[count], right = new int[count], below = new int[count];
         float[] fy = Read<float>(count), fx = Read<float>(count);
         var seeds = Read<double>(checked(h * w));
         for (int i = 0; i < count; i++)
         {
             if ((uint)at[i] >= (uint)seeds.Length || !float.IsFinite(fy[i]) || !float.IsFinite(fx[i])) throw new InvalidDataException("Invalid streak pixel");
-            // Past the border = the border pixel; on the last row or column the upper neighbour takes the whole weight.
+            // Past the border = the border pixel.
             float y = Math.Clamp(fy[i], 0, h - 1), x = Math.Clamp(fx[i], 0, w - 1);
-            int row = Math.Min((int)y, h - 2), column = Math.Min((int)x, w - 2);
+            int row = (int)y, column = (int)x;
+            (right[i], below[i]) = (column < w - 1 ? 1 : 0, row < h - 1 ? w : 0);
             (from[i], fy[i], fx[i]) = (row * w + column, y - row, x - column);
         }
         var current = (double[])seeds.Clone();
@@ -137,7 +140,7 @@ public static class Native
         var options = new ParallelOptions { MaxDegreeOfParallelism = threads };
         for (int step = 0; step < steps; step++)
         {
-            Parallel.For(0, parts, options, p => StreakStep(current, next, seeds, at, from, fy, fx, w, decay,
+            Parallel.For(0, parts, options, p => StreakStep(current, next, seeds, at, from, right, below, fy, fx, decay,
                 (int)((long)count * p / parts), (int)((long)count * (p + 1) / parts)));
             (current, next) = (next, current);
         }
@@ -146,16 +149,16 @@ public static class Native
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    static void StreakStep(double[] current, double[] next, double[] seeds, int[] at, int[] from, float[] fy, float[] fx,
-        int w, float decay, int begin, int end)
+    static void StreakStep(double[] current, double[] next, double[] seeds, int[] at, int[] from, int[] right, int[] below,
+        float[] fy, float[] fx, float decay, int begin, int end)
     {
         var fade = Vector128.Create(decay);
         for (int i = begin; i < end; i++)
         {
-            int o = from[i];
-            double south = fy[i], east = fx[i], north = 1 - south, west = 1 - east;
-            var sum = Pair(current[o]) * north * west + Pair(current[o + 1]) * north * east
-                + Pair(current[o + w]) * south * west + Pair(current[o + w + 1]) * south * east;
+            int o = from[i], e = right[i], s = below[i];
+            double north = 1 - (double)fy[i], west = 1 - (double)fx[i], south = 1 - north, east = 1 - west;
+            var sum = Pair(current[o]) * north * west + Pair(current[o + e]) * north * east
+                + Pair(current[o + s]) * south * west + Pair(current[o + s + e]) * south * east;
             var flowed = Vector128.Narrow(sum, sum) * fade;
             next[at[i]] = Vector128.Max(Vector128.CreateScalarUnsafe(seeds[at[i]]).AsSingle(), flowed).AsDouble().ToScalar();
         }
