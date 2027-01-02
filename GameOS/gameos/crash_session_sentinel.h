@@ -145,6 +145,19 @@ inline BattleNote parseBattleNote(std::string_view text) {
     return b;
 }
 
+// The .vk text as crash.txt may show it: the battle note holds a hash of the user folder's path (the Windows account name), which
+// the report a player posts must not carry.
+inline std::string reportedVkState(std::string_view text) {
+    std::string out;
+    while (!text.empty()) {
+        const size_t nl = text.find('\n');
+        const std::string_view line = text.substr(0, nl == std::string_view::npos ? text.size() : nl + 1);
+        text.remove_prefix(line.size());
+        if (!line.starts_with("battle_file=") && !line.starts_with("battle_profile=")) out += line;
+    }
+    return out;
+}
+
 // The step of the last whole checkpoint row ("H <step> ...") in a tail of the file; -1 when there is none. A row without its
 // line end is a write the crash cut off. No allocation: the crash filter calls it.
 inline int64_t lastCheckpointStep(std::string_view tail) {

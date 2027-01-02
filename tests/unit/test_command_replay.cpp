@@ -567,8 +567,6 @@ TEST_CASE("command replay tells the crash module which battle file is open") {
         ("mc2-unit-battle-note-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) / "replays";
     std::filesystem::create_directories(directory);
     std::vector<std::pair<std::string, std::string>> notes;
-    Here here; here.directory = directory;
-    useIdentity(here);
     auto identity = mc2::replay::Identity{};
     identity.content = [] { return std::string("engine-digest"); };
     identity.directory = [directory] { return directory; };

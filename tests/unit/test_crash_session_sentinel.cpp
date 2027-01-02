@@ -120,7 +120,7 @@ TEST_CASE("battle file copy: byte-equal, too large, missing, and nothing outside
     CHECK_FALSE(fs::exists(dest));
     CHECK(copyBattleFile(root, "replays/battle-2.mc2replay", dest, 8 << 20) == "none");
     for (const char* bad : {"C:/Windows/battle-1.mc2replay", "/etc/battle-1.mc2replay", "replays/../secret.mc2replay",
-                            "replays/battle-1.mc2replay/..", "replays\battle-1.mc2replay", "replays/battle-x.mc2replay"}) {
+                            "replays/battle-1.mc2replay/..", "replays\\battle-1.mc2replay", "replays/battle-x.mc2replay"}) {
         CAPTURE(bad);
         CHECK(copyBattleFile(root, bad, dest, 8 << 20) == "none");
         CHECK_FALSE(battleNoteValid(bad));
@@ -138,4 +138,12 @@ TEST_CASE("battle note: round trip, profile binding, checkpoint step of a cut fi
     CHECK(parseBattleNote("battle_file=C:/x/battle-3.mc2replay\nbattle_profile=1\n").name.empty());
     CHECK(lastCheckpointStep("C 1 ab\nH 30 1 2\nH 60 1 2\nH 90 1 2") == 60);   // the row without its line end is cut off
     CHECK(lastCheckpointStep("C 1 ab\n") == -1);
+}
+
+TEST_CASE("orphan report text carries no battle_profile") {
+    const BattleNote note{"replays/battle-3.mc2replay", profileTag("C:/Users/Name/.mechcommander2")};
+    const std::string shown = reportedVkState("present=none\nalloc=none\ndevice=none\n" + formatBattleNote(note));
+    CHECK(shown == "present=none\nalloc=none\ndevice=none\n");
+    CHECK(shown.find(std::to_string(note.profile)) == std::string::npos);
+    CHECK(reportedVkState("present=x") == "present=x");
 }

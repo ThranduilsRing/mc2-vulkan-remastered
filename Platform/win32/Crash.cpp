@@ -318,7 +318,7 @@ static mc2::crash::VkLastState g_vkState;
 static mc2::crash::BattleNote g_battle;     // guarded by g_vkStateMutex
 static char g_battleName[72];               // "replays/battle-<k>.mc2replay" or empty
 static char g_battleRootA[MAX_PATH];        // the user folder the name lives under
-constexpr uint64_t kBattleCopyLimit = 8u << 20;
+constexpr uint64_t kBattleCopyLimit = 8u << 20;   // the recorder's own file cap (maxV4Bytes, code/command_replay.cpp): a longer file cannot exist
 static mc2::crash::SystemNotes g_system;    // guarded by g_vkStateMutex
 static char g_systemText[1024];             // what the crash filter prints: no lock and no allocation there
 
@@ -866,8 +866,9 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
             const std::string body = "Reason: unclean exit: session pid " + std::to_string(s->pid) +
                 " ended with no exit record and no crash bundle (no handler ran: external kill, stack overflow inside the handler, "
                 "or fast-fail)\nSession build: " + s->build +
-                (vkState.empty() ? std::string() : "\nLast state of that session:\n" + vkState);
+                (vkState.empty() ? std::string() : "\nLast state of that session:\n" + mc2::crash::reportedVkState(vkState));
             if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped), [&] {
+                    g_previousHasBattle = false;   // the notice names this report's folder only
                     const bool ok = write_exit_record(body, nullptr, dir / "diagnostic_trace.jsonl");
                     if (!ok) return false;
                     // The dead session's battle file, only under the profile that made it, copied before the report is announced.
@@ -881,12 +882,16 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
                         else if (result == "copied") {
                             std::string tail(64 * 1024, ' ');
                             const bool partial = std::filesystem::file_size(copy, ec) > tail.size();
+                            bool midRow = false;
                             if (FILE* f = _wfopen(copy.c_str(), L"rb")) {
-                                if (partial) fseek(f, -static_cast<long>(tail.size()), SEEK_END);
+                                if (partial) {   // the byte before the window says whether the window starts inside a row
+                                    fseek(f, -static_cast<long>(tail.size() + 1), SEEK_END);
+                                    midRow = fgetc(f) != '\n';
+                                }
                                 tail.resize(fread(tail.data(), 1, tail.size(), f));
                                 fclose(f);
                             } else tail.clear();
-                            if (partial) {   // the tail starts mid-row: its first line is dropped
+                            if (midRow) {
                                 const auto nl = tail.find('\n');
                                 tail.erase(0, nl == std::string::npos ? tail.size() : nl + 1);
                             }
@@ -1005,9 +1010,16 @@ static void copy_battle_in_filter()
     to.QuadPart = static_cast<LONGLONG>(tailAt);
     DWORD got = 0;
     int64_t steps = -1;
+    bool midRow = tailAt != 0;   // the byte before the window says whether the window starts inside a row
+    if (tailAt) {
+        char prev = 0;
+        LARGE_INTEGER before;
+        before.QuadPart = to.QuadPart - 1;
+        midRow = !(SetFilePointerEx(in, before, nullptr, FILE_BEGIN) && ReadFile(in, &prev, 1, &got, nullptr) && got == 1 && prev == '\n');
+    }
     if (SetFilePointerEx(in, to, nullptr, FILE_BEGIN) && ReadFile(in, buf, sizeof buf, &got, nullptr)) {
         std::string_view tail(buf, got);
-        if (tailAt) tail.remove_prefix((std::min)(tail.size(), tail.find('\n') == std::string_view::npos ? tail.size() : tail.find('\n') + 1));
+        if (midRow) tail.remove_prefix((std::min)(tail.size(), tail.find('\n') == std::string_view::npos ? tail.size() : tail.find('\n') + 1));
         steps = mc2::crash::lastCheckpointStep(tail);
     }
     CloseHandle(in);
