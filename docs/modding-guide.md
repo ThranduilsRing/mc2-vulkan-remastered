@@ -41,6 +41,12 @@ There are three ways. They can be combined.
 A mod's `mod.json` may also carry an `"env"` object. When the mod is mounted, the game sets each `MC2_*` key in it, so a mod can switch on what it needs. Only these keys are taken: `MC2_UNIT_PROFILE_DATA`, `MC2_EQUIPMENT_ADD`,
 `MC2_EQUIPMENT_DEFINITION_SOURCE` and `MC2_UNIT_DEFINITION_SOURCE`. Any other key is ignored, named once in the log and in the MODS window.
 
+A mod's `mod.json` may carry a `"mission_titles"` object, mission file name (without `.fit`) to a title of 1 to 64 characters; Solo Missions then lists the mission by its title instead of its file name. A mission without a taken title keeps its file name.
+
+```json
+"mission_titles": { "mw1_field38": "Field 38: Breakout", "mw1_field39": "Field 39" }
+```
+
 ## Unit and equipment switches
 
 All of these are off by default. With them off, stock data plays as shipped.

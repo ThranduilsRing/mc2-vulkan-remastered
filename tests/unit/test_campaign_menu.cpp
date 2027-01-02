@@ -568,3 +568,40 @@ TEST_CASE("campaign menu/second campaign (2281): nothing of an accepted or cance
         CHECK(switches == 0);
     }
 }
+
+TEST_CASE("campaign menu/mission titles from mod.json") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_mission_title_fixture" / "mods";
+    const auto texts = [&](const std::string& titles) {
+        fs::remove_all(root.parent_path());
+        put(root / "mod" / "mod.json", "{\"id\":\"mod\",\"type\":\"campaign\"" + (titles.empty() ? std::string() : ",\"mission_titles\":" + titles) + "}");
+        put(root / "mod" / "data" / "campaign" / "Main.fit", "[Campaign]\nst CampaignName = \"M\"\n");
+        for (const char* stem : {"a01", "a02"}) put(root / "mod" / "data" / "missions" / (std::string(stem) + ".fit"), "[MissionSettings]\n");
+        return modMissionEntries(scanModCampaigns(root, true));
+    };
+    const auto plain = texts("");
+    REQUIRE(plain.size() == 2);
+    auto rows = texts("{\"a01\":\"First Field\"}");
+    REQUIRE(rows.size() == plain.size());
+    CHECK(rows[0].text == "First Field [mod]");
+    CHECK(rows[1].text == plain[1].text);
+    for (size_t i = 0; i < rows.size(); ++i) CHECK(rows[i].key == plain[i].key);   // keys stay built from the stem
+    CHECK(texts("{\"A01\":\"First Field\"}")[0].text == "First Field [mod]");
+    CHECK(texts("{\"a01\":\"" + std::string(65, 'x') + "\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"" + std::string(64, 'x') + "\"}")[0].text != plain[0].text);
+    CHECK(texts("{\"a01\":\"two\\nlines\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"zz\":\"Nobody\"}")[0].text == plain[0].text);
+    CHECK(texts("[\"a01\"]")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"T\",\"A01\":\"U\"}")[0].text == plain[0].text);   // ambiguous after folding
+    std::string many = "{\"a01\":\"First Field\"";
+    for (int i = 0; i < 512; ++i) many += ",\"x" + std::to_string(i) + "\":\"t\"";
+    CHECK(texts(many + "}")[0].text == plain[0].text);   // 513 entries: ignored whole
+    CHECK(texts("{\"a01\":\"First Field\",\"a02\":5}")[0].text == plain[0].text);   // a non-text value ignores the object
+    rows = texts("{\"a01\":\"Same\",\"a02\":\"Same\"}");
+    CHECK(rows[0].text == "Same [a01] [mod]");
+    CHECK(rows[1].text == "Same [a02] [mod]");
+    rows = texts("{\"a01\":\"a02\"}");   // equals another mission's file-name label
+    CHECK(rows[0].text != rows[1].text);
+    fs::remove_all(root.parent_path());
+}

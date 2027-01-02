@@ -267,6 +267,7 @@ struct ModCampaigns {
     std::string unavailable;   // why a campaign whose declared content packs are not all installed cannot start; empty when complete
     std::map<std::string, CampaignInfo> campaigns;
     std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
+    std::map<std::string, std::string> missionTitles;   // stem (as in `missions`) -> title from mod.json mission_titles; only accepted ones
     std::string tag, group, author;
     bool manifest = false, bundled = false;
 };
@@ -351,6 +352,33 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             }
             std::sort(mod.missions.begin(), mod.missions.end());
             ec.clear();
+            // Read from the manifest already parsed: no mission file or pak is opened for a title.
+            if (json.is_object() && json.contains("mission_titles") && json["mission_titles"].is_object()
+                && json["mission_titles"].size() <= 512) {
+                const auto fold = [](std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a'); return s; };
+                std::map<std::string, std::pair<std::string, int>> byFolded;   // folded stem -> title, times named
+                bool allText = true;
+                for (const auto& [stem, title] : json["mission_titles"].items()) {
+                    allText &= title.is_string();
+                    if (!title.is_string()) break;
+                    auto& slot = byFolded[fold(stem)];
+                    slot.first = title.get<std::string>();
+                    ++slot.second;
+                }
+                if (allText)
+                    for (const auto& stem : mod.missions) {
+                        const auto found = byFolded.find(fold(stem));
+                        if (found == byFolded.end() || found->second.second != 1) continue;
+                        const auto& title = found->second.first;
+                        size_t length = 0;
+                        bool clean = true;
+                        for (const unsigned char c : title) {
+                            clean &= c >= 0x20 && c != 0x7f;
+                            length += (c & 0xC0) != 0x80;   // UTF-8 characters, not bytes
+                        }
+                        if (clean && length >= 1 && length <= 64) mod.missionTitles[stem] = title;
+                    }
+            }
         }
         const auto text = [&](std::string_view key) { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : std::string(); };
         std::string fitTitle;
@@ -480,8 +508,18 @@ inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaign
     std::vector<MenuCampaign> result;
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || !mod.problem.empty() || !mod.unavailable.empty() || (hidden && hidden(mod.id))) continue;
-        for (const auto& mission : mod.missions)
-            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), mission + " [" + mod.id + "]",
+        // Every label this mod would show by itself; a title equal to another one gets its stem added so no two lines match.
+        std::map<std::string, int> labels;
+        for (const auto& mission : mod.missions) {
+            const auto title = mod.missionTitles.find(mission);
+            ++labels[title == mod.missionTitles.end() ? mission : title->second];
+        }
+        for (const auto& mission : mod.missions) {
+            const auto title = mod.missionTitles.find(mission);
+            std::string label = mission;
+            if (title != mod.missionTitles.end())
+                label = labels[title->second] > 1 ? title->second + " [" + mission + "]" : title->second;
+            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), label + " [" + mod.id + "]",
                               mod.group.empty() || mod.group == mod.name ? mod.name : mod.group + ": " + mod.name});   // one Solo Missions entry per campaign (owner 12-03)
     }
     return result;
