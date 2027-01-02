@@ -71,6 +71,7 @@ set(SOURCES
     gos_terrain_indirect_cement.cpp
     gos_terrain_indirect_dispatch.cpp
     gos_terrain_indirect_mine_decal.cpp
+    hard_field_game.cpp
     gos_terrain_lighting.cpp
     gos_terrain_lod_chunk.cpp
     gos_terrain_lod_chunk_gates.cpp

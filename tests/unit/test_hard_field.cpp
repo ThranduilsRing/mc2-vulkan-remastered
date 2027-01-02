@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "GameOS/gameos/hard_field.h"
+#include "GameOS/gameos/hard_sources.h"
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -284,4 +285,33 @@ TEST_CASE("hard field: rebuildTiles at the block budget, and cost") {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::printf("hard field t15 one tile of 120 x 120: %.2f ms\n", ms);
     CHECK(ms <= 2.0);
+}
+
+TEST_CASE("hard field: the game's fetch shape, two word planes of stride side + 1") {
+    constexpr int side = 8, stride = side + 1;
+    std::vector<uint32_t> words(2 * size_t(stride) * stride, 0);
+    for (int r = 2; r <= 4; ++r)
+        for (int c = 1; c <= 5; ++c) words[size_t(r) * stride + c] = 0x80000000u;                         // slab: pure
+    for (int c = 0; c < side; ++c) words[size_t(stride) * stride + size_t(6) * stride + c] = 0x80000000u | 1;  // road art of layer 1 across row 6
+    long outside = 0;
+    const auto wordAt = [&](int plane, int row, int col) -> uint32_t {
+        if (row < 0 || col < 0 || row >= stride || col >= stride) return 0;   // off the map, as the game's fetch
+        const size_t i = size_t(plane) * stride * stride + size_t(row) * stride + col;
+        outside += i >= words.size();
+        return i < words.size() ? words[i] : 0;
+    };
+    const auto atlas16 = [](int layer, int, int) -> double { return layer == 1 ? 255.0 : 0.0; };
+    const auto none_art = [](int, int, double, double) { return 0.0; };
+    const auto level = [&](int plane, int x, int y) -> uint8_t {
+        const int tx = x / kTile, ty = y / kTile, sx = x % kTile, sy = y % kTile;
+        return plane == 0 ? slabLevel(true, ty, tx, sx, sy, 16, wordAt, atlas16)
+                          : roadLevel(RoadSource::RoadArt, ty, tx, sx, sy, 16, wordAt, atlas16, none_art);
+    };
+    const auto info = [&](int plane, int tx, int ty) { return plane == 1 ? TileInfo{1, 1, 1} : TileInfo{wordAt(0, ty, tx) ? uint8_t(1) : uint8_t(0), 0, 1}; };
+    const Field a = build(side, level, info), b = build(side, level, info);
+    CHECK(outside == 0);
+    CHECK((!a.overflow && a.liveBlocks() > 0));
+    CHECK(digest(a) == digest(b));
+    CHECK(decode(byteAt(a, kSlab, 3, 3, 10, 10)) >= 0.0f);   // inside the slab
+    CHECK(decode(byteAt(a, kRoad, 3, 3, 10, 10)) < 0.0f);    // the road plane is empty there
 }

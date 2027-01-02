@@ -12,6 +12,7 @@
 #include "terrain_field_store.h"
 #include "../../GameAdapters/vegetation_population_cache.h"
 #include "terrain_surface_cook.h"
+#include "hard_field_game.h"
 
 namespace {
 struct MineVert { float pos[3]; float uv[2]; uint32_t layer; };
@@ -291,6 +292,7 @@ uint8_t RoadOwner(long row, long col) {
     return g_roadOwner[static_cast<size_t>(row) * g_roadOwnerSide + col];
 }
 uint64_t RoadOwnerVersion() { return g_roadOwnerVersion; }
+long RoadOwnerSide() { return g_roadOwnerSide; }
 
 // Clear the mission-owned CPU decal bake; the native consumer owns its GPU copy.
 void ResetDecalStaticVBO() {
@@ -363,9 +365,12 @@ bool CementWordSuppressesDecal(const MapData::WorldQuadTerrainCacheEntry* e,
     return false;
 }
 
-void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
-    g_decalVertCount = 0;
-    g_decalDrawRanges.clear();
+// preview != null: run the same decisions, publish nothing (no buffer, record, word or version changes) and hand them back.
+void BuildDecalStaticVBOFromInputs(bool overlayMetadata, HardFieldInputs* preview = nullptr) {
+    if (!preview) {
+        g_decalVertCount = 0;
+        g_decalDrawRanges.clear();
+    }
 
     if (!Terrain::mapData) return;
     PostcompVertexPtr blocks = Terrain::mapData->getBlocks();
@@ -672,6 +677,12 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata) {
             }
         }
     }
+    if (preview) {
+        preview->mapSide = mapSide;
+        preview->owner = std::move(owner);
+        preview->words = std::move(surfaceWords);
+        return;
+    }
 
     // Group pending tris into contiguous per-texId draw ranges (mirror
     // pushToOverlayBatch_'s run-coalescing: consecutive same-texHandle tris
@@ -736,6 +747,7 @@ void RebuildDecalStaticVBOIfDirty() {
     if (!g_decalVBODirty) return;
     if (!Terrain::mapData || !Terrain::mapData->getBlocks() || !g_recipeReady) return;
     BuildDecalStaticVBO();
+    HardField();   // follows the published record and words, and the tiles a mutation named
 }
 
 
@@ -921,6 +933,7 @@ std::array<uint8_t, 32> HardSurfaceContentDigest() {
 void InvalidateHardSurfaceField() {
     g_hs = HardSurfaceField{};
     g_hsPending.clear(); g_hsDirty.clear(); g_hsDirtyAll = true;
+    HardFieldMarkAll();
     ++g_hsVersion;
 }
 
@@ -931,6 +944,7 @@ void MarkDecalDirtyTile(long row, long col) {
     }
     const uint32_t t = static_cast<uint32_t>(row * g_hs.side + col);
     g_hsPending.push_back(t); g_hsDirty.push_back(t);
+    HardFieldMarkTile(t);
     ++g_hsVersion;
     g_decalVBODirty = true;
 }
@@ -958,6 +972,16 @@ void HardSurfaceStats(int* alpha, int* pure, int* noImage) {
     if (alpha) *alpha = g_hs.tilesAlpha;
     if (pure) *pure = g_hs.tilesPure;
     if (noImage) *noImage = g_hs.tilesNoImage;
+}
+
+// At load: capture the bake's decisions for the map without publishing them, then build the hard-ground field from them.
+void PrepareHardField() {
+    if (Terrain::mapData && Terrain::mapData->getBlocks() && g_recipeReady && RoadOwnerSide() != Terrain::realVerticesMapSide) {
+        HardFieldInputs inputs;
+        BuildDecalStaticVBOFromInputs(false, &inputs);
+        SetHardFieldPreview(std::move(inputs));
+    }
+    HardField();
 }
 
 int          GetDecalVertCount()    { return g_decalVertCount; }
@@ -1039,6 +1063,9 @@ float gos_terrain_indirect_HardSurfaceCoverage(float wx, float wy) {
 }
 float gos_terrain_indirect_HardSurfaceCoverageReadOnly(float wx, float wy) {
     return gos_terrain_indirect::HardSurfaceCoverageReadOnly(wx, wy);
+}
+void gos_terrain_indirect_PrepareHardField() {
+    gos_terrain_indirect::PrepareHardField();
 }
 void gos_terrain_indirect_HardSurfaceStats(int* alpha, int* pure, int* noImage) {
     gos_terrain_indirect::HardSurfaceStats(alpha, pure, noImage);
