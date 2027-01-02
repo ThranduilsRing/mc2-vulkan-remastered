@@ -299,11 +299,7 @@ code/mpsetuparea.cpp
 code/mpsetuparea.h
 code/mpstats.cpp
 code/mpstats.h
-code/multplyr.cpp
 code/multplyr.h
-code/multplyr_handle.cpp
-code/multplyr_internal.h
-code/multplyr_send.cpp
 code/objective.cpp
 code/objective.h
 code/objective_flags.cpp

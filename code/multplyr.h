@@ -1,4 +1,5 @@
 #include <array>
+#include <cstddef>
 #include <cstdint>
 //***************************************************************************
 //
@@ -1831,7 +1832,25 @@ bool StartupNetworking (void);
 void ResetNetworking (void);
 void ShutdownNetworking (void);
 
-extern MultiPlayer* MPlayer;
+// The session layer is gone: MPlayer is a constant null the compiler can see through, so `if (MPlayer)` is a known-false test.
+// The writers (`delete MPlayer; MPlayer = nullptr;`) keep compiling and do nothing.
+struct NullSession
+{
+	constexpr operator MultiPlayer*() const noexcept { return nullptr; }
+	constexpr explicit operator bool() const noexcept { return false; }
+
+	friend constexpr bool operator==(const NullSession&, std::nullptr_t) noexcept { return true; }
+
+	constexpr const NullSession& operator=(std::nullptr_t) const noexcept { return *this; }
+	constexpr const NullSession& operator=(MultiPlayer*) const noexcept { return *this; }
+	constexpr const NullSession& operator=(const NullSession&) const noexcept { return *this; }
+
+	// Out of line on every compiler (multplyr_null.cpp): a call with no test in front stays a plain null call, which the
+	// optimiser must not use to drop live code.
+	MultiPlayer* operator->() const noexcept;
+};
+
+inline constexpr NullSession MPlayer{};
 
 //***************************************************************************
 

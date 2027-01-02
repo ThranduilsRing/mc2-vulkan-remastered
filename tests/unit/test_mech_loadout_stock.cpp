@@ -606,9 +606,7 @@ TEST_CASE("State972/turret admitted shots use authored muzzles and rejected trie
     extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
     extern float metersPerWorldUnit;
     Restore oldManager(ObjectManager);
-    Restore oldMultiplayer(MPlayer);
     Restore oldPresentation(simPresentationPass);
-    MPlayer = nullptr;
     simPresentationPass = false;
     Restore oldScale(metersPerWorldUnit);
     const std::array<float, 2> oldRange{WeaponRanges[0][0], WeaponRanges[0][1]};

@@ -1,15 +1,13 @@
-// Multiplayer compiled out (CMake MC2_MULTIPLAYER=OFF, the default).
+// The session layer's stand-in: the only multiplayer definitions the game links against.
 //
-// WHAT: the definitions the rest of the game links against when code/multplyr*.cpp are not in the build: MPlayer, which stays
-// null for the life of the process, the class statics, and no-op bodies for the MultiPlayer members the single-player code
-// names behind `if (MPlayer)` checks and in the lobby screens.
-// WHY: the network session layer is frozen out of the modernization (owner ruling 2026-10-11) and should cost a default build
-// nothing, while the 90-odd files that mention MPlayer keep compiling unchanged; the main menu's multiplayer button is disabled,
-// and LogisticsData::startMultiPlayer, the one site that would create a MultiPlayer, is compiled out with the layer, so no
-// body below ever runs. Values returned are the "no session" answers.
+// WHAT: the out-of-line NullSession::operator->, the class statics, and no-op bodies for the MultiPlayer members the single-player
+// code names behind `if (MPlayer)` checks and in the lobby screens. MPlayer itself is a constant null declared in multplyr.h.
+// WHY: the 2001 network session layer is deleted; the 90-odd files that mention MPlayer keep compiling unchanged, and
+// LogisticsData::startMultiPlayer, the one site that would create a MultiPlayer, is compiled out, so no body below ever runs.
+// Values returned are the "no session" answers.
 #include "multplyr.h"
 
-MultiPlayer* MPlayer = nullptr;
+MultiPlayer* NullSession::operator->() const noexcept { return nullptr; }
 DWORD ServerPlayerNum = 1;
 float ResourceBuildingRefreshRate = 60.0f;
 

@@ -10,7 +10,7 @@
 #include <optional>
 
 // The FIT/heap spine is real; these are the surrounding session services used by the init phase.
-MultiPlayer* MPlayer = nullptr;
+MultiPlayer* NullSession::operator->() const noexcept { return nullptr; }
 float loadProgress = 0;
 CPrefs prefs;
 long RandomNumber(long) { return 0; }

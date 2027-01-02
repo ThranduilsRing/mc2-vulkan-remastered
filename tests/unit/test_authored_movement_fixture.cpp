@@ -1220,28 +1220,6 @@ TEST_CASE("VehicleContact/a ram order against a vehicle that blocks hits it at t
     CHECK_FALSE(world.vehicle.isDestroyed());
 }
 
-TEST_CASE("VehicleContact/on a multiplayer client a contact kills nothing and rams nothing: the server owns the damage") {
-    using namespace vehicle_contact_test;
-    Contact world(10.0f);
-    world.saved.keep(MPlayer);
-    MPlayer = reinterpret_cast<MultiPlayer*>(&world.mech);   // only the pointer is read: isServer() is false without a session
-    REQUIRE_FALSE(MPlayer->isServer());
-    CHECK_FALSE(world.step(true));   // a light vehicle: the client's mech walks on and waits for the server's kill
-    CHECK_FALSE(world.vehicle.isDestroyed());
-    CHECK_FALSE(world.vehicle.crushedBy(&world.mech));
-    CHECK_FALSE(world.vehicle.deadByCrushed);
-    CHECK(world.vehicle.armor[GROUNDVEHICLE_LOCATION_FRONT].curArmor == 255);
-
-    world.vehicle.tons = 60.0f;   // heavier than half the mech: still blocks on the client, but its ram order deals nothing here
-    auto order = *world.pilot->getCurTacOrder();
-    order.code = TACTICAL_ORDER_ATTACK_OBJECT;
-    order.attackParams.method = ATTACKMETHOD_RAMMING;
-    order.targetWID = world.vehicle.getWatchID(false);
-    world.pilot->setCurTacOrder(order);
-    CHECK(world.step(true));
-    CHECK(world.mech.type.hits == 0);
-}
-
 TEST_CASE("VehicleContact/the same blocked mech without a ram order stops and deals nothing") {
     using namespace vehicle_contact_test;
     Contact world(10.0f);
@@ -1790,10 +1768,9 @@ struct ScriptHoldFlag : CBooleanFlagIsSet {
 }
 TEST_CASE("PathWork/unrelated parked unit preserves global detour") {
     MovementWorld world;
-    world.saved.keep(Team::home); world.saved.keep(MPlayer);
+    world.saved.keep(Team::home);
     Team team;
     Team::home = &team;
-    MPlayer = nullptr;
     auto* held = new CObjective(0);
     held->m_conditionList.Append(new ScriptHoldFlag);
     team.objectives.Append(held);
@@ -1847,10 +1824,8 @@ TEST_CASE("JumpBackoff/production admission and active FIX1 restore use simulati
     Team home;
     MovementWorld world;
     world.saved.keep(Team::home);
-    world.saved.keep(MPlayer);
     Team::home = &home;
     home.id = 1; // Fixture mover is team zero: single-player AI.
-    MPlayer = nullptr;
     world.pilot->getCurTacOrder()->init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_MOVETO_POINT, false);
     auto goal = world.point(140);
     world.pilot->setMoveGoal(MOVEGOAL_LOCATION, &goal);
@@ -1901,10 +1876,6 @@ TEST_CASE("JumpBackoff/production admission and active FIX1 restore use simulati
     world.pilot->getCurTacOrder()->origin = ORDER_ORIGIN_PLAYER;
     CHECK(admitted());
     world.pilot->getCurTacOrder()->origin = ORDER_ORIGIN_SELF;
-    // Only pointer presence is consulted: no multiplayer service may be used.
-    MPlayer = reinterpret_cast<MultiPlayer*>(world.mech.get());
-    CHECK(admitted());
-    MPlayer = nullptr;
     CHECK_FALSE(admitted());
     world.queue->update();
     CHECK_FALSE(world.pilot->getJumpBackoff());
@@ -1915,10 +1886,6 @@ TEST_CASE("JumpBackoff/production admission and active FIX1 restore use simulati
     world.pilot->noteJumpPathFailed();
     CHECK_FALSE(world.pilot->getJumpBackoff());
     home.id = 1;
-    MPlayer = reinterpret_cast<MultiPlayer*>(world.mech.get());
-    world.pilot->noteJumpPathFailed();
-    MPlayer = nullptr;
-    CHECK_FALSE(world.pilot->getJumpBackoff());
     world.pilot->getCurTacOrder()->origin = ORDER_ORIGIN_PLAYER;
     world.pilot->noteJumpPathFailed();
     CHECK_FALSE(world.pilot->getJumpBackoff());
@@ -2175,11 +2142,10 @@ TEST_CASE("State972/gate keeps the nearest living grounded collider in every ord
 
 TEST_CASE("State972/gate consumes the previous collision winner before clearing it") {
     MovementWorld world;
-    world.saved.keep(turn); world.saved.keep(Team::home); world.saved.keep(MPlayer);
+    world.saved.keep(turn); world.saved.keep(Team::home);
     world.saved.keep(weaponEffects);
     WeaponEffects effects; // no visual explosion resource in this CPU fixture
     weaponEffects = &effects;
-    MPlayer = nullptr;
     turn = 1; // no terrain footprint writes needed for this closing transition
     RouteTeam team;
     Team::home = &team;

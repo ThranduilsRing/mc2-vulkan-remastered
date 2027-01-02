@@ -198,6 +198,7 @@ add_executable(mc2_tests
     test_building_gameplay_observation.cpp
     test_sim_math.cpp
     ${MC2_WORKTREE_ROOT}/3rdparty/detmath/openlibm.cpp
+    test_mplayer_null.cpp   # MPlayer is a constant null the compiler sees; the writers of other files keep compiling
     test_main.cpp           # owns DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
     test_abl_callback_address.cpp
     test_mp_ui_guards.cpp
