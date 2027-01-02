@@ -25,10 +25,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deploy", required=True)
     ap.add_argument("--dump", required=True, help="the folder of your own BattleTech export")
+    ap.add_argument("--only", help="check only these package files (names, comma-separated)")
     args = ap.parse_args()
     tex2d = os.path.join(args.dump, "Texture2D")
 
     pkgs = sorted(glob.glob(os.path.join(glob.escape(args.deploy), "**", "*.package.json"), recursive=True))
+    if args.only:
+        pkgs = [p for p in pkgs if os.path.basename(p) in args.only.split(",")]
     if not pkgs:
         sys.exit(f"FAIL: no *.package.json in {args.deploy}")
 
