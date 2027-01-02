@@ -186,6 +186,15 @@ TEST_CASE("ABL tokens distinguish calls comments and group targets") {
     }
     other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("status(PlayerLance0);"); };
     CHECK((read("t", text, other).units[1].bindings & bit(Binding::GroupSlot)) == 0);
+    // The ABL headers spell the names PLAYER_LANCE1; any case and any underscores name the same group, a longer identifier none.
+    for (const char* call : {"status(PLAYER_LANCE1);", "status(player_lance1);", "status(PlayerLance1);"}) {
+        other.readFile = [call](std::string_view) -> std::optional<std::string> { return std::string(call); };
+        const auto f2 = read("t", text, other);
+        CHECK((f2.units[0].bindings & bit(Binding::GroupSlot)) == 0);
+        CHECK((f2.units[1].bindings & bit(Binding::GroupSlot)) != 0);
+    }
+    other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("x = my_player_lance0;"); };
+    CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) == 0);
 }
 
 TEST_CASE("unresolved references prevent free verdicts") {
