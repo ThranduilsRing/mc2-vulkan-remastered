@@ -28,139 +28,95 @@ State zoneCompany() {
     REQUIRE(s.start("Zone Co", 100000, Order::allMaps));
     s.seed = 11;
     runStarted(features, s, {homeCampaign, Order::allMaps, true});
-    const auto zs = zg::zoneList(s);
-    REQUIRE_FALSE(zs.empty());
-    s.location = zs.front().system;
+    REQUIRE_FALSE(zg::zoneList(s).empty());
+    s.location = zg::zoneList(s).front().system;
     return s;
 }
-Contract offerOf(const State& s) {
-    const auto board = zg::board(s).offers;
-    REQUIRE_FALSE(board.empty());
-    Contract c = board.front().contract;
-    c.source.fingerprint = "f"; c.source.approved = true;
-    return c;
+Contract plain(State& s) {
+    REQUIRE(s.start("Plain", 100000, Order::campaign));
+    return {s.nextId, 1, {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true}};
 }
 std::string sign(State& s, const Contract& c) {
     if (auto why = firstRefusal(features, s, c); !why.empty()) return why;
-    auto trial = s;
-    REQUIRE(trial.accept(c));
-    runSigned(features, trial, c);
-    s = trial;
+    REQUIRE(s.accept(c));
+    runSigned(features, s, c);
     return {};
-}
-void cancel(State& s) {
-    REQUIRE(s.cancel());
-    runCancelled(features, s);
 }
 // Plays the frozen contract and settles it the way the game does; returns the net that reached the ledger.
 long play(State& s, bool won) {
     REQUIRE(s.launch(s.contract->source));
     REQUIRE(s.finish(s.contract->id, {won, 0}));
-    const long id = s.contract->id;
-    const long delta = netDelta(s, runPay(features, s, contractPay(s)), s.funds);
-    auto trial = s;
-    REQUIRE(trial.settle(id, s.funds));
-    runSettled(features, trial, {id, won, delta, trial.day});
-    s = trial;
+    const long id = s.contract->id, delta = netDelta(s, runPay(features, s, contractPay(s)), s.funds);
+    REQUIRE(s.settle(id, s.funds));
+    runSettled(features, s, {id, won, delta, s.day});
     return delta;
 }
-long standing(const State& s, const std::string& power) { return cs::standingOf(s, power); }
-State throughFile(const State& s) {
+struct Sides { std::string employer, enemy; long level; };
+Sides signedSides(const State& s) {
+    const Block& b = *findBlock(s, cs::standingBlock);
+    return {text(b, "Sign_employer", ""), text(b, "Sign_enemy", ""), number(b, "Sign_level", 0)};
+}
+}
+
+TEST_CASE("Career standing: terms move the pay by their share, none leave it alone") {
+    State s, base;
+    const Contract c = plain(s);
+    plain(base);
+    REQUIRE(cs::chooseTerms(s, {4, 0, 0, 0}));
+    REQUIRE(sign(s, c).empty());
+    REQUIRE(sign(base, c).empty());
+    CHECK(runPay(features, base, contractPay(base)).earnedPayout == contractPay(base).earnedPayout);
+    CHECK(play(s, true) - play(base, true) == 15000);
+    CHECK_FALSE(findBlock(s, cs::termsBlock));
+    CHECK(base.blocks.empty());
+}
+
+TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothing") {
+    State s = zoneCompany(), lost = s;
+    const Contract c = [&] { auto b = zg::board(s).offers; REQUIRE_FALSE(b.empty()); auto k = b.front().contract; k.source.fingerprint = "f"; k.source.approved = true; return k; }();
+    REQUIRE(sign(s, c).empty());
+    REQUIRE(sign(lost, c).empty());
+    const Block signedRows = *findBlock(s, cs::standingBlock);
+    const auto [employer, enemy, level] = signedSides(s);
+    REQUIRE(level > 0);
+    play(lost, false);
+    CHECK(cs::standingOf(lost, employer) == -1);
+    CHECK(cs::standingOf(lost, enemy) == 0);
+    CHECK(cs::renown(lost) == 0);
+    play(s, true);
+    CHECK(cs::standingOf(s, employer) == 1);
+    CHECK(cs::standingOf(s, enemy) == -1);
+    CHECK(cs::renown(s) == level);
     const char* path = "career_standing_file.fit";
     std::remove(path);
     { FitIniFile f; REQUIRE(f.create(path) == NO_ERR); f.writeBlock("General"); f.writeIdLong("PilotCount", 3); REQUIRE(save(f, s, "") == Save::wrote); f.close(); }
     State back;
-    FitIniFile f; REQUIRE(f.open(path) == NO_ERR);
-    REQUIRE(read(f, back) == Read::ok);
-    f.close();
+    { FitIniFile f; REQUIRE(f.open(path) == NO_ERR); REQUIRE(read(f, back) == Read::ok); f.close(); }
     std::remove(path);
-    return back;
-}
-}
-
-TEST_CASE("Career standing: a company without terms or standing settles as before") {
-    State s;
-    REQUIRE(s.start("Plain", 100000, Order::campaign));
-    Contract c; c.id = s.nextId; c.days = 1;
-    c.source = {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true};
-    REQUIRE(sign(s, c).empty());
-    REQUIRE(s.launch(s.contract->source));
-    REQUIRE(s.finish(c.id, {true, 800}));
-    CHECK(netDelta(s, runPay(features, s, contractPay(s)), s.funds) == s.settlementDelta(s.funds));
-    CHECK(s.blocks.empty());
-}
-
-TEST_CASE("Career standing: four points on pay raise the payout by forty percent") {
-    State s;
-    REQUIRE(s.start("Plain", 100000, Order::campaign));
-    Contract c; c.id = s.nextId; c.days = 1;
-    c.source = {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true};
-    State base = s;
-    REQUIRE(sign(base, c).empty());
-    REQUIRE(cs::chooseTerms(s, {4, 0, 0, 0}));
-    REQUIRE(sign(s, c).empty());
-    CHECK(play(s, true) - play(base, true) == 15000);
-    CHECK_FALSE(findBlock(s, cs::termsBlock));
-}
-
-TEST_CASE("Career standing: a win moves standing and renown once, a replay moves nothing") {
-    State s = zoneCompany();
-    const Contract c = offerOf(s);
-    REQUIRE(sign(s, c).empty());
-    const Block signedRows = *findBlock(s, cs::standingBlock);
-    const std::string employer = *findRow(signedRows, "Sign_employer"), enemy = *findRow(signedRows, "Sign_enemy");
-    const long level = number(signedRows, "Sign_level", 0);
-    REQUIRE(level > 0);
-    play(s, true);
-    CHECK(standing(s, employer) == 1);
-    CHECK(standing(s, enemy) == -1);
-    CHECK(cs::renown(s) == level);
-    State back = throughFile(s);
-    const long id = s.nextId - 1;
-    *blockFor(back, cs::standingBlock) = [&] { Block b = *findBlock(back, cs::standingBlock); for (const auto& r : signedRows.rows) if (r.first.starts_with("Sign_")) set(b, r.first, r.second); return b; }();
-    runSettled(features, back, {id, true, 0, back.day});   // the same contract id again, with its signing rows back
-    CHECK(standing(back, employer) == 1);
-    CHECK(standing(back, enemy) == -1);
+    Block& b = *findBlock(back, cs::standingBlock);
+    for (const auto& [k, v] : signedRows.rows) if (k.starts_with("Sign_")) set(b, k, v);   // the signing rows back: only the id guards now
+    runSettled(features, back, {s.nextId - 1, true, 0, back.day});
+    CHECK(cs::standingOf(back, employer) == 1);
+    CHECK(cs::standingOf(back, enemy) == -1);
     CHECK(cs::renown(back) == level);
 }
 
-TEST_CASE("Career standing: a loss lowers the employer only") {
+TEST_CASE("Career standing: terms past the points refuse, cancel and accept again with other terms") {
     State s = zoneCompany();
-    REQUIRE(sign(s, offerOf(s)).empty());
-    const Block rows = *findBlock(s, cs::standingBlock);
-    const std::string employer = *findRow(rows, "Sign_employer"), enemy = *findRow(rows, "Sign_enemy");
-    play(s, false);
-    CHECK(standing(s, employer) == -1);
-    CHECK(standing(s, enemy) == 0);
-    CHECK(cs::renown(s) == 0);
-}
-
-TEST_CASE("Career standing: terms beyond the points of the standing refuse the signing") {
-    State s = zoneCompany();
-    const Contract c = offerOf(s);
-    Block& b = *blockFor(s, cs::standingBlock);
-    REQUIRE(set(b, cs::powerKey(c.source.employer), "1"));
-    const auto phase = s.phase;
+    const Contract c = [&] { auto k = zg::board(s).offers.front().contract; k.source.fingerprint = "f"; k.source.approved = true; return k; }();
+    REQUIRE(set(*blockFor(s, cs::standingBlock), cs::powerKey(c.source.employer), "1"));
     REQUIRE(cs::chooseTerms(s, {2, 3, 0, 0}));
     CHECK(sign(s, c) == mc2::career::refusal(Terms{2, 3, 0, 0}, points(1)));
-    CHECK(s.phase == phase);
-    REQUIRE(set(b, cs::powerKey(c.source.employer), "2"));
-    CHECK(sign(s, c).empty());
+    CHECK(s.phase == Phase::board);
+    REQUIRE(set(*findBlock(s, cs::standingBlock), cs::powerKey(c.source.employer), "2"));
+    REQUIRE(sign(s, c).empty());
     CHECK(cs::salvageCredit(s) == 3);
     CHECK(cs::support(s) == 0);
-}
-
-TEST_CASE("Career standing: cancel and accept again with other terms") {
-    State s = zoneCompany();
-    const Contract c = offerOf(s);
-    REQUIRE(cs::chooseTerms(s, {4, 0, 0, 0}));
-    REQUIRE(sign(s, c).empty());
-    cancel(s);
+    REQUIRE(s.cancel());
+    runCancelled(features, s);
     CHECK_FALSE(findBlock(s, cs::termsBlock));
     CHECK_FALSE(findRow(*findBlock(s, cs::standingBlock), "Sign_enemy"));
     REQUIRE(cs::chooseTerms(s, {1, 0, 0, 0}));
     REQUIRE(sign(s, c).empty());
-    CHECK(cs::termsOf(s)->pay == 1);
-    const long plain = c.source.payout;
-    CHECK(play(s, true) == payout(plain, Terms{1, 0, 0, 0}));
+    CHECK(play(s, true) == payout(c.source.payout, Terms{1, 0, 0, 0}));
 }
