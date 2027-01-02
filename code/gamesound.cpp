@@ -48,6 +48,7 @@ void GameSoundSystem::purgeSoundSystem (void)
 {
 	wholeMsgDone = true;
 	currentMessage = nullptr;
+	clearPendingBetty();	// a waiting objective line does not outlive its mission
 #ifndef VIEWER
 	mc2::captions::hudQueue().clear();	// teardown: no caption outlives its mission
 #endif

@@ -166,6 +166,15 @@ void logScriptVoiceRequest(std::string_view source, std::string_view name);
 // The same line when the answer isPlayingVoiceOver gives the script changes: the start and the end of each voice as the script hears it.
 void logScriptVoiceAnswer(bool playing);
 
+// A Betty line that may not be dropped (objective complete / cannot complete) waits for the pilot, support and voice-over channels; what to do with it this frame.
+enum class PendingBetty { Wait, Play, Drop };
+inline constexpr float kPendingBettyMaxSeconds = 15.0f;
+constexpr PendingBetty pendingBettyAction(float queuedAt, float now, bool voicesFree) {
+	if (now < queuedAt || now - queuedAt > kPendingBettyMaxSeconds)	// the mission clock went back (a load) or the line is stale
+		return PendingBetty::Drop;
+	return voicesFree ? PendingBetty::Play : PendingBetty::Wait;
+}
+
 class SoundSystem
 {
 	//Data Members
@@ -220,6 +229,10 @@ class SoundSystem
 		std::vector<uint8_t>	bettySoundBite;							//Used to store current bitching betty sample
 		long				lastBettyId;
 		HGOSAUDIO			bettyHandle;
+		long				pendingBettyId = -1;					//Objective line waiting for a free voice; a newer one replaces it
+		float				pendingBettyAt = 0.0f;					//scenarioTime it was asked for
+		bool				bettyVoicesFree (void);
+		long				startBettySample (unsigned long bettySampleId);
 
 		std::vector<uint8_t>	supportSoundBite;						//USed to store current support officer sample
 		long				lastSupportId;
@@ -280,7 +293,8 @@ class SoundSystem
 			
 			bettySoundBite.clear();
 			lastBettyId = -1;
-			
+			pendingBettyId = -1;
+
 			currentMusicId = -1;
 			pendingMusicId = -1;
 
@@ -335,6 +349,7 @@ class SoundSystem
 
 		long playBettySample (unsigned long bettySampleId);
 		void stopBettySample (void);
+		void clearPendingBetty (void) { pendingBettyId = -1; }
 
 		
 		long playSupportSample (unsigned long supportSampleId, mc2::czstring fileName = nullptr);

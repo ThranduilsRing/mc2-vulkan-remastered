@@ -120,6 +120,7 @@ void SoundSystem::destroy (void)
 	sounds.clear();
 	digitalMusic.clear();
 	bettySoundBite.clear();
+	pendingBettyId = -1;
 	supportSoundBite.clear();
 
     soundDataFile.reset();
@@ -526,6 +527,25 @@ void SoundSystem::update (void)
 		}
 	}
 
+	if (useSound && pendingBettyId >= 0)
+	{
+		switch (pendingBettyAction(pendingBettyAt, scenarioTime, bettyVoicesFree()))
+		{
+		case PendingBetty::Play:
+			{
+				const long id = pendingBettyId;
+				pendingBettyId = -1;
+				startBettySample(static_cast<unsigned long>(id));
+			}
+			break;
+		case PendingBetty::Drop:
+			pendingBettyId = -1;
+			break;
+		case PendingBetty::Wait:
+			break;
+		}
+	}
+
 	if (useSound && supportHandle)
 	{
 		//---------------------------------------------------
@@ -783,12 +803,35 @@ std::optional<long> SoundSystem::startDigitalStream(mc2::czstring streamName)
 }
 
 //---------------------------------------------------------------------------
+bool SoundSystem::bettyVoicesFree (void)
+{
+	return bettySoundBite.empty() && !isPlayingVoiceOver() && !isChannelPlaying(RADIO_CHANNEL) && !isChannelPlaying(SUPPORT_CHANNEL);
+}
+
 long SoundSystem::playBettySample (unsigned long bettySampleId)
 {
     const bool queued = mc2::tick::defer(mc2::tick::Queue::Sound, [this, bettySampleId] { playBettySample(bettySampleId); });
     if (!queued) mc2::overlap::assertMainThread("SoundSystem::playBettySample");
-	if (!queued && useSound && bettySoundBite.empty() && !isPlayingVoiceOver() &&
-		!isChannelPlaying(RADIO_CHANNEL) && !isChannelPlaying(SUPPORT_CHANNEL))
+	if (queued || !useSound)
+		return(-1);
+	const bool objectiveLine = bettySampleId == BETTY_OBJECTIVE_COMPLETE || bettySampleId == BETTY_CANNOT_COMP_OBJ;
+	if (bettyVoicesFree())
+	{
+		if (objectiveLine)
+			pendingBettyId = -1;	// the newer objective line replaces an older waiting one
+		return startBettySample(bettySampleId);
+	}
+	if (objectiveLine)
+	{
+		// Other voices are speaking: the line waits for them instead of being lost (update plays it, at most kPendingBettyMaxSeconds later).
+		pendingBettyId = static_cast<long>(bettySampleId);
+		pendingBettyAt = scenarioTime;
+	}
+	return(-1);
+}
+
+long SoundSystem::startBettySample (unsigned long bettySampleId)
+{
 	{
 
 		if (!bettyDataFile || bettySampleId >= numBettySamples)
@@ -1136,6 +1179,7 @@ void SoundSystem::stopBettySample (void)
 {
     if (mc2::tick::defer(mc2::tick::Queue::Sound, [this] { stopBettySample(); })) return;
     mc2::overlap::assertMainThread("SoundSystem::stopBettySample");
+	pendingBettyId = -1;
 	if (bettyHandle)
 	{
 			gosAudio_SetChannelPlayMode(BETTY_CHANNEL, gosAudio_Stop);
