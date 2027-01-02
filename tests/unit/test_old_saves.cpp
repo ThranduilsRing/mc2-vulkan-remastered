@@ -73,7 +73,7 @@ void checkMission(const fs::path& path) {
     REQUIRE(campaign.has_value());
     checkCampaign(*campaign);
 }
-const std::set<Key> kMissing = {{"0.2.3", "campaign"}, {"0.2.3", "mission"}, {"0.2.4", "campaign"}, {"0.2.4", "mission"}, {"0.2.5", "campaign"}, {"0.2.5", "mission"}};   // each goes when its file lands
+const std::set<Key> kMissing = {};   // a release whose save cannot be written gets its {release, kind} here, with the reason in the hand-in
 }  // namespace
 TEST_CASE("old saves: no archive on this machine, the manifest lines are not checked") { if (!env("MC2_SAVE_ARCHIVE")) std::printf("old saves: no archive on this machine, %zu manifest lines not checked\n", readManifest().size()); }
 TEST_CASE("old saves: every manifest file matches its recorded bytes and passes today's pre-teardown checks" * doctest::skip(!env("MC2_SAVE_ARCHIVE"))) {

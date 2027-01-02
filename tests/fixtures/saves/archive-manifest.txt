@@ -31,3 +31,11 @@
 0.2.2 paths__quickload_cursor__savegame__testgame.ims mission 782964 9eb4ffb3fa6fa317
 0.2.2 shop-fresh__shop_first_missions__savegame__after_mission_mc2_01.fit campaign 71715 06003aabc4b2d692
 0.2.2 shop-upgrade__shop_first_missions__savegame__after_mission_mc2_01.fit campaign 71715 1f29ee3409449673
+0.2.1 oldsave__after_mission_mc2_01.fit campaign 71437 82411efdb24bb7ae
+0.2.1 oldsave__mission2_testgame.ims mission 787876 6afb743e7fb2c301
+0.2.3 oldsave__after_mission_mc2_01.fit campaign 71715 b07e39d51321f3bd
+0.2.3 oldsave__mission2_testgame.ims mission 788328 6b4efeef15468aa9
+0.2.4 oldsave__after_mission_mc2_01.fit campaign 71715 740bd646c800a414
+0.2.4 oldsave__mission2_testgame.ims mission 788393 bd27301e8f057ebf
+0.2.5 oldsave__after_mission_mc2_01.fit campaign 71715 a8be9f0e3cbe355d
+0.2.5 oldsave__mission2_testgame.ims mission 788357 8ee62a23b2376f3b
