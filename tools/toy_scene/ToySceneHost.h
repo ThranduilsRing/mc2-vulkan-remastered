@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -183,23 +184,34 @@ inline bool screenshotProvesThisRun(bool requested, bool fileExists, bool captur
     return !requested || (fileExists && captureFrameReached);
 }
 
-// Puts `bytes` at `path` only when every byte was written and the file closed cleanly: they go to path + ".tmp" first and replace `path` by rename, so an
-// earlier file at `path` survives a failed write. `failAfter` (test seam) stops the write after that many bytes as a full disk would.
-inline bool replaceFile(const std::string& path, const std::vector<unsigned char>& bytes, size_t failAfter = static_cast<size_t>(-1)) {
-    const std::string tmp = path + ".tmp";
-    bool ok = false;
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (out) {
-            const size_t n = std::min(bytes.size(), failAfter);
-            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(n));
-            out.close();
-            ok = !out.fail() && n == bytes.size();
-        }
+// The PPM the screenshot dump writes for --capture: capture + ".ppm". A truth capture (truthFrames > 0) has none: it reads the scene image, and the dump
+// deletes its path at start, so any screenshot path (even an explicit --screenshot that aliases the capture) is dropped.
+inline std::string captureScreenshotPath(const std::string& capture, int truthFrames) {
+    return truthFrames > 0 ? std::string() : capture + ".ppm";
+}
+
+// Puts `bytes` at `path` only when every byte was written and the file closed cleanly. They go to a temporary file made here (a name that does not exist yet,
+// created exclusively, so an earlier file, directory or another capture's temporary is never opened, and the name is never `path` itself) and replace `path` by
+// rename; an earlier file at `path` survives a failed write. Test seams: `failAfter` stops the write after that many bytes as a full disk would, `failClose`
+// makes the close fail.
+inline bool replaceFile(const std::string& path, const std::vector<unsigned char>& bytes, size_t failAfter = static_cast<size_t>(-1), bool failClose = false) {
+    namespace fs = std::filesystem;
+    static unsigned serial = 0;
+    std::string tmp;
+    std::FILE* out = nullptr;
+    for (int attempt = 0; attempt < 64 && !out; ++attempt) {
+        tmp = path + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() ^ (static_cast<long long>(++serial) << 20)) + ".tmp";
+        std::error_code probe;
+        if (tmp != path && !fs::exists(fs::symlink_status(tmp, probe))) out = std::fopen(tmp.c_str(), "wxb");   // x: fail when it exists (C11; the UCRT wants it right after w)
     }
+    if (!out) return false;
+    const size_t n = std::min(bytes.size(), failAfter);
+    bool ok = n == 0 || std::fwrite(bytes.data(), 1, n, out) == n;
+    ok = std::fflush(out) == 0 && ok;
+    ok = (std::fclose(out) == 0 && !failClose) && ok && n == bytes.size();
     std::error_code ec;
-    if (ok) std::filesystem::rename(tmp, path, ec);
-    if (!ok || ec) { std::filesystem::remove(tmp, ec); return false; }
+    if (ok) fs::rename(tmp, path, ec);
+    if (!ok || ec) { fs::remove(tmp, ec); return false; }
     return true;
 }
 } // namespace toy_scene

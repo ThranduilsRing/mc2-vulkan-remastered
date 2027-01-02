@@ -875,7 +875,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         o.headless = true;
         o.ui = false;
         o.truthFrames = o.sequence > 0 ? 0 : mc2::gate::get<"MC2_TRUTH_FRAMES">();
-        if (o.truthFrames == 0) o.screenshot = o.capture + ".ppm";   // a truth capture reads the scene image: it never creates, replaces or deletes a PPM
+        // A truth capture reads the scene image: it never creates, replaces or deletes a PPM, not even one named by --screenshot (which may alias --capture).
+        o.screenshot = toy_scene::captureScreenshotPath(o.capture, o.truthFrames);
         if (!o.frames) o.frames = o.captureAt + 2;
         o.frames = std::max(o.frames, o.captureAt + 1 + (o.sequence > 0 ? o.sequence + 1 : 0));
         if (o.truthFrames > 0) {   // the scene clock stands still for the whole gather, and the run lasts until the last sample is read

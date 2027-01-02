@@ -132,6 +132,23 @@ TEST_CASE("truth capture preserves files on output failure") {
     CHECK(slurp(png) == "new png");
     CHECK(slurp(ppm) == "old ppm");
     CHECK_FALSE(toy_scene::replaceFile((dir / "no_such_dir" / "b.png").string(), fresh));   // a refused open reports failure
+    // Existing entries at the names a fixed temporary would use: a file, an empty directory, and the destination's own name.
+    { std::ofstream(png + ".tmp", std::ios::binary) << "someone else"; }
+    fs::create_directories(png + ".new.tmp");
+    CHECK(toy_scene::replaceFile(png, fresh));
+    CHECK(slurp(png + ".tmp") == "someone else");
+    CHECK(fs::is_directory(png + ".new.tmp"));
+    const std::string aliased = (dir / "c.tmp").string();
+    { std::ofstream(aliased, std::ios::binary) << "old tmp"; }
+    CHECK_FALSE(toy_scene::replaceFile(aliased, fresh, 2));
+    CHECK(slurp(aliased) == "old tmp");                             // a destination that itself looks like a temporary is not clobbered by a failure
+    CHECK(toy_scene::replaceFile(aliased, fresh));
+    CHECK(slurp(aliased) == "new png");
+    CHECK_FALSE(toy_scene::replaceFile(png, {'x'}, static_cast<size_t>(-1), true));   // a close that fails after a full write
+    CHECK(slurp(png) == "new png");
+    // Capture setup: a truth capture drops every screenshot path, so the dump's delete-at-start never reaches the destination or a PPM.
+    CHECK(toy_scene::captureScreenshotPath(png, 16).empty());
+    CHECK(toy_scene::captureScreenshotPath(png, 0) == png + ".ppm");
     fs::remove_all(dir);
 }
 
