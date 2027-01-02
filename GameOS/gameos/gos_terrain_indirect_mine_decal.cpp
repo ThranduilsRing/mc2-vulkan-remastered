@@ -521,7 +521,11 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata, HardFieldInputs* previe
                     overlayHiresArt = static_cast<int>(hw * mc2::textures::uvScale(overlayHandle)) > TERRAIN_TXM_SIZE;
             }
             if (artLayer != 0xffffu && !overlayHiresArt && !gos_TerrainLodChunk_OverlaySidecarLoaded()) {
-                static const bool adopt = !mc2::options::current().stockOverlayConcrete;
+                // The preview reads the live option: the latch belongs to the first published bake, not to the load.
+                const bool adopt = preview ? !mc2::options::current().stockOverlayConcrete : [] {
+                    static const bool latched = !mc2::options::current().stockOverlayConcrete;
+                    return latched;
+                }();
                 surfaceWords[plane + static_cast<size_t>(tileR) * mapSide + tileC] =
                     0x80000000u | (adopt ? 0x00010000u : 0u) | artLayer;
                 ++cookedRoads;
@@ -589,7 +593,10 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata, HardFieldInputs* previe
             // within its bounds; alpha-accurate per-tile suppression is a
             // follow-up. Env MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS=0 reverts.
             {
-                static const bool s_decalSuppress = mc2::gate::get<"MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS">();
+                const bool s_decalSuppress = preview ? mc2::gate::get<"MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS">() : [] {
+                    static const bool latched = mc2::gate::get<"MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS">();
+                    return latched;
+                }();
                 if (s_decalSuppress && gos_TerrainLodChunk_OverlaySidecarLoaded()) {
                     const float* ob = gos_TerrainLodChunk_OverlayBounds();
                     const float bMinX = ob[0];
