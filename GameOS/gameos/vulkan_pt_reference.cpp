@@ -38,7 +38,7 @@ namespace {
 using rt::BindingDesc;
 using rt::BindingKind;
 
-constexpr std::array<BindingDesc, 15> kPtBindings = {{
+constexpr std::array<BindingDesc, 16> kPtBindings = {{
     {0, BindingKind::AccelerationStructure, "tlas"},
     {1, BindingKind::StorageBuffer, "materials"},
     {2, BindingKind::StorageBuffer, "uv_index"},
@@ -54,13 +54,14 @@ constexpr std::array<BindingDesc, 15> kPtBindings = {{
     {12, BindingKind::StorageBuffer, "sum"},
     {13, BindingKind::StorageBuffer, "display"},
     {14, BindingKind::StorageBuffer, "counters"},
+    {15, BindingKind::AccelerationStructure, "movers_tlas"},
 }};
 struct Push {
     uint32_t vbo[2], stride, mode, tile[2], sampleIndex, count;
 };
 static_assert(sizeof(Push) == 32);
 
-constexpr uint32_t kMinEdge = 64, kStartEdge = 128;
+constexpr uint32_t kMinEdge = 64, kStartEdge = 64;
 constexpr double kGrowBelowMs = 3.0, kShrinkAboveMs = 8.0, kStopMs = 20.0, kHardMs = 50.0;
 constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
 constexpr bool kFlipY = false;                               // row 0 is the bottom row like the scene image, so the clip y needs no flip
@@ -474,6 +475,7 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
     if (!buildCamera(params, stuffSpace)) return false;
     params[8] = static_cast<float>(width);
     params[9] = static_cast<float>(height);
+    params[10] = ps.movers ? 1.0f : 0.0f;
     const bool sceneChanged = ps.generation != s.sceneGen;
     if (sceneChanged || std::memcmp(params, s.lastParams, sizeof(params)) != 0 || !s.setWritten) {
         if (!s.setWritten || sceneChanged) {
@@ -494,6 +496,7 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
             s.set.writeBuffer(dev, 12, s.sum.get());
             s.set.writeBuffer(dev, 13, s.display.get());
             s.set.writeBuffer(dev, 14, s.counters.get());
+            s.set.writeTlas(dev, 15, reinterpret_cast<VkAccelerationStructureKHR>(ps.moverTlas));
             s.setWritten = true;
             s.sceneGen = ps.generation;
         }

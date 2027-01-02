@@ -1194,7 +1194,7 @@ bool ptScene(PtScene& out) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || (consumers().consumers & static_cast<uint32_t>(Consumer::PathTracer)) == 0) return false;
     State& s = State::instance();
-    // The frame TLAS holds the movers alone (the sun ray traces it next to the static one), so the reference picture takes the static snapshot: terrain and props.
+    // The frame TLAS holds the movers alone: the reference picture traces it as a second query next to the static snapshot (terrain and props).
     const AccelStructure& tlas = s.tlas ? s.tlas : s.moverTlas;
     if (!tlas || !s.materials || !s.uvIndex || s.propVbo == 0 || s.propStride == 0 || s.terrainBlas.empty()) return false;
     uint32_t gen = 0;
@@ -1203,11 +1203,13 @@ bool ptScene(PtScene& out) {
     if (!off) std::fill(std::begin(out.alphaOff), std::end(out.alphaOff), nullptr);
     if (!on) std::fill(std::begin(out.alphaOn), std::end(out.alphaOn), nullptr);
     out.tlas = tlas.get();
+    out.movers = s.moverTlas && !s.moverTlasDirty && s.moverLive != 0;
+    out.moverTlas = (out.movers ? s.moverTlas : tlas).get();
     out.materials = s.materials.get();
     out.uvIndex = s.uvIndex.get();
     out.propVbo = s.propVbo;
     out.propStride = s.propStride;
-    out.generation = reinterpret_cast<uint64_t>(out.tlas) * 31u + reinterpret_cast<uint64_t>(out.materials);
+    out.generation = (reinterpret_cast<uint64_t>(out.tlas) * 31u + reinterpret_cast<uint64_t>(out.materials)) * 31u + reinterpret_cast<uint64_t>(out.moverTlas);
     return true;
 }
 

@@ -448,6 +448,8 @@ bool sunMoversDemanded();
 // part exists (rows and the alpha arrays are published after the TLAS). `generation` changes with the TLAS handle and the material table.
 struct PtScene {
     VkAccelerationStructureKHR_T* tlas = nullptr;
+    VkAccelerationStructureKHR_T* moverTlas = nullptr;   // the frame's movers-only TLAS; the static one stands in while `movers` is false
+    bool movers = false;
     VkBuffer_T* materials = nullptr;
     VkBuffer_T* uvIndex = nullptr;
     uint64_t propVbo = 0;

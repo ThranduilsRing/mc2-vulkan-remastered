@@ -2,7 +2,7 @@
 // the whole ray scene (docs/rt-scene-contract.md), the cut-out test of rt_scene_probe.comp.slang at every candidate. Host-side bindings: kPtBindings.
 // mode 0 gathers one sample of the tile's pixels into `sum`; mode 1 divides the sum by `count` and packs the result as RGBA16F for the scene colour image.
 // The formulas of the sampling (hash, cosine and sun-disc draws, constants) are RenderCore/pt_sampling.h, which the unit test pins.
-// params (float4 each): 0 eye.xyz; 1 sun direction (towards the sun).xyz, w = 1 when the sun is above the horizon; 2 (width, height, 0, 0); 3..6 the columns of
+// params (float4 each): 0 eye.xyz; 1 sun direction (towards the sun).xyz, w = 1 when the sun is above the horizon; 2 (width, height, 1 when the movers TLAS holds movers, 0); 3..6 the columns of
 // the inverse view-projection (clip -> world).
 
 struct MaterialRow {         // vk_rt_scene.h MaterialRow, 48 bytes
@@ -35,6 +35,7 @@ static const uint kMatProp = 16u;
 [[vk::binding(12, 0)]] RWStructuredBuffer<float4> sum;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint2> display;
 [[vk::binding(14, 0)]] RWStructuredBuffer<uint> counters;   // camera, bounce, sun, normal rays
+[[vk::binding(15, 0)]] RaytracingAccelerationStructure uMovers;
 
 struct Push {
     uint2 vbo;               // the static-prop VBO device address (40-byte vertices: position at +0, uv at +24)
@@ -147,7 +148,8 @@ struct Hit {
     float3x4 o2w;
 };
 
-Hit traceScene(float3 o, float3 d, float tMin)
+// The static snapshot (binding 0) and the movers' frame TLAS (binding 15, params[2].z = 1 when it holds movers) are two ray queries: the nearer hit wins.
+Hit traceIn(RaytracingAccelerationStructure as, float3 o, float3 d, float tMin, float tMax)
 {
     uint nRows, rowStride;
     rows.GetDimensions(nRows, rowStride);
@@ -155,9 +157,9 @@ Hit traceScene(float3 o, float3 d, float tMin)
     ray.Origin = o;
     ray.TMin = tMin;
     ray.Direction = d;
-    ray.TMax = 1e30;
+    ray.TMax = tMax;
     RayQuery<RAY_FLAG_NONE> rq;
-    rq.TraceRayInline(uTlas, RAY_FLAG_NONE, 0xFF, ray);
+    rq.TraceRayInline(as, RAY_FLAG_NONE, 0xFF, ray);
     while (rq.Proceed()) {
         if (rq.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
         uint row = rq.CandidateInstanceContributionToHitGroupIndex() + rq.CandidateGeometryIndex();
@@ -177,7 +179,17 @@ Hit traceScene(float3 o, float3 d, float tMin)
     return h;
 }
 
-bool occluded(float3 o, float3 d)
+Hit traceScene(float3 o, float3 d, float tMin)
+{
+    Hit h = traceIn(uTlas, o, d, tMin, 1e30);
+    if (params[2].z > 0.5) {
+        Hit m = traceIn(uMovers, o, d, tMin, h.hit ? h.t : 1e30);
+        if (m.hit) h = m;
+    }
+    return h;
+}
+
+bool occludedIn(RaytracingAccelerationStructure as, float3 o, float3 d)
 {
     uint nRows, rowStride;
     rows.GetDimensions(nRows, rowStride);
@@ -187,7 +199,7 @@ bool occluded(float3 o, float3 d)
     ray.Direction = d;
     ray.TMax = 1e30;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
-    rq.TraceRayInline(uTlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFF, ray);
+    rq.TraceRayInline(as, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFF, ray);
     while (rq.Proceed()) {
         if (rq.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
         uint row = rq.CandidateInstanceContributionToHitGroupIndex() + rq.CandidateGeometryIndex();
@@ -198,18 +210,32 @@ bool occluded(float3 o, float3 d)
     return rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
 }
 
+bool occluded(float3 o, float3 d)
+{
+    return occludedIn(uTlas, o, d) || (params[2].z > 0.5 && occludedIn(uMovers, o, d));
+}
+
 // Terrain and movers carry no vertex data in the shader: the plane of three parallel rays through the same triangle gives its geometric normal.
-float opaqueT(float3 o, float3 d)
+float opaqueIn(RaytracingAccelerationStructure as, float3 o, float3 d, float tMax)
 {
     RayDesc ray;
     ray.Origin = o;
     ray.TMin = 0.0;
     ray.Direction = d;
-    ray.TMax = 1e30;
+    ray.TMax = tMax;
     RayQuery<RAY_FLAG_FORCE_OPAQUE> rq;
-    rq.TraceRayInline(uTlas, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray);
+    rq.TraceRayInline(as, RAY_FLAG_FORCE_OPAQUE, 0xFF, ray);
     while (rq.Proceed()) {}
     return rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? rq.CommittedRayT() : -1.0;
+}
+float opaqueT(float3 o, float3 d)
+{
+    float t = opaqueIn(uTlas, o, d, 1e30);
+    if (params[2].z > 0.5) {
+        float tm = opaqueIn(uMovers, o, d, t >= 0.0 ? t : 1e30);
+        if (tm >= 0.0) t = tm;
+    }
+    return t;
 }
 float3 planeNormal(float3 o, float3 d, float t, float3 fallback)
 {
