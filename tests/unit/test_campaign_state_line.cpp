@@ -1,0 +1,66 @@
+// The campaign state line: order in memory is no part of the digest, and each kind of change moves only its own digest.
+#include "doctest.h"
+
+#include "campaign_state_line.h"
+
+using namespace mc2::campaignstate;
+
+namespace {
+
+State sample()
+{
+	State s;
+	s.campaign = "campaign";
+	s.mission = "m1";
+	s.missionNum = 1;
+	s.cbills = 1000;
+	s.resourcePoints = 50;
+	s.units = { { "bushwacker", "prime", 0 }, { "hunchback", "hbk4g", 20 } };
+	s.pilots = { "pilot_a:3:1:0:0:0:0:0", "pilot_b:2:0:0:0:0:0:0" };
+	s.parts = { { "10", 2 }, { "20", 1 } };
+	return s;
+}
+
+}
+
+TEST_CASE("campaign state digest ignores the order of units, pilots and parts")
+{
+	State a = sample();
+	State b = sample();
+	std::ranges::reverse(b.units);
+	std::ranges::reverse(b.pilots);
+	std::ranges::reverse(b.parts);
+	CHECK(digest(a) == digest(b));
+}
+
+TEST_CASE("campaign state digest moves with each change, and only its own part digest")
+{
+	const State base = sample();
+
+	State unit = base;
+	unit.units.push_back({ "atlas", "as7d", 0 });
+	CHECK(digest(unit) != digest(base));
+	CHECK(unitsDigest(unit) != unitsDigest(base));
+	CHECK(pilotsDigest(unit) == pilotsDigest(base));
+
+	State money = base;
+	money.cbills += 1;
+	CHECK(digest(money) != digest(base));
+	CHECK(unitsDigest(money) == unitsDigest(base));
+
+	State pilot = base;
+	pilot.pilots.pop_back();
+	CHECK(digest(pilot) != digest(base));
+	CHECK(pilotsDigest(pilot) != pilotsDigest(base));
+	CHECK(unitsDigest(pilot) == unitsDigest(base));
+	CHECK(partsDigest(pilot) == partsDigest(base));
+}
+
+TEST_CASE("campaign state line has a fixed prefix and no space inside a value")
+{
+	State s = sample();
+	s.campaign = "My Campaign";
+	const std::string text = line("saved", s);
+	CHECK(text.starts_with("[CAMPAIGN_STATE v1] when=saved "));
+	CHECK(text.find("campaign=My_Campaign ") != std::string::npos);
+}

@@ -20,6 +20,7 @@
 #include "inventory_restore.h"
 #include "economy_rules.h"
 #include "menu_save.h"
+#include "campaign_state_line.h"
 #include "net/match_end.h"
 #include "net/runtime.h"
 #include "objective_script_bridge.h"
@@ -34,7 +35,46 @@
 #include <climits>
 #include <filesystem>
 #include <format>
+#include <map>
 
+
+namespace {
+
+// Everything a save keeps of the roster, read from the loaded state: hidden inventory and every pilot's stored fields. The parts are the
+// installed component ids (what the mechs carry), not the shop's availability catalog.
+template <class Data, class Inventory, class Pilots>
+void printCampaignState( std::string_view when, Data& data, const Inventory& inventory, const Pilots& pilots )
+{
+	mc2::campaignstate::State state;
+	state.campaign = data.getCampaignName();
+	state.mission = data.getCurrentMission();
+	state.missionNum = data.getCurrentMissionNum();
+	state.cbills = data.getCBills();
+	state.resourcePoints = data.getResourcePoints();
+	std::map<long, int> installed;
+	for ( const auto& mech : inventory )
+	{
+		const auto& d = mech->damage;
+		const int full = d.armorFull + d.structureFull;
+		const int lost = d.armorLost() + d.structureLost();
+		const int pct = full > 0 ? std::min( 100, lost * 100 / full ) : ( d.any() ? 100 : 0 );
+		state.units.push_back( { mech->getFileName(), mech->getName(), pct } );
+		long ids[128];
+		long count = 0;
+		if ( mech->getComponentCount() <= static_cast<long>( std::size( ids ) ) )
+		{
+			mech->getComponents( count, ids );
+			for ( long i = 0; i < count; ++i ) ++installed[ids[i]];
+		}
+	}
+	for ( const auto& [id, n] : installed ) state.parts.emplace_back( std::to_string( id ), n );
+	for ( const auto& pilot : pilots )
+		state.pilots.push_back( std::format( "{}:{}:{}:{}:{}:{}:{}:{}", pilot.getFileName(), pilot.getRank(), pilot.getMechKills(), pilot.getVehicleKills(),
+			pilot.getInfantryKills(), pilot.wounds, pilot.isDead() ? 1 : 0, pilot.isUsed() ? 1 : 0 ) );
+	MC2_LOG( Io, Info, "{}", mc2::campaignstate::line( when, state ) );
+}
+
+}
 
 void LogisticsData::removeMechsInForceGroup()
 {
@@ -329,7 +369,10 @@ long	LogisticsData::save( FitIniFile& file, bool afterMission )
 		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; save refused, the previous save is kept"); return BAD_WRITE_ERR;
 		default: break;
 	}
-	return file.writeFailed() ? BAD_WRITE_ERR : 0;
+	if ( file.writeFailed() ) return BAD_WRITE_ERR;
+	// An in-mission save embeds this FIT in a mission file: only campaign saves are reported.
+	if ( !mc2::rules::g_savingMission ) printCampaignState( "saved", *this, inventory, pilots );
+	return 0;
 }
 
 // WHAT: returns the roster to what a cold start has (stock pilots, designer variants, nothing owned). WHY: a campaign start, a save load and a
@@ -746,6 +789,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		restoreCampaignGlobalVars( vars );
 	}
 
+	printCampaignState( "loaded", *this, inventory, pilots );
 	return {};
 }
 
