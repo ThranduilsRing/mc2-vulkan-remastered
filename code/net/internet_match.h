@@ -113,10 +113,17 @@ public:
     bool listed() const { return listed_; }
     bool hosting() const { return host_; }
     std::uint32_t meetingsFailed() const { return meetingsFailed_; }
+    // The player's report of this attempt: fixed labels and counters, never an address, name, ticket or credential. Also printed to stderr.
+    static constexpr std::size_t maxNotes = 40;
+    void note(std::string line);
+    const std::vector<std::string>& notes() const { return notes_; }
+    // Changes on every note and on every new attempt, so a writer can tell a changed list from an unchanged one.
+    std::uint32_t notesRevision() const { return notesRevision_; }
 private:
+    void resetNotes();
     void stopCurrent();
     void begin(Setup setup, bool host, std::uint32_t nowMs);
-    void fail(std::string text);
+    void fail(std::string text, std::string_view label);
     void release();
     void playNowChoose(std::uint32_t nowMs);
     void playNowJoinFailed(std::uint32_t nowMs);
@@ -146,6 +153,8 @@ private:
     std::uint32_t began_ = 0, listAt_ = 0, listProto_ = 0, meetingsFailed_ = 0, portAskedAt_ = 0;
     int hostedPort_ = 0;
     std::string code_, status_, error_, notice_, listError_, picked_;
+    std::vector<std::string> notes_;
+    std::uint32_t notesRevision_ = 0;
     std::string serviceWarning_;   // the transient list-service loss; cleared by the next renewal
     std::optional<Endpoint> publicEndpoint_;
     std::set<std::string> tried_;
