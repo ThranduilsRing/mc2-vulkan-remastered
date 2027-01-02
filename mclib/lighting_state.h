@@ -277,4 +277,12 @@ inline unsigned char flatLightByte(unsigned char sun, unsigned char amb, float i
 	return amb < floorV ? static_cast<unsigned char>(floorV) : amb;
 }
 
+// The sun colour the renderer's lighting record carries: the state's own bytes. The world-light row (Camera::getLightColor(0)) is
+// recoloured by every mech, vehicle and building, so reading it made the value depend on which object ran last, and that changed
+// with the zoom height as objects came into view.
+inline uint32_t sunColorWord(const LightingState& s)
+{
+	return (static_cast<uint32_t>(s.sun[0]) << 16) | (static_cast<uint32_t>(s.sun[1]) << 8) | s.sun[2];
+}
+
 } // namespace mc2::lighting
