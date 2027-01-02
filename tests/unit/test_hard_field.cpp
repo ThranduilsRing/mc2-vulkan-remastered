@@ -384,7 +384,8 @@ TEST_CASE("hard audit: each differing sample lands in the class that explains it
         return drawnAt(in, x, y) != flipped;
     };
     const Corner closed{worldX(in, holeX), worldY(in, holeY), true}, open{worldX(in, 7 * kTile + 5), worldY(in, 7 * kTile + 5), true};
-    const Result r = run(in, cpu, {closed, open});
+    const auto rule = [](int row, int col, float, float) { return row == 1 && col == 3 ? 1.0f : 0.0f; };   // the corner rule reaches only the mask-off tile
+    const Result r = run(in, cpu, rule, {closed, open});
     CHECK(r.ok);
     CHECK(r.slab == 0); CHECK(r.road == 0); CHECK(r.uni == 0); CHECK(r.rec == 0);
     CHECK(r.maxNear <= 1.0);
@@ -400,5 +401,17 @@ TEST_CASE("hard audit: each differing sample lands in the class that explains it
     Field broken = f;   // a tile of slab that the field lost must show as differing signs
     broken.records[2 * (size_t(1) * side + 1)] &= ~kIndexMask;
     in.field = &broken;
-    CHECK(run(in, cpu, {}).slab > 0);
+    CHECK(run(in, cpu, rule, {}).slab > 0);
+}
+
+TEST_CASE("hard audit: a corner-rule or mask-off sample the corner rule does not explain is unexplained") {
+    using namespace mc2hard::audit;
+    Tile corner, maskOff;
+    corner.slabSource = SlabSource::CookedCorner;
+    maskOff.maskOffTransition = true;
+    CHECK(classifyB(corner, true, false, 0, 0, 0, false) == 0);     // hard only because of the overlay art
+    CHECK(classifyB(maskOff, true, false, 0, 0, 0, false) == 0);
+    CHECK(classifyB(corner, false, true, 255, 0, 9, true) == 0);    // the rule is hard too: it does not explain the miss
+    CHECK(classifyB(corner, false, true, 255, 0, 9, false) == 1);
+    CHECK(classifyB(maskOff, true, false, 0, 0, 0, true) == 2);
 }

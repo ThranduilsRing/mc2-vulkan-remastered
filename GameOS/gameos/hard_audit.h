@@ -94,11 +94,13 @@ inline uint32_t expectedRecordBits(const Tile& t, int plane, int inside) {
 
 // Which named difference explains a sample where the CPU coverage and the drawing disagree. Only a replay that turns the
 // drawn answer into the CPU's answer assigns a class; sidecars, missing art and unresolved draws are named by what they
-// are and stay unverified. boxSum is the number of drawn samples in the 3 x 3 around it.
-inline int classifyB(const Tile& t, bool cpu, bool drawn, uint8_t slabLevel, uint8_t roadLevel, int boxSum) {
+// are and stay unverified. boxSum is the number of drawn samples in the 3 x 3 around it; ruleHard is the coverage's own
+// cement-word (corner) rule at the sample: B1 and B2 need it to turn the drawn answer into the CPU's.
+inline int classifyB(const Tile& t, bool cpu, bool drawn, uint8_t slabLevel, uint8_t roadLevel, int boxSum, bool ruleHard) {
     const bool roadDraws = roadLevel >= 128 && t.kind != kKindSoft;
-    if (t.slabSource == SlabSource::CookedCorner && (cpu || roadDraws == cpu)) return 1;
-    if (t.maskOffTransition && cpu && !drawn) return 2;
+    const bool replayed = ruleHard || roadDraws, slabDrawn = slabLevel >= 128;
+    if (t.slabSource == SlabSource::CookedCorner && replayed == cpu && ruleHard != slabDrawn) return 1;
+    if (t.maskOffTransition && replayed == cpu && ruleHard != slabDrawn) return 2;
     if (t.roadOwner == kOwnerSidecar) return 3;
     if (t.roadSource == RoadSource::NoImage) return 4;
     if (t.roadOwner == kOwnerUnresolved) return 5;
@@ -173,9 +175,9 @@ inline void checkPlane(const Input& in, int plane, Result& r) {
         }
 }
 
-// cpuAt(wx, wy) is today's coverage > 0.5. Corners are the worn table's, empty when it does not apply.
-template <class Cpu>
-Result run(const Input& in, Cpu cpuAt, const std::vector<Corner>& corners) {
+// cpuAt(wx, wy) is today's coverage > 0.5; ruleAt(row, col, u, v) its cement-word rule. Corners are the worn table's, empty when it does not apply.
+template <class Cpu, class Rule>
+Result run(const Input& in, Cpu cpuAt, Rule ruleAt, const std::vector<Corner>& corners) {
     Result r;
     if (!in.field || in.field->side != in.side || in.side <= 0 || in.field->records.empty() || !in.tiles || !in.level[0] || !in.level[1]) return r;
     const int n = sampleCount(in.side);
@@ -219,7 +221,8 @@ Result run(const Input& in, Cpu cpuAt, const std::vector<Corner>& corners) {
                     if (px >= 0 && py >= 0 && px < n && py < n) box += hard[size_t(py) * n + px];
                 }
             const size_t i = size_t(y) * n + x;
-            const int cls = classifyB((*in.tiles)[size_t(y >> 5) * in.side + (x >> 5)], !drawn, drawn, (*in.level[0])[i], (*in.level[1])[i], box);
+            const int cls = classifyB((*in.tiles)[size_t(y >> 5) * in.side + (x >> 5)], !drawn, drawn, (*in.level[0])[i], (*in.level[1])[i], box,
+                                   ruleAt(y >> 5, x >> 5, sampleCentre(x & 31), sampleCentre(y & 31)) > 0.5f);
             ++r.b[cls];
             r.bAt[cls].add(wx, wy);
         }

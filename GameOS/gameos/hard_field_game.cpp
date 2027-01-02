@@ -2,6 +2,7 @@
 #include "hard_field_game.h"
 #include "hard_sources.h"
 #include "hard_audit.h"
+#include "../../GameAdapters/vegetation_hardsurface.h"
 #include "airfield_wear_table.h"
 #include "Gates/gate_cold.h"
 #include "gos_terrain_indirect_internal.h"
@@ -461,7 +462,11 @@ void AuditHardField() {
     in.level[0] = &level[0];
     in.level[1] = &level[1];
     in.tiles = &tiles;
-    const auto r = mc2hard::audit::run(in, [](float wx, float wy) { return gos_terrain_indirect_HardSurfaceCoverageReadOnly(wx, wy) > 0.5f; }, corners);
+    // The coverage's own cement-word rule, for the replay of the corner and mask-off differences.
+    const auto rule = [&](int row, int col, float u, float v) {
+        return mc2::vegetation::cementWordCoverage(row, col, u, v, 0.0f, [&](int r, int c) { return words.at(0, r, c); });
+    };
+    const auto r = mc2hard::audit::run(in, [](float wx, float wy) { return gos_terrain_indirect_HardSurfaceCoverageReadOnly(wx, wy) > 0.5f; }, rule, corners);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     const auto places = [](const char* tag, const mc2hard::audit::Places& p) {
