@@ -12,6 +12,13 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "net/session.h"
+#include "net/sim_rules.h"
+#include "net/user_paths.h"
+#include "../GameOS/include/build_identity.h"
+#include <array>
+#include <chrono>
+#include <filesystem>
 #include "unit_owner.h"
 #include "net/script_view.h"
 #include "match_keys.h"
@@ -68,6 +75,43 @@ static bool devShellSimSpeed(mc2::czstring paramsJson,
 	return true;
 }
 
+
+namespace {
+#ifndef MC2_RELEASE_VERSION
+#define MC2_RELEASE_VERSION "unknown"
+#endif
+// What a recording header says about this game: the values a match compares, read where a match reads them.
+mc2::replay::Identity replayIdentity() {
+	mc2::replay::Identity identity;
+	identity.content = [] {
+		const auto began = std::chrono::steady_clock::now();
+		std::size_t files = 0;
+		std::uint64_t bytes = 0;
+		auto digest = mc2::net::replayContent(files, bytes);
+		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
+		std::fprintf(stderr, "[REPLAY_CONTENT v1] files=%zu bytes=%llu ms=%lld\n", files,
+			static_cast<unsigned long long>(bytes), static_cast<long long>(ms));
+		std::fflush(stderr);
+		return digest;
+	};
+	identity.rows = [] {
+		return std::vector<std::pair<std::string, std::string>>{
+			{"release", MC2_RELEASE_VERSION},
+			{"commit", MC2_BUILD_GIT_SHA},
+			{"rules", std::to_string(mc2::net::simulationRules)},
+			{"family", std::to_string(mc2::net::simulationTarget)},
+			{"settings", mc2::net::simSettingsText()},
+			{"match", mc2::net::replayMatchText()}};
+	};
+	identity.directory = [] {
+		if (!mc2::net::userDirectory.empty()) return mc2::net::userDirectory / "replays";
+		std::array<char, 1024> root{};
+		if (!gos_GetUserDataDirectory(root)) throw std::runtime_error("user folder unavailable");
+		return std::filesystem::path(root.data()) / "replays";
+	};
+	return identity;
+}
+}
 
 // Reset the per-mission sim state, reseed the RNG and clear the termination flags.
 void Mission::initPrologue(MissionInitFrame& f) {
@@ -128,7 +172,8 @@ void Mission::initPrologue(MissionInitFrame& f) {
         if (mc2::net::active() && (!mc2::gate::str<"MC2_COMMAND_REPLAY_PLAY">().empty() ||
             !mc2::gate::str<"MC2_COMMAND_REPLAY_RECORD">().empty()))
             mc2::net::stop("live multiplayer cannot use command replay");
-        mc2::replay::begin(missionName, seed);
+        mc2::replay::setIdentity(replayIdentity());
+        mc2::replay::begin(missionName, seed, mc2::gate::get<"MC2_PLAY_MISSION">() ? "mission" : "unknown-company", !mc2::net::active());
         mc2::net::beginMission(missionName, seed);
         // Logistics may already have loaded the local component table. The mission
         // must reload it from the verified match cache before any unit is spawned.

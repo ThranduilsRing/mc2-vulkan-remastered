@@ -1216,7 +1216,7 @@ endif()
 set_source_files_properties(code/net/session.cpp code/net/nat.cpp code/net/lockstep.cpp code/net/offline_peer.cpp code/net/runtime.cpp code/net/lobby_client.cpp code/net/internet_match.cpp code/net/turn_crypto.cpp code/net/turn.cpp code/net/relay_path.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # 1559: the update notice uses the same libcurl and compares the release tag with this version.
 set_source_files_properties(code/update_check.cpp code/update_window.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
-set_source_files_properties(code/update_window.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RELEASE_VERSION=\"${PROJECT_VERSION}\"")
+set_source_files_properties(code/update_window.cpp code/mission_init.cpp PROPERTIES COMPILE_DEFINITIONS "MC2_RELEASE_VERSION=\"${PROJECT_VERSION}\"")
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
     code/combat_sim_hash.cpp code/save_sections.cpp code/mission_systems.cpp code/sim_identity_detail.cpp)

@@ -2,7 +2,10 @@
 #include "control_verbs.h"
 #include "tactical_order_queue.h"
 #include <array>
+#include <filesystem>
+#include <functional>
 #include <optional>
+#include <vector>
 #include <string>
 #include <string_view>
 
@@ -12,7 +15,17 @@ inline bool blocksFixtureMutation(std::string_view command, bool recording) {
     const VerbRow* row = findVerb(command);
     return recording && !(row && row->recordable);
 }
-void begin(std::string_view mission, std::uint32_t seed);
+// What the recorder asks of the game; the engine sets it once before a mission starts, so this file needs no engine code.
+struct Identity {
+    std::function<std::string()> content;   // hex digest of the simulation files; throws std::runtime_error
+    // Header rows in the order written: release, commit, rules, family, settings, match. `start` is the caller's.
+    std::function<std::vector<std::pair<std::string, std::string>>()> rows;
+    std::function<std::filesystem::path()> directory;   // the folder of the automatic recordings
+};
+void setIdentity(Identity identity);
+// start: "mission" when the mission was started by a driver that repeats it, else "unknown-company".
+// automatic: false while a match runs; the battle recorder (MC2_REPLAY_KEEP) only starts when it is true.
+void begin(std::string_view mission, std::uint32_t seed, std::string_view start = "unknown-company", bool automatic = true);
 bool active();
 bool playing();
 bool complete();

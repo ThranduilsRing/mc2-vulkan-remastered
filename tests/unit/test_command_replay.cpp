@@ -4,6 +4,7 @@
 #include "sim_code_identity.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -28,6 +29,7 @@ struct ReplayEnvironment {
     void playing() { recorder.reset(); player.emplace(path.string().c_str()); }
     ~ReplayEnvironment() {
         recorder.reset(); player.reset();
+        mc2::replay::setIdentity({});
         mc2::replay::begin("unit", 123);
         std::filesystem::remove(path);
     }
@@ -369,4 +371,110 @@ TEST_CASE("every action the recording cannot repeat holds its call") {
         REQUIRE(end != std::string::npos);
         CHECK(text.substr(start, end - start).find(std::string("unrecorded(\"") + site.word + "\")") != std::string::npos);
     }
+}
+
+namespace {
+struct Here { std::string rules = "1", settings = "none", match = "difficulty=1 ammo=0"; std::filesystem::path directory; };
+void useIdentity(const Here& here) {
+    mc2::replay::Identity identity;
+    identity.content = [] { return std::string("engine-digest"); };
+    identity.rows = [here] {
+        return std::vector<std::pair<std::string, std::string>>{{"release", "0.1"}, {"commit", "abcdef012345"},
+            {"rules", here.rules}, {"family", "1"}, {"settings", here.settings}, {"match", here.match}};
+    };
+    identity.directory = [here] { return here.directory; };
+    mc2::replay::setIdentity(identity);
+}
+// Records two steps with the identity of `Here{}` and returns the file's text.
+std::string recordBattle(ReplayEnvironment& fixture, std::string_view start = "mission") {
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    useIdentity({});
+    fixture.recording();
+    mc2::replay::begin("unit", 123, start);
+    for (std::uint64_t tick = 1; tick <= 2; ++tick) mc2::replay::hashes(tick, valuesAt(tick));
+    mc2::replay::end();
+    return readAll(fixture.path);
+}
+void replaceRow(std::string& text, std::string_view from, std::string_view to) {
+    const auto at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+}
+void playText(ReplayEnvironment& fixture, const std::string& text) {
+    { std::ofstream file(fixture.path, std::ios::trunc); file << text; }
+    fixture.playing();
+    mc2_anim_rng::reseed(123);
+}
+}
+
+TEST_CASE("command replay writes the seven header rows and names the first difference on playback") {
+    ReplayEnvironment fixture;
+    const auto text = recordBattle(fixture);
+    for (const auto key : {"M release ", "M commit ", "M rules ", "M family ", "M settings ", "M match ", "M start mission\n"})
+        CHECK(text.find(key) != std::string::npos);
+    playText(fixture, text);
+    CHECK_NOTHROW(mc2::replay::begin("unit", 123));
+    auto changed = text;
+    replaceRow(changed, "M rules 1", "M rules 2");
+    playText(fixture, changed);
+    CHECK_THROWS_WITH(mc2::replay::begin("unit", 123), "replay not comparable: rules recorded=2 here=1");
+    // Settings and match differ together: the fixed order names settings.
+    changed = text;
+    replaceRow(changed, "M settings none", "M settings MC2_X=1;");
+    replaceRow(changed, "M match difficulty=1", "M match difficulty=2");
+    playText(fixture, changed);
+    CHECK_THROWS_WITH(mc2::replay::begin("unit", 123), "replay not comparable: settings recorded=MC2_X=1; here=none");
+    // Release and commit are shown, never compared.
+    changed = text;
+    replaceRow(changed, "M release 0.1", "M release 9.9");
+    playText(fixture, changed);
+    CHECK_NOTHROW(mc2::replay::begin("unit", 123));
+}
+
+TEST_CASE("command replay plays a file that says unknown-company") {
+    ReplayEnvironment fixture;
+    const auto text = recordBattle(fixture, "unknown-company");
+    playText(fixture, text);
+    REQUIRE_NOTHROW(mc2::replay::begin("unit", 123));
+    mc2::replay::hashes(1, valuesAt(1));
+    mc2::replay::hashes(2, valuesAt(2));
+    CHECK(mc2::replay::complete());
+    CHECK_FALSE(mc2::replay::failed());
+}
+
+TEST_CASE("command replay writer refuses a header value that holds a path") {
+    ReplayEnvironment fixture;
+    for (const auto* value : {"C:\Users\x", "a/b", "C:/x", "one\ntwo"}) {
+        CAPTURE(value);
+        Here here; here.settings = value;
+        useIdentity(here);
+        fixture.recording();
+        CHECK_THROWS_AS(mc2::replay::begin("unit", 123), std::logic_error);
+    }
+}
+
+TEST_CASE("command replay battle recorder keeps the newest files and leaves others alone") {
+    ReplayEnvironment fixture;
+    const auto directory = std::filesystem::temp_directory_path() / "mc2-unit-battles";
+    std::filesystem::remove_all(directory);
+    std::filesystem::create_directories(directory);
+    const auto now = std::filesystem::file_time_type::clock::now();
+    for (int i : {1, 2, 3}) {
+        const auto file = directory / ("battle-" + std::to_string(i) + ".mc2replay");
+        { std::ofstream out(file); out << "old"; }
+        std::filesystem::last_write_time(file, now - std::chrono::hours(10 - i));
+    }
+    { std::ofstream out(directory / "notes.txt"); out << "mine"; }
+    Here here; here.directory = directory;
+    useIdentity(here);
+    mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"2"};
+    mc2::replay::begin("unit", 123);
+    CHECK(mc2::replay::active());
+    CHECK(std::filesystem::exists(directory / "battle-4.mc2replay"));
+    CHECK(std::filesystem::exists(directory / "battle-3.mc2replay"));
+    CHECK_FALSE(std::filesystem::exists(directory / "battle-1.mc2replay"));
+    CHECK_FALSE(std::filesystem::exists(directory / "battle-2.mc2replay"));
+    CHECK(std::filesystem::exists(directory / "notes.txt"));
+    mc2::replay::end();
+    std::filesystem::remove_all(directory);
 }

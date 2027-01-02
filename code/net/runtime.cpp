@@ -62,12 +62,8 @@ std::uint32_t rosterTargetCount = 0;
 bool unprovenOption = false;   // --coop-unproven: a developer start of a mission outside the proven list
 std::string localPacks;
 // Everything this PC says about itself, for both ways of joining.
-Identity localIdentity(const save::Digest& code, std::string_view mission, std::string_view playerName = {}) {
-    Identity identity{code, {}, std::string(mission), 0};
-    identity.playerName = lobbyCleanText(playerName, 24);
-    identity.packs = localPacks;
-    identity.syncData = true;
-    identity.roster = rosterTargetCount;
+// The rules a match compares, read from their seven sources: a lobby hello and a recording header take them from here alike.
+void readLocalRules(Identity& identity) {
     identity.difficulty = static_cast<std::uint32_t>(std::clamp<long>(mc2::options::runtimePreferences().GameDifficulty, 0, maxDifficulty));
     identity.unlimitedAmmo = mc2::options::runtimePreferences().useUnlimitedAmmo ? 1u : 0u;
     identity.cameraView = static_cast<std::uint32_t>(mc2::options::current().cameraView);
@@ -77,6 +73,14 @@ Identity localIdentity(const save::Digest& code, std::string_view mission, std::
 #ifndef MC2_NET_RUNTIME_TESTS
     identity.realLos = useRealLOS;
 #endif
+}
+Identity localIdentity(const save::Digest& code, std::string_view mission, std::string_view playerName = {}) {
+    Identity identity{code, {}, std::string(mission), 0};
+    identity.playerName = lobbyCleanText(playerName, 24);
+    identity.packs = localPacks;
+    identity.syncData = true;
+    identity.roster = rosterTargetCount;
+    readLocalRules(identity);
     return identity;
 }
 LobbyState::Rules matchRules, lastRules;   // the host's rules of the match that starts or ran; the guest's copy comes from the offer
@@ -217,6 +221,12 @@ const char* const transferLimitText = "simulation data exceeds transfer limit";
     if (!lobbyMatch) status = 3;   // None included: a --host/--join run can stop before beginMission names the origin
     throw stopped;
 }
+// The replay digest walks the same files with no match to end: its refusals are plain exceptions.
+bool replayWalk = false;
+[[noreturn]] void refuseData(std::string_view reason) {
+    if (replayWalk) throw std::runtime_error(std::string(reason));
+    fail(reason);
+}
 save::Digest executableHash() {
 #ifdef MC2_NET_RUNTIME_TESTS
     std::ifstream file(executable, std::ios::binary);  // path-audit: loose-only (hash of the running exe)
@@ -237,7 +247,7 @@ std::vector<vfs::Entry> simEntries() {
             if (gate::state<"MC2_ASSIMP_MECH_IMPORT">() != gate::Tri::On &&
                 !ModOwnerHasCapability(entry.key.c_str(), "imported_mechs")) continue;
             FitIniFile definition;
-            if (definition.open(entry.key.c_str()) != 0) fail("cannot read appearance definition: " + entry.key);
+            if (definition.open(entry.key.c_str()) != 0) refuseData("cannot read appearance definition: " + entry.key);
             char source[256] = {};
             if (definition.seekBlock("Import") != 0 || definition.readIdString("Source", source, 255) != 0 || !source[0]) continue;
             std::string base = vfs::join("data/tgl", source);
@@ -309,20 +319,23 @@ std::string modOwner(const vfs::Entry& entry) {
     return std::string(id);
 }
 // Folds the collected digests into one component per owner and notes the keys this PC keeps local.
+save::Digest modManifestDigest(const std::map<std::string, ModFile>& owned) {
+    save::Archive manifest;
+    for (const auto& [key, file] : owned) {
+        save::Bytes name(key.begin(), key.end());
+        auto digest = file.digest;
+        auto adds = file.addsEquipment;
+        manifest(name, digest, adds);
+    }
+    return save::sha256(manifest.bytes());
+}
 void finishMods(Identity& identity) {
     std::erase_if(identity.components, [](const Identity::Component& c) { return c.name.starts_with(modComponentPrefix); });
     if (modFiles.size() > maxModComponents) fail(transferLimitText);
     modKeys.clear();
     for (const auto& [owner, owned] : modFiles) {
-        save::Archive manifest;
-        for (const auto& [key, file] : owned) {
-            save::Bytes name(key.begin(), key.end());
-            auto digest = file.digest;
-            auto adds = file.addsEquipment;
-            manifest(name, digest, adds);
-            modKeys.insert(key);
-        }
-        identity.components.push_back({modComponentName(owner), save::sha256(manifest.bytes())});
+        for (const auto& [key, file] : owned) modKeys.insert(key);
+        identity.components.push_back({modComponentName(owner), modManifestDigest(owned)});
     }
 }
 #ifndef MC2_NET_RUNTIME_TESTS
@@ -354,18 +367,19 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
 #else
     graphics::pump_loading_events();
     File file;
-    if (file.open(entry.key.c_str()) != 0) fail("cannot open simulation data: " + entry.key);
+    if (file.open(entry.key.c_str()) != 0) refuseData("cannot open simulation data: " + entry.key);
     const auto size = file.fileSize();
-    if (fromMod || localSimAsset(entry.key)) {
+    if (replayWalk) total += size;   // a recording has no transfer: the caps below belong to the bytes that travel
+    if (fromMod || localSimAsset(entry.key) || replayWalk) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
-        if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail(transferLimitText);
+        if (!replayWalk && (total > maxSimDataBytes || files.size() >= maxSimFiles)) fail(transferLimitText);
         save::Sha256 hash;
         std::vector<std::uint8_t> chunk(1u << 20);
         for (std::size_t offset = 0; offset < size;) {
             const auto count = (std::min)(chunk.size(), static_cast<std::size_t>(size) - offset);
             if (file.read(chunk.data(), static_cast<long>(count)) != static_cast<long>(count))
-                fail("cannot read simulation data: " + entry.key);
+                refuseData("cannot read simulation data: " + entry.key);
             hash.update({chunk.data(), count});
             offset += count;
         }
@@ -384,7 +398,7 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
             modFiles[modOwner(entry)][entry.key] = {digest, equipmentAdditionFile(entry)};
             return;
         }
-        total += digest.size();
+        if (!replayWalk) total += digest.size();
         files.emplace(entry.key, save::Bytes(digest.begin(), digest.end()));
         return;
     }
@@ -409,6 +423,43 @@ SimFiles readSimFiles(Identity& identity) {
     identity.destructionEffects = destructionEffectsHash(effects);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
+}
+std::string replayMatchText() {
+    Identity identity{};
+    readLocalRules(identity);
+    char fov[32]{};
+    const auto end = std::to_chars(fov, fov + sizeof fov, identity.cameraFov).ptr;
+    return "difficulty=" + std::to_string(identity.difficulty) + " ammo=" + std::to_string(identity.unlimitedAmmo) +
+        " los=" + std::to_string(identity.realLos ? 1 : 0) + " aoe=" + std::to_string(identity.aoeStyle ? 1 : 0) +
+        " phong=" + std::to_string(identity.cpuPhongRetire ? 1 : 0) + " view=" + std::to_string(identity.cameraView) +
+        " fov=" + std::string(fov, end);
+}
+// The recorder's content digest: the list and the file rules of a match, every file by digest, no match state touched.
+std::string replayContent(std::size_t& fileCount, std::uint64_t& byteCount) {
+    struct Restore {   // a lobby that is open keeps the files it is collecting
+        std::map<std::string, std::map<std::string, ModFile>> mods = std::move(modFiles);
+        bool walk = replayWalk;
+        ~Restore() { modFiles = std::move(mods); replayWalk = walk; }
+    } restore;
+    modFiles.clear();
+    replayWalk = true;
+    SimFiles files;
+    std::set<std::string> effects;
+    std::size_t total = 0;
+    for (const auto& entry : simEntries()) readSimFile(entry, files, total, effects);
+    if (files.empty()) throw std::runtime_error("simulation manifest is empty");
+    save::Archive all;
+    auto data = simDataHash(files);
+    all(data);
+    for (const auto& [owner, owned] : modFiles) {
+        save::Bytes name(owner.begin(), owner.end());
+        auto digest = modManifestDigest(owned);
+        all(name, digest);
+    }
+    fileCount = files.size();
+    for (const auto& [owner, owned] : modFiles) fileCount += owned.size();
+    byteCount = total;
+    return digestText(save::sha256(all.bytes()));
 }
 void clearMatchData() {
     matchDataMounted = false;

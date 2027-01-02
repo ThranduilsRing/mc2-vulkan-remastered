@@ -1,6 +1,7 @@
 #include "command_replay.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
+#include "Gates/own/MC2_REPLAY_KEEP.h"
 #include "appearance_rng.h"
 #include <algorithm>
 #include <fstream>
@@ -42,8 +43,61 @@ struct Session {
     struct Mark { std::uint64_t step; std::string what; };
     std::optional<Mark> firstMark;
     bool inexact = false;
+    bool automatic = false;   // the battle recorder: no tick limit, the file is kept by count
+    std::string start;        // the playing file's start row
 };
 Session session;
+Identity identity;
+// A path, a drive or a line break in a header value would carry the player's folders into a file that is shared.
+void checkMetaText(std::string_view key, std::string_view text) {
+    bool bad = text.find_first_of("/\\\r\n") != std::string_view::npos;
+    for (std::size_t colon = text.find(':'); !bad && colon != std::string_view::npos; colon = text.find(':', colon + 1))
+        bad = colon + 1 < text.size() && (text[colon + 1] == '\\' || text[colon + 1] == '/');
+    if (bad) throw std::logic_error("replay header value for " + std::string(key) + " holds a path or a line break");
+}
+std::string head12(std::string_view text) { return std::string(text.substr(0, 12)); }
+[[noreturn]] void notComparable(std::string_view key, std::string_view recorded, std::string_view here) {
+    throw std::runtime_error("replay not comparable: " + std::string(key) + " recorded=" + std::string(recorded) +
+        " here=" + std::string(here));
+}
+constexpr std::array metaKeys{"release", "commit", "rules", "family", "settings", "match", "start"};
+bool numbered(const std::filesystem::path& file, unsigned& number) {
+    const auto name = file.filename().string();
+    constexpr std::string_view head = "battle-", tail = ".mc2replay";
+    if (!name.starts_with(head) || !name.ends_with(tail) || name.size() <= head.size() + tail.size()) return false;
+    const auto digits = std::string_view(name).substr(head.size(), name.size() - head.size() - tail.size());
+    const auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+    return ec == std::errc{} && end == digits.data() + digits.size();
+}
+// Opens battle-<k>.mc2replay for the lowest free k; the open itself refuses a name another game took a moment ago.
+std::filesystem::path reserveBattleFile(const std::filesystem::path& directory, std::ofstream& out) {
+    for (unsigned k = 1; k < 100000; ++k) {
+        const auto file = directory / ("battle-" + std::to_string(k) + ".mc2replay");
+        std::error_code ec;
+        if (std::filesystem::exists(file, ec)) continue;
+#ifdef __cpp_lib_ios_noreplace
+        out.open(file, std::ios::out | std::ios::noreplace);
+#else
+        out.open(file, std::ios::trunc);
+#endif
+        if (out) return file;
+        out.clear();
+    }
+    throw std::runtime_error("no free battle file number");
+}
+// After the new header is on disk: the oldest closed battle files beyond `keep` (the new one counts) go. Other files stay.
+void rotateBattleFiles(const std::filesystem::path& directory, const std::filesystem::path& current, unsigned keep) {
+    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        unsigned number = 0;
+        if (it->path() == current || !it->is_regular_file(ec) || !numbered(it->path(), number)) continue;
+        const auto time = std::filesystem::last_write_time(it->path(), ec);
+        if (!ec) old.emplace_back(time, it->path());
+    }
+    std::ranges::sort(old);
+    for (std::size_t i = 0; i + (keep - 1) < old.size(); ++i) std::filesystem::remove(old[i].second, ec);
+}
 // A battle has no known length, so a version 4 file and its parse are bounded.
 constexpr std::size_t maxV4Bytes = 8u << 20, maxV4Line = 1u << 20, footerReserve = 64;
 void put(const std::string& text, bool flush, bool footer = false) {
@@ -119,24 +173,79 @@ std::expected<sim::OrderReceipt, sim::OrderError> install(sim::TacticalOrderQueu
 }
 }
 
-void begin(std::string_view mission, std::uint32_t seed) {
+void setIdentity(Identity value) { identity = std::move(value); }
+
+namespace {
+// One line, the content digest of the files this game would play with (the tool's value wins when given).
+std::string contentText(bool& fromEngine) {
+    auto given = std::string(gate::str<"MC2_REPLAY_CONTENT">());
+    fromEngine = given.empty();
+    if (!fromEngine) return given;
+    if (!identity.content) throw std::runtime_error("replay requires mission/mod fingerprint (tools/command_replay.py)");
+    return identity.content();
+}
+std::vector<std::pair<std::string, std::string>> hereRows() {
+    return identity.rows ? identity.rows() : std::vector<std::pair<std::string, std::string>>{};
+}
+void openRecording(const std::filesystem::path& file, bool explicitFile, std::string_view mission, std::uint32_t seed,
+                   std::string_view start, unsigned keep) {
+    bool engineContent = false;
+    const auto content = contentText(engineContent);
+    std::filesystem::path opened = file;
+    if (explicitFile) {
+        session.record.open(file, std::ios::trunc);
+        if (!session.record) throw std::runtime_error("cannot open replay recorder");
+        session.hashEvery = static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_HASH_EVERY">());
+        // The engine's own digest has no version 3 reader: that file is the tool's.
+        session.version = !engineContent && gate::get<"MC2_COMMAND_REPLAY_TICKS">() > 0 && session.hashEvery == 1 ? 3 : 4;
+    } else {
+        std::error_code ec;
+        std::filesystem::create_directories(file, ec);
+        opened = reserveBattleFile(file, session.record);
+        session.hashEvery = 30;
+        session.version = 4;
+        session.automatic = true;
+    }
+    std::ostringstream header;
+    header << "MC2REPLAY " << session.version << ' ' << std::quoted(std::string(mission)) << ' ' << seed << ' '
+           << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content)
+           << ' ' << MC2_SIM_CODE_HASH << '\n';
+    std::string rows;
+    if (session.version >= 4 && identity.rows) {
+        auto here = hereRows();
+        here.emplace_back("start", std::string(start));
+        for (const auto& [key, text] : here) {
+            checkMetaText(key, text);
+            rows += "M " + key + ' ' + text + '\n';
+        }
+    }
+    put(header.str() + rows, true);
+    if (session.failed || !session.record) throw std::runtime_error("cannot write replay header");
+    if (!explicitFile) rotateBattleFiles(file, opened, keep);
+}
+}
+
+void begin(std::string_view mission, std::uint32_t seed, std::string_view start, bool automatic) {
     session = Session{};
     const auto record = gate::str<"MC2_COMMAND_REPLAY_RECORD">();
     const auto play = gate::str<"MC2_COMMAND_REPLAY_PLAY">();
-    if (record.empty() && play.empty()) return;
+    const auto keep = static_cast<unsigned>(gate::get<"MC2_REPLAY_KEEP">());
+    if (record.empty() && play.empty()) {
+        if (!automatic || keep == 0) return;
+        // A battle nobody asked to record: no failure here may stop the mission.
+        try {
+            if (!identity.directory) throw std::runtime_error("no user folder");
+            openRecording(identity.directory(), false, mission, seed, start, keep);
+        } catch (const std::exception& error) {
+            session = Session{};
+            std::fprintf(stderr, "[REPLAY_KEEP v1] not recording: %s\n", error.what());
+            std::fflush(stderr);
+        }
+        return;
+    }
     if (!record.empty() && !play.empty()) throw std::runtime_error("choose replay record or play");
-    const auto content = gate::str<"MC2_REPLAY_CONTENT">();
-    if (content.empty()) throw std::runtime_error("replay requires mission/mod fingerprint (tools/command_replay.py)");
     if (!record.empty()) {
-        session.record.open(record, std::ios::trunc);
-        if (!session.record) throw std::runtime_error("cannot open replay recorder");
-        session.hashEvery = static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_HASH_EVERY">());
-        session.version = gate::get<"MC2_COMMAND_REPLAY_TICKS">() > 0 && session.hashEvery == 1 ? 3 : 4;
-        std::ostringstream header;
-        header << "MC2REPLAY " << session.version << ' ' << std::quoted(std::string(mission)) << ' ' << seed << ' '
-               << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content)
-               << ' ' << MC2_SIM_CODE_HASH << '\n';
-        put(header.str(), true);
+        openRecording(std::filesystem::path(std::string(record)), true, mission, seed, start, keep);
         return;
     }
     std::ifstream file(play); // path-audit: loose-only (explicit replay artifact, outside the content VFS)
@@ -153,8 +262,15 @@ void begin(std::string_view mission, std::uint32_t seed) {
     session.version = version;
     header >> std::quoted(recordedMission) >> recordedSeed >> initialSim >> initialAnim
            >> std::quoted(recordedContent) >> recordedSimCode;
-    if (header && recordedSimCode != MC2_SIM_CODE_HASH)
+    if (header && recordedSimCode != MC2_SIM_CODE_HASH) {
+        if (v4) notComparable("source", head12(recordedSimCode), head12(MC2_SIM_CODE_HASH));
         throw std::runtime_error("replay simulation-code fingerprint mismatch");
+    }
+    // The engine's digest reads every simulation file: only a well-formed file of this game gets that far.
+    [[maybe_unused]] bool engineContent = false;
+    std::string content;
+    if (header && magic == "MC2REPLAY") content = contentText(engineContent);
+    if (v4 && header && recordedContent != content) notComparable("content", head12(recordedContent), head12(content));
     if (!header || magic != "MC2REPLAY" || recordedMission != mission || recordedSeed != seed ||
         initialSim != mc2GetSimRngState() || initialAnim != mc2_anim_rng::state() || recordedContent != content)
         throw std::runtime_error("replay mission, RNG or content fingerprint mismatch");
@@ -218,6 +334,28 @@ void begin(std::string_view mission, std::uint32_t seed) {
         } else throw std::runtime_error("invalid replay record");
     }
     if (file.bad()) throw std::runtime_error("replay read error");
+    if (v4 && identity.rows) {
+        // Before any order is admitted: what the file says it was made with against what this game is. release and commit
+        // are shown, never compared; the first difference of the rest is the one named.
+        const auto find = [](std::string_view key) {
+            std::optional<std::string> value;
+            for (const auto& [name, text] : session.meta) if (name == key) {
+                if (value) throw std::runtime_error("replay metadata repeated: " + std::string(key));
+                value = text;
+            }
+            if (!value) throw std::runtime_error("replay metadata missing: " + std::string(key));
+            return *value;
+        };
+        std::array<std::string, metaKeys.size()> recorded;
+        for (std::size_t i = 0; i < metaKeys.size(); ++i) recorded[i] = find(metaKeys[i]);
+        const auto here = hereRows();
+        for (std::size_t i = 2; i < 6; ++i) {   // rules, family, settings, match
+            const auto mine = std::ranges::find(here, metaKeys[i], &std::pair<std::string, std::string>::first);
+            const std::string text = mine == here.end() ? std::string() : mine->second;
+            if (recorded[i] != text) notComparable(metaKeys[i], recorded[i], text);
+        }
+        session.start = recorded[6];
+    }
     if (v4 && !ended && !session.checkpoints.empty()) {
         // Stop at the last whole checkpoint: nothing after it is applied.
         session.commands.resize(commandsAtCheckpoint);
@@ -298,7 +436,7 @@ void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
         ++session.recordedHashes;
         if (session.failed) return;
         // Zero means until the mission ends; a sparse file counts steps, not rows.
-        const auto limit = static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_TICKS">());
+        const auto limit = session.automatic ? 0 : static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_TICKS">());
         if (limit > 0 && (session.version < 4 ? session.recordedHashes >= limit : tick >= limit)) finishRecording();
     }
     if (!playing() || session.failed || session.complete) return;
@@ -327,9 +465,10 @@ void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
     if (++session.nextHash == session.checkpoints.size()) {
         session.complete = true;
         const auto exactUntil = session.firstMark ? std::to_string(session.firstMark->step) : std::string("end");
-        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu end=%s exact_until=%s\n",
+        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu end=%s exact_until=%s%s\n",
             static_cast<unsigned long long>(tick), session.commands.size(), session.checkpoints.size(),
-            session.truncated ? "truncated" : "footer", exactUntil.c_str());
+            session.truncated ? "truncated" : "footer", exactUntil.c_str(),
+            session.start == "unknown-company" ? " start=unknown-company" : "");
         std::fflush(stderr);
     }
 }

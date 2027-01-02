@@ -2220,6 +2220,15 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_REPLAY_CONTENT, kind: Trace, order: -1, default_on: false}
+  - name: MC2_REPLAY_KEEP
+    kind: Int
+    default: 0
+    rule: Prefix
+    owner: code
+    doc: "Battle recorder: above 0 the game records every mission it starts (no tool) into the user folder's replays and keeps this many files; 0 is off."
+    range: {lo: 0, hi: 20, style: reject}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_RESOLVE_TRACE_FILE
     kind: String
     default: ""

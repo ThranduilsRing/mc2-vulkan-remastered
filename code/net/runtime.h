@@ -65,6 +65,11 @@ bool coopUnproven();   // --coop-unproven, never in a lobby match
 void refuseCoopStart(std::string_view mission, int eligible);   // co-op only, after the split: stops with the sentence of a refused start
 void agreeSeats(std::uint32_t partCommanderMask);   // co-op only: picks the guest's commander from the mission's parts, or stops
 std::uint32_t localSlot();
+// Hex digest of the simulation files a match would compare (the same list and file rules, every file by its digest, the mod files
+// as one manifest per owner), for a recording made outside a match. Throws std::runtime_error; touches no match state.
+std::string replayContent(std::size_t& files, std::uint64_t& bytes);
+// "difficulty=N ammo=N los=N aoe=N phong=N view=N fov=X": the match rules of this PC, read where a lobby hello reads them.
+std::string replayMatchText();
 void beginMission(std::string_view mission, std::uint32_t seed);
 void missionLoadCheckpoint();
 std::uint32_t rosterTarget(); // --mp-roster N: co-op proof tops the Team 0 roster up to N movers (0 = mission as authored)
