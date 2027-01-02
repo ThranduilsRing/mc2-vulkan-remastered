@@ -9,7 +9,7 @@ void encodeFrame(save::Archive& a, std::uint32_t& kind, sim::Tick& tick,
     a(kind, tick); a.sequence(orders, maxOrders); a(skip);
 }
 }
-Lockstep::Lockstep(std::uint32_t slot, sim::Tick delay) : slot_(slot), delay_(delay) {
+Lockstep::Lockstep(std::uint32_t slot, sim::Tick delay, const owner::Seats* seats) : slot_(slot), seats_(seats), delay_(delay) {
     if (slot > 1) throw std::invalid_argument("MP supports exactly two peers");
     if (delay < 3 || delay > 12) throw std::invalid_argument("MP delay must be 3..12 ticks");
     // Bootstrap only local empty markers. The other peer must send its own.
@@ -24,7 +24,7 @@ bool Lockstep::queue(sim::OrderEnvelope envelope) {
     envelope.applyTick = target;
     envelope.sourceId = peerSourceBase + slot_;
     envelope.sequence = sequence_;
-    envelope.issuer = sim::CommanderId{0};
+    envelope.issuer = sim::CommanderId{issuerOf(slot_)};
     if (envelope.payload.origin != sim::OrderOrigin::Player) return false;
     save::Archive check;
     check(envelope);
@@ -95,7 +95,7 @@ void Lockstep::record(std::span<const std::uint8_t> packet) {
         auto sequence = remoteSequence_;
         for (const auto& order : orders) {
             if (order.applyTick != tick || order.sourceId != peerSourceBase + remote ||
-                order.sequence != sequence++ || order.issuer != sim::OrderIssuer{sim::CommanderId{0}} ||
+                order.sequence != sequence++ || order.issuer != sim::OrderIssuer{sim::CommanderId{issuerOf(remote)}} ||
                 order.payload.origin != sim::OrderOrigin::Player) {
                 error_ = "MP forged order source, tick or sequence"; return;
             }

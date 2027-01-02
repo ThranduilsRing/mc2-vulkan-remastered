@@ -1116,7 +1116,9 @@ void MissionInterfaceManager::update (void)
 	if (!MechWarrior::brainsEnabled[1])
 		strcat(DebugStatusBarString, " [BRAINDEAD: 1]");
 
-	if ( bLeftDouble && target && target->isMover() && target->getTeam() == Team::home )
+	// Co-op: a unit that is not mine is refused before the group lookup, so a double click cannot select the other lance's group.
+	if ( bLeftDouble && target && target->isMover() && target->getTeam() == Team::home &&
+		mc2::net::selectable(static_cast<std::uint32_t>(target->getWatchID(false)), static_cast<Mover*>(target)->getCommanderId()) )
 	{
 		int forceGroup = -1;
 		for ( int i = 0; i < 10; i++ )

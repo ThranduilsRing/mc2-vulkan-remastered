@@ -77,7 +77,7 @@ using GroupLookup = std::function<std::vector<sim::ObjectRef>(std::uint32_t grou
 void setGroupLookup(GroupLookup lookup);
 // One row per roster index, read from the game when a trace row or an own-order script row needs it. usable = exists, not destroyed,
 // awake, on the GUI, not disabled, can move: only usable units get a test order (a hidden unit would wake up).
-struct UnitInfo { std::uint32_t part = 0; bool mech = true, usable = false, selected = false; float x = 0, y = 0; };
+struct UnitInfo { std::uint32_t part = 0; bool mech = true, usable = false, selected = false; float x = 0, y = 0; std::uint32_t handle = 0, watch = 0; bool onBar = false; };   // handle and watch: the runtime form of a reference to the unit
 using UnitLookup = std::function<std::vector<UnitInfo>()>;
 void setUnitLookup(UnitLookup lookup);
 void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds, std::vector<std::uint32_t> slots = {});   // slots: the owner of each unit (co-op seats); empty = the lance split by count
@@ -88,6 +88,7 @@ const std::vector<StartUnit>& startUnits();
 void startUnitRemoved(std::uint32_t watchId, bool down, int kills);   // Mission::removeMover, before the mover is freed
 std::uint32_t unitSlot(std::uint32_t watchId);   // the roster slot that commands this unit
 bool selectable(std::uint32_t watchId); // false only for a co-op roster mover the local slot does not own (selection UI)
+bool selectable(std::uint32_t watchId, int commanderId); // the same, asked by the unit's own commander: with seats that commander decides
 bool submitLocal(sim::OrderEnvelope envelope);
 using PlayerSubmit = std::function<bool(sim::OrderEnvelope)>;
 using TargetLookup = std::function<std::optional<sim::ObjectRef>(std::uint32_t)>;

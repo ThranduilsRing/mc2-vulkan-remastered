@@ -39,6 +39,7 @@
 #include "command_replay.h"
 #include "net/runtime.h"
 #include "unit_owner.h"
+#include "coop_authority.h"
 #include "unit_owner_local.h"
 #include "gate_in_the_way.h"
 #include "net/user_paths.h"
@@ -122,7 +123,30 @@ GameObject* playerOrderTarget(mc2::sim::ObjectRef ref) {
 }
 std::uint32_t MissionOrderAccess::validatePlayer(const mc2::sim::OrderEnvelope& e) const {
     using namespace mc2::sim;
-    if (mc2::net::active()) {
+    if (mc2::net::active() && mc2::net::coopSeats() && mc2::owner::matchSeats().commander[1] != mc2::owner::none) {
+        // Seats with a commander each: one rule, the same on both PCs, read from the units now (it runs again when the order is applied).
+        const auto& seats = mc2::owner::matchSeats();
+        const auto* commander = std::get_if<CommanderId>(&e.issuer);
+        std::vector<mc2::owner::Recipient> recipients;
+        for (auto ref : e.recipients) {   // both reference forms resolve to the unit
+            auto* mover = resolve(ref);
+            mc2::owner::Recipient r{-1, -1, mover != nullptr && mover->getExists(), false, false, false};
+            if (r.exists) r = {mover->getCommanderId(), mover->getTeamId(), true, mover->isDestroyed(), mover->getAwake(), mover->isOnGUI()};
+            recipients.push_back(r);
+        }
+        const bool seat = e.sourceId >= mc2::net::peerSourceBase && e.sourceId < mc2::net::peerSourceBase + mc2::owner::seatCount;
+        const auto refusal = seat && commander
+            ? mc2::owner::mayOrder(seats, static_cast<int>(e.sourceId - mc2::net::peerSourceBase), static_cast<int>(commander->value), recipients)
+            : mc2::owner::Refusal::senderNotASeat;
+        if (refusal != mc2::owner::Refusal::none) {
+            // The admission line carries only the reason code; this one says which rule and what the first recipient read.
+            const mc2::owner::Recipient first = recipients.empty() ? mc2::owner::Recipient{} : recipients.front();
+            mc2::fmt::print_err("Multiplayer co-op order refused: rule={} source={} issuer={} recipients={} first: commander={} team={} exists={} destroyed={} awake={} onGui={}\n",
+                std::to_underlying(refusal), e.sourceId, commander ? static_cast<int>(commander->value) : -1, recipients.size(),
+                first.commander, first.team, first.exists, first.destroyed, first.awake, first.onGui);
+            return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
+        }
+    } else if (mc2::net::active()) {
         if (e.sourceId < mc2::net::peerSourceBase || e.sourceId >= mc2::net::peerSourceBase + 2 ||
             e.issuer != OrderIssuer{CommanderId{0}}) return static_cast<std::uint32_t>(MoverOrderRejection::Permission);
         for (auto ref : e.recipients) {

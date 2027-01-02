@@ -39,6 +39,7 @@
 #include "command_replay.h"
 #include "net/runtime.h"
 #include "unit_owner.h"
+#include "coop_authority.h"
 #include "unit_owner_local.h"
 #include "gate_in_the_way.h"
 #include "net/user_paths.h"
@@ -532,7 +533,8 @@ void Mission::start (void)
                     const auto position = mover->getPosition();
                     info = {static_cast<std::uint32_t>(mover->getPartId()), mover->getObjectClass() == BATTLEMECH,
                         mover->getExists() && !mover->isDestroyed() && mover->getAwake() && mover->isOnGUI() && !mover->isDisabled() && mover->canMove(),
-                        mover->isSelected(), position.x, position.y};
+                        mover->isSelected(), position.x, position.y,
+                        static_cast<std::uint32_t>(mover->getHandle()), static_cast<std::uint32_t>(mover->getWatchID(false)), missionInterface && missionInterface->rosterHasMover(mover)};
                 }
                 units.push_back(info);
             }

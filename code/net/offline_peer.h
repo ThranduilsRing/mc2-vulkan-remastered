@@ -9,7 +9,7 @@ namespace mc2::net {
 // comparison is between two runs that differ only in the local seat.
 class OfflinePeer final : public Session {
 public:
-    OfflinePeer(std::uint32_t localSeat, sim::Tick delay, Identity peer);
+    OfflinePeer(std::uint32_t localSeat, sim::Tick delay, Identity peer, const owner::Seats* seats = nullptr);
     sim::Tick delay() const { return delay_; }
     // An order of the other seat, entered like a click of its player; false when the batch is full or the seat is stopped.
     bool queueOther(sim::OrderEnvelope envelope) { return other_.queue(std::move(envelope)); }

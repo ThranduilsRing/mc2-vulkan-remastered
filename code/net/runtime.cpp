@@ -60,6 +60,7 @@ constexpr const char* rngRequired = "Multiplayer needs deterministic random numb
 constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this kind of computer yet.";
 std::uint32_t rosterTargetCount = 0;
 bool unprovenOption = false;   // --coop-unproven: a developer start of a mission outside the proven list
+bool seatsOption = false;   // --coop-seats: a direct --host/--join start with a commander per seat
 std::string localPacks;
 // Everything this PC says about itself, for both ways of joining.
 // The rules a match compares, read from their seven sources: a lobby hello and a recording header take them from here alike.
@@ -583,11 +584,24 @@ void scriptOrders(bool runEnd) {
                     continue;
                 }
                 o.payload.kind = sim::OrderKind::Stop;
+                if (coopSeats() && i < units.size()) {
+                    // Both reference forms of the foreign unit must be refused: the roster reference and the runtime handle.
+                    auto byHandle = o;
+                    byHandle.recipients = {sim::ObjectRef{0x80000000u | units[i].handle, units[i].watch}};
+                    if (submitScriptOrder(o, playerSubmit)) fail("ownership rejection fixture failed");
+                    trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " form=roster rejected\n" << std::flush;
+                    if (submitScriptOrder(std::move(byHandle), playerSubmit)) fail("ownership rejection fixture failed (runtime handle)");
+                    trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " form=handle rejected\n" << std::flush;
+                    sent = 2;
+                    break;
+                }
                 if (submitScriptOrder(std::move(o), playerSubmit)) fail("ownership rejection fixture failed");
                 trace << "OWNERSHIP slot=" << localSlot() << " mover=" << i << " rejected\n" << std::flush;
                 sent = 1;
                 break;
             }
+            // With seats a proof row that reaches no unit proves nothing: it fails instead of passing empty.
+            if (coopSeats() && !sent) fail(row.verb == "ownmove" ? "script own move sent no unit" : "script reject-other found no foreign unit");
             if (row.verb == "ownmove") trace << "OWNMOVE slot=" << localSlot() << " after=" << gate->completed() << " units=" << sent << '\n' << std::flush;
             else if (!sent) trace << "REJECTOTHER slot=" << localSlot() << " no such unit\n" << std::flush;
             continue;
@@ -724,10 +738,17 @@ void configure(int argc, char** argv) {
             fixtureSeat = value == "1" ? 1u : 0u;
         } else if (arg == "--coop-unproven") {
             unprovenOption = true;
+        } else if (arg == "--coop-seats") {
+            seatsOption = true;
         } else if (arg == "--coop-offline-compare") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             fixtureCompareFile = argv[++i];
         }
+    }
+    if (seatsOption) {
+        if (fixtureSeat) throw std::runtime_error("--coop-seats cannot be combined with --coop-offline-seat");
+        if (!enabled) throw std::runtime_error("--coop-seats requires --host or --join");
+        coopMatch = true;
     }
     if (fixtureSeat) {
         if (enabled) throw std::runtime_error("--coop-offline-seat cannot be combined with --host or --join");
@@ -1311,7 +1332,7 @@ void agreeSeats(std::uint32_t partCommanderMask) {
 namespace {
 std::unique_ptr<Lockstep> makeGate() {
     if (coopSeats() && mc2::owner::matchSeats().commander[1] == mc2::owner::none) fail("co-op seats not set before the first step");
-    return std::make_unique<Lockstep>(localSlot(), offlinePeer ? offlinePeer->delay() : session->inputDelay());
+    return std::make_unique<Lockstep>(localSlot(), offlinePeer ? offlinePeer->delay() : session->inputDelay(), &mc2::owner::matchSeats());
 }
 }
 void missionLoadCheckpoint() {
@@ -1344,6 +1365,9 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     identity.playerName.clear();   // the mission hello is recorded with the session: no name in any file
     identity.mission = mission;
     identity.seed = seed;
+    // A game with seats and one without must not meet: the mark changes the executable identity, so checkHello refuses a mixed pair
+    // ("different simulation settings") before the first step. The same mark on both sides is the same match mode.
+    if (coopMatch && !offlineSeat && !fromLobby) identity.executable.back() ^= 0x5a;
     identity.roster = rosterTargetCount; // both peers must top up the same roster (checkHello refuses a mismatch)
     SimFiles files;
     if (!fromLobby) {
@@ -1371,7 +1395,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         fromLobby = false;
     } else if (offlineSeat) {
         // No socket, transfer or hello: the other seat is in this process and the files are this game's own.
-        auto peer = std::make_unique<OfflinePeer>(localSlot(), inputDelay, identity);
+        auto peer = std::make_unique<OfflinePeer>(localSlot(), inputDelay, identity, &mc2::owner::matchSeats());
         offlinePeer = peer.get();
         session = std::move(peer);
         refusalsReported = 0;
@@ -1453,6 +1477,11 @@ bool selectable(std::uint32_t watchId) {
     // A unit outside the roster (a rescued reinforcement) is admitted for slot 0 only; selection has to agree with admission.
     if (found == rosterWatchIds.end()) return rosterWatchIds.empty() || unitSlot(watchId) == localSlot();
     return owns(roster[static_cast<std::size_t>(found - rosterWatchIds.begin())], localSlot());
+}
+bool selectable(std::uint32_t watchId, int commanderId) {
+    if (coopSeats() && mc2::owner::matchSeats().commander[1] != mc2::owner::none)
+        return mc2::owner::matchSeats().seatOf(commanderId) == static_cast<int>(localSlot());
+    return selectable(watchId);
 }
 bool submitLocal(sim::OrderEnvelope envelope) {
     for (auto ref : envelope.recipients) if (!owns(ref, localSlot())) return false;
@@ -1644,14 +1673,17 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
     lastHashTick = tick;
     if (unitLookup && (tick == 1 || tick % 300 == 0)) {   // one row per unit at the start and every 300 steps: both games write the same rows
         const auto units = unitLookup();
-        std::string selected;
+        std::string selected, bar;
         for (std::size_t i = 0; i < units.size() && i < roster.size(); ++i) {
+            if (units[i].onBar) bar += (bar.empty() ? "" : ",") + std::to_string(i);
             trace << "UNIT " << tick << ' ' << i << " part=" << units[i].part << " kind=" << (units[i].mech ? "mech" : "vehicle")
                 << " owner=" << (owns(roster[i], 1) ? 1 : 0) << " usable=" << (units[i].usable ? 1 : 0)
                 << " pos=" << std::fixed << std::setprecision(1) << units[i].x << ',' << units[i].y << std::defaultfloat << '\n';
             if (units[i].selected) selected += (selected.empty() ? "" : ",") + std::to_string(i);
         }
-        if (tick == 1) trace << "SELECTED slot=" << localSlot() << " units=" << (selected.empty() ? "none" : selected) << '\n';
+        // SELECTED and BAR: what this PC's selection and force group bar hold now (every 300 steps too, so a real drag shows).
+        trace << "SELECTED slot=" << localSlot() << " after=" << tick << " units=" << (selected.empty() ? "none" : selected) << '\n';
+        trace << "BAR slot=" << localSlot() << " after=" << tick << " units=" << (bar.empty() ? "none" : bar) << '\n';
         trace << std::flush;
     }
     if (offlinePeer) offlinePeer->answer(wireHash);   // the other seat agrees with what this seat computed

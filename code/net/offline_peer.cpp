@@ -5,8 +5,8 @@
 #include <sstream>
 
 namespace mc2::net {
-OfflinePeer::OfflinePeer(std::uint32_t localSeat, sim::Tick delay, Identity peer)
-    : other_(1u - localSeat, delay), delay_(delay), peer_(std::move(peer)) {}
+OfflinePeer::OfflinePeer(std::uint32_t localSeat, sim::Tick delay, Identity peer, const owner::Seats* seats)
+    : other_(1u - localSeat, delay, seats), delay_(delay), peer_(std::move(peer)) {}
 void OfflinePeer::answer(const StateHash& hash) {
     if (!other_.ready()) { other_.stop("offline seat is not in step"); return; }
     other_.beginTick();

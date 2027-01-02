@@ -2,6 +2,7 @@
 #include "session.h"
 #include "match_end.h"
 #include "../tactical_order_queue.h"
+#include "../unit_owner.h"
 #include <deque>
 #include <map>
 
@@ -30,7 +31,9 @@ struct Divergence {
 // Pure protocol state. Transport scheduling and local frame timing cannot advance it.
 class Lockstep {
 public:
-    explicit Lockstep(std::uint32_t slot, sim::Tick delay = inputDelay);
+    // `seats`: the match's commanders (must outlive this). Once the second seat has one, an order is issued by the commander of its
+    // sending seat and any other issuer is refused; without it both players share commander 0 as before.
+    explicit Lockstep(std::uint32_t slot, sim::Tick delay = inputDelay, const owner::Seats* seats = nullptr);
     bool queue(sim::OrderEnvelope envelope);
     void stop(std::string_view reason) { if (error_.empty()) error_ = reason; }
     // The local player asks to skip the running intro movie. Travels in the next sealed batch and takes effect on both
@@ -72,6 +75,8 @@ public:
 private:
     struct Frame { std::array<std::optional<std::vector<sim::OrderEnvelope>>, 2> orders; std::array<bool, 2> skip{}; };
     std::uint32_t slot_;
+    const owner::Seats* seats_;
+    std::uint32_t issuerOf(std::uint32_t seat) const { return seats_ && seats_->commander[1] != owner::none ? static_cast<std::uint32_t>(seats_->commander[seat]) : 0u; }
     sim::Tick delay_;
     sim::Tick completed_ = 0;
     std::uint64_t sequence_ = 0, remoteSequence_ = 0;
