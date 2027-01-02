@@ -1515,7 +1515,7 @@ flags:
     default: false
     rule: Std
     owner: code
-    doc: "A solo mission load that cannot finish (mission file missing, out of memory, a bad file) returns to the menu with the reason instead of running on; off keeps today's behaviour."
+    doc: "A solo mission load that cannot finish (file missing, out of memory) returns to the menu with the reason; off keeps today's behaviour."
     verified: true
   - name: MC2_LOAD_RACE_PROBE_FRAMES
     kind: String
