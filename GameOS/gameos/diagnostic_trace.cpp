@@ -65,7 +65,6 @@ const std::unordered_set<std::string>& knownTags() {
         "FULLSCREEN_MODE",   // [FULLSCREEN_MODE v1] every fullscreen entry, boot and options apply: asked size, real state, drawable (gos_render.cpp). Opt-in.
         "LOAD_GAP",   // [LOAD_GAP v1] a >=1 s loading-screen present gap and its longest scope (gos_render.cpp). Opt-in.
         "LOAD_SCOPES", // [LOAD_SCOPES v1] per-scope own-time totals of a mission load (gameosmain.cpp). Opt-in.
-        "LOAD_TOP",   // [LOAD_TOP v1] the heaviest load scopes (gameosmain.cpp). Opt-in.
         "UI_CHROME",  // [UI_CHROME v1] hi-res UI sheet manifest/re-pack decisions (texture_assets.cpp). Opt-in.
         "VK_WATER_MISSION", // [VK_WATER_MISSION v1] water recipe counts at mission prepare (vulkan_water_island_run.cpp). Opt-in.
         "SIM_HOOKS",  // [SIM_HOOKS v1] one-shot sim hook table install (sim_render_hooks_install.cpp). Opt-in.

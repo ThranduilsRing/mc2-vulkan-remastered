@@ -125,7 +125,7 @@ public:
     Scope& operator=(const Scope&) = delete;
 };
 struct Results {
-    std::string scopes, split, top;
+    std::string scopes, split, top, wait;
     int64_t total = 0, kinds[2][8]{};
 };
 inline Results report(int64_t now = -1) {
@@ -155,14 +155,24 @@ inline Results report(int64_t now = -1) {
         std::snprintf(item, sizeof(item), " %.*s=%.1f(x%u)", static_cast<int>(e.name.size()), e.name.data(), e.ns / 1e6, e.calls);
         r.scopes += item;
     }
-    for (int t = 0; t < 2; ++t) {
-        std::sort(order, order + used, [t](int a, int b) { return g_entries[a].exclusive[t] > g_entries[b].exclusive[t]; });
-        for (int i = 0; i < (std::min)(12, used); ++i) {
-            const auto& e = g_entries[order[i]]; if (!e.exclusiveCalls[t]) continue;
-            std::snprintf(item, sizeof(item), " %s%.*s=%.1f(x%u)", t ? "worker_" : "", static_cast<int>(e.name.size()), e.name.data(), e.exclusive[t] / 1e6, e.exclusiveCalls[t]);
-            r.top += item;
-        }
+    // One ranking over every (name, thread) pair: a worker row competes with the main rows by own time.
+    struct Row { int entry, thread; };
+    Row rows[2 * kMaxEntries]; int rowCount = 0;
+    for (int i = 0; i < used; ++i) for (int t = 0; t < 2; ++t)
+        if (g_entries[order[i]].exclusiveCalls[t]) rows[rowCount++] = {order[i], t};
+    std::sort(rows, rows + rowCount, [](const Row& a, const Row& b) { return g_entries[a.entry].exclusive[a.thread] > g_entries[b.entry].exclusive[b.thread]; });
+    for (int i = 0; i < (std::min)(10, rowCount); ++i) {
+        const auto& e = g_entries[rows[i].entry]; const int t = rows[i].thread;
+        std::snprintf(item, sizeof(item), " %s%.*s=%.1f(x%u)", t ? "worker_" : "", static_cast<int>(e.name.size()), e.name.data(), e.exclusive[t] / 1e6, e.exclusiveCalls[t]);
+        r.top += item;
     }
+    // Main-thread waits on CPU work, printed even at zero so a missing wait is never read as an absent line.
+    auto waitMs = [](std::string_view name) {
+        for (int i = 0; i < g_entryCount; ++i) if (g_entries[i].name == name) return g_entries[i].ns / 1e6;
+        return 0.0;
+    };
+    std::snprintf(item, sizeof(item), " sky_ms=%.1f terrain_colour_ms=%.1f", waitMs("wait.sky.decode"), waitMs("wait.terrain.macroEarly"));
+    r.wait = item;
     return r;
 }
 }

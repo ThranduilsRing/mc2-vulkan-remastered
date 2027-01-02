@@ -191,6 +191,14 @@
       "status": "keep",
       "reason": "GameOS/gameos/gameosmain.cpp: one load-time split line per mission; scripts/smoke_lib/logparse.py parses it into the smoke report's load split (io/decode/cook/upload/gpu_wait/sim/pump/other, bytes_coverage)."
     },
+    "LOAD_TOP": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gameosmain.cpp: the ten heaviest load scopes by own time, one line per mission; kept in every log so a load's cost has names (results/load-steps-0101.md)."
+    },
+    "LOAD_WAIT": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gameosmain.cpp: one line per mission with the main thread's waits on the sky decode and the terrain colour cook, printed even at zero; the numbers that choose the next load steps."
+    },
     "PAK_IO": {
       "status": "keep",
       "reason": "mclib/pak_zip.cpp: pak/FST read accounting per scope; scripts/smoke_lib/pak_gate.py requires the final line's fst_opens=0 on an install that mounts the pak (blind without it)."

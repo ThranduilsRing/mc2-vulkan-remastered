@@ -654,7 +654,8 @@ extern "C" void mission_phase_report()
         const auto scopes = mc2::load::report();
         if (mc2_diag::tagRequested("LOAD_SCOPES")) std::printf("[LOAD_SCOPES v1]%s\n", scopes.scopes.c_str());
         std::printf("[LOAD_SPLIT v1]%s phase_delta_ms=%.3f\n", scopes.split.c_str(), scopes.total / 1e6 - total_ms);   // parsed by smoke_lib/logparse.py (load split)
-        if (mc2_diag::tagRequested("LOAD_TOP")) std::printf("[LOAD_TOP v1]%s\n", scopes.top.c_str());
+        std::printf("[LOAD_TOP v1]%s\n", scopes.top.c_str());
+        std::printf("[LOAD_WAIT v1]%s\n", scopes.wait.c_str());
     }
     fflush(stdout);
     // Mission load is over: the GPU memory every later frame starts from (the smoke report's load-end VRAM line).

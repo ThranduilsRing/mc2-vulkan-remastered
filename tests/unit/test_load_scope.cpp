@@ -39,6 +39,26 @@ TEST_CASE("load_scope/worker exclusive and separate top") {
     CHECK(r.kinds[1][static_cast<int>(Kind::cook)] == 40);
     CHECK(r.top.find("worker_cook.worker=") != std::string::npos);
 }
+TEST_CASE("load_scope/top ranks both threads together and keeps ten") {
+    // Own times 1..14 ms, even ranks on main and odd on the worker: places ten (n6, main) and eleven (n5, worker) differ in thread.
+    static const char* names[14] = {"top.n0", "top.n1", "top.n2", "top.n3", "top.n4", "top.n5", "top.n6",
+                                    "top.n7", "top.n8", "top.n9", "top.n10", "top.n11", "top.n12", "top.n13"};
+    constexpr int64_t ms = 1000000;
+    begin(0);
+    for (int i = 0; i < 14; ++i) {
+        auto* e = entry(names[i]); const int64_t len = (i + 1) * ms;
+        if (i % 2 == 0) { Scope s(e, 0); s.end(len); }
+        else std::thread([&] { Scope s(e, 0); s.end(len); }).join();
+    }
+    auto* both = entry("top.both");
+    { Scope s(both, 0); s.end(50 * ms); }
+    std::thread([&] { Scope s(both, 0); s.end(60 * ms); }).join();
+    const auto r = report(100 * ms);
+    CHECK(std::count(r.top.begin(), r.top.end(), '=') == 10);
+    CHECK(r.top.rfind(" worker_top.both=60.0(x1) top.both=50.0(x1) worker_top.n13=14.0", 0) == 0);
+    CHECK(r.top.find(" top.n6=7.0") != std::string::npos);
+    CHECK(r.top.find("top.n5=") == std::string::npos);
+}
 TEST_CASE("load_scope/reset and crossing boundary") {
     auto* e = entry("io.cross"); begin(100); Scope old(e, 110);
     CHECK(report(200).split.find("open_scopes=1") != std::string::npos);

@@ -7044,6 +7044,13 @@
    "count": 1
   },
   {
+   "tag": "LOAD_WAIT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "LOCAL_LIGHT_BEAM",
    "ver": 1,
    "stream": "stderr",

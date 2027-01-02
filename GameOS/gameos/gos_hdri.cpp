@@ -1,5 +1,6 @@
 #include "mc2_czstring.h"
 #include "gos_hdri.h"
+#include "load_scope.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 
 #include <cstdio>
@@ -295,7 +296,7 @@ bool decodeHdriSource(mc2::czstring path, float* sunAz, bool* sunValid, HdriCpuI
         auto job = std::move(g_hdriPrefetch.job);
         auto res = std::move(g_hdriPrefetch.result);
         g_hdriPrefetch.job = {};
-        mc2::prewarm::finish(job, graphics::pump_loading_events);
+        { MC2_LOAD_SCOPE("wait.sky.decode"); mc2::prewarm::finish(job, graphics::pump_loading_events); }
         MC2_DIAGFE(stderr, "[HDRI_SKY v1] decoded=%d path=%s prefetched=1\n", res->ready, path);
         if (image) *image = std::move(res->image);
         if (sunAz) *sunAz = res->az;
@@ -324,7 +325,7 @@ bool decodeHdriSource(mc2::czstring path, float* sunAz, bool* sunValid, HdriCpuI
             if (sunValid) *sunValid = valid;
         };
     });
-    mc2::prewarm::finish(job, graphics::pump_loading_events);   // the 16K sky decode is about a second: the loading screen keeps presenting
+    { MC2_LOAD_SCOPE("wait.sky.decode"); mc2::prewarm::finish(job, graphics::pump_loading_events); }   // the 16K sky decode is about a second: the loading screen keeps presenting
     MC2_DIAGFE(stderr, "[HDRI_SKY v1] decoded=%d path=%s\n", ready, path ? path : "");
     return ready;
 }
