@@ -197,8 +197,6 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	armorEditable = armorEditable && mc2::armor::total(baseArmorLoc) == baseArmor && maxArmor >= baseArmor;
 	if (!armorEditable)
 		MC2_LOG(Core, Warn, "logistics: chassis '{}' armor display-only: invalid CSV rows 17/18", fileName);
-	// https://www.sarna.net/wiki/OmniMech: armor type/allocation belong to the fixed chassis.
-	armorEditable = armorEditable && !omniMech;
 
 	result = file->readLong( 13, 2, componentAreaWidth );
 	gosASSERT( result == NO_ERR );
@@ -698,7 +696,7 @@ void LogisticsVariant::assignMovedPlaces(const std::vector<int>& moved) {
 	// assignment for a moved part beside pinned saved parts.
 	const auto record = locationRecord(); // also loads the chassis layout cache
 	const auto* package = chassis->getPackage();
-	auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, chassis->omniMech, chassis->stockMountsKnown);
+	auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, omniPlacesFree(), chassis->stockMountsKnown);
 	if (package) {
 		if (chassis->layoutCache) layout = *chassis->layoutCache;
 		else {
@@ -756,8 +754,8 @@ std::optional<int> LogisticsVariant::stockWeaponLocation(LogisticsComponent* com
 	if (!component || chassis->getPackage()) return std::nullopt;
 	const auto candidate = layoutComponent(*component);
 	if (!candidate.mountMask) return location >= 0 ? std::optional<int>{location} : std::nullopt;
-	const bool unrestricted = chassis->omniMech || !chassis->stockMountsKnown;
-	const auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, chassis->omniMech, chassis->stockMountsKnown);
+	const bool unrestricted = omniPlacesFree() || !chassis->stockMountsKnown;
+	const auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, omniPlacesFree(), chassis->stockMountsKnown);
 	const auto record = locationRecord();
 	std::vector<mc2pkg::LocationItem> items;
 	for (int i = 0; i < componentCount; ++i)
@@ -931,7 +929,7 @@ mc2::armor::Allocation LogisticsVariant::armorAllocation(bool legacy) const {
 	return mc2::armor::legacyDistribution(chassis->baseArmorLoc, getArmor() - static_cast<int>(chassis->baseArmor));
 }
 bool LogisticsVariant::stepArmor(int location, int delta) {
-	if (chassis->omniMech || !chassis->armorEditable) return false;
+	if (omniRulesApply() || !chassis->armorEditable) return false;
 	auto a = armorAllocation();
 	const auto cap = armorCapacity();
 	// Armor weight lives in the BULK plating components (each = N points), so the steppers own them:
@@ -976,7 +974,7 @@ bool LogisticsVariant::stepArmor(int location, int delta) {
 // Mech lab bulk edits (owner 11-28 lab mockup: STRIP ARMOR / MAX ARMOR / STRIP WEAPONS). They edit the lab's working
 // copy like the steppers do, so CANCEL discards them with every other change.
 bool LogisticsVariant::stripArmor() {
-	if (chassis->omniMech || !chassis->armorEditable) return false;
+	if (omniRulesApply() || !chassis->armorEditable) return false;
 	for (long i = componentCount - 1; i >= 0; --i)
 		if (i < componentCount && components[i].component->getType() == COMPONENT_FORM_BULK)
 			(void)removeComponent(components[i].xCoord, components[i].yCoord);
@@ -985,7 +983,7 @@ bool LogisticsVariant::stripArmor() {
 	return true;
 }
 bool LogisticsVariant::fillArmor() {
-	if (chassis->omniMech || !chassis->armorEditable) return false;
+	if (omniRulesApply() || !chassis->armorEditable) return false;
 	// One point at a time to the location furthest below its stock share (the head, share 0, counts as .03), so a
 	// full sheet keeps the stock front/rear balance; stops when every location is at its limit or plating no longer fits.
 	bool full[11] = {}, any = false;

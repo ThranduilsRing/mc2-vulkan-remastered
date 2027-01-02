@@ -490,8 +490,12 @@ void drawOptions() {
     ImGui::Text("Approximate fixed VRAM: %d MB (excludes mission textures/geometry)",
         256 + 96 + 8 + shadowMB[std::clamp(draft.shadowQuality, 0, 2)]);
     for (const auto& option : mc2::options::kOptions) {
-        const char* label = std::string_view(option.key) == "RemasteredBuildings" ? "Remastered buildings (off: Classic)" : std::string_view(option.key) == "MechLabLocations" ? "Mech lab: Locations view (off: Classic grid)" : option.key;
-        if (option.kind == mc2::options::Kind::Bool) changed |= ImGui::Checkbox(label, &(draft.*option.b));
+        const char* label = std::string_view(option.key) == "RemasteredBuildings" ? "Remastered buildings (off: Classic)" : std::string_view(option.key) == "MechLabLocations" ? "Mech lab: Locations view (off: Classic grid)" : std::string_view(option.key) == "OmniMechRules" ? "OMNIMECH RULES" : option.key;
+        if (option.kind == mc2::options::Kind::Bool) {
+            changed |= ImGui::Checkbox(label, &(draft.*option.b));
+            if (std::string_view(option.key) == "OmniMechRules" && ImGui::IsItemHovered())
+                ImGui::SetTooltip("Only in the experimental hardpoint lab: OmniMechs have fixed armor and free weapon places. Off: they follow the same rules as every other 'Mech.");
+        }
         else if (option.kind == mc2::options::Kind::Long) {
             if (std::string_view(option.key) == "WaterReflections") {
                 continue; // Legacy material/profile switch; player budget controls follow.

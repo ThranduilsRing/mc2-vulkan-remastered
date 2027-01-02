@@ -278,7 +278,7 @@ struct Workshop
 		{
 			auto record = next->locationRecord();
 			record.armor = next->armorAllocation();
-			if ( !next->getChassis()->armorEditable || !mc2::armor::step( record.armor, number( picked.value, "area" ),
+			if ( !next->getChassis()->armorEditable || next->omniRulesApply() || !mc2::armor::step( record.armor, number( picked.value, "area" ),
 				verb == "plate" ? 1 : -1, next->armorCapacity(), next->getArmor() ) ) return "Fixed armor, no spare points or location limit.";
 			record.armorExplicit = true;
 			if ( !next->restoreLocationRecord( std::move( record ) ) ) return "Cannot change armor.";

@@ -274,6 +274,9 @@ protected:
 		// LOCATIONS view: a stock chassis is limited by tonnage, heat and its per-location mounts, never by the CLASSIC
 		// grid. Auto-placement that finds the grid full takes a cell in virtual rows BELOW the grid (y >= areaHeight).
 		void setOffGridPlacement( bool on ) { offGridPlacement = on; }
+		bool hardpointLabOn() const;         // the same condition as MechLabScreen::locationViewActive
+		bool omniRulesApply() const;         // OmniMech chassis, hardpoint lab and the OMNIMECH RULES switch: armor is fixed
+		bool omniPlacesFree() const;         // OmniMech weapon places are not bound to the chassis' own mounts
 		bool hasOffGridComponents() const;   // some item lies outside the CLASSIC grid: CLASSIC cannot show this design
 		const char* mechLabSaveRefusal() const;
 		std::optional<std::pair<long, long>> findOffGridCell( int w, int h ) const;

@@ -3203,8 +3203,8 @@ void MechLabScreen::updateLocationInput()
 	const bool down = gos_GetKeyStatus(KEY_LMOUSE) != KEY_FREE;
 	if (!down || pDragComponent) armorHeld = -1;
 	if (!pDragComponent && hitArmor >= 0) {
-		const bool enabled = !MPlayer && pVariant->getChassis()->armorEditable;
-		if (!enabled) showDropRefusal(MPlayer ? "Armor editing disabled in multiplayer" : "Armor display-only: invalid chassis data");
+		const bool enabled = !MPlayer && pVariant->getChassis()->armorEditable && !pVariant->omniRulesApply();
+		if (!enabled) showDropRefusal(MPlayer ? "Armor editing disabled in multiplayer" : pVariant->omniRulesApply() ? mc2::components::placementRefusal(OMNI_ARMOR_FIXED) : "Armor display-only: invalid chassis data");
 		if (enabled && (userInput->isLeftClick() || userInput->isLeftDoubleClick())) {
 			armorHeld = hitArmor; armorRepeatTime = .3f;	// first repeat after the .3 s delay
 			pVariant->stepArmor(hitArmor/2,hitArmor%2 ? 1 : -1);
@@ -3379,7 +3379,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	const auto allocation = pVariant->armorAllocation(MPlayer != nullptr);
 	const auto cap = pVariant->armorCapacity();
 	const int pool = pVariant->getArmor();
-	const bool editable = !MPlayer && pVariant->getChassis()->armorEditable;
+	const bool editable = !MPlayer && pVariant->getChassis()->armorEditable && !pVariant->omniRulesApply();
 	std::vector<mc2pkg::Placed> placed;
 	std::vector<LogisticsComponent*> comps;
 	gatherPlaced(pVariant,placed,comps);

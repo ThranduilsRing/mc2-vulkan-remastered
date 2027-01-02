@@ -1,4 +1,5 @@
 #include "game_rules.h"
+#include "../Gates/render_options.h"
 // LogisticsVariant: the variant stat getters, component placement checks and lookups, save, and the LogisticsVehicle setup.
 // Declared in the class headers; shared names in logisticsvariant_internal.h.
 #include "logisticsvariant_internal.h"
@@ -307,7 +308,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 
 	if ( pComponent->getType() == COMPONENT_FORM_BULK )
 	{
-		if (chassis->omniMech) return OMNI_ARMOR_FIXED;
+		if (omniRulesApply()) return OMNI_ARMOR_FIXED;
 		int pts = static_cast<int>(pComponent->getDamage());
 		if ( getArmor() + ( pts > 0 ? pts : 32 ) > getMaxArmor() )
 			return NO_MORE_ARMOR;
@@ -387,6 +388,21 @@ std::optional<std::pair<long, long>> LogisticsVariant::findOffGridCell( int w, i
 	if ( !chassis || chassis->getPackage() )   // a variant torn down on the lab's exit frame has no chassis (owner crash 12-03)
 		return std::nullopt;
 	return mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( std::span( components, componentCount ) ) );
+}
+
+bool LogisticsVariant::hardpointLabOn() const
+{
+	return mc2::options::current().mechLabLocations || hasOffGridComponents();
+}
+
+bool LogisticsVariant::omniRulesApply() const
+{
+	return mc2::components::omniRulesApply( chassis->omniMech, hardpointLabOn(), mc2::options::current().omniMechRules );
+}
+
+bool LogisticsVariant::omniPlacesFree() const
+{
+	return mc2::components::omniPlacesFree( chassis->omniMech, hardpointLabOn(), mc2::options::current().omniMechRules );
 }
 
 bool LogisticsVariant::hasOffGridComponents() const
@@ -525,7 +541,7 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 	if ( !found )
 		return std::unexpected(-1);
 	const auto* info = &found->get();
-	if (chassis->omniMech && info->component && info->component->getType() == COMPONENT_FORM_BULK)
+	if (omniRulesApply() && info->component && info->component->getType() == COMPONENT_FORM_BULK)
 		return std::unexpected(OMNI_ARMOR_FIXED);
 	if (info->component->isElectronics()) layoutState.electronicsExplicit = true;
 

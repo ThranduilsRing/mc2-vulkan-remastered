@@ -77,6 +77,16 @@ inline const char* placementRefusal(int code) {
     }
 }
 
+// The OmniMech rules (fixed armor, free weapon places) exist only in the experimental hardpoint lab and only while the player's
+// OMNIMECH RULES switch is on; the classic lab keeps the original game's rule.
+inline bool omniRulesApply(bool omniChassis, bool hardpointLab, bool rulesSwitch) {
+    return omniChassis && hardpointLab && rulesSwitch;
+}
+// Weapon places of an OmniMech are free everywhere except in the hardpoint lab with the switch off (the classic lab has none).
+inline bool omniPlacesFree(bool omniChassis, bool hardpointLab, bool rulesSwitch) {
+    return omniChassis && (!hardpointLab || rulesSwitch);
+}
+
 inline bool restoreGridDrag(bool fromGrid, bool overGrid, bool overInventory, bool cancelled) {
     return fromGrid && (cancelled || (!overGrid && !overInventory));
 }

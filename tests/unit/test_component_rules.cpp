@@ -19,6 +19,20 @@ TEST_CASE("components/drag cancellation restores origin and inventory drop remov
     CHECK_FALSE(restoreGridDrag(false, false, false, true));
 }
 
+TEST_CASE("components/omnimech rules hold only in the hardpoint lab with the switch on") {
+    using namespace mc2::components;
+    CHECK_FALSE(omniRulesApply(true, false, true));
+    CHECK(omniRulesApply(true, true, true));
+    CHECK_FALSE(omniRulesApply(true, true, false));
+    CHECK_FALSE(omniRulesApply(false, true, true));
+    CHECK_FALSE(omniRulesApply(false, false, true));
+    // Weapon places: free in the classic lab, and in the hardpoint lab while the switch is on; never free for another 'Mech.
+    CHECK(omniPlacesFree(true, false, false));
+    CHECK(omniPlacesFree(true, true, true));
+    CHECK_FALSE(omniPlacesFree(true, true, false));
+    CHECK_FALSE(omniPlacesFree(false, true, true));
+}
+
 TEST_CASE("components/vanilla-only campaigns keep sensor, ECM and probe fixed") {
     using mc2::components::fixedElectronics;
     CHECK(fixedElectronics(true, true));
