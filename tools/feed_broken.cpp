@@ -247,8 +247,10 @@ void readSave(const Bytes& in)
 // A CSV table as a pack entry is opened: a parent File over the bytes, then the child open the game uses, then every cell of a bounded grid.
 void readCsv(const Bytes& in)
 {
-	File parent;
+	struct Parent : File { void makeRoomForChild() { m_children.assign(1, nullptr); } };   // a pack's File has the slot; open(buffer) leaves none
+	Parent parent;
 	if (parent.open(in.data(), static_cast<int>(in.size())) != NO_ERR) return;
+	parent.makeRoomForChild();
 	CSVFile csv;
 	if (csv.open(&parent, static_cast<unsigned long>(in.size())) == NO_ERR) {
 		++g_accepted;
