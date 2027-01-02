@@ -537,12 +537,6 @@ void scriptOrders(bool runEnd) {
             move.wayPath.points = {{row.x, row.y, 0}};
             move.wayPath.mode = {sim::TravelMode::Slow};
         }
-        if (seat != localSlot()) {
-            if (!offlinePeer || !offlinePeer->queueOther(std::move(e))) fail("fixture order of the other seat was refused");
-            trace << "FIXTURE_ORDER seat=" << seat << " row=" << row.tick << ' ' << row.mover << ' ' << row.verb
-                  << " after=" << gate->completed() << '\n' << std::flush;
-            continue;
-        }
         // "hunt" is "attack" for a long scripted run: a target already dead (or a mover that cannot take the order) is skipped, not fatal.
         // The sim is identical on both peers, so the owner skips the same row at the same tick.
         const bool hunt = row.verb == "hunt";
@@ -556,6 +550,12 @@ void scriptOrders(bool runEnd) {
                 continue;
             }
             e.payload.attack.emplace().pursue = true;
+        }
+        if (seat != localSlot()) {
+            if (!offlinePeer || !offlinePeer->queueOther(std::move(e))) fail("fixture order of the other seat was refused");
+            trace << "FIXTURE_ORDER seat=" << seat << " row=" << row.tick << ' ' << row.mover << ' ' << row.verb
+                  << " after=" << gate->completed() << '\n' << std::flush;
+            continue;
         }
         if (!submitScriptOrder(std::move(e), playerSubmit)) {
             if (!hunt) fail("script order could not enter mission order path");
@@ -613,8 +613,8 @@ void readOrders() {
                 throw std::runtime_error("MP script line " + std::to_string(lineNumber) + ": seat must be 0 or 1");
             row.seat = seat;
         }
-        if (offlineSeat && row.verb != "move" && row.verb != "stop" && row.verb != "end")
-            throw std::runtime_error("MP script line " + std::to_string(lineNumber) + ": the two-seat fixture plays move, stop and end rows");
+        if (offlineSeat && row.verb != "move" && row.verb != "stop" && row.verb != "attack" && row.verb != "end")
+            throw std::runtime_error("MP script line " + std::to_string(lineNumber) + ": the two-seat fixture plays move, stop, attack and end rows");
         scripted.push_back(row);
     }
     // Delay rows keep their own order (a fixture may write them anywhere); they apply from their step on.
@@ -1212,6 +1212,7 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 bool coopSeats() { return coopMatch; }
+bool coopFixture() { return offlineSeat.has_value(); }
 bool coopUnproven() { return unprovenOption && !fromLobby; }
 void refuseCoopStart(std::string_view mission, int eligible) {
     const char* why = mc2::owner::coopRefusal(mission, coopUnproven(), eligible, mc2::owner::matchSeats().commander[1]);
@@ -1964,8 +1965,12 @@ TEST_CASE("NetRuntime/fixture rows read their seat, the option refuses --host, -
     std::ofstream(userFile("orders.txt")) << "0 0 move 5 6\n1 1 stop seat 2\n";
     try { readOrders(); FAIL("seat 2 is refused"); } catch (const std::runtime_error& error) { CHECK(std::string(error.what()).find("line 2") != std::string::npos); }
     offlineSeat = 0;
-    std::ofstream(userFile("orders.txt")) << "0 0 attack 3\n";
+    std::ofstream(userFile("orders.txt")) << "0 0 hunt 3\n";
     CHECK_THROWS_AS(readOrders(), std::runtime_error);
+    std::ofstream(userFile("orders.txt")) << "0 0 attack 3 seat 0\n";
+    readOrders();
+    REQUIRE(scripted.size() == 1);
+    CHECK(scripted[0].verb == "attack"); CHECK(scripted[0].target == 3u);
     offlineSeat.reset();
     const auto dir = userDirectory.string();
     const auto run = [&](std::vector<const char*> arguments) {

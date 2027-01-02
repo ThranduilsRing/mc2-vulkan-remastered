@@ -522,7 +522,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 		if (!escapeTile) {
 			ZoneScopedN("Warrior.Path.Goal");
 			long result = NO_ERR;
-			if ((myVehicle->getCommander() == Commander::home) && (curTacOrder.code != TACTICAL_ORDER_NONE) && (curTacOrder.origin == ORDER_ORIGIN_PLAYER))
+			if (underPlayerCommand() && (curTacOrder.code != TACTICAL_ORDER_NONE) && (curTacOrder.origin == ORDER_ORIGIN_PLAYER))
 				moveParams |= MOVEPARAM_PLAYER;
 			if (myVehicle->moveRadius > 0.0)
 				result = myVehicle->calcMoveGoal(target, myVehicle->moveCenter, myVehicle->moveRadius, goal, selectionIndex, goal, lastGoalPathSize, lastGoalPath, moveParams);

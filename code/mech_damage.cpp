@@ -5,6 +5,7 @@
 #include "mc2fmt.h"
 #include "sim_trace.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "pilot_drive.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/gos_gamepad.h"
@@ -682,7 +683,7 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 	else
 		hitType = HIT_TYPE_HEAVY;
 
-	if (!MPlayer && (totalHitType == HIT_TYPE_MODERATE) && (getCommanderId() != Commander::home->getId()))
+	if (!MPlayer && (totalHitType == HIT_TYPE_MODERATE) && !mc2::owner::humanSide(static_cast<int>(getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 	{
 		if ((torsoEntryAngle >= -45.0) && (torsoEntryAngle <= 45.0))
 			appearance->hitFront();

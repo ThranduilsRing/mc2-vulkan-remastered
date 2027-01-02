@@ -139,7 +139,8 @@ void Mission::initPrologue(MissionInitFrame& f) {
         }
 	}
 
-	neverEndingStory = false;
+	// The two-seat proof fixture compares combat and pilot steps; the end rule must not end either seat's run first.
+	neverEndingStory = mc2::net::coopFixture();
 	invulnerableON = false;
 	mc2::match::resetLocalSwitches(mc2::net::active());
 	missionLineChanged = 0;   // the steps count from 0 again: a key of the previous mission must not block the keys of this one

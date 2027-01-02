@@ -14,6 +14,7 @@
 #include "unit_stance.h"
 #include "sim_speed.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "bounded_text.h"
 #include "alert_pings.h"
 #include "Gates/preferences_values.h"
@@ -1017,6 +1018,15 @@ bool MechWarrior::underHomeCommand (void) {
 		return(myVehicle->getCommanderId() == Commander::home->getId());
 	return(false);
 
+}
+
+// A human commander's pilot, on every PC: the same answer in both peers' steps. underHomeCommand stays for what only this PC hears.
+bool MechWarrior::underPlayerCommand (void) {
+
+	MoverPtr myVehicle = getVehicle();
+	if (myVehicle && Commander::home)
+		return(mc2::owner::humanSide(static_cast<int>(myVehicle->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()));
+	return(false);
 }
 
 TeamPtr MechWarrior::getTeam (void) {

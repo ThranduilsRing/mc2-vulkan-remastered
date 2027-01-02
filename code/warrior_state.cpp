@@ -60,7 +60,7 @@ long MechWarrior::calcTacOrder (long goalAction,
 								long turretThreat,
 								TacticalOrder& newTacOrder) {
 
-	if (getCommander() == Commander::home)
+	if (underPlayerCommand())
 		STOP(("Mechwarrior.runBrain: player pilot using goalplanning"));
 
 	bool canCapture = ((getVehicle()->getObjectClass() != GROUNDVEHICLE) && (getVehicle()->moveType != MOVETYPE_AIR));

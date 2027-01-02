@@ -60,6 +60,7 @@ bool& lobbyVisible();
 inline bool lobbyFrontEndEligible(bool drawBackground) { return drawBackground; }
 void endMission();
 bool coopSeats();   // this mission has two seats with an own commander each
+bool coopFixture();   // the two-seat proof fixture (--coop-offline-seat): one game plays both seats
 bool coopUnproven();   // --coop-unproven, never in a lobby match
 void refuseCoopStart(std::string_view mission, int eligible);   // co-op only, after the split: stops with the sentence of a refused start
 void agreeSeats(std::uint32_t partCommanderMask);   // co-op only: picks the guest's commander from the mission's parts, or stops

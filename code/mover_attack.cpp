@@ -9,6 +9,8 @@
 #include "game_rules.h"
 #include "mover_ammo_rules.h"
 #include "mover_recovery_rules.h"
+#include "unit_owner.h"
+#include "net/runtime.h"
 static_assert(called_shot::kOff == mc2::rules::kCalledOff && called_shot::kFloors == mc2::rules::kCalledFloors && called_shot::kClassic == mc2::rules::kCalledClassic);
 
 
@@ -54,10 +56,9 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 	// GameRules PilotSkillWeight: scales the skill before the difficulty scale (100 = unchanged).
 	float attackChance = called_shot::weightSkill(pilot->getSkill(MWS_GUNNERY), mc2::rules::current().pilotSkillWeight);
 	
-	if (!MPlayer && (getCommanderId() == Commander::home->getId()))		//Up the gunnery Skill by the difficulty modifier
-		attackChance = applyDifficultySkill(attackChance,TRUE);
-	else if (!MPlayer && (getCommanderId() != Commander::home->getId()))	//Up the gunnery Skill by the difficulty modifier
-		attackChance = applyDifficultySkill(attackChance,FALSE);
+	// A human commander's unit takes the player row on every PC; an authored ally of team 0 does not.
+	if (!MPlayer)
+		attackChance = applyDifficultySkill(attackChance, mc2::owner::humanSide(static_cast<int>(getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()));
 
 	const auto pilotRange = mc2::pilot::firingRangeM(this);
 	const float distanceToTarget = pilotRange.value_or(distanceFrom(targetPosition));
@@ -528,9 +529,10 @@ bool Mover::refit (float pointsAvailable, float& pointsUsed, bool ammoOnly, int 
 			{
 				getPilot()->radioMessage(RADIO_REFIT_DONE, TRUE);
 				soundSystem->playBettySample(BETTY_REPAIR_COMPLETE);
-				if (appearance)
-					appearance->startSmoking(-1);	//Turn the smoke off if we successfully repaired.
 			}
+			// The smoke is simulation state of the unit; only the voice and the sound are local.
+			if (appearance)
+				appearance->startSmoking(-1);	//Turn the smoke off if we successfully repaired.
 			result = true;
 		}
 	}

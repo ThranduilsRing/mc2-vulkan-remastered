@@ -199,8 +199,7 @@ long MechWarrior::runBrain (void) {
 	// The player commander emits through submitPlayerOrder, never the self-order slot.
 	if (mc2::gate::get<"MC2_PLAY_MISSION">()) {
 		auto* playerUnit = getVehicle();
-        if (playerUnit && playerUnit->getTeam() == Team::home && Commander::home
-            && playerUnit->getCommanderId() == Commander::home->getId()) {
+        if (playerUnit && playerUnit->getTeam() == Team::home && underPlayerCommand()) {
             return 0;
         }
 	}
@@ -275,7 +274,7 @@ long MechWarrior::runBrain (void) {
 		{ ZoneScopedN("GameLogic.AI.UnitBrainExecute"); BrainRun running(*this); ablStmts = brain->execute(); }
 		ablFire.record(ablStmts, NumStateTransitions);
 		// Well, we'll just set it every frame so it doesn't screw up :)
-		setUseGoalPlan(!MPlayer && (getCommander() != Commander::home));
+		setUseGoalPlan(!MPlayer && !underPlayerCommand());
 
 		if (useGoalPlan) {
 			if (objective_script_bridge::missionIsScriptHeld())   // MC1 port missions only; a stock brain keeps the goal plan
@@ -284,7 +283,7 @@ long MechWarrior::runBrain (void) {
 			long result = calcTacOrder(mainGoalAction, mainGoalObjectWID, mainGoalLocation, mainGoalControlRadius, 0, 1, 150.0, 300, tacOrder);
 			if (result == 0) {
 				if (tacOrder.code != TACTICAL_ORDER_NONE) {
-					if (getCommander() == Commander::home)
+					if (underPlayerCommand())
 						setPlayerTacOrder(tacOrder);
 					// With the TechBrain option the goal plan's repeat of the order it already follows is no new order: written every step it kept
 					// techBrainThink (which returns while a new order waits) from ever acting. The same while the layer withdraws the unit: the
@@ -684,7 +683,7 @@ long MechWarrior::mainDecisionTree (void) {
 	}
 
 	// If we're without orders now, let's record the time...
-	if (underHomeCommand() && (curTacOrder.code == TACTICAL_ORDER_NONE) && (timeOfLastOrders < 0.0))
+	if (underPlayerCommand() && (curTacOrder.code == TACTICAL_ORDER_NONE) && (timeOfLastOrders < 0.0))
 		timeOfLastOrders = scenarioTime;
 
 	// Update Weapons Status, if needed this frame...
@@ -860,8 +859,7 @@ long MechWarrior::mainDecisionTree (void) {
 				newTacOrder = tacOrder[ORDERSTATE_PLAYER];
                 // The test commander owns this replacement; do not resume the superseded alarm.
                 if (mc2::gate::get<"MC2_PLAY_MISSION">()
-                    && getTeam() == Team::home && Commander::home && getVehicle()
-                    && getVehicle()->getCommanderId() == Commander::home->getId())
+                    && getTeam() == Team::home && underPlayerCommand())
                     orderState = ORDERSTATE_PLAYER;
 				}
 			else if (newTacOrderReceived[ORDERSTATE_ALARM])

@@ -459,7 +459,7 @@ GameObjectPtr MechWarrior::getLastTarget (void) {
 void MechWarrior::setLastTarget (GameObjectPtr target, bool obliterate, bool conserveAmmo) {
 
 	Assert(getVehicle() != nullptr, vehicleWID, " MechWarrior.setLastTarget: NULL vehicle ");
-	if (getCommander() == Commander::home) {
+	if (underPlayerCommand()) {
 		if (lastTargetWID) {
 			GameObjectPtr lastTarget = ObjectManager->getByWatchID(lastTargetWID);
 			if (lastTarget)

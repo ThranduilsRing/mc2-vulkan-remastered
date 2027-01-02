@@ -5,6 +5,8 @@
 //===========================================================================//
 
 #include "gameobj_internal.h"
+#include "unit_owner.h"
+#include "net/runtime.h"
 
 
 //---------------------------------------------------------------------------
@@ -25,7 +27,7 @@ void WeaponShotInfo::init (GameObjectWatchID _attackerWID, long _masterId, float
 		{
 			ObjectClass objClass = _attacker->getObjectClass();
 			long commanderId = _attacker->getCommanderId();
-			bool isPlayer =  commanderId == Commander::home->getId();
+			bool isPlayer = mc2::owner::humanSide(static_cast<int>(commanderId), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats());
 
 			if (!isPlayer)		//Only enemy Mechs, vehicles, elementals and turrets get modified
 			{

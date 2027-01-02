@@ -1169,6 +1169,8 @@ class MechWarrior {
 
 		bool underHomeCommand (void);
 
+		bool underPlayerCommand (void);
+
 		MoverPtr getVehicle (void);
 
 		GameObjectPtr calcTurretThreats (float threatRange, long minThreat);
