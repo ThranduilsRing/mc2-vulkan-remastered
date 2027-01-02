@@ -468,8 +468,7 @@ void InternetMatch::step(std::uint32_t nowMs) {
         if (!((report.stunDone && routerSettled) || nowMs - began_ >= publicPortWaitMs)) break;
         publicEndpoint_ = parseEndpoint(report.publicEndpoint);
         const int port = chosenPort(report);
-        std::fprintf(stderr, "%s
-", stunLogLine(report, nowMs - began_).c_str());
+        std::fprintf(stderr, "%s\n", stunLogLine(report, nowMs - began_).c_str());
         if (port <= 0 || port > 65535) {
             fail("Your internet address could not be found. Check your internet connection. Typed addresses and the home network button still work.");
             break;
@@ -533,10 +532,8 @@ void InternetMatch::step(std::uint32_t nowMs) {
         // Read before endRelay() clears them: the log says what the relay did at both ends of a meeting.
         const bool terminal = report.state == Meeting::State::Reached || report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled;
         if (terminal) {
-            std::fprintf(stderr, "%s
-", relayLogLine(!relayRequest_.ticket.empty(), relayUnavailable_, report).c_str());
-            if (!report.turnFailure.empty()) std::fprintf(stderr, "%s
-", relayRefusalLine(report.turnFailure, report.turnFailureMs).c_str());
+            std::fprintf(stderr, "%s\n", relayLogLine(!relayRequest_.ticket.empty(), relayUnavailable_, report).c_str());
+            if (!report.turnFailure.empty()) std::fprintf(stderr, "%s\n", relayRefusalLine(report.turnFailure, report.turnFailureMs).c_str());
         }
         if (report.state == Meeting::State::Reached) {
             endRelay();

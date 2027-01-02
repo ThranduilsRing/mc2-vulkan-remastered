@@ -882,6 +882,5 @@ TEST_CASE("internet match: the log lines say what was tried and never hold an ad
     CHECK(relayLogLine(true, true, probing) == "lobby: relay offered yes, available no, credentials no, offer no, way none");
     CHECK(relayLogLine(true, false, probing) == "lobby: relay offered yes, available unknown, credentials no, offer no, way none");
     CHECK(relayRefusalLine("sign_in_refused", 2500) == "lobby: relay ended after 2500 ms, reason sign_in_refused");
-    CHECK(relayRefusalLine("203.0.113.9:3478 turn.example.org bob
-token=abc", 7) == "lobby: relay ended after 7 ms, reason other");
+    CHECK(relayRefusalLine("203.0.113.9:3478 turn.example.org bob\ntoken=abc", 7) == "lobby: relay ended after 7 ms, reason other");
 }
