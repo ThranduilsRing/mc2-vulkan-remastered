@@ -120,7 +120,7 @@
 #include "object_admission_predicate.h"  // Track A1: init probe + selftest gate
 #include "view_registry.h"
 #include "debug_state_dump.h"                     // DEBUG-STATE-DUMP-1
-#include "runtime_bridge.h"
+#include "runtime_observation.h"
 // TerrainPatchStream accessors feed the unconditional RenderSnapshot terrain-
 // pass fill (TERRAIN-PASS-PACKET-0) below, so this header must NOT be gated on
 // MC2_IMGUI — otherwise a non-IMGUI build fails to compile gameosmain.cpp.
@@ -1073,8 +1073,10 @@ int gameos_main(int argc, char** argv)
             std::this_thread::sleep_until(next);
             next = Clock::now() + std::chrono::milliseconds(16);
         }
-        // A windowed run asks in maybeWriteRenderState; without a window nothing else would start the bridge worker.
-        if (headless) (void)mc2::bridge::sampleDue();
+        // A windowed run asks in maybeWriteRenderState; without a window nothing else would start the bridge worker,
+        // and the controller reads the tick counter from the control state that rides on each telemetry frame.
+        if (headless && mc2::bridge::sampleDue())
+            mc2::bridge::publish(mc2::observation::json(), mc2::observation::moverJson());
         // Logic may have loaded another mission since the frame began.
         const bool completeMissionFrame = traceMissionFrame && g_missionTraceFrames < 5 && !g_missionReadyTrace;
 
