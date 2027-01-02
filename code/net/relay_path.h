@@ -38,12 +38,16 @@ public:
     bool hasCredentials() const { return haveCredentials_; }
     bool hasOffer() const { return offer_.port != 0; }
     const std::string& reason() const { return reason_; }
+    // The relay server refused or lost the host, even when a direct way won: a fixed label for the log, empty when it did not.
+    std::string turnFailure() const;
+    std::uint32_t turnFailureMs() const { return turnFailureMs_; }
 private:
     enum class Kind : std::uint8_t { Probe = 1, Answer = 2, Select = 3, Accept = 4, Open = 5 };
     std::vector<std::uint8_t> packet(Kind kind) const;
     void send(Route route, Endpoint to, Kind kind);
     bool candidate(Endpoint from) const;
     void select(Route route, Endpoint from);
+    void noteTurn(std::uint32_t now);
     bool completing() const;
     std::uint32_t limit() const { return deadline + (extended_ || completing() ? extension : 0); }
     bool host_;
@@ -58,5 +62,7 @@ private:
     TurnClient turn_;
     std::vector<Datagram> pending_;
     std::string reason_;
+    std::uint32_t turnFailureMs_ = 0;
+    bool turnNoted_ = false;
 };
 }

@@ -51,6 +51,8 @@ public:
     std::optional<Endpoint> publicEndpoint() const { return mapped_[0] ? mapped_[0] : mapped_[1]; }
     // Done with both answers and two different ports.
     bool symmetric() const { return state_ == State::Done && mapped_[0] && mapped_[1] && !(*mapped_[0] == *mapped_[1]); }
+    // How many of the two servers answered.
+    int answers() const { return (mapped_[0] ? 1 : 0) + (mapped_[1] ? 1 : 0); }
     const std::string& reason() const { return reason_; }
 private:
     Endpoint server_[2];

@@ -162,10 +162,11 @@ bool verify(View packet, const Message& m, const turncrypto::Key& key) {
 
 using namespace turnwire;
 
-void TurnClient::fail(std::string reason) {
+void TurnClient::fail(std::string reason, Failure failure) {
     active_.reset();
     state_ = State::Failed;
     reason_ = std::move(reason);
+    failure_ = failure;
 }
 
 void TurnClient::start(Endpoint server, Endpoint advertisedGuest, TurnCredentials credentials, std::uint32_t now) {
@@ -300,7 +301,7 @@ std::optional<TurnClient::Incoming> TurnClient::receive(View packet, std::uint32
     }
     if (m.type == error && m.error == 438 && r.authenticated) {
         if (m.nonce.empty() || m.realm != realm_ || r.staleRetries >= 2) {
-            fail("The relay sign-in ran out.");
+            fail("The relay sign-in ran out.", Failure::SignInExpired);
             return std::nullopt;
         }
         // A stale-nonce answer may come without integrity; if it has one it must be right.
@@ -310,7 +311,7 @@ std::optional<TurnClient::Incoming> TurnClient::receive(View packet, std::uint32
         return std::nullopt;
     }
     if (m.type == error && m.error == 401 && r.authenticated) {
-        fail("The relay refused the sign-in.");
+        fail("The relay refused the sign-in.", Failure::SignInRefused);
         return std::nullopt;
     }
     if (!r.authenticated || !verify(packet, m, key_)) return std::nullopt;
@@ -320,7 +321,7 @@ std::optional<TurnClient::Incoming> TurnClient::receive(View packet, std::uint32
             state_ = State::Ready;
             return std::nullopt;
         }
-        fail("The relay refused the connection.");
+        fail("The relay refused the connection.", Failure::ConnectionRefused);
         return std::nullopt;
     }
     switch (r.method) {

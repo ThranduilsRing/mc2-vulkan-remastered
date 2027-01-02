@@ -66,6 +66,12 @@ const LobbyGame* playNowPick(const std::vector<LobbyGame>& games, std::string_vi
                              const std::set<std::string>& ownIds, const std::set<std::string>& triedIds);
 inline constexpr const char* playNowNoGameNotice = "No open game. Yours is in the list; waiting for a player.";
 
+// One line each for a player's report: what the address search and the relay tried, never an address, port, name or credential.
+std::string stunLogLine(const Session::NatReport& report, std::uint32_t waitedMs);
+std::string relayLogLine(bool offered, bool unavailable, const Session::MeetingReport& report);
+// reason: a label of the relay server's refusal (Session::MeetingReport::turnFailure); any other text prints as "other".
+std::string relayRefusalLine(std::string_view reason, std::uint32_t afterMs);
+
 class InternetMatch {
 public:
     enum class Phase { Idle, Listing, Opening, Finding, Registering, Waiting, Joining, Meeting, Connected, Failed };

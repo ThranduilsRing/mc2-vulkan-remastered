@@ -85,6 +85,30 @@ const LobbyGame* playNowPick(const std::vector<LobbyGame>& games, std::string_vi
     return best;
 }
 
+std::string stunLogLine(const Session::NatReport& report, std::uint32_t waitedMs) {
+    const char* router = report.router == PortBackend::State::Open ? "open" : report.router == PortBackend::State::Direct ? "direct"
+                       : report.router == PortBackend::State::Pending ? "pending" : "none";
+    // One answer cannot show a stable port; the reason text is matched by count, never copied.
+    const char* reason = report.reason.empty() ? "none" : report.stunAnswers == 0 ? "no_reply" : report.stunAnswers == 1 ? "one_reply" : "other";
+    return "lobby: stun waited " + std::to_string(waitedMs) + " ms, answers " + std::to_string(report.stunAnswers) + ", mapping changed " +
+           (report.stunAnswers < 2 ? "unknown" : report.symmetric ? "yes" : "no") + ", router port " + router + ", reason " + reason;
+}
+
+std::string relayLogLine(bool offered, bool unavailable, const Session::MeetingReport& report) {
+    // A ticket without any result yet is unknown, not refused.
+    const char* available = !offered || unavailable ? "no" : report.relayCredentials || report.relayOffer ? "yes" : "unknown";
+    const char* way = report.relaySelected ? "relay" : report.state == Meeting::State::Reached ? "direct" : "none";
+    return std::string("lobby: relay offered ") + (offered ? "yes" : "no") + ", available " + available + ", credentials " +
+           (report.relayCredentials ? "yes" : "no") + ", offer " + (report.relayOffer ? "yes" : "no") + ", way " + way;
+}
+
+std::string relayRefusalLine(std::string_view reason, std::uint32_t afterMs) {
+    // Only the fixed labels pass: free text could carry a name, a token or an address.
+    constexpr std::string_view known[] = {"sign_in_refused", "sign_in_expired", "connection_refused"};
+    const auto label = std::ranges::find(known, reason) != std::end(known) ? reason : std::string_view("other");
+    return "lobby: relay ended after " + std::to_string(afterMs) + " ms, reason " + std::string(label);
+}
+
 void InternetMatch::begin(Setup setup, bool host, std::uint32_t nowMs) {
     stopCurrent();
     setup_ = std::move(setup);
@@ -444,6 +468,8 @@ void InternetMatch::step(std::uint32_t nowMs) {
         if (!((report.stunDone && routerSettled) || nowMs - began_ >= publicPortWaitMs)) break;
         publicEndpoint_ = parseEndpoint(report.publicEndpoint);
         const int port = chosenPort(report);
+        std::fprintf(stderr, "%s
+", stunLogLine(report, nowMs - began_).c_str());
         if (port <= 0 || port > 65535) {
             fail("Your internet address could not be found. Check your internet connection. Typed addresses and the home network button still work.");
             break;
@@ -504,6 +530,14 @@ void InternetMatch::step(std::uint32_t nowMs) {
     case Phase::Meeting: {
         const auto report = nat_.meetingReport();
         if (report.state == Meeting::State::Probing) relayStep(report, nowMs);
+        // Read before endRelay() clears them: the log says what the relay did at both ends of a meeting.
+        const bool terminal = report.state == Meeting::State::Reached || report.state == Meeting::State::Failed || report.state == Meeting::State::Cancelled;
+        if (terminal) {
+            std::fprintf(stderr, "%s
+", relayLogLine(!relayRequest_.ticket.empty(), relayUnavailable_, report).c_str());
+            if (!report.turnFailure.empty()) std::fprintf(stderr, "%s
+", relayRefusalLine(report.turnFailure, report.turnFailureMs).c_str());
+        }
         if (report.state == Meeting::State::Reached) {
             endRelay();
             began_ = nowMs;

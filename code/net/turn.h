@@ -62,6 +62,8 @@ public:
     using View = turnwire::View;
     static constexpr std::uint16_t channelNumber = 0x4000;
     enum class State { Idle, Allocating, Permitting, Ready, Binding, Bound, Failed, Closed };
+    // Why it failed, for the log only (never the sentence); it stays after close().
+    enum class Failure { None, SignInRefused, SignInExpired, ConnectionRefused, Other };
     struct Incoming { Endpoint peer; View payload; };
     // The server is asked on its own port first; 3478 that stays silent for 2 s is followed by 443 (a fresh question).
     void start(Endpoint server, Endpoint advertisedGuest, TurnCredentials credentials, std::uint32_t now);
@@ -80,6 +82,7 @@ public:
     bool usable() const { return state_ == State::Ready || state_ == State::Binding || state_ == State::Bound; }
     bool failed() const { return state_ == State::Failed; }
     const std::string& reason() const { return reason_; }
+    Failure failure() const { return failure_; }
 private:
     struct Request {
         std::uint16_t method = 0;
@@ -91,7 +94,7 @@ private:
     };
     void request(std::uint16_t method, std::uint32_t now, unsigned staleRetries = 0);
     Bytes build(std::uint16_t method, const StunTransaction& id, bool deleting = false) const;
-    void fail(std::string reason);
+    void fail(std::string reason, Failure failure = Failure::Other);
     void allocationLifetime(std::uint32_t seconds, std::uint32_t now);
     Endpoint server_{}, advertised_{}, relay_{}, peer_{};
     TurnCredentials credentials_;
@@ -102,5 +105,6 @@ private:
     std::uint32_t allocatedAt_ = 0, allocationMs_ = 0, permissionAt_ = 0, channelAt_ = 0, started_ = 0;
     bool alternateTried_ = false, authenticated_ = false, bound_ = false, bindAttempted_ = false;
     std::string reason_;
+    Failure failure_ = Failure::None;
 };
 }

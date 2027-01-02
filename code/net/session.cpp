@@ -1485,6 +1485,7 @@ Session::NatReport Session::natReport() const {
         if (const auto endpoint = stun->publicEndpoint()) report.publicEndpoint = endpointText(*endpoint);
         report.symmetric = stun->symmetric();
         report.reason = stun->reason();
+        report.stunAnswers = stun->answers();
     }
     return report;
 }
@@ -1549,6 +1550,8 @@ Session::MeetingReport Session::meetingReport() const {
         report.relaySelected = route->route() == RelayPath::Route::Relay;
         report.relayCredentials = route->hasCredentials();
         report.relayOffer = route->hasOffer();
+        report.turnFailure = route->turnFailure();
+        report.turnFailureMs = route->turnFailureMs();
         if (const auto publish = route->publishable(); publish.port) report.relayAddress = endpointText(publish);
         if (route->failed()) {
             report.state = Meeting::State::Failed;

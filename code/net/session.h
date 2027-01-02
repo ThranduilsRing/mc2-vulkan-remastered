@@ -238,6 +238,7 @@ public:
         std::uint16_t routerPort = 0;    // the router's own UDP port for this socket, when it gave one
         std::vector<std::string> home;   // "ip:port" of this socket on the PC's own networks: a partner behind the same router needs them
         std::string reason;
+        int stunAnswers = 0;             // of the two STUN servers
     };
     // Asks the STUN servers ("host:port" or "ip:port"; none given = the two built in) and, when asked, the router for a port.
     void natStart(std::vector<std::string> stunServers = {}, bool routerPort = true);
@@ -248,6 +249,8 @@ public:
         std::string reached, reason;     // reason: the plain sentence, when the state is Failed
         bool active = false;
         bool relayWanted = false, relaySelected = false, relayCredentials = false, relayOffer = false;   // meetWithRelay only
+        std::string turnFailure;         // fixed label of the relay server's refusal (log only); empty when none happened
+        std::uint32_t turnFailureMs = 0; // after the meeting began
         std::string relayAddress;        // the host's relayed address, once it exists and is to be handed to the guest
     };
     // Sends the small packets to at most 8 "ip:port" addresses (given order, local ones first) for at most 10 seconds.

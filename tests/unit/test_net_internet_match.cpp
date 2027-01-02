@@ -868,3 +868,20 @@ TEST_CASE("internet match: it never sits still and never shows a dead code (prop
         for (int i = 0; i < 400; ++i) s.step();
     }
 }
+
+TEST_CASE("internet match: the log lines say what was tried and never hold an address, a name or a token") {
+    Session::NatReport found;
+    found.publicEndpoint = "203.0.113.9:4000"; found.symmetric = true; found.stunAnswers = 2; found.router = PortBackend::State::Open;
+    CHECK(stunLogLine(found, 120) == "lobby: stun waited 120 ms, answers 2, mapping changed yes, router port open, reason none");
+    Session::NatReport none;
+    none.reason = "No STUN server answered."; none.router = PortBackend::State::Pending;
+    CHECK(stunLogLine(none, 3000) == "lobby: stun waited 3000 ms, answers 0, mapping changed unknown, router port pending, reason no_reply");
+    Session::MeetingReport reached, probing;
+    reached.state = Meeting::State::Reached; probing.state = Meeting::State::Probing;
+    CHECK(relayLogLine(false, false, reached) == "lobby: relay offered no, available no, credentials no, offer no, way direct");
+    CHECK(relayLogLine(true, true, probing) == "lobby: relay offered yes, available no, credentials no, offer no, way none");
+    CHECK(relayLogLine(true, false, probing) == "lobby: relay offered yes, available unknown, credentials no, offer no, way none");
+    CHECK(relayRefusalLine("sign_in_refused", 2500) == "lobby: relay ended after 2500 ms, reason sign_in_refused");
+    CHECK(relayRefusalLine("203.0.113.9:3478 turn.example.org bob
+token=abc", 7) == "lobby: relay ended after 7 ms, reason other");
+}

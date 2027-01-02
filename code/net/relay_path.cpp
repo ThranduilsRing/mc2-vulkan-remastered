@@ -81,7 +81,24 @@ void RelayPath::select(Route route, Endpoint from) {
     }
 }
 
+std::string RelayPath::turnFailure() const {
+    switch (turn_.failure()) {
+    case TurnClient::Failure::SignInRefused: return "sign_in_refused";
+    case TurnClient::Failure::SignInExpired: return "sign_in_expired";
+    case TurnClient::Failure::ConnectionRefused: return "connection_refused";
+    case TurnClient::Failure::Other: return "other";
+    case TurnClient::Failure::None: break;
+    }
+    return {};
+}
+void RelayPath::noteTurn(std::uint32_t now) {
+    if (turnNoted_ || turn_.failure() == TurnClient::Failure::None) return;
+    turnNoted_ = true;
+    turnFailureMs_ = now - begin_;
+}
+
 void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
+    noteTurn(now);
     // A way selected, or a relay being completed, before the 10 s end gets the extra 5 s to connect; it stays once earned.
     if ((completing() || selected_ != Route::None) && now - begin_ >= deadline - interval) extended_ = true;
     if (!failed_ && !connected_ && now - begin_ >= limit()) {
@@ -99,7 +116,7 @@ void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
             credentials_ = {};
             startedTurn_ = true;
         }
-        if (startedTurn_) turn_.step(now, pending_);
+        if (startedTurn_) { turn_.step(now, pending_); noteTurn(now); }
         if (selected_ == Route::Relay && turn_.failed()) {
             failed_ = true;
             reason_ = turn_.reason();
@@ -121,6 +138,7 @@ void RelayPath::step(std::uint32_t now, std::vector<Datagram>& out) {
 }
 
 bool RelayPath::receive(Endpoint& from, View& payload, std::uint32_t now) {
+    noteTurn(now);
     if (failed_) return true;
     Route incoming = Route::Direct;
     if (host_ && startedTurn_ && !releasedTurn_ && from == turn_.server()) {

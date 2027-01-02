@@ -313,6 +313,9 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         sim.run(10100);
         CHECK(sim.host.failed()); CHECK(sim.guest.failed());
         CHECK(sim.host.reason() == meetingFailureText(false));
+        CHECK(sim.host.turnFailure() == "sign_in_refused");   // the generic timeout sentence hides it; the log line does not
+        CHECK(sim.host.turnFailureMs() > 0);
+        CHECK(sim.guest.turnFailure().empty());
         CHECK_FALSE(sim.host.ready());
         CHECK(sim.turn.allocations == 0);
     }
@@ -321,6 +324,7 @@ TEST_CASE("net relay path a working direct way is chosen without the relay; noth
         std::vector<Datagram> out;
         path.step(10100, out);
         CHECK(path.failed()); CHECK(path.reason() == meetingFailureText(true));
+        CHECK(path.turnFailure().empty());   // an ordinary timeout with no relay answer says nothing about the relay
     }
 }
 
