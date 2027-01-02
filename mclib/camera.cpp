@@ -1191,7 +1191,7 @@ RenderCore::LegacyMissionLighting Camera::missionLightingInputs()
 	// (recoloured per frame by the actors, so they are the legacy value, not a stable state).
 	const auto packRgb = [](const uint8_t c[3]) { return (static_cast<DWORD>(c[0]) << 16) | (static_cast<DWORD>(c[1]) << 8) | c[2]; };
 	const bool liveLighting = lighting.mode == mc2::lighting::Mode::Live;
-	const DWORD directional = liveLighting ? packRgb(lighting.sun) : getLightColor(0);
+	const DWORD directional = mc2::lighting::sunColorWord(lighting);
 	const DWORD ambient = liveLighting ? packRgb(lighting.amb) : getLightColor(1);
 	for (int i = 0; i < 3; ++i) {
 		const int shift = 16 - 8 * i;
