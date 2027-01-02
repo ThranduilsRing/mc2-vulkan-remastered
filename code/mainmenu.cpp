@@ -380,6 +380,7 @@ constexpr int MM_MSG_SINGLE_MISSION = 98;
 constexpr int MM_MSG_LEGAL = 99;
 constexpr int MM_MSG_MODS = 101;
 constexpr int MM_MSG_UPDATE = 102;
+constexpr int MM_MSG_CAREER = 104;   // 103 is reserved for the import row
 
 extern volatile bool mc2IsInMouseTimer;
 extern volatile bool mc2IsInDisplayBackBuffer;
@@ -444,12 +445,24 @@ mcui::MenuWindow::~MenuWindow()
 
 bool mcui::menuButton(const char* label) { return button(label, {}); }
 
-// The rows of the menu list. UPDATE joins them, above EXIT, while there is one to show; the others then move closer together.
+// CAREER stands in the list of a solo title menu while the career is on; during a pack's trip the way back is drawn instead.
+static bool careerRowShown(bool title)
+{
+    return title && mc2::career::previewEnabled() && !MPlayer && !mc2::net::active() &&
+        !(LogisticsData::instance && LogisticsData::instance->careerTrip);
+}
+
+// The rows of the menu list. UPDATE and CAREER join them while there is something to show; the others then move closer together.
 static void layoutMenuRows(MainMenu& menu, const std::string& update, bool title)
 {
-    static constexpr const char* kRows[] = {"start_new_campaign", "load_game", "save_game", "multiplayer", "skirmish", "options",
+    static constexpr const char* kRows[] = {"start_new_campaign", "career", "load_game", "save_game", "multiplayer", "skirmish", "options",
         "encyclopedia", "mods", "return_to_game", "editor", "update", "exit"};
     const std::string page = "game.mcl_mm.button.";
+    const bool career = careerRowShown(title);
+    // Text first: setting text reveals an element, the visibility after it decides.
+    menu.setDefsElementText(page + "career", LogisticsData::instance && LogisticsData::instance->career.active() ? "BACK TO COMPANY" : "CAREER");
+    menu.setDefsElementHelpReason(page + "career", "Lead your own company from contract to contract.");
+    menu.setDefsElementVisible(page + "career", career);
     // Mods are chosen on the title menu only, not over a running campaign.
     menu.setDefsElementDisabled(page + "mods", !title);
     menu.setDefsElementHelpReason(page + "mods", title ? "Switch mods on or off and import campaigns." : "Return to the title menu to change mods.");
@@ -459,10 +472,11 @@ static void layoutMenuRows(MainMenu& menu, const std::string& update, bool title
         menu.setDefsElementText(page + "update", update);
         menu.setDefsElementTextColor(page + "update", 0xffffffff);
     }
-    const int count = update.empty() ? 11 : 12, height = update.empty() ? 28 : 26;
+    const int count = 11 + (update.empty() ? 0 : 1) + (career ? 1 : 0), height = count <= 11 ? 28 : 26;
     int row = 0;
     for (const char* name : kRows) {
         if (update.empty() && std::string_view(name) == "update") continue;
+        if (!career && std::string_view(name) == "career") continue;
         const int y = 122 + ((365 - height) * row++ + (count - 1) / 2) / (count - 1);   // the frame's opening: 122..487
         menu.setDefsElementRect(page + name, 274, y, 256, height);
         menu.setDefsElementRect(page + name, 274, y, 256, height, true);
@@ -812,6 +826,9 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 			return 1;
 		case MM_MSG_UPDATE:
 			mc2::update::menu::setWindowOpen(true);
+			return 1;
+		case MM_MSG_CAREER:
+			if ( careerRowShown( bDrawBackground ) ) openCareerHub();
 			return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
@@ -2179,11 +2196,6 @@ void MainMenu::render()
 		{
 			if (mc2::update::menu::draw(!mc2::modsmenu::isOpen())) gos_TerminateApplication();
 			if (!suppressMenuUpdate) mc2::modsmenu::drawWindow();
-			if (mc2::career::previewEnabled() && CareerDialog::init())
-			{
-				CareerDialog::drawEntry(*this, textObjects[1].font.getTempHandle());
-				if (!suppressMenuUpdate && CareerDialog::entryClicked(*this)) CareerDialog::instance()->begin();
-			}
 		}
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button ? button->globalLeft() : 0, y = button ? button->globalTop() : 0, w = button ? button->width() : 0, h = button ? button->height() : 0;

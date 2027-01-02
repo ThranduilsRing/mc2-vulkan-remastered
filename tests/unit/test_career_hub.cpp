@@ -21,11 +21,22 @@ std::string body(const std::string& src, const char* from) {
 }
 }
 
-TEST_CASE("Career hub: the dialog and its entry stay behind CareerPreview") {
+TEST_CASE("Career hub: CAREER is a list row behind CareerPreview, the old loose entry is gone") {
     const std::string menu = readSource("/code/mainmenu.cpp");
-    const auto entry = menu.find("mc2::career::previewEnabled() && CareerDialog::init()");
-    REQUIRE(entry != std::string::npos);
-    CHECK(menu.find("CareerDialog::drawEntry(", entry) - entry < 200);   // the entry is drawn only inside the gate
+    CHECK(menu.find("\"start_new_campaign\", \"career\",") != std::string::npos);   // the row directly after the first
+    const auto shown = menu.find("static bool careerRowShown(");
+    REQUIRE(shown != std::string::npos);
+    CHECK(menu.substr(shown, 200).find("mc2::career::previewEnabled()") != std::string::npos);
+    const auto first = menu.find("CareerDialog::drawEntry(");
+    REQUIRE(first != std::string::npos);
+    CHECK(menu.find("CareerDialog::drawEntry(", first + 1) == std::string::npos);   // only the trip button draws it
+    CHECK(menu.rfind("careerTrip", first) + 300 > first);
+    for (const char* fit : {"/data/defs/ui/packages/default/game/mcl_mm.fit", "/data/defs/ui/packages/legacy_imgui/game/mcl_mm.fit", "/data/defs/ui/game/legacy_imgui/mcl_mm.fit"}) {
+        const std::string text = readSource(fit);
+        const auto at = text.find("key = \"game.mcl_mm.button.career\"");
+        REQUIRE(at != std::string::npos);
+        CHECK(text.find("key = \"game.mcl_mm.button.career\"", at + 1) == std::string::npos);
+    }
     CHECK(readSource("/code/career_preview.h").find("bool careerPreview") == std::string::npos);   // the flag stays the options one
 }
 
