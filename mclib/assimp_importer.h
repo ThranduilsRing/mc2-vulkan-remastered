@@ -47,6 +47,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
                             bool positiveYUp = false);
 
 #include <string_view>
+#include "pose_carry.h"
 
 namespace mc2mechanim {
 // The pose of one imported mech as really drawn, read after BOTH drawing paths (the loop and the solved clip). The viewer, the
@@ -65,10 +66,21 @@ struct DrawnPose {
     int soleCount[2] = {0, 0};
     const float* sole[2] = {nullptr, nullptr};   // per foot, soleCount xyz triplets in world units: x, HEIGHT above ground (root lift in), z fore
     float groundSpeed = 0;         // the body's ground speed this tick (world units/s)
+    // The finished pose as joints to the parent over the whole node tree, torso twist taken out again. Only while an observer is set.
+    // The drawn matrices are the truth: the joints are composed again and, when that misses a drawn bone by more than 0.01 in
+    // degrees, units or scale (a shear t, r, s cannot hold), carryable is false.
+    const mc2carry::Pose* finished = nullptr;
+    float poseLift = 0;            // the body's lift from the feet (world units)
+    float slopeLift = 0;           // the fallen body's lift from the slope (world units)
+    float time = 0;                // presentation time: elapsed simulation seconds, picture interpolation in
+    bool carryable = false;
+    float missDegrees = 0, missUnits = 0, missScale = 0;   // the largest miss of the composed joints against the drawn bones
 };
 using PoseObserver = void (*)(void* context, const DrawnPose&);
 // One observer for the process (nullptr removes it). Costs nothing when none is set.
 void SetPoseObserver(PoseObserver observer, void* context);
+// Observed poses that were not carryable so far (process total).
+unsigned UncarryablePoseCount();
 }
 
 #endif // ENABLE_ASSIMP_IMPORTER

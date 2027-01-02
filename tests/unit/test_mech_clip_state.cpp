@@ -33,6 +33,7 @@
 #include "mech_anim_preview.h"
 #include "skin_rig.h"
 #include "rig_plan.h"
+#include "pose_carry.h"
 #include <cstring>
 #include <memory>
 
@@ -49,6 +50,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
         unsigned tick = 0, cut = 0;
         float in = 1;
     } hold;
+    mc2clip::DrawKey drawKey;
     std::vector<float> modelDelta;
     float gpuLift = 0.0f, turnRate = 0.0f, groundSpeed = 0.0f;
     std::array<mc2ground::FootAnchor, 2> anchors{};
@@ -232,6 +234,106 @@ TEST_CASE("draw plays the pelvis as made on both plans, fore and aft minus its m
         REQUIRE(after.good());
         CHECK(before.bytes() == after.bytes());
     }
+}
+
+namespace imported_target_test {
+using namespace imported_runtime_test;
+// A pelvis that turns about Y: the run clip one way, the walk clip the other, so a fade between them is a measurable turn.
+void buildScene(aiScene& scene) {
+    scene.mRootNode = new aiNode("Pelvis");
+    scene.mNumAnimations = 2;
+    scene.mAnimations = new aiAnimation*[2]{new aiAnimation, new aiAnimation};
+    const char* names[2] = {"atlas_moveCoreRunFwd", "atlas_moveCoreWalkFwd"};
+    const float turn[2] = {1.5707963f, -1.5707963f};
+    for (int i = 0; i < 2; ++i) {
+        auto& a = *scene.mAnimations[i];
+        a.mName = names[i]; a.mDuration = a.mTicksPerSecond = 1;
+        a.mNumChannels = 1; a.mChannels = new aiNodeAnim*[1]{new aiNodeAnim};
+        auto& c = *a.mChannels[0]; c.mNodeName = "Pelvis";
+        c.mNumPositionKeys = 3;
+        c.mPositionKeys = new aiVectorKey[3]{{0, {0, 1, 2}}, {.5, {1, 3, 4}}, {1, {0, 1, 2}}};
+        c.mNumRotationKeys = 2;
+        c.mRotationKeys = new aiQuatKey[2]{{0, aiQuaternion()}, {1, aiQuaternion(aiVector3D(0, 1, 0), turn[i])}};
+    }
+}
+float axisLength(const mc2skel::GpuBone& b) { return std::sqrt(b.m[0] * b.m[0] + b.m[4] * b.m[4] + b.m[8] * b.m[8]); }
+}
+
+TEST_CASE("imported target: the clean target against the faded clip, the twist once, the joint scale") {
+    using namespace imported_target_test;
+    aiScene scene;
+    buildScene(scene);
+    ImportedAnimEntry e;
+    e.scene = &scene; e.plan = mc2skel::BuildPlan(&scene, {"Pelvis"});
+    e.sourcePath = "target-test";
+    e.ownSpeed["atlas_moveCoreRunFwd"] = 4;
+    for (bool owned : {false, true}) {
+        if (owned) {
+            e.rig = std::make_shared<mc2::skin::Rig>(mc2::skin::extractRig(scene));
+            e.rigPlan = mc2::skin::BuildRigPlan(e.rig, {"Pelvis"});
+            REQUIRE(e.rigPlan);
+        }
+        e.cycles.clear();
+        measureCycles(e);
+        REQUIRE(e.cycles.contains("atlas_moveCoreRunFwd"));
+        std::vector<mc2skel::GpuBone> alone, faded, composed, expected;
+        mc2carry::Pose target;
+        {   // 0.05 s after a cut the event clip still fades in from the clip it cut
+            ActorAnimState s;
+            s.activeClip = "atlas_moveCoreRunFwd"; s.clipTimeSec = .5f;
+            s.previousClip = "atlas_moveCoreWalkFwd"; s.previousClipTimeSec = .5f; s.fadeTimeSec = .05f;
+            REQUIRE(mc2clip::fadeDuration(s.previousClip, s.activeClip) > .05f);
+            REQUIRE(evaluateEntryClip(e, s.activeClip, s.clipTimeSec * 30, alone));
+            REQUIRE(evaluateEntryActorClip(e, s, faded, nullptr));
+            REQUIRE(sampleTarget(e, s, target));
+            REQUIRE(composePose(e, target, {}, composed));
+            CHECK(boneMiss(composed[0].m, alone[0].m).degrees < 0.01);
+            CHECK(boneMiss(faded[0].m, alone[0].m).degrees > 0);
+        }
+        ActorAnimState s;   // the loop, with the torso twist
+        s.activeClip = "atlas_moveCoreRunFwd"; s.clipTimeSec = .5f;
+        s.groundSpeed = 4; s.locomotion = true;
+        advanceVisual(e, s, mc2clip::kGestureRun, 1);
+        s.presentAlpha = 1;
+        REQUIRE_FALSE(s.visual.gait.a.name.empty());
+        mc2skel::LocalRotation twist;
+        twist.node = 0; twist.degrees = 30;
+        auto now = s.visual.gait;
+        now.weight = std::lerp(s.visual.lastWeight, now.weight, s.presentAlpha);
+        REQUIRE(sampleCycle(e, now, s.visual.phase(s.presentAlpha), twist, expected));
+        REQUIRE(sampleTarget(e, s, target));
+        REQUIRE(composePose(e, target, twist, composed));
+        CHECK(boneMiss(composed[0].m, expected[0].m).degrees < 0.01);
+        CHECK(boneMiss(composed[0].m, expected[0].m).units < 0.01);
+        std::vector<mc2skel::GpuBone> straight;
+        REQUIRE(composePose(e, target, {}, straight));
+        CHECK(boneMiss(composed[0].m, straight[0].m).degrees == doctest::Approx(30).epsilon(0.001));
+        target.joints[0].s *= 1.2f;
+        REQUIRE(composePose(e, target, {}, composed));
+        CHECK(axisLength(composed[0]) == doctest::Approx(1.2f));
+    }
+}
+
+TEST_CASE("imported target: the draw key of two accepted hits differs each time and survives the copy") {
+    using namespace imported_target_test;
+    ImportedAnimEntry e;
+    ActorAnimState sim, draw;
+    sim.activeClip = "atlas_hitReactFront";
+    sim.cut = 1;
+    takeSimState(draw, sim);
+    draw.drawKey = drawKeyOf(e, draw);
+    const auto first = draw.drawKey;
+    sim.cut = 2;
+    takeSimState(draw, sim);
+    CHECK(draw.drawKey == first);
+    draw.drawKey = drawKeyOf(e, draw);
+    CHECK(draw.drawKey != first);
+    const auto second = draw.drawKey;
+    sim.cut = 3;
+    takeSimState(draw, sim);
+    CHECK(draw.drawKey == second);
+    draw.drawKey = drawKeyOf(e, draw);
+    CHECK(draw.drawKey != second);
 }
 
 namespace imported_scale_test {

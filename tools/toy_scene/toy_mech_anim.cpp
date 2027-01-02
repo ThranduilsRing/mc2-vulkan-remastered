@@ -309,6 +309,12 @@ struct Frame {
     std::vector<float> sole[2];
 };
 struct Watch { std::vector<glm::quat> previous; bool have = false, got = false; Frame frame; } watch;
+// The finished pose for the carry, read from the same drawn pose: a pose is either composed back onto the drawn bones within
+// 0.01 (degrees, units, scale) or marked. Never hidden: the marked ones are counted and reported.
+struct Carry {
+    unsigned seen = 0, marked = 0, lies = 0;   // lies: carryable poses that miss by more than the limit
+    double degrees = 0, units = 0, scale = 0;  // the worst miss among the carryable
+} carry;
 
 glm::quat jointTurn(const float* m) {
     glm::mat3 r;
@@ -330,6 +336,14 @@ void observer(void*, const mc2mechanim::DrawnPose& d) {
     for (int side = 0; side < 2; ++side) {
         f.sole[side].assign(d.sole[side], d.sole[side] + 3 * d.soleCount[side]);
         for (float v : f.sole[side]) f.finite = f.finite && std::isfinite(v);
+    }
+    ++carry.seen;
+    if (!d.carryable) ++carry.marked;
+    else {
+        carry.degrees = std::max<double>(carry.degrees, d.missDegrees);
+        carry.units = std::max<double>(carry.units, d.missUnits);
+        carry.scale = std::max<double>(carry.scale, d.missScale);
+        if (d.missDegrees > 0.01f || d.missUnits > 0.01f || d.missScale > 0.01f || !d.finished) ++carry.lies;
     }
     std::vector<glm::quat> now(static_cast<size_t>(d.jointCount));
     for (int i = 0; i < d.jointCount; ++i) {
@@ -823,6 +837,9 @@ int checkAll(const Options& o, const char* argv0) {
         for (size_t i = size_t(o.shard); i < files.size(); i += size_t(o.shards)) {
             for (const auto& line : check::checkMech(files[i], passes)) part << line << '\n';
             part << "#mech\t" << files[i].parent_path().filename().string() << '/' << files[i].stem().string() << "\t" << passes << '\n' << std::flush;
+            part << "#carry\t" << check::carry.seen << '\t' << check::carry.marked << '\t' << check::carry.lies << '\t' << check::carry.degrees << '\t'
+                 << check::carry.units << '\t' << check::carry.scale << '\n' << std::flush;
+            check::carry = {};
             passes = 0;
         }
         return part ? 0 : 1;
@@ -844,11 +861,20 @@ int checkAll(const Options& o, const char* argv0) {
     std::set<std::string> seen;
     std::vector<std::string> rows, problems;
     int passing = 0;
+    check::Carry total;
     for (int k = 0; k < workers; ++k) {
         if (codes[size_t(k)] != 0) problems.push_back("worker " + std::to_string(k) + " exited " + std::to_string(codes[size_t(k)]));
         std::ifstream in(fs::path(o.out) / ("part-" + std::to_string(k) + ".tsv"));
         std::string line;
         while (std::getline(in, line)) {
+            if (line.rfind("#carry\t", 0) == 0) {
+                std::stringstream cs(line.substr(7));
+                check::Carry c;
+                cs >> c.seen >> c.marked >> c.lies >> c.degrees >> c.units >> c.scale;
+                total.seen += c.seen; total.marked += c.marked; total.lies += c.lies;
+                total.degrees = std::max(total.degrees, c.degrees); total.units = std::max(total.units, c.units); total.scale = std::max(total.scale, c.scale);
+                continue;
+            }
             if (line.rfind("#mech\t", 0) == 0) { if (line.size() > 1 && line.back() == '1' && line.find('\t', 6) != std::string::npos) ++passing; continue; }
             rows.push_back(line);
             const auto a = line.find('\t'), b = line.find('\t', a + 1);
@@ -889,6 +915,9 @@ int checkAll(const Options& o, const char* argv0) {
     text << "mechs " << mechCount << " rows " << rows.size() << " of " << mechCount * std::size(check::kMovements) << "\n"
          << "mechs passing every row " << mechCount - failing << " of " << mechCount << " (limit failures in " << badMechs.size() << " mechs, errors in " << errorMechs.size() << ")\n"
          << "row errors " << errors << ", row limit failures " << fails << ", time " << std::fixed << std::setprecision(1) << seconds << " s with " << workers << " workers\n";
+    if (total.lies) problems.push_back(std::to_string(total.lies) + " carryable poses miss the drawn bones by more than 0.01");
+    text << "finished pose composed again: " << total.seen << " poses, " << total.marked << " marked not carryable, worst carryable miss "
+         << total.degrees << " deg, " << total.units << " units, " << total.scale << " scale\n";
     for (const auto& p : problems) text << "PROBLEM " << p << '\n';
     text << "stored own speed off by more than " << check::kLimits.ownSpeedPercent << " % (mech, movement, clip, off):\n" << off.str();
     summary << text.str();

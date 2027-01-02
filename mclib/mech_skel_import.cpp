@@ -275,6 +275,10 @@ Carrier carryingBones(const SkelPlan& plan, std::string_view node) {
     return out;
 }
 
+NodeTree DescribeTree(const SkelPlan& plan) {
+    return {&plan.parent, &plan.boneNode, plan.anchorX, plan.anchorZ};
+}
+
 namespace {
 std::optional<int> findAnim(const SkelPlan& plan, std::string_view clip) {
     const auto it = plan.animByName.find(clip);

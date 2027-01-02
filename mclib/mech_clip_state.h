@@ -299,6 +299,16 @@ inline std::string_view groundingRole(const std::map<std::string, std::string>& 
     return proneClip(clip) ? "body" : clip.starts_with("atlas_moveCore") ? "feet" : "none";
 }
 
+// What a drawn actor showed last, as one comparable value: a carry asks whether it changed between two pictures. The clip names
+// are copies, the actor's state outlives the scene's strings only by luck.
+struct DrawKey {
+    unsigned cut = 0;
+    std::string a, b;
+    bool backward = false, locomotion = false;
+    std::string role;
+    bool operator==(const DrawKey&) const = default;
+};
+
 // Whether the draw lift follows the pose's lowest point every frame instead of the static rest lift: fallen bodies, and
 // walking clips of a rig whose legs the per-leg solver cannot resolve (it then leaves the authored root bob in, which
 // floats the mech by up to a stride's height).

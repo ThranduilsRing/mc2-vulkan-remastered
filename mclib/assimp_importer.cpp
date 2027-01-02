@@ -47,6 +47,9 @@
 #include <unordered_map>
 #include <array>
 #include <cstring>
+#include <atomic>
+#include <cstdint>
+#include <functional>
 #include "vfs.h"
 #include <cmath>
 #include <limits>
@@ -912,6 +915,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
         unsigned tick = 0, cut = 0;
         float in = 1;
     } hold;
+    mc2clip::DrawKey drawKey;                // of a drawn actor: what the last picture showed; decides nothing yet
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
@@ -1280,6 +1284,177 @@ bool drawCycle(const ImportedAnimEntry& e, ActorAnimState& s, mc2skel::LocalRota
     const float second = now.weight * fade, first = second < 1 ? 1 - (1 - fade) / (1 - second) : 0;
     return sampleCycle(e, {now.a, now.a, first}, p, {}, s.lastGlobals, &part, &locals) &&
            sampleCycle(e, {now.b, now.b, second}, p, twist, s.lastGlobals, nullptr, &part);
+}
+
+// ---- the clean target and the finished pose as joints to the parent (mc2carry) ------------------------------------------------
+mc2skel::NodeTree entryTree(const ImportedAnimEntry& e) {
+    if (e.rigPlan) return {&e.rigPlan->parent, &e.rigPlan->boneNode, e.rigPlan->anchorX, e.rigPlan->anchorZ};
+    return mc2skel::DescribeTree(*e.plan);
+}
+std::uint32_t skeletonOf(const ImportedAnimEntry& e) {
+    return static_cast<std::uint32_t>(std::hash<std::string>{}(e.sourcePath)) | 1u;
+}
+mc2carry::Joint jointOf(const aiMatrix4x4& local) {
+    aiVector3D s, t;
+    aiQuaternion q;
+    local.Decompose(s, q, t);
+    mc2carry::Joint j;
+    j.t = {t.x, t.y, t.z};
+    j.r = glm::quat(q.w, q.x, q.y, q.z);
+    j.s = {s.x, s.y, s.z};
+    return j;
+}
+aiMatrix4x4 localOf(const mc2carry::Joint& j) {
+    return aiMatrix4x4(aiVector3D(j.s.x, j.s.y, j.s.z), aiQuaternion(j.r.w, j.r.x, j.r.y, j.r.z), aiVector3D(j.t.x, j.t.y, j.t.z));
+}
+aiMatrix4x4 twistMatrix(const mc2skel::LocalRotation& twist) {
+    return aiMatrix4x4(aiQuaternion(aiVector3D(twist.axis[0], twist.axis[1], twist.axis[2]), twist.degrees * 0.01745329252f).GetMatrix());
+}
+
+// The pose the actor is heading for, without any fade: the loop pair at its weight (the phase and the cycle translation the
+// draw uses), else the active clip alone at its clip time (the caller has applied the travel-curve time already). The local
+// sampling is the plans' own (the locals they save for a fade), not a second copy.
+bool sampleTarget(const ImportedAnimEntry& e, const ActorAnimState& s, mc2carry::Pose& out) {
+    thread_local DrawLocals locals;
+    thread_local std::vector<mc2skel::GpuBone> bones;
+    const auto& v = s.visual;
+    bool ok;
+    if (!v.gait.a.name.empty()) {
+        auto now = v.gait;
+        now.weight = std::lerp(v.lastWeight, now.weight, s.presentAlpha);
+        ok = sampleCycle(e, now, v.phase(s.presentAlpha), {}, bones, &locals);
+    } else {
+        const float frame = s.clipTimeSec * 30;
+        ok = e.rigPlan ? mc2::skin::EvaluateRigClipBlendGpuBones(*e.rigPlan, s.activeClip, frame, s.activeClip, frame, 0, bones, nullptr, nullptr, &locals)
+                       : mc2skel::EvaluateClipBlendGpuBones(*e.plan, s.activeClip, frame, s.activeClip, frame, 0, bones, nullptr, nullptr, &locals);
+    }
+    if (!ok) return false;
+    out.skeleton = skeletonOf(e);
+    out.joints.resize(locals.size());
+    for (size_t i = 0; i < locals.size(); ++i) out.joints[i] = jointOf(rowMajorToAi(locals[i].data()));
+    return true;
+}
+
+// Joints over the FULL node tree to the bone output: the torso twist once, then the emitted bones with the root centred. Nodes
+// that are no bones still carry their parents' motion.
+bool composePose(const ImportedAnimEntry& e, const mc2carry::Pose& pose, const mc2skel::LocalRotation& twist,
+                 std::vector<mc2skel::GpuBone>& globals) {
+    const auto tree = entryTree(e);
+    const auto& parent = *tree.parent;
+    const auto& boneNode = *tree.boneNode;
+    if (pose.joints.size() != parent.size()) return false;
+    thread_local std::vector<aiMatrix4x4> g;
+    g.resize(parent.size());
+    for (size_t i = 0; i < parent.size(); ++i) {
+        aiMatrix4x4 local = localOf(pose.joints[i]);
+        if (twist.node == static_cast<int>(i) && twist.degrees != 0.0f) local = local * twistMatrix(twist);
+        g[i] = parent[i] >= 0 ? g[parent[i]] * local : local;
+    }
+    globals.assign(boneNode.size(), mc2skel::GpuBone{});
+    for (size_t b = 0; b < boneNode.size(); ++b) {
+        aiMatrix4x4 m = boneNode[b] >= 0 ? g[boneNode[b]] : aiMatrix4x4();
+        if (boneNode[b] >= 0) { m.a4 -= tree.anchorX; m.c4 -= tree.anchorZ; }
+        aiToRowMajor(m, globals[b].m);
+    }
+    return true;
+}
+
+// How far two bone matrices are apart: turn in degrees (from the normalised axes), move in units, scale (the axis lengths).
+struct BoneMiss { double degrees = 0, units = 0, scale = 0; };
+BoneMiss boneMiss(const float* a, const float* b) {
+    BoneMiss miss;
+    aiMatrix3x3 ra, rb;
+    for (int c = 0; c < 3; ++c) {
+        const aiVector3D va(a[c], a[4 + c], a[8 + c]), vb(b[c], b[4 + c], b[8 + c]);
+        const float la = va.Length(), lb = vb.Length();
+        miss.scale = std::max(miss.scale, static_cast<double>(std::abs(la - lb)));
+        const aiVector3D na = la > 1e-8f ? va / la : aiVector3D(c == 0, c == 1, c == 2), nb = lb > 1e-8f ? vb / lb : aiVector3D(c == 0, c == 1, c == 2);
+        ra[0][c] = na.x; ra[1][c] = na.y; ra[2][c] = na.z;
+        rb[0][c] = nb.x; rb[1][c] = nb.y; rb[2][c] = nb.z;
+    }
+    for (int r = 0; r < 3; ++r) miss.units = std::max(miss.units, static_cast<double>(std::abs(a[4 * r + 3] - b[4 * r + 3])));
+    aiQuaternion qa(ra), qb(rb);
+    qa.Normalize(); qb.Normalize();
+    const aiQuaternion d = aiQuaternion(qa.w, -qa.x, -qa.y, -qa.z) * qb;   // the turn from a to b; atan2 keeps small turns exact
+    miss.degrees = 2.0 * std::atan2(std::sqrt(static_cast<double>(d.x * d.x + d.y * d.y + d.z * d.z)), std::abs(static_cast<double>(d.w))) * 57.29577951308232;
+    return miss;
+}
+
+struct FinishedPose {
+    mc2carry::Pose joints;
+    BoneMiss miss;
+    bool carryable = false;
+};
+// The drawn bones as joints to the parent over the same node tree, the torso twist taken out again. A node with no bone keeps
+// the target's joint. The drawn matrices are the truth: the joints are composed again and must land on them, else the pose is
+// not carryable (a blended bone under an uneven scale holds a shear that t, r, s cannot).
+bool finishPose(const ImportedAnimEntry& e, const std::vector<mc2skel::GpuBone>& drawn, const mc2skel::LocalRotation& twist,
+                const mc2carry::Pose& target, FinishedPose& out) {
+    const auto tree = entryTree(e);
+    const auto& parent = *tree.parent;
+    const auto& boneNode = *tree.boneNode;
+    if (target.joints.size() != parent.size() || drawn.size() != boneNode.size()) return false;
+    thread_local std::vector<int> boneAt;
+    thread_local std::vector<aiMatrix4x4> g;
+    boneAt.assign(parent.size(), -1);
+    g.resize(parent.size());
+    for (size_t b = boneNode.size(); b-- > 0;) if (boneNode[b] >= 0) boneAt[boneNode[b]] = static_cast<int>(b);
+    out.joints.skeleton = target.skeleton;
+    out.joints.joints.resize(parent.size());
+    const aiMatrix4x4 turn = twistMatrix(twist);
+    aiMatrix4x4 turnBack = turn;
+    turnBack.Inverse();
+    for (size_t i = 0; i < parent.size(); ++i) {
+        const aiMatrix4x4 above = parent[i] >= 0 ? g[parent[i]] : aiMatrix4x4();
+        const bool twisted = twist.node == static_cast<int>(i) && twist.degrees != 0.0f;
+        aiMatrix4x4 local;
+        if (boneAt[i] >= 0) {
+            aiMatrix4x4 m = rowMajorToAi(drawn[static_cast<size_t>(boneAt[i])].m);
+            m.a4 += tree.anchorX; m.c4 += tree.anchorZ;
+            g[i] = m;
+            aiMatrix4x4 inverse = above;
+            inverse.Inverse();
+            local = inverse * m;
+            if (twisted) local = local * turnBack;
+        } else {
+            local = localOf(target.joints[i]);
+            g[i] = above * (twisted ? local * turn : local);
+        }
+        out.joints.joints[i] = jointOf(local);
+    }
+    thread_local std::vector<mc2skel::GpuBone> again;
+    if (!composePose(e, out.joints, twist, again)) return false;
+    out.miss = {};
+    for (size_t b = 0; b < boneNode.size(); ++b) {
+        if (boneNode[b] < 0) continue;
+        const BoneMiss m = boneMiss(drawn[b].m, again[b].m);
+        out.miss.degrees = std::max(out.miss.degrees, m.degrees);
+        out.miss.units = std::max(out.miss.units, m.units);
+        out.miss.scale = std::max(out.miss.scale, m.scale);
+    }
+    out.carryable = out.miss.degrees <= 0.01 && out.miss.units <= 0.01 && out.miss.scale <= 0.01;
+    return true;
+}
+
+// What the last picture of an actor showed. It decides nothing yet.
+mc2clip::DrawKey drawKeyOf(const ImportedAnimEntry& e, const ActorAnimState& s) {
+    mc2clip::DrawKey key;
+    key.cut = s.cut;
+    const auto& gait = s.visual.gait;
+    if (!gait.a.name.empty()) { key.a = gait.a.name; key.b = gait.b.name; key.backward = gait.a.back; }
+    else { key.a = s.activeClip; key.b = s.previousClip; }
+    key.locomotion = s.locomotion;
+    key.role = mc2clip::groundingRole(e.groundingRoles, s.activeClip);
+    return key;
+}
+
+// The drawn actor takes over the simulation's state and keeps what only a drawn actor has: its hold and the last draw key.
+void takeSimState(ActorAnimState& draw, const ActorAnimState& sim) {
+    auto hold = std::move(draw.hold);
+    auto key = std::move(draw.drawKey);
+    draw = sim;
+    draw.hold = std::move(hold);
+    draw.drawKey = std::move(key);
 }
 
 // Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
@@ -2023,6 +2198,7 @@ float fallenPoseLift(const ImportedAnimEntry& e, const ActorAnimState& s,
 
 mc2mechanim::PoseObserver g_poseObserver = nullptr;
 void* g_poseObserverContext = nullptr;
+std::atomic<unsigned> g_uncarryablePoses{0};   // observed poses whose joints could not be composed onto the drawn bones
 
 // The pose of an actor as drawn: what the observer and the FOOT_DRIFT audit read. The sole points live in `points` for the call.
 mc2mechanim::DrawnPose drawnPose(const ImportedAnimEntry& e, const ActorAnimState& s, const void* key, std::string_view clip,
@@ -2059,6 +2235,8 @@ void mc2mechanim::SetPoseObserver(PoseObserver observer, void* context) {
     g_poseObserverContext = context;
 }
 
+unsigned mc2mechanim::UncarryablePoseCount() { return g_uncarryablePoses.load(std::memory_order_relaxed); }
+
 void mc2mechanim::CopyImportedActorPose(const void* source, const void* destination,
                                        const mc2::sim::ImportedAnimState& presentation, float torsoYawDeg,
                                        VisualGround* ground) {
@@ -2070,11 +2248,10 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
         if (found != entry.actors.end()) {
             const auto& [foundKey, foundState] = *found;
             auto& draw = entry.actors[destination];
-            auto hold = std::move(draw.hold);
-            draw = foundState;
-            draw.hold = std::move(hold);
+            takeSimState(draw, foundState);
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
             beginHold(draw);
+            draw.drawKey = drawKeyOf(entry, draw);
             const auto holdHeight = [&] {   // the height passes over with the pose
                 auto& h = draw.hold;
                 float slope = ground ? ground->fallenLift : 0.0f;
@@ -2152,16 +2329,32 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                 }
             };
             // The one observation point: after both drawing paths, the pose really drawn goes to the observer and the audit.
+            auto twist = entry.torsoTwist;
+            twist.degrees = torsoYawDeg;
             const auto observe = [&](std::string_view clip, float phase, bool loop, bool anchored) {
                 const bool audited = ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE");
                 if (!g_poseObserver && !audited) return;
                 thread_local std::vector<float> points[2];
-                const auto pose = drawnPose(entry, draw, destination, clip, phase, loop, points);
-                if (g_poseObserver) g_poseObserver(g_poseObserverContext, pose);
+                auto pose = drawnPose(entry, draw, destination, clip, phase, loop, points);
+                thread_local mc2carry::Pose target;
+                thread_local FinishedPose finished;
+                if (g_poseObserver) {
+                    // Only an observer pays for the extra sampling: the clean target, the drawn bones as joints, the check.
+                    if (sampleTarget(entry, draw, target) && finishPose(entry, draw.lastGlobals, twist, target, finished)) {
+                        pose.finished = &finished.joints;
+                        pose.carryable = finished.carryable;
+                        pose.missDegrees = static_cast<float>(finished.miss.degrees);
+                        pose.missUnits = static_cast<float>(finished.miss.units);
+                        pose.missScale = static_cast<float>(finished.miss.scale);
+                    }
+                    if (!pose.carryable) g_uncarryablePoses.fetch_add(1, std::memory_order_relaxed);
+                    pose.poseLift = draw.gpuLift;
+                    pose.slopeLift = ground ? ground->fallenLift : 0.0f;
+                    pose.time = (static_cast<float>(draw.tick) - (1.0f - draw.presentAlpha)) * draw.visual.tickSec;
+                    g_poseObserver(g_poseObserverContext, pose);
+                }
                 if (audited) audit(pose, anchored);
             };
-            auto twist = entry.torsoTwist;
-            twist.degrees = torsoYawDeg;
             if (poseLoop(entry, draw, twist, ground)) {
                 const auto& v = draw.visual;
                 const auto& loop = v.gait.weight < .5f ? v.gait.a : v.gait.b;

@@ -95,6 +95,15 @@ SkelPlanDesc DescribePlan(const SkelPlan& plan);
 struct Carrier { int bone = -1; std::vector<int> below; };
 Carrier carryingBones(const SkelPlan& plan, std::string_view node);
 
+// The node tree a pose is composed over: parent per node (preorder, -1 for the root), the node of each emitted bone (-1 = none)
+// and the root centring the bone output subtracts. Borrows the plan's tables.
+struct NodeTree {
+    const std::vector<int>* parent = nullptr;
+    const std::vector<int>* boneNode = nullptr;
+    float anchorX = 0.0f, anchorZ = 0.0f;
+};
+NodeTree DescribeTree(const SkelPlan& plan);
+
 // Extra rotation in one node's local frame, after clip sampling, before FK.
 struct LocalRotation {
     int node = -1;
