@@ -468,14 +468,17 @@ def base_install(install, stage):
 
 
 def mark_personal_use(mod_json):
-    """Every pack built from a player's own game says so in its name and description; add the note where it is missing."""
+    """Every pack built from a player's own game says so in its name, its description and the own_files mark (the game never sends it on)."""
     mod = json.loads(mod_json.read_text(encoding="utf-8"))
+    before = json.dumps(mod)
     name, description = mod.get("name", mod.get("id", "")), mod.get("description", "")
+    if "own_files" not in mod.setdefault("capabilities", []):
+        mod["capabilities"].append("own_files")
     if "personal use" not in name.lower():
         mod["name"] = f"{name} (personal use)".strip()
     if "do not share" not in description.lower():
         mod["description"] = f"{description} {PERSONAL_USE}".strip()
-    if (mod.get("name"), mod.get("description")) != (name, description):
+    if json.dumps(mod) != before:
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
