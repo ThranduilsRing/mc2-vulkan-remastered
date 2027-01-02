@@ -444,7 +444,7 @@ TEST_CASE("command replay plays a file that says unknown-company") {
 
 TEST_CASE("command replay writer refuses a header value that holds a path") {
     ReplayEnvironment fixture;
-    for (const auto* value : {"C:\Users\x", "a/b", "C:/x", "one\ntwo"}) {
+    for (const auto* value : {"C:\\Users\\x", "a/b", "C:/x", "one\ntwo"}) {
         CAPTURE(value);
         Here here; here.settings = value;
         useIdentity(here);
