@@ -106,6 +106,7 @@ add_executable(mc2_tests
     test_career_zones.cpp   # career War Zones: which systems are at war, three offers per zone
     test_mission_facts.cpp   # 2036: the one reader of a mission (units, goals, groups, squads, digest)
     ${MC2_WORKTREE_ROOT}/code/mission_facts.cpp
+    test_career_catalog_check.cpp   # the offline check of the career map catalogue: free, fixed, unknown units and the reachable range
     test_net_nat.cpp
     ${MC2_WORKTREE_ROOT}/code/net/nat.cpp
     test_net_turn.cpp   # 1776: the relay client against a fake TURN server, and the agreed way (direct or relay)
@@ -1873,6 +1874,11 @@ add_library(mc2_unit_archive STATIC $<TARGET_OBJECTS:mc2_unit_support>)
 target_link_libraries(mc2_unit_archive PUBLIC mc2_unit_config)
 set_property(TARGET mc2_tests PROPERTY SOURCES "${mc2_unit_cases}")
 target_link_libraries(mc2_tests PRIVATE mc2_unit_stubs mc2_unit_support)
+
+# The offline career check: one program over the same archive of engine objects, without the doctest main.
+add_executable(mc2_career_check EXCLUDE_FROM_ALL ${MC2_WORKTREE_ROOT}/code/career_catalog_check.cpp
+    heap_shim.cpp abl_exec_shim.cpp alloc_probe_new.cpp session_stubs.cpp shape_stubs.cpp)
+target_link_libraries(mc2_career_check PRIVATE mc2_unit_archive)
 
 # Selected header-only cases need doctest but no engine objects or stubs.
 if(MC2_UNIT_STANDALONE)
