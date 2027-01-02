@@ -105,7 +105,11 @@ std::string lineHash(std::string_view line) {
     std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(hash));
     return text;
 }
-std::filesystem::path ownershipList(const std::filesystem::path& directory) { return directory / "battles.own"; }
+// The list lives beside the replays folder, not in it: whoever copies battle files in (or a whole replays folder, list and all)
+// brings nothing that this game would take for its own record.
+std::filesystem::path ownershipList(const std::filesystem::path& directory) {
+    return directory.parent_path() / "battle-recorder.own";
+}
 // A line is written when a recording is closed: "<name> <first-line hash> <last write time>". The header alone says "this
 // mission on this build", which every PC writes alike, so the time ties the entry to the one file this game closed: a copy
 // has another time. The name's entries go when the name is taken again or its file is deleted.

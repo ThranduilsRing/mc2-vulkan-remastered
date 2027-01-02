@@ -457,8 +457,9 @@ TEST_CASE("command replay writer refuses a header value that holds a path") {
 
 TEST_CASE("command replay battle recorder keeps the newest files and leaves others alone") {
     ReplayEnvironment fixture;
-    const auto directory = std::filesystem::temp_directory_path() /
+    const auto root = std::filesystem::temp_directory_path() /
         ("mc2-unit-battles-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto directory = root / "replays";
     std::filesystem::create_directories(directory);
     const auto now = std::filesystem::file_time_type::clock::now();
     const auto slurp = [](const std::filesystem::path& file) {
@@ -519,5 +520,43 @@ TEST_CASE("command replay battle recorder keeps the newest files and leaves othe
     CHECK(slurp(battle(1)) == friendText);
     CHECK_FALSE(std::filesystem::exists(battle(3)));   // the oldest of this recorder's own went instead
     CHECK(std::filesystem::exists(battle(5)));
-    std::filesystem::remove_all(directory);
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("command replay battle recorder leaves files that came with a copied list") {
+    ReplayEnvironment fixture;
+    const auto stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto friends = std::filesystem::temp_directory_path() / ("mc2-unit-friend-" + stamp);
+    const auto mine = std::filesystem::temp_directory_path() / ("mc2-unit-mine-" + stamp);
+    std::filesystem::create_directories(friends / "replays");
+    std::filesystem::create_directories(mine / "replays");
+    {
+        // The friend's PC: three closed battles and its list.
+        Here here; here.directory = friends / "replays";
+        useIdentity(here);
+        mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> many{"10"};
+        for (int i = 0; i < 3; ++i) {
+            mc2::replay::begin("unit", 123);
+            REQUIRE(mc2::replay::active());
+            mc2::replay::end();
+        }
+    }
+    // The friend's replays folder copied over, times kept, with the friend's list put in it too.
+    for (const auto& entry : std::filesystem::directory_iterator(friends / "replays"))
+        std::filesystem::copy_file(entry.path(), mine / "replays" / entry.path().filename(),
+            std::filesystem::copy_options::overwrite_existing);
+    std::filesystem::copy_file(friends / "battle-recorder.own", mine / "replays" / "battle-recorder.own");
+    std::filesystem::copy_file(friends / "battle-recorder.own", mine / "replays" / "battles.own");
+    Here here; here.directory = mine / "replays";
+    useIdentity(here);
+    mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"2"};
+    for (int i = 0; i < 3; ++i) {
+        mc2::replay::begin("unit", 123);
+        REQUIRE(mc2::replay::active());
+        mc2::replay::end();
+    }
+    for (int i : {1, 2, 3})
+        CHECK(std::filesystem::exists(mine / "replays" / ("battle-" + std::to_string(i) + ".mc2replay")));
+    std::filesystem::remove_all(friends);
+    std::filesystem::remove_all(mine);
 }
