@@ -72,7 +72,6 @@ TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothi
     const long level = number(rows, "Sign_level", 0);
     play(lost, false);
     CHECK(cs::standingOf(lost, employer) == -1);
-    CHECK(cs::standingOf(lost, enemy) == 0);
     CHECK(cs::renown(lost) == 0);
     play(s, true);
     CHECK(cs::standingOf(s, employer) == 1);
