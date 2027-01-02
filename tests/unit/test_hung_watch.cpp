@@ -198,6 +198,6 @@ TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger 
     CHECK(held.due(4 * ExitTimer::kMs, false));
     ExitTimer woke{0, 0};
     for (std::uint64_t now = 1000; now <= 30000; now += 1000) woke.due(now, false);
-    CHECK_FALSE(woke.due(95000, false));   // the clock jumped: 60 s start anew
+    for (std::uint64_t now = 95000; now < 95000 + ExitTimer::kMs; now += 1000) CHECK_FALSE(woke.due(now, false));   // the clock jumped: 60 s start anew
     CHECK(woke.due(95000 + ExitTimer::kMs, false));
 }
