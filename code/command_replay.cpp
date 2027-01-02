@@ -148,7 +148,7 @@ std::string closedEntry(const std::filesystem::path& file) {
     std::error_code ec;
     const auto time = std::filesystem::last_write_time(file, ec).time_since_epoch().count();
     if (ec) return {};
-    return file.filename().string() + ' ' + lineHash(firstLine(file)) + ' ' + std::to_string(time) + '\n';
+    return file.filename().string() + ' ' + lineHash(firstLine(file)) + ' ' + std::to_string(static_cast<long long>(time)) + '\n';
 }
 // Taking a name: what the list says about an earlier file of that name is no longer true.
 void forgetOwnership(const std::filesystem::path& directory, const std::filesystem::path& file) {
