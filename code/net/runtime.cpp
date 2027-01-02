@@ -294,14 +294,37 @@ save::Digest destructionEffectsHash(const std::set<std::string>& names) {
 #endif
     return save::sha256(manifest.bytes());
 }
-bool installedImport(const vfs::Entry& entry) {
-    if (entry.provider != vfs::Provider::Mod) return false;
-    auto id = std::string_view(entry.mountName);
+// What a mod contributes to a match: its effective simulation files as digests only. The bytes stay on their PC, which
+// checkHello proves identical through one component per owner; nothing here reaches SimFiles, the transfer or a recording.
+struct ModFile {
+    save::Digest digest{};
+    bool addsEquipment = false;   // the equipment loader reads this file from the local pack: its eligibility is part of the content
+};
+std::map<std::string, std::map<std::string, ModFile>> modFiles;   // owner -> key -> file
+std::set<std::string> modKeys;   // the keys behind them: kept local when the match data is mounted
+constexpr std::size_t maxModComponents = 200;   // the hello carries 256 components: the simulation data and the rest keep room
+std::string modOwner(const vfs::Entry& entry) {
+    std::string_view id(entry.mountName);
     if (id.ends_with("#scratch")) id.remove_suffix(8);
-    return id == "mc1_campaign" || id == "mw4_campaign" || id == "mw4_mechs" ||
-           id == "mw4_vehicles" || id == "mw4_objects" || id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles";
+    return std::string(id);
 }
-std::string namedPack;   // the pack already named in this match; cleared when the files are read again
+// Folds the collected digests into one component per owner and notes the keys this PC keeps local.
+void finishMods(Identity& identity) {
+    std::erase_if(identity.components, [](const Identity::Component& c) { return c.name.starts_with(modComponentPrefix); });
+    if (modFiles.size() > maxModComponents) fail(transferLimitText);
+    modKeys.clear();
+    for (const auto& [owner, owned] : modFiles) {
+        save::Archive manifest;
+        for (const auto& [key, file] : owned) {
+            save::Bytes name(key.begin(), key.end());
+            auto digest = file.digest;
+            auto adds = file.addsEquipment;
+            manifest(name, digest, adds);
+            modKeys.insert(key);
+        }
+        identity.components.push_back({modComponentName(owner), save::sha256(manifest.bytes())});
+    }
+}
 #ifndef MC2_NET_RUNTIME_TESTS
 // Mirrors applyEquipmentAddFillIfEnabled (equipment_registry_engine.cpp): the defs it reads from the local mod files.
 bool equipmentAdditionFile(const vfs::Entry& entry) {
@@ -311,31 +334,29 @@ bool equipmentAdditionFile(const vfs::Entry& entry) {
            ModOwnerHasCapability(entry.key, "equipment_add");
 }
 #else
-bool equipmentAdditionFile(const vfs::Entry&) { return false; }
+// Test stand-ins for what the files hold and whether the equipment loader would take them.
+std::map<std::string, save::Bytes> testSimBytes;
+bool testAddsEquipment = false;
+bool equipmentAdditionFile(const vfs::Entry&) { return testAddsEquipment; }
 #endif
-void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects, Identity& identity) {
-    // Conversions belong on each player's PC. One such provider switches the
-    // entire match to checkHello's exact-content mode before a transfer can open.
-    const bool imported = installedImport(entry);
-    if (imported) identity.syncData = false;
-    if (equipmentAdditionFile(entry)) {
-        // The equipment loader opens the local pack files, not the synchronized copy: both PCs must hold the same bytes.
-        identity.syncData = false;
-        if (namedPack != entry.mountName) {
-            namedPack = entry.mountName;
-            std::fprintf(stderr, "Multiplayer: the pack '%s' adds equipment, so both players need exactly the same pack files.\n", namedPack.c_str());
-        }
-    }
+void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, std::set<std::string>& effects) {
+    // Every winning mod file, whatever provider layer or owner, stays on its PC: only its digest is kept.
+    const bool fromMod = entry.provider == vfs::Provider::Mod;
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total; (void)effects;
     if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
+    if (fromMod) {
+        const auto found = testSimBytes.find(entry.key);
+        modFiles[modOwner(entry)][entry.key] = {save::sha256(found == testSimBytes.end() ? save::Bytes{} : found->second), equipmentAdditionFile(entry)};
+        return;
+    }
     files.emplace(entry.key, save::Bytes{});
 #else
     graphics::pump_loading_events();
     File file;
     if (file.open(entry.key.c_str()) != 0) fail("cannot open simulation data: " + entry.key);
     const auto size = file.fileSize();
-    if (imported || localSimAsset(entry.key)) {
+    if (fromMod || localSimAsset(entry.key)) {
         // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
         // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
         if (total > maxSimDataBytes || files.size() >= maxSimFiles) fail(transferLimitText);
@@ -359,6 +380,10 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
                 ini.readIdString("FileName", name, 59) == 0 && name[0]) effects.emplace(name);
         }
         const auto digest = hash.finish();
+        if (fromMod) {
+            modFiles[modOwner(entry)][entry.key] = {digest, equipmentAdditionFile(entry)};
+            return;
+        }
         total += digest.size();
         files.emplace(entry.key, save::Bytes(digest.begin(), digest.end()));
         return;
@@ -373,13 +398,14 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total, s
 #endif
 }
 SimFiles readSimFiles(Identity& identity) {
-    namedPack.clear();
+    modFiles.clear();
     SimFiles files;
     std::set<std::string> effects;
     std::size_t total = 0;
     std::vector<vfs::Entry> entries;
     try { entries = simEntries(); } catch (const std::runtime_error& error) { fail(error.what()); }
-    for (const auto& entry : entries) readSimFile(entry, files, total, effects, identity);
+    for (const auto& entry : entries) readSimFile(entry, files, total, effects);
+    finishMods(identity);
     identity.destructionEffects = destructionEffectsHash(effects);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
@@ -395,7 +421,8 @@ bool useMatchData(Session& transport, Identity& identity) {
     const auto content = transport.tryMountMatchData();
     if (!content) return false;
     identity.content = *content;
-    identity.components = {{"simulation-data", identity.content}};
+    std::erase_if(identity.components, [](const Identity::Component& c) { return c.name == "simulation-data"; });   // the mod components stay
+    identity.components.push_back({"simulation-data", identity.content});
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;
@@ -870,6 +897,7 @@ void openLobby(bool host, std::string_view address, std::string_view mission, st
         if (!simulationTarget) throw std::runtime_error(unsupportedTarget);
         prepareLobbyDirectory();
         lobbyIdentity = localIdentity(executableHash(), "lobby", playerName);
+        modFiles.clear();
         lobbyEntries = simEntries();
         if (lobbyEntries.empty()) fail("simulation manifest is empty");
         endpoint = address;
@@ -988,7 +1016,7 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
     const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
     while (lobbyReadIndex < lobbyEntries.size() &&
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
-        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects, lobbyIdentity);
+        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes, lobbyEffects);
 }
 // The waiting room's two names: the local one from the identity and the other from its hello.
 static void updateLobbyNames() {
@@ -1053,6 +1081,7 @@ void pumpLobby() {
             }
             if (lobbyReadIndex == lobbyEntries.size() && !waitingForName) {
                 guestLookup.reset();
+                finishMods(lobbyIdentity);
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyIdentity.destructionEffects = destructionEffectsHash(lobbyEffects);
                 lobbyIdentity.dataKb = static_cast<std::uint32_t>((std::min<std::size_t>)(lobbyReadBytes / 1024, 0xffffffffu));
@@ -1060,6 +1089,7 @@ void pumpLobby() {
                 lobbyTransport->useProtocol(protocolNumber);
                 if (lobbyMeeting) lobbyTransport->openForMeeting(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 else lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
+                lobbyTransport->setLocalKeys(modKeys);
                 lobby.opened = true;
                 if (lobby.hosting) lobby.rules = {lobbyIdentity.difficulty, lobbyIdentity.unlimitedAmmo};
                 lobby.preparing = false;
@@ -1267,7 +1297,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         files = readSimFiles(identity);
         identity.content = simDataHash(files);
     }
-    for (const auto& component : identity.components)
+    for (const auto& component : identity.components) if (!component.name.starts_with(modComponentPrefix))   // a mod is never named in a log
         trace << "CONTENT " << component.name << ' ' << digestText(component.digest) << '\n';
     trace << "SIMULATION rules=" << simulationRules << " target=" << simulationTarget << " source=" << simSourceHash()
           << " changed=" << simSettingsText() << '\n';
@@ -1298,7 +1328,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         session = std::make_unique<Session>();
         session->useProtocol(protocolNumber);
         refusalsReported = 0;
-        try { session->open(hosting, endpoint, identity, std::move(files), matchCacheBase()); }
+        try { session->open(hosting, endpoint, identity, std::move(files), matchCacheBase()); session->setLocalKeys(modKeys); }
         catch (const std::exception& error) { fail(error.what()); }
         session->missionLoading(true);
         trace << "LISTENING\n" << std::flush;
@@ -2053,18 +2083,75 @@ void testContentLoadFailure() {
     content::resetMission();
     status = 0;
 }
-void testImportedFiles() {
-    Identity id{{}, {}, "mw4_eaton01", 12345};
-    vfs::Entry e; e.provider = vfs::Provider::Mod; e.key = "data/objects/shared.csv";
-    for (auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "bt2018_mechs", "mw5-vehicles", "community"}) {
-        SimFiles files; std::size_t size = 0; std::set<std::string> effects;
-        e.mountName = owner;
+void testModFilesStayLocal() {
+    struct Piece { const char* owner; const char* key; save::Bytes bytes; };
+    // An empty owner is a base file of the game itself.
+    const auto make = [](const std::vector<Piece>& pieces, bool equipment = false) {
+        Identity id{{}, {}, "mw4_eaton01", 12345};
         id.syncData = true;
-        readSimFile(e, files, size, effects, id);
-        CHECK(id.syncData == (e.mountName == "community"));
-        auto other = id; other.content[0] = 1;
-        CHECK(checkHello(hello(other), id).empty() == id.syncData);
+        SimFiles files; std::size_t size = 0; std::set<std::string> effects;
+        modFiles.clear(); testSimBytes.clear(); testAddsEquipment = equipment;
+        for (const auto& piece : pieces) {
+            vfs::Entry e; e.key = piece.key; e.mountName = piece.owner;
+            e.provider = *piece.owner ? vfs::Provider::Mod : vfs::Provider::Loose;
+            testSimBytes[e.key] = piece.bytes;
+            readSimFile(e, files, size, effects);
+        }
+        finishMods(id);
+        testAddsEquipment = false;
+        return std::make_pair(id, files);
+    };
+    const auto refusal = [](const Identity& local, const Identity& peer) { return checkHello(hello(peer), local); };
+    const auto sentence = [](std::string_view owner) { return "Both players need the same version of mod " + std::string(owner) + "."; };
+    // Every owner, the former imports and a scratch layer included, keeps its files on its own PC and leaves the transfer on.
+    for (const auto owner : {"mc1_campaign", "mw4_campaign", "mw4_mechs", "mw4_objects", "mw4_vehicles#scratch", "bt2018_mechs",
+                             "mw5-vehicles", "community", "unmarked pack!"}) {
+        const auto [id, files] = make({{owner, "data/objects/shared.csv", {1}}, {"", "data/objects/base.csv", {2}}});
+        CHECK(id.syncData);
+        CHECK(files.size() == 1);
+        CHECK(files.contains("data/objects/base.csv"));
+        CHECK(modKeys == std::set<std::string>{"data/objects/shared.csv"});
+        REQUIRE(id.components.size() == 1);
+        CHECK(id.components[0].name.starts_with(modComponentPrefix));
+        auto other = id; other.content[0] = 1;   // a different base file is transferred, not refused
+        CHECK(refusal(id, other).empty());
+        CHECK(refusal(other, id).empty());
     }
+    const auto [same, sameFiles] = make({{"community", "data/objects/shared.csv", {1}}, {"community#scratch", "data/objects/b.csv", {3}}});
+    CHECK(same.components.size() == 1);   // the scratch layer belongs to its owner
+    CHECK(refusal(same, make({{"community", "data/objects/shared.csv", {1}}, {"community", "data/objects/b.csv", {3}}}).first).empty());
+    // Changed bytes under the same name, a missing mod, an extra mod and another equipment eligibility: each names the mod.
+    const auto mod = [&](std::vector<Piece> pieces, bool equipment = false) { return make(pieces, equipment).first; };
+    const auto base = mod({{"community", "data/objects/shared.csv", {1}}});
+    for (const auto& other : {mod({{"community", "data/objects/shared.csv", {2}}}), mod({{"community", "data/objects/shared.csv", {1}}, {"community", "data/objects/extra.csv", {1}}}),
+                              mod({{"community", "data/defs/equipment/a.fit", {1}}}, true)}) {
+        CHECK(refusal(base, other) == sentence("community"));
+        CHECK(refusal(other, base) == sentence("community"));
+    }
+    const auto none = mod({{"", "data/objects/base.csv", {2}}});
+    CHECK(refusal(base, none) == sentence("community"));
+    CHECK(refusal(none, base) == sentence("community"));
+    CHECK(mod({{"community", "data/defs/equipment/a.fit", {1}}}, true) != mod({{"community", "data/defs/equipment/a.fit", {1}}}));
+    CHECK(refusal(mod({{"unmarked pack!", "data/objects/a.csv", {1}}}), none) == "Both players need the same version of every mod.");
+    CHECK(refusal(base, mod({{"other-mod", "data/objects/shared.csv", {1}}})) == sentence("community"));
+    // The lobby reads in batches: the same split, and no mod byte in the file map that the two openings retain.
+    lobbyEntries.clear(); lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0; modFiles.clear();
+    for (unsigned i = 0; i != 20; ++i) {
+        vfs::Entry e; e.key = "data/objects/file" + std::to_string(i) + ".csv";
+        if (i % 2) { e.provider = vfs::Provider::Mod; e.mountName = "community"; }
+        lobbyEntries.push_back(e);
+    }
+    while (lobbyReadIndex < lobbyEntries.size()) readLobbyBatch(std::chrono::milliseconds(0));
+    CHECK(lobbyFiles.size() == 10);
+    CHECK(modFiles.at("community").size() == 10);
+    for (const auto& [key, bytes] : lobbyFiles) CHECK_FALSE(modFiles.at("community").contains(key));
+    lobbyEntries.clear(); lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0;
+    // More owners than the hello can carry stop the start instead of dropping some from the comparison.
+    modFiles.clear();
+    for (unsigned i = 0; i != maxModComponents + 1; ++i) modFiles["m" + std::to_string(i)]["data/objects/a.csv"] = {};
+    Identity crowded;
+    CHECK_THROWS(finishMods(crowded));
+    modFiles.clear(); modKeys.clear();
 }
 void testLobbyReadBatching() {
     // The time budget only changes how many files a frame reads, never which files or the digest over them.

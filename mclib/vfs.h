@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 #include <map>
+#include <set>
 
 class FastFile;
 
@@ -122,7 +123,9 @@ using MatchOpenVerifier = std::function<bool(std::string_view key, int fd)>;
 using MatchDiskLookup = std::function<bool(const std::string&)>;
 void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
                   bool (*localOnly)(std::string_view) = nullptr, std::string diskRoot = {}, std::shared_ptr<void> lease = {},
-                  MatchOpenVerifier verifyOpen = {}, MatchDiskLookup onDisk = {});
+                  MatchOpenVerifier verifyOpen = {}, MatchDiskLookup onDisk = {}, std::set<std::string> localKeys = {});
+// localKeys: owned keys this PC keeps from its own mods (verified equal on both PCs, never transferred); they resolve through
+// the installed mod/loose/archive ladder instead of being hidden as unlisted.
 void clearMatchData();
 bool matchDataActive();
 

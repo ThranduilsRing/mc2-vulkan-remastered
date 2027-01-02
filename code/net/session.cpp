@@ -185,6 +185,39 @@ std::string digestText(const save::Digest& digest) {
     return result;
 }
 namespace {
+bool plainOwner(std::string_view owner) {
+    return !owner.empty() && owner.size() <= 64 && std::ranges::all_of(owner, [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == '-';
+    });
+}
+}
+std::string modComponentName(std::string_view owner) {
+    if (plainOwner(owner)) return std::string(modComponentPrefix) + std::string(owner);
+    const auto digest = save::sha256(save::Bytes(owner.begin(), owner.end()));
+    return std::string(modComponentPrefix) + '#' + digestText(digest).substr(0, 16);
+}
+namespace {
+// The owner is named only from a name that passes plainOwner again here: the peer's text is never shown as sent.
+std::string modVersionText(std::string_view component) {
+    const auto owner = component.substr(modComponentPrefix.size());
+    if (plainOwner(owner)) return "Both players need the same version of mod " + std::string(owner) + ".";
+    return "Both players need the same version of every mod.";
+}
+std::string modMismatch(const Identity& local, const Identity& remote) {
+    const auto isMod = [](const Identity::Component& c) { return c.name.starts_with(modComponentPrefix); };
+    for (const auto& component : local.components) {
+        if (!isMod(component)) continue;
+        const auto peer = std::ranges::find(remote.components, component.name, &Identity::Component::name);
+        if (peer == remote.components.end() || peer->digest != component.digest) return modVersionText(component.name);
+    }
+    for (const auto& component : remote.components) {
+        if (!isMod(component)) continue;
+        if (std::ranges::find(local.components, component.name, &Identity::Component::name) == local.components.end())
+            return modVersionText(component.name);
+    }
+    return {};
+}
+constexpr std::string_view modVersionStart = "Both players need the same version of ";
 constexpr std::string_view effectsMismatch = "The two players have different vehicle destruction effects. Use the same effect mods on both PCs.";
 constexpr std::string_view syncMismatch = "simulation data sync capability mismatch";
 // The hello selects the highest common rules number. This engine can run exactly one, so a range alone must never imply
@@ -228,7 +261,7 @@ std::string refusalText(std::string_view mismatch, bool hosting) {
         return "The two players have different game files, so install the same mods and imported games on both PCs.";
     else if (mismatch.starts_with("malformed handshake") || mismatch == "handshake size")
         text = "The other game sent an invalid multiplayer setup.";
-    else if (hosting && !mismatch.starts_with("The two players "))
+    else if (hosting && !mismatch.starts_with("The two players ") && !mismatch.starts_with(modVersionStart))
         text = "The two games do not match.";
     return hosting ? "A player tried to join. " + text : text;
 }
@@ -280,6 +313,8 @@ std::string checkHello(std::span<const std::uint8_t> packet, const Identity& loc
     if (remote.mission != local.mission) return "The two players chose different missions.";
     if (remote.seed != local.seed) return "The two players need the same mission seed.";
     if (auto reason = negotiate(local, remote); !reason.empty()) return reason;
+    // Before any transfer and whatever the sync mode: mod files never travel, so the two PCs must already hold the same ones.
+    if (auto reason = modMismatch(local, remote); !reason.empty()) return reason;
     if (remote.executable != local.executable)
         return "The two players have different simulation settings. Use the same mods and start options on both PCs.";
     // Definitions and clones are installed locally before the data transfer.
@@ -1000,6 +1035,7 @@ struct Session::Impl {
     Identity identity;
     std::optional<Identity> peerIdentity;
     std::unique_ptr<SimTransfer> transfer;
+    std::set<std::string> localKeys;   // this PC's mod files: verified by the hello, never transferred, read from the install
     SimFiles hostFiles; // The host's files stay here: mounting moves them out of the transfer, a next visitor still needs them.
     bool transferStarted = false, transferReady = false, matchMounted = false, closing = false;
     std::string error;
@@ -1876,6 +1912,10 @@ save::Digest Session::mountMatchData() {
     if (const auto digest = tryMountMatchData()) return *digest;
     throw std::runtime_error("simulation data not ready");
 }
+void Session::setLocalKeys(std::set<std::string> keys) {
+    std::lock_guard lock(impl_->mutex);
+    impl_->localKeys = std::move(keys);
+}
 std::optional<save::Digest> Session::tryMountMatchData() {
     std::unique_lock lock(impl_->mutex);
     if (!impl_->transfer || !impl_->transferReady) return std::nullopt;
@@ -1923,7 +1963,7 @@ save::Digest Session::Impl::mountLocked(std::unique_lock<std::mutex>& lock) {
             };
         }
         vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease,
-                          std::move(verify), std::move(onDisk));
+                          std::move(verify), std::move(onDisk), localKeys);
         matchMounted = true;
         loadProgress = std::chrono::steady_clock::now();
     }

@@ -68,6 +68,7 @@ std::string matchDiskRoot;
 std::shared_ptr<void> matchLease;
 MatchOpenVerifier matchVerifyOpen;
 MatchDiskLookup matchOnDisk;
+std::set<std::string> matchLocalKeys;
 bool diskBacked(const std::string& k)
 {
     return !matchDiskRoot.empty() && (!matchOnDisk || matchOnDisk(k));
@@ -77,7 +78,7 @@ bool diskBacked(const std::string& k)
 // Caller holds g_indexMutex.
 bool matchServes(std::string_view k)
 {
-	return matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(std::string(k)));
+	return matchOwns && matchOwns(k) && !matchLocalKeys.contains(std::string(k)) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(std::string(k)));
 }
 // The disk-backed cache root is UTF-8 text; both forms below keep non-ANSI Windows directories intact.
 std::filesystem::path matchDiskFile(std::string_view k)
@@ -931,8 +932,9 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 
 void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
                   bool (*localOnly)(std::string_view), std::string diskRoot, std::shared_ptr<void> lease, MatchOpenVerifier verifyOpen,
-                  MatchDiskLookup onDisk) {
+                  MatchDiskLookup onDisk, std::set<std::string> localKeys) {
     std::lock_guard<std::mutex> lk(g_indexMutex);
+    matchLocalKeys = std::move(localKeys);
     matchData = std::move(files); matchOwns = owns; matchLocalOnly = localOnly;
     matchDiskRoot = std::move(diskRoot); matchLease = std::move(lease); matchVerifyOpen = std::move(verifyOpen);
     matchOnDisk = std::move(onDisk);
@@ -940,7 +942,7 @@ void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns
 }
 void clearMatchData() {
     std::lock_guard<std::mutex> lk(g_indexMutex);
-    matchOwns = nullptr; matchLocalOnly = nullptr; matchData.clear();
+    matchOwns = nullptr; matchLocalOnly = nullptr; matchData.clear(); matchLocalKeys.clear();
     matchDiskRoot.clear(); matchLease.reset(); matchVerifyOpen = nullptr; matchOnDisk = nullptr;
     g_generation.fetch_add(1, std::memory_order_relaxed);
 }

@@ -9,10 +9,11 @@
 #include <iosfwd>
 #include <optional>
 #include <map>
+#include <set>
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 19;
+inline constexpr std::uint32_t protocolVersion = 20;
 // The first number whose games compare rules numbers; a smaller one plays only with its own build (0.2.5 and before).
 inline constexpr std::uint32_t firstRulesVersion = 19;
 // The host refuses a visitor with another number by closing the connection with its own number. Smaller numbers are close codes:
@@ -121,6 +122,10 @@ struct Identity {
     bool validCamera() const { return cameraView <= 2 && cameraFov >= 0 && cameraFov <= 90; }
     bool operator==(const Identity&) const = default;
 };
+// A mod's effective simulation content travels only as one named digest, never as bytes. The owner name is shown to both
+// players, so only plain names (0-9 a-z A-Z _ . -, at most 64) are used; any other owner gets a hashed, unnamed component.
+inline constexpr std::string_view modComponentPrefix = "mod:";
+std::string modComponentName(std::string_view owner);
 save::Bytes hello(const Identity& identity, std::uint32_t version = protocolVersion);
 std::string digestText(const save::Digest& digest);
 // On success *accepted receives the peer's identity with capabilities narrowed
@@ -284,6 +289,8 @@ public:
     bool dataReady() const;
     // The peer's identity once its hello was accepted (the host's match settings are read from it).
     virtual std::optional<Identity> peerIdentity() const;
+    // Keys of this PC's own mod files: never in the transfer, kept local when the match data is mounted. Set after open().
+    void setLocalKeys(std::set<std::string> keys);
     // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();

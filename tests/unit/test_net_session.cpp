@@ -34,7 +34,7 @@ void testContentLoadFailure();
 void testMissionLifecycle();
 void testTerminalRow();
 void testCoopSeats();
-void testImportedFiles();
+void testModFilesStayLocal();
 void testUserDirectoryLifecycle();
 void testResumeMarker();
 void testResumeGap();
@@ -147,7 +147,7 @@ TEST_CASE("NetRuntime/1784 a gap that is open stops the game before a step, Leav
 TEST_CASE("NetRuntime/1784 the marker of a replaced link before the first step makes the gate and starts the resume") { net::testResumeMarker(); }
 TEST_CASE("NetRuntime/terminal T row once per mission after the last H row") { net::testTerminalRow(); }
 TEST_CASE("NetRuntime/co-op seats: agreed from the parts, forgotten by every endMission, a gate needs them") { net::testCoopSeats(); }
-TEST_CASE("NetRuntime/converted game files require identical installs before transfer") { net::testImportedFiles(); }
+TEST_CASE("NetRuntime/mod files never travel and both players are told which mod differs") { net::testModFilesStayLocal(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
 struct RawPeer {
@@ -376,7 +376,7 @@ constexpr std::string_view olderHost = "The two players have different versions 
 }
 
 TEST_CASE("net 963 a guest that a host refuses for its version names both numbers; close codes do not") {
-    REQUIRE(net::protocolVersion == 19);
+    REQUIRE(net::protocolVersion == 20);
     struct Row { unsigned code; std::string_view text; bool refusal; };
     for (const Row row : {Row{14, olderHost, true}, Row{0, "MP peer disconnected", false}, Row{1, "MP peer disconnected", false},
              Row{7, "MP peer disconnected", false}, Row{net::protocolVersion, "MP peer disconnected", false}}) {
@@ -875,7 +875,7 @@ TEST_CASE("net C01 the settings value of untouched switches is pinned; the list 
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 19);
+    CHECK(net::protocolVersion == 20);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
@@ -1543,6 +1543,35 @@ TEST_CASE("net content refusal names differing and missing components with both 
     CHECK(net::digestText(local.content).size() == 64);
     remote.components.resize(257);
     CHECK_THROWS(net::hello(remote));
+}
+
+TEST_CASE("net a differing mod refuses both PCs by name before any transfer and keeps the mod files local") {
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    net::Session host, client;
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    a.components = {{std::string(net::modComponentName("pack-a")), {}}};
+    auto b = a; b.components[0].digest[0] = 1;
+    net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(64, 42)}};
+    a.content = b.content = net::simDataHash(source);
+    host.open(true, loopbackEndpoint(23523), a, source);
+    client.open(false, loopbackEndpoint(23523), b, source);
+    REQUIRE(until([&] { return host.lastRefusal().has_value() && client.lastRefusal().has_value(); }, [&] { host.pump(); client.pump(); }, 10000));
+    CHECK(host.lastRefusal()->text == "A player tried to join. Both players need the same version of mod pack-a.");
+    CHECK(client.lastRefusal()->text == "Both players need the same version of mod pack-a.");
+    CHECK_FALSE(host.dataReady());
+    CHECK_FALSE(client.dataReady());
+}
+
+TEST_CASE("vfs match data lets a kept local key resolve through the installed files instead of hiding it") {
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath);
+    CHECK_FALSE(vfs::openRead("data/objects/local-mod.csv").found());   // unlisted simulation file: hidden
+    vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath, nullptr, {}, {}, {}, {}, {"data/objects/a.csv"});
+    CHECK(vfs::openRead("data/objects/a.csv").layer != "match-cache");   // kept local: no longer answered by the cache
+    vfs::clearMatchData();
+    vfs::setMatchData({{"data/objects/a.csv", {1}}}, net::simDataPath);
+    CHECK(vfs::openRead("data/objects/a.csv").layer == "match-cache");
 }
 
 TEST_CASE("net timing ignores a transient post-load frame stall") {
