@@ -91,3 +91,38 @@ TEST_CASE("unit owner: the state hash sees every owner change at once") {
     CHECK(groupBytes(11, {11}) != group);
     CHECK(groupBytes(0, {11, 12}) != group);    // no point
 }
+
+TEST_CASE("unit owner: the split takes the second half of the eligible parts only, after Active, Exists and destroyed") {
+    const Seats seats = [] { Seats s; REQUIRE(pairSeats(0x03, s)); return s; }();
+    const int guest = seats.commander[1];
+    for (int eligibleCount = 1; eligibleCount <= 8; ++eligibleCount) {
+        std::vector<StartPart> parts;
+        StartPart enemy; enemy.commander = 1; enemy.team = 1;
+        StartPart inactive; inactive.active = false;
+        StartPart destroyed; destroyed.destroyed = true;
+        StartPart gone; gone.exists = false;
+        parts.push_back(enemy);
+        for (int i = 0; i < eligibleCount; ++i) { parts.push_back({}); parts.push_back(i % 2 ? inactive : destroyed); parts.push_back(gone); }
+        const auto authored = parts;
+        CHECK(splitStart(parts, guest) == eligibleCount);
+        int index = 0;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (!authored[i].eligible()) { CHECK(parts[i].commander == authored[i].commander); continue; }
+            CHECK(parts[i].commander == (guestUnit(index, eligibleCount) ? guest : 0));
+            ++index;
+        }
+        int guestCount = 0;
+        for (const auto& part : parts) guestCount += part.commander == guest ? 1 : 0;
+        CHECK(guestCount == (eligibleCount > 1 ? eligibleCount - eligibleCount / 2 : 0));   // the host keeps the smaller half
+    }
+}
+
+TEST_CASE("unit owner: a co-op start is refused for a missing commander, an unproven mission or fewer than two units") {
+    CHECK(coopRefusal("mc2_01", false, 3, 3) == nullptr);
+    CHECK(coopRefusal("mc2_01", false, 1, 3) == oneMech);
+    CHECK(coopRefusal("mc2_02", false, 8, 3) == unprovenMission);
+    CHECK(coopRefusal("mc2_02", true, 8, 3) == nullptr);
+    CHECK(coopRefusal("mc2_14", true, 1, 3) == oneMech);
+    CHECK(coopRefusal("mc2_01", false, 3, none) == noFreeCommander);
+    for (const auto name : provenMissions) CHECK(coopRefusal(name, false, 2, 3) == nullptr);
+}

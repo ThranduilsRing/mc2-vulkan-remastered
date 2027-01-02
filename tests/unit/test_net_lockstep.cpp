@@ -166,6 +166,8 @@ TEST_CASE("net coop top-up: a network match has two units at least, solo and an 
     }
     CHECK(net::coopTopUp(true, 1, 1, true) == 1);   // --mp-roster 1 still gives the second player a unit
     CHECK(net::coopTopUp(true, 0, 1, false) == 0);  // only a vehicle: nothing to copy
+    CHECK(net::coopTopUp(true, 0, 1, true, true) == 0);   // with seats the floor of two is not made up
+    CHECK(net::coopTopUp(true, 4, 1, true, true) == 3);   // only on purpose
 }
 TEST_CASE("net lockstep partitions stock and larger rosters, additions stay with host") {
     // Stock mc2_01 (3 units) and smaller rosters keep the 05.1 rule: host unit 0, client the rest.

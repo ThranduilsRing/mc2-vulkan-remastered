@@ -36,6 +36,7 @@
 #include "group_goals_core.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "gate_in_the_way.h"
 #include "net/user_paths.h"
 #include "sim_tick_clock.h"
@@ -269,23 +270,27 @@ std::vector<MoverPtr> Mission::playerUnits() {
     std::vector<MoverPtr> units;
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
         auto* mover = ObjectManager->getMover(i);
-        if (mover->getTeamId() == 0 && mover->getCommanderId() == 0) units.push_back(mover);
+        if (mover->getTeamId() == 0 && mc2::owner::isPlayer(mover->getCommanderId())) units.push_back(mover);
     }
     return units;
 }
 void Mission::topUpCoopRoster() {
     if (!mc2::net::active() || !parts) return;
-    long count = 0, templatePart = 0;
+    const bool seats = mc2::net::coopSeats();
+    const long guest = mc2::owner::matchSeats().commander[1];
+    long count = 0, templatePart = 0, perSeat[2] = {0, 0};
     for (long partId = 1; partId <= numParts; ++partId) {
         auto* object = ObjectManager->getByWatchID(parts[partId].objectWID);
         if (!object || !object->isMover() || !object->getExists()) continue;
         auto* mover = static_cast<MoverPtr>(object);
-        if (mover->getTeamId() != 0 || mover->getCommanderId() != 0) continue;
+        const long owner = mover->getCommanderId();
+        if (mover->getTeamId() != 0 || (owner != 0 && !(seats && owner == guest))) continue;
         if (!mover->isOnGUI()) continue;   // a hidden link-up unit is not a playable unit yet (same test as the result box)
-        if (!templatePart && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
+        if (!templatePart && owner == 0 && mover->getObjectClass() == BATTLEMECH) templatePart = partId;
         ++count;
+        ++perSeat[owner == 0 ? 0 : 1];
     }
-    const long target = count + static_cast<long>(mc2::net::coopTopUp(true, mc2::net::rosterTarget(), static_cast<std::uint32_t>(count), templatePart != 0));
+    const long target = count + static_cast<long>(mc2::net::coopTopUp(true, mc2::net::rosterTarget(), static_cast<std::uint32_t>(count), templatePart != 0, seats));
     if (!templatePart || target <= count) return;
     const Part base = parts[templatePart];
     const auto origin = static_cast<MoverPtr>(ObjectManager->getByWatchID(base.objectWID))->getPosition();
@@ -311,7 +316,10 @@ void Mission::topUpCoopRoster() {
         data.active = true; data.exists = true; data.capturable = false;
         data.variant = base.variantNum;
         data.baseColor = base.baseColor; data.highlightColor1 = base.highlightColor1; data.highlightColor2 = base.highlightColor2;
-        data.commanderID = static_cast<char>(base.commanderID);
+        // With seats the copy goes to the seat with fewer units (the host on a tie), so the split stays even.
+        const long seatFor = seats && perSeat[1] < perSeat[0] ? guest : base.commanderID;
+        if (seats) ++perSeat[seatFor == guest ? 1 : 0];
+        data.commanderID = static_cast<char>(seatFor);
         data.teamID = base.teamId;
         data.objNumber = base.objNumber;
         data.controlType = base.controlType;
@@ -325,6 +333,7 @@ void Mission::topUpCoopRoster() {
         if (!grown) break;
         parts = grown;
         parts[++numParts] = base;
+        parts[numParts].commanderID = seatFor;
         parts[numParts].objectWID = ObjectManager->get(handle)->getWatchID();
         parts[numParts].position = pos;
         auto* spawned = static_cast<MoverPtr>(ObjectManager->get(handle));
@@ -1195,7 +1204,7 @@ void Mission::start (void)
             return units;
         });
         std::vector<MoverPtr> lances[2];
-        if (mc2::net::rosterTarget() > 0 && Commander::home)
+        if (mc2::net::rosterTarget() > 0 && Commander::home && !mc2::net::coopSeats())   // with seats the groups are built at load, by commander
             for (const auto& ref : rosterRefs) {
                 const auto binding = std::ranges::find_if(orderRecipients, [&](const auto& b) { return b.ref == ref; });
                 if (binding != orderRecipients.end() && binding->mover) lances[mc2::net::owns(ref, 1) ? 1 : 0].push_back(binding->mover);

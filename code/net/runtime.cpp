@@ -59,6 +59,7 @@ std::string fixtureCompareFile;
 constexpr const char* rngRequired = "Multiplayer needs deterministic random numbers. Remove MC2_DETERMINISTIC_RNG=0 and restart the game.";
 constexpr const char* unsupportedTarget = "Multiplayer has not been verified for this kind of computer yet.";
 std::uint32_t rosterTargetCount = 0;
+bool unprovenOption = false;   // --coop-unproven: a developer start of a mission outside the proven list
 std::string localPacks;
 // Everything this PC says about itself, for both ways of joining.
 Identity localIdentity(const save::Digest& code, std::string_view mission, std::string_view playerName = {}) {
@@ -637,6 +638,8 @@ void configure(int argc, char** argv) {
             const std::string_view value = argv[++i];
             if (value != "0" && value != "1") throw std::runtime_error("--coop-offline-seat must be 0 or 1");
             fixtureSeat = value == "1" ? 1u : 0u;
+        } else if (arg == "--coop-unproven") {
+            unprovenOption = true;
         } else if (arg == "--coop-offline-compare") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");
             fixtureCompareFile = argv[++i];
@@ -1202,10 +1205,16 @@ std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::Tactical
 }
 std::uint32_t localSlot() { return hosting ? 0u : 1u; }
 bool coopSeats() { return coopMatch; }
+bool coopUnproven() { return unprovenOption && !fromLobby; }
+void refuseCoopStart(std::string_view mission, int eligible) {
+    const char* why = mc2::owner::coopRefusal(mission, coopUnproven(), eligible, mc2::owner::matchSeats().commander[1]);
+    if (why) stop(why);
+    if (!mc2::owner::missionProven(mission) && trace) trace << "UNPROVEN mission=" << mission << '\n' << std::flush;
+}
 void agreeSeats(std::uint32_t partCommanderMask) {
     if (!coopSeats()) return;
     mc2::owner::Seats seats;
-    if (!mc2::owner::pairSeats(partCommanderMask, seats)) stop("This mission cannot be played in co-op: it has no free commander.");
+    if (!mc2::owner::pairSeats(partCommanderMask, seats)) stop(mc2::owner::noFreeCommander);
     mc2::owner::matchSeats() = seats;
 }
 namespace {

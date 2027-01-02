@@ -101,10 +101,10 @@ private:
     void sendFrame(sim::Tick tick, std::vector<sim::OrderEnvelope> orders, bool skip = false);
     void compare(sim::Tick tick);
 };
-// Units a network match adds so both players have one: the larger of --mp-roster N and 2 (a mission with one authored unit gives
+// Units a network match adds so both players have one (not with seats, see below): the larger of --mp-roster N and 2 (a mission with one authored unit gives
 // the second player none). Nothing to copy adds nothing; solo play never calls it. Not rosterTarget(): that also splits lances.
-constexpr std::uint32_t coopTopUp(bool network, std::uint32_t rosterOption, std::uint32_t units, bool canCopy) {
-    const std::uint32_t target = rosterOption > 2 ? rosterOption : 2u;
+constexpr std::uint32_t coopTopUp(bool network, std::uint32_t rosterOption, std::uint32_t units, bool canCopy, bool seats = false) {
+    const std::uint32_t target = seats ? rosterOption : rosterOption > 2 ? rosterOption : 2u;   // with seats a copy is made only on purpose
     return network && canCopy && target > units ? target - units : 0u;
 }
 // Initial Team 0 roster (GAMEPLAY-05.3 co-op): the host (slot 0) commands the first half, the client (slot 1) the second

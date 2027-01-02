@@ -8,6 +8,7 @@
 #include "mc2fmt.h"
 #include "package_chassis.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
 using enum MissionLoadType;
@@ -389,6 +390,19 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			float increment = 5.0f/(numParts + 1);
 			loadProgress += increment;
 
+		}
+
+		// Co-op: the guest's lance is decided once every part's Active, Exists and Damage are read, before any unit exists or any
+		// group is built, from the parts alone: the same split on both PCs.
+		if (mc2::net::coopSeats()) {
+			std::vector<mc2::owner::StartPart> start(static_cast<std::size_t>(numParts));
+			for (long i = 1; i <= numParts; i++)
+				start[static_cast<std::size_t>(i - 1)] = {static_cast<std::int32_t>(parts[i].commanderID), parts[i].teamId, true,
+					parts[i].active != 0, parts[i].exists != 0, parts[i].destroyed};
+			const int eligible = mc2::owner::splitStart(start, mc2::owner::matchSeats().commander[1]);
+			for (long i = 1; i <= numParts; i++)
+				parts[i].commanderID = start[static_cast<std::size_t>(i - 1)].commander;
+			mc2::net::refuseCoopStart(f.missionName ? f.missionName : "", eligible);
 		}
 	}
 }

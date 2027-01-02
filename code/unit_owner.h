@@ -4,6 +4,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace mc2::owner {
@@ -59,6 +60,40 @@ constexpr bool addedForCoop(int commander, int authoredLast, const Seats& seats)
     const int guest = seats.commander[1];
     if (guest == none) return false;
     return commander == guest || (commander > authoredLast && commander <= guest);
+}
+
+// A unit that the lance split may hand to the guest: the authored player side, in play from the first step.
+struct StartPart {
+    std::int32_t commander = 0, team = 0;
+    bool mover = true, active = true, exists = true, destroyed = false;
+    constexpr bool eligible() const { return commander == 0 && team == 0 && mover && active && exists && !destroyed; }
+};
+// The guest's half of the eligible units, in part order: the rule of moverOwner (net/lockstep.h) as a function of the count only.
+constexpr bool guestUnit(std::uint32_t index, std::uint32_t count) { return count > 1 && index >= count / 2; }
+// Hands the second half of the eligible parts to the guest's commander; returns how many were eligible. Other parts stay as authored.
+inline int splitStart(std::vector<StartPart>& parts, int guest) {
+    std::uint32_t count = 0;
+    for (const auto& part : parts) count += part.eligible() ? 1u : 0u;
+    std::uint32_t index = 0;
+    for (auto& part : parts)
+        if (part.eligible() && guestUnit(index++, count) && guest != none) part.commander = guest;
+    return static_cast<int>(count);
+}
+
+inline constexpr const char* noFreeCommander = "This mission cannot be played in co-op: it has no free commander.";
+inline constexpr const char* oneMech = "This mission starts with one mech. Co-op needs the lance screen, which is not ready yet.";
+inline constexpr const char* unprovenMission = "Co-op is not proven for this mission yet.";
+inline constexpr std::string_view provenMissions[] = {"mc2_01"};
+constexpr bool missionProven(std::string_view mission) {
+    for (const auto name : provenMissions) if (name == mission) return true;
+    return false;
+}
+// Why a co-op start is refused, or nullptr. guest = none: no free commander. eligible: what splitStart counted.
+constexpr const char* coopRefusal(std::string_view mission, bool allowUnproven, int eligible, int guest) {
+    if (guest == none) return noFreeCommander;
+    if (!allowUnproven && !missionProven(mission)) return unprovenMission;
+    if (eligible < 2) return oneMech;
+    return nullptr;
 }
 
 // The seats of the running mission. Written only between missions, from the deployment both PCs agreed on.

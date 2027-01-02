@@ -14,6 +14,7 @@
 #include "mission_internal.h"
 #include "autosave.h"
 #include "net/runtime.h"
+#include "unit_owner.h"
 #include "net/script_view.h"
 #include "Gates/match_settings.h"
 #include "../mclib/script_music.h"
@@ -871,6 +872,7 @@ void Mission::initDisableAndObjectives(MissionInitFrame& f) {
 // Finish the commanders, rosters and mission clocks.
 void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 	auto& result = f.result;
+	const bool coopSeats = mc2::net::coopSeats();
 	for (long curCommanderId = 0; curCommanderId < MAX_MC_PLAYERS; curCommanderId++) {
 		long numGroups = 0;
 		char headingStr[128];
@@ -902,7 +904,7 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 			continue;
 		// A 17th group would index past Commander::groups; a missing Mates line leaves no mates, a part past NumParts is skipped.
 		while (result == NO_ERR && numGroups < MAX_MOVERGROUPS) {
-			bool pointSet = FALSE;
+			bool pointSet[MAX_COMMANDERS] = {};   // one point per commander whose group N got a member
 			long groupMates[MAX_MOVERGROUP_COUNT_START] = {};
 			result = missionFile->readIdLongArray("Mates", groupMates, MAX_MOVERGROUP_COUNT_START);
 			Assert(result == NO_ERR, result, " could not find Mates in Group in Scenario File ");
@@ -912,10 +914,16 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 					if (!mate)
 						continue;
 					ObjectManager->setPartId(mate, ctlCommander, numGroups, curMate);
-					Commander::commanders[ctlCommander]->getGroup(numGroups)->add(static_cast<MoverPtr>(mate));
-					if (!pointSet) {
-						Commander::commanders[ctlCommander]->getGroup(numGroups)->selectPoint(true);
-						pointSet = true;
+					// Co-op: the part id stays the authored one (scripts find units by it), the group is that of the unit's own commander.
+					long groupOwner = ctlCommander;
+					if (coopSeats) {
+						const long own = static_cast<MoverPtr>(mate)->getCommanderId();
+						if (mc2::owner::isPlayer(static_cast<int>(own)) && Commander::commanders[own]) groupOwner = own;
+					}
+					Commander::commanders[groupOwner]->getGroup(numGroups)->add(static_cast<MoverPtr>(mate));
+					if (!pointSet[groupOwner]) {
+						Commander::commanders[groupOwner]->getGroup(numGroups)->selectPoint(true);
+						pointSet[groupOwner] = true;
 					}
 				}
 			}
@@ -923,6 +931,28 @@ void Mission::initCommanders(char (*commandersToLoad)[3], MissionInitFrame& f) {
 			numGroups++;
 			mc2::fmt::to_buf(headingStr, "Commander{:d}Group:{:d}", mc2::fmt::as_i32(curCommanderId), mc2::fmt::as_i32(numGroups));
 			result = missionFile->seekBlock(headingStr);
+		}
+	}
+
+	if (coopSeats) {
+		for (int seat = 0; seat < mc2::owner::seatCount; ++seat) {
+			const int seatCommander = mc2::owner::matchSeats().commander[seat];
+			if (seatCommander < 0 || !Commander::commanders[seatCommander]) continue;
+			for (long g = 0; g < MAX_MOVERGROUPS; ++g) {
+				auto* group = Commander::commanders[seatCommander]->getGroup(g);
+				if (!group || group->getNumMovers() <= 0) continue;
+				std::string members;
+				for (long m = 0; m < group->getNumMovers(); ++m) {
+					auto* mover = dynamic_cast<Mover*>(ObjectManager->getByWatchID(group->moverWIDs[m]));
+					if (!mover || mover->getCommanderId() != seatCommander)
+						mc2::net::stop("co-op group holds a unit of another commander");
+					members += ' ' + std::to_string(mover->getPartId());
+				}
+				if (mc2_diag::tagRequested("COOP_GROUPS")) {
+					auto* point = dynamic_cast<Mover*>(ObjectManager->getByWatchID(group->pointWID));
+					mc2::fmt::print_err("[COOP_GROUPS v1] commander={} group={} point={} members={}\n", seatCommander, g, point ? static_cast<long>(point->getPartId()) : 0L, members);
+				}
+			}
 		}
 	}
 
