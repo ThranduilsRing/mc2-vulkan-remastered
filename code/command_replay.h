@@ -10,11 +10,9 @@
 #include <string_view>
 
 namespace mc2::replay {
-inline bool blocksFixtureMutation(std::string_view command, bool recording) {
-    // Fail closed: a verb without a row, or a row not marked recordable, must be audited before recording can use it.
-    const VerbRow* row = findVerb(command);
-    return recording && !(row && row->recordable);
-}
+// Fail closed: a verb without a row, or a row not marked recordable, must be audited before recording can use it. A battle
+// nobody asked to record never refuses a verb: the recording notes it as unrecorded and the game goes on.
+bool blocksFixtureMutation(std::string_view command, bool recording);
 // What the recorder asks of the game; the engine sets it once before a mission starts, so this file needs no engine code.
 struct Identity {
     std::function<std::string()> content;   // hex digest of the simulation files; throws std::runtime_error

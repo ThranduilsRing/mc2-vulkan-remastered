@@ -463,10 +463,14 @@ TEST_CASE("command replay battle recorder keeps the newest files and leaves othe
     const auto now = std::filesystem::file_time_type::clock::now();
     for (int i : {1, 2, 3}) {
         const auto file = directory / ("battle-" + std::to_string(i) + ".mc2replay");
-        { std::ofstream out(file); out << "old"; }
+        { std::ofstream out(file); out << "MC2REPLAY 4 \"unit\" 1 1 1 \"c\" h\nM start mission\nH 1 1 2 3 4 5\nE 0 1\n"; }
         std::filesystem::last_write_time(file, now - std::chrono::hours(10 - i));
     }
     { std::ofstream out(directory / "notes.txt"); out << "mine"; }
+    // Named like a battle file, but not written by the recorder: never deleted, however old.
+    const auto foreign = directory / "battle-0.mc2replay";
+    { std::ofstream out(foreign); out << "a player's own file"; }
+    std::filesystem::last_write_time(foreign, now - std::chrono::hours(100));
     Here here; here.directory = directory;
     useIdentity(here);
     mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"2"};
@@ -477,6 +481,10 @@ TEST_CASE("command replay battle recorder keeps the newest files and leaves othe
     CHECK_FALSE(std::filesystem::exists(directory / "battle-1.mc2replay"));
     CHECK_FALSE(std::filesystem::exists(directory / "battle-2.mc2replay"));
     CHECK(std::filesystem::exists(directory / "notes.txt"));
+    CHECK(std::filesystem::exists(foreign));
+    // A battle nobody asked to record lets a fixture verb through and notes it as unrecorded.
+    CHECK_FALSE(mc2::replay::blocksFixtureMutation("teleport 512 -2450 -5500", mc2::replay::active()));
+    CHECK(mc2::replay::unrecordedSummary() == "fixture:1");
     mc2::replay::end();
     std::filesystem::remove_all(directory);
 }

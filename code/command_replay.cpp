@@ -4,6 +4,7 @@
 #include "Gates/own/MC2_REPLAY_KEEP.h"
 #include "appearance_rng.h"
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -70,8 +71,9 @@ bool numbered(const std::filesystem::path& file, unsigned& number) {
     return ec == std::errc{} && end == digits.data() + digits.size();
 }
 // Opens battle-<k>.mc2replay for the lowest free k; the open itself refuses a name another game took a moment ago.
+// A name that did not exist and still cannot be opened is a folder problem: that is the error, not a reason to try 100000 more.
 std::filesystem::path reserveBattleFile(const std::filesystem::path& directory, std::ofstream& out) {
-    for (unsigned k = 1; k < 100000; ++k) {
+    for (unsigned k = 1; k < 1000; ++k) {   // the keep gate is at most 20: a folder with a thousand battles is not ours
         const auto file = directory / ("battle-" + std::to_string(k) + ".mc2replay");
         std::error_code ec;
         if (std::filesystem::exists(file, ec)) continue;
@@ -82,8 +84,29 @@ std::filesystem::path reserveBattleFile(const std::filesystem::path& directory, 
 #endif
         if (out) return file;
         out.clear();
+        if (!std::filesystem::exists(file, ec)) throw std::runtime_error("cannot create " + file.string());
     }
     throw std::runtime_error("no free battle file number");
+}
+// Only what this recorder wrote and is done with: a version 4 header with its start row, and either the footer or no write for
+// ten minutes (a running game writes a hash row every second). A file of the player's own with this name is never touched.
+bool ownedAndClosed(const std::filesystem::path& file, std::filesystem::file_time_type written) {
+    std::ifstream in(file, std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
+    std::string head(4096, '\0');
+    in.read(head.data(), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(in.gcount()));
+    if (!head.starts_with("MC2REPLAY 4 ") || head.find("\nM start ") == std::string::npos) return false;
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file, ec);
+    if (ec) return false;
+    std::string tail(64, '\0');
+    in.clear();
+    in.seekg(size > tail.size() ? static_cast<std::streamoff>(size - tail.size()) : 0);
+    in.read(tail.data(), static_cast<std::streamsize>(tail.size()));
+    tail.resize(static_cast<std::size_t>(in.gcount()));
+    const auto footer = tail.rfind("\nE ");
+    if (footer != std::string::npos && tail.back() == '\n') return true;
+    return std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(10);
 }
 // After the new header is on disk: the oldest closed battle files beyond `keep` (the new one counts) go. Other files stay.
 void rotateBattleFiles(const std::filesystem::path& directory, const std::filesystem::path& current, unsigned keep) {
@@ -93,7 +116,7 @@ void rotateBattleFiles(const std::filesystem::path& directory, const std::filesy
         unsigned number = 0;
         if (it->path() == current || !it->is_regular_file(ec) || !numbered(it->path(), number)) continue;
         const auto time = std::filesystem::last_write_time(it->path(), ec);
-        if (!ec) old.emplace_back(time, it->path());
+        if (!ec && ownedAndClosed(it->path(), time)) old.emplace_back(time, it->path());
     }
     std::ranges::sort(old);
     for (std::size_t i = 0; i + (keep - 1) < old.size(); ++i) std::filesystem::remove(old[i].second, ec);
@@ -175,6 +198,16 @@ std::expected<sim::OrderReceipt, sim::OrderError> install(sim::TacticalOrderQueu
 
 void setIdentity(Identity value) { identity = std::move(value); }
 
+bool blocksFixtureMutation(std::string_view command, bool recording) {
+    const VerbRow* row = findVerb(command);
+    const bool mutates = recording && !(row && row->recordable);
+    if (mutates && session.automatic) {
+        unrecorded("fixture");
+        return false;
+    }
+    return mutates;
+}
+
 namespace {
 // One line, the content digest of the files this game would play with (the tool's value wins when given).
 std::string contentText(bool& fromEngine) {
@@ -192,6 +225,17 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
     bool engineContent = false;
     const auto content = contentText(engineContent);
     std::filesystem::path opened = file;
+    // A setup that fails after the file was reserved must not leave an empty battle file behind at every mission start.
+    struct Drop {
+        std::filesystem::path path;
+        bool armed = false;
+        ~Drop() {
+            if (!armed) return;
+            session.record.close();
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+    } drop;
     if (explicitFile) {
         session.record.open(file, std::ios::trunc);
         if (!session.record) throw std::runtime_error("cannot open replay recorder");
@@ -202,7 +246,8 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
         std::error_code ec;
         std::filesystem::create_directories(file, ec);
         opened = reserveBattleFile(file, session.record);
-        session.hashEvery = 30;
+        drop = {opened, true};
+        session.hashEvery = 30;   // one hash row per second of the 30 Hz step: a battle is long, the file stays small
         session.version = 4;
         session.automatic = true;
     }
@@ -221,6 +266,7 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
     }
     put(header.str() + rows, true);
     if (session.failed || !session.record) throw std::runtime_error("cannot write replay header");
+    drop.armed = false;
     if (!explicitFile) rotateBattleFiles(file, opened, keep);
 }
 }
