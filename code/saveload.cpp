@@ -1378,7 +1378,7 @@ void Mission::load (mc2::czstring loadFileName)
 		for (auto& folder : folders) {
 			if (folder.empty())
 				continue;
-			if (folder.back() != '/' && folder.back() != '\')
+			if (folder.back() != '/' && folder.back() != '\\')
 				folder += static_cast<char>(std::filesystem::path::preferred_separator);
 			undo.path = folder + name;
 			if (saveWritten(undo.path.c_str(), false) == SaveResult::written)
