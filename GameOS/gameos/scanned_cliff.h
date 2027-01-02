@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <vector>
@@ -358,7 +359,24 @@ inline std::shared_ptr<Asset> decodeOne(std::span<const uint8_t> data) {
 // Only render consumers may see these heights. One coherent LOD across all
 // chunks keeps the simplified borders coincident even on a grazing view.
 // A worker can still be consuming the last mission while the next loads.
-inline std::atomic<std::shared_ptr<const Asset>> current;
+// A mutex, not std::atomic<shared_ptr>: Apple's libc++ lacks that specialization.
+class CurrentAsset {
+    mutable std::mutex m;
+    std::shared_ptr<const Asset> p;
+public:
+    std::shared_ptr<const Asset> load() const {
+        std::lock_guard lock(m);
+        return p;
+    }
+    void store(std::shared_ptr<const Asset> next) {
+        {
+            std::lock_guard lock(m);
+            p.swap(next);
+        }
+        // next now holds the old asset (up to 240 MB) and frees it outside the lock.
+    }
+};
+inline CurrentAsset current;
 inline std::shared_ptr<const Asset> drawnAsset() {
     auto asset = current.load();
     return asset && asset->drawable.load() ? asset : nullptr;
