@@ -10,6 +10,7 @@
 
 #include "Platform/Input.hpp"
 #include "Platform/Dialog.hpp"
+#include "gos_smoke.h"
 #include "gos_input.h"
 #include "input_capture_policy.h"
 #include <deque>
@@ -376,6 +377,7 @@ static float s_padWheelAcc = 0.0f;
 
 static void stepGamepad(MouseInfo* mi) {
     s_padSynth = gos::gamepad::Synth{};
+    if (SmokeMode::state().headless) return;   // a windowless run has no pad: the poll would start the SDL gamepad subsystem and its helper window
     if (g_script.active || !g_pointer_capture.focused) { press = {}; gos::joystick::idle(); gos::gamepad::setRumbleAllowedByInput(false); return; }   // focus lost: the motors stop now
     gos::gamepad::setRumbleAllowedByInput(gos::visual_capture::gameOwnsCamera);   // the tactical map and the menus own no rumble
     gos::gamepad::poll();
