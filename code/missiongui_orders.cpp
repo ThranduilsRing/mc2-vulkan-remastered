@@ -15,6 +15,7 @@
 #include "Gates/gate.h"
 #include "Gates/render_options.h"   // CursorSize scales the move marker
 #include "order_feedback.h"
+#include "feedback_rules.h"
 #include "cursor_selection_policy.h"
 #include "objective_script_bridge.h"
 #include "called_shot_floor.h"
@@ -363,11 +364,12 @@ void MissionInterfaceManager::doJump(const glm::vec3& at)
 			tacOrder.addWayPoint(wPos, TRAVEL_MODE_JUMP);
 			tacOrder.pack(nullptr, nullptr);
 
-			handleOrders(tacOrder);
+			const bool issued = handleOrders(tacOrder) != 0;
 
 			controlGui.setDefaultSpeed();
-			
-			soundSystem->playDigitalSample(BUTTON5);
+
+			if ( mc2::feedback::acceptClickPlays( issued ) )
+				soundSystem->playDigitalSample(BUTTON5);
 			controlGui.setDefaultSpeed();
 		}
 		else
@@ -402,13 +404,14 @@ int MissionInterfaceManager::stopFireFromCurrentPos()
 
 void MissionInterfaceManager::doGuard(GameObject* who)
 {
+	bool issued = false;
 	if ( who )
 	{
 		TacticalOrder tacOrder;
 		tacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_GUARD);
 		tacOrder.targetWID = who->getWatchID();
-		tacOrder.pack(nullptr, nullptr);	
-		handleOrders( tacOrder );
+		tacOrder.pack(nullptr, nullptr);
+		issued = handleOrders( tacOrder ) != 0;
 
 		controlGui.setDefaultSpeed();
 	}
@@ -423,13 +426,14 @@ void MissionInterfaceManager::doGuard(GameObject* who)
 		tacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_GUARD);
 		tacOrder.initWayPath( &path );
 		tacOrder.moveParams.wayPath.mode[0] = controlGui.getWalk() ?  TRAVEL_MODE_SLOW : TRAVEL_MODE_FAST;
-		tacOrder.pack(nullptr, nullptr);	
-		handleOrders( tacOrder );
+		tacOrder.pack(nullptr, nullptr);
+		issued = handleOrders( tacOrder ) != 0;
 
 		controlGui.setDefaultSpeed();
 	}
 
-	soundSystem->playDigitalSample(BUTTON5);
+	if ( mc2::feedback::acceptClickPlays( issued ) )
+		soundSystem->playDigitalSample(BUTTON5);
 }
 int MissionInterfaceManager::guard()
 {

@@ -620,6 +620,8 @@ void MissionInterfaceManager::doSalvage()
 
 		handleOrders( tacOrder );
 	}
+	else if ( mc2::feedback::salvageRefusalPlays( false, true ) )
+		soundSystem->playDigitalSample( INVALID_GUI );	// doSalvage runs only from a player click
 
 }
 
@@ -922,9 +924,8 @@ int MissionInterfaceManager::gotoNextNavMarker()
 				tacOrder.pack(nullptr, nullptr);
 
 
-				handleOrders(tacOrder);
-				
-				soundSystem->playDigitalSample(BUTTON5);
+				if ( mc2::feedback::acceptClickPlays( handleOrders(tacOrder) != 0 ) )
+					soundSystem->playDigitalSample(BUTTON5);
 
 				return 1;
 			}
