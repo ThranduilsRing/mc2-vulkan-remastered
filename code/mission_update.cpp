@@ -311,8 +311,7 @@ void Mission::updateTickClock(bool advanceTime) {
 		if (autosave::beginTick(s_autosave, this, autosave::missionMode(), now, autosave::currentIntervalSeconds(), blocked, mc2::overlap::onSimWorker()))
 		{
 			const bool wrote = autosave::writeNext(savePath, [this](std::string_view path) {
-				save(std::string(path).c_str());
-				return true;   // Mission::save is staged and returns void; writeNext confirms a new or rewritten slot file
+				return save(std::string(path).c_str()) == SaveResult::written;
 			});
 			autosave::endTick(s_autosave, now, wrote);
 		}

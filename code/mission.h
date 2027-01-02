@@ -10,6 +10,7 @@
 
 #ifndef MISSION_H
 #define MISSION_H
+#include "save_result.h"
 #include "save_archive.h"
 #include "mc2_czstring.h"
 #include "combat_retirement.h"
@@ -763,7 +764,7 @@ private:
 		static void initializeStatistics();
 
 		void load (mc2::czstring filename);
-		void save (mc2::czstring filename);
+		SaveResult save (mc2::czstring filename);
 
 		bool isActive (void)
 		{

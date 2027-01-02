@@ -5,6 +5,8 @@
 #include "save_archive.h"
 #include "mission_systems.h"
 #include "save_staged.h"
+#include "save_result.h"
+#include <chrono>
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Platform/Process.hpp"
@@ -157,13 +159,26 @@ static long createSaveFit( FitIniFile& file, const char* name )
 	return NO_ERR;
 }
 
-void Mission::save (mc2::czstring saveFileName)
+// The sound stays as it was; the sentence tells the player why, the log keeps it.
+static void announceSaveFailure(SaveResult result)
 {
-	if (mc2::net::active()) return;
-	if (!*saveFileName) {
-		soundSystem->playDigitalSample(INVALID_GUI);
+	soundSystem->playDigitalSample(INVALID_GUI);
+	const std::string text(saveFailureText(result));
+	if (text.empty())
 		return;
+	MC2_LOG(Io, Warn, "save: {}", text);
+	if (missionInterface)
+		missionInterface->getControlGui()->setChatText("", text.c_str(), 0, 0xffffffff);
+}
+
+SaveResult Mission::save (mc2::czstring saveFileName)
+{
+	if (mc2::net::active()) return SaveResult::notInNetGame;
+	if (!*saveFileName) {
+		announceSaveFailure(SaveResult::noName);
+		return SaveResult::noName;
 	}
+	const auto saveStart = std::chrono::steady_clock::now();
 	struct SimulationPhase {
 		bool previous = simPresentationPass;
 		SimulationPhase() { simPresentationPass = false; }
@@ -178,9 +193,9 @@ void Mission::save (mc2::czstring saveFileName)
 	__int64 driveSpace = gos_GetDriveFreeSpace(saveDir.empty() ? currentPath : saveDir.data());
 	if (driveSpace < (5 * 1024 * 1024))
 	{
-		soundSystem->playDigitalSample(INVALID_GUI);
+		announceSaveFailure(SaveResult::noRoom);
 		saveloadTrace("save_ABORT_diskspace", saveFileName, missionFileName);
-		return;
+		return SaveResult::noRoom;
 	}
 
 	userInput->mouseOff();
@@ -203,7 +218,7 @@ void Mission::save (mc2::czstring saveFileName)
 	// The packets go to a sibling scratch file and replace the previous save only when every write and the close took (File::writeFailed latches
 	// them all, the seek table included); a failed quicksave leaves the old file untouched and no scratch behind.
 	PacketFile saveFile;
-	long result = 0;
+	bool encodeFailed = false;
 	const bool saved = mc2::saveStaged( saveFileName,
 	[&]( const auto& scratch ) { return NO_ERR == saveFile.createWithCase( scratch.c_str() ); },
 	[&]() -> long {
@@ -314,7 +329,7 @@ void Mission::save (mc2::czstring saveFileName)
 	mc2::save::CombatClockValue savedClock{combatClock.ticks, combatClock.frac};
 	mc2::save::Archive clockArchive;
 	savedClock.serialize(clockArchive);
-	if (!clockArchive.good()) Fatal(0, "Invalid combat clock save");
+	if (!clockArchive.good()) { encodeFailed = true; return 1; }
 	saveFile.writePacket(currentPacket++, const_cast<MemoryPtr>(clockArchive.bytes().data()),
 		static_cast<unsigned int>(clockArchive.bytes().size()), STORAGE_TYPE_RAW);
 
@@ -354,7 +369,10 @@ void Mission::save (mc2::czstring saveFileName)
 	long logisticsResult = 0;
 	const auto logBytes = mc2::writeIntermediate( tmpName,
 		[&] { return NO_ERR == createSaveFit(tmpSaveFile, tmpName.c_str()); },
-		[&] { mc2::rules::g_savingMission = true; logisticsResult = LogisticsData::instance->save(tmpSaveFile); mc2::rules::g_savingMission = false; },
+		[&] {
+			struct SavingFlag { SavingFlag() { mc2::rules::g_savingMission = true; } ~SavingFlag() { mc2::rules::g_savingMission = false; } } savingFlag;
+			logisticsResult = LogisticsData::instance->save(tmpSaveFile);
+		},
 		[&] { tmpSaveFile.close(); return !tmpSaveFile.writeFailed() && logisticsResult == 0; } );
 	if ( !logBytes )
 		return logisticsResult != 0 ? logisticsResult : 1;
@@ -400,7 +418,7 @@ void Mission::save (mc2::czstring saveFileName)
             handles(std::span(ObjectManager->badMoverList, static_cast<std::int32_t>(ObjectManager->numBadMovers))), static_cast<std::int32_t>(turn)};
         mc2::save::Archive archive;
         lists.serialize(archive);
-        if (!archive.good()) Fatal(0, "WRLD save section failed");
+        if (!archive.good()) { encodeFailed = true; return 1; }
         sections.add(mc2::save::tagWorld, 2, true, archive.bytes());
     }
     sections.add(mc2::save::tagAnimation, 5, true, ObjectManager->saveAnimationState());
@@ -416,7 +434,7 @@ void Mission::save (mc2::czstring saveFileName)
         mc2::save::Archive orders;
         orders.sectionVersion = 2;
         orderIngress.queue().serialize(orders);
-        if (!orders.good()) Fatal(0, "ORDQ save section failed");
+        if (!orders.good()) { encodeFailed = true; return 1; }
         sections.add(mc2::save::tagOrders, 2, true, orders.bytes());
     }
     if (auto brain = mc2::save::saveBrainSection(); !brain.empty())
@@ -444,7 +462,7 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagFix, mc2::save::fixSectionVersion, false, std::move(fix));
     mc2::save::Bytes container;
     std::string why;
-    if (!mc2::save::encodeSections(sections, container, &why)) Fatal(0, "Save section container failed");
+    if (!mc2::save::encodeSections(sections, container, &why)) { MC2_LOG(Io, Error, "save: section container failed: {}", why); encodeFailed = true; return 1; }
     saveFile.writePacket(currentPacket, container.data(), static_cast<unsigned int>(container.size()), STORAGE_TYPE_ZLIB);
     ++currentPacket;
 	return 0;
@@ -452,10 +470,18 @@ void Mission::save (mc2::czstring saveFileName)
 	[&]() { saveFile.close(); return !saveFile.writeFailed(); },
 	[]( const auto& from, const auto& to ) { return mc2::platform::ReplaceNativeFile( from, to ); },
 	[]( const auto& scratch ) { mc2::platform::RemovePath( scratch.c_str() ); } );
+	const SaveResult outcome = saved ? SaveResult::written : encodeFailed ? SaveResult::encodeFailed : SaveResult::writeFailed;
 	if ( !saved )
-		soundSystem->playDigitalSample(INVALID_GUI);
+		announceSaveFailure(outcome);
 	else
+	{
 		saveloadTrace("save_done", saveFileName, missionFileName);
+		std::error_code sizeError;
+		const auto bytes = std::filesystem::file_size( std::filesystem::path( saveFileName ), sizeError );
+		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - saveStart ).count();
+		MC2_LOG(Io, Info, "save: written in {} ms, {} bytes, {}", static_cast<long long>(ms),
+			sizeError ? -1LL : static_cast<long long>(bytes), std::filesystem::path( saveFileName ).filename().string());
+	}
 
 	while (mc2IsInMouseTimer)
 		;
@@ -473,6 +499,7 @@ void Mission::save (mc2::czstring saveFileName)
 	LoadScreen::yProgressLoc = oldYLoc;
 
 	userInput->mouseOn();
+	return outcome;
 }
 
 //----------------------------------------------------------------------------------------------------
