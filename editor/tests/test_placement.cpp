@@ -435,3 +435,78 @@ TEST_CASE("placement/a command outside CommandHistory edits placement bytes and 
     CHECK(second->value > first->value);
     CHECK(doc->entity(*second) != nullptr);
 }
+
+TEST_CASE("placement/batch erase and insert are one undo step each") {
+    auto doc = baseline(); REQUIRE(doc);
+    CommandHistory history(*doc);
+    const auto fileBytes = [](const std::filesystem::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto tree = [](double x) { BuildingPlacement b; b.objectNumber = 263; b.transform = {{x, 3900, 0}, 0}; return b; };
+    std::vector<BuildingPlacement> batch;
+    for (const double x : {-4000.0, -4200.0, -4400.0, -4600.0, -4800.0}) batch.push_back(tree(x));
+    batch.back().objectNumber = 525;
+    const auto records = [&] { return std::ranges::count_if(doc->entities(), [](const Entity& e) { return e.packetRecord.has_value(); }); };
+    const auto base = records();
+    const auto inserted = insertMany(history, batch); REQUIRE(inserted);
+    REQUIRE(inserted->size() == batch.size());
+    CHECK(records() == base + static_cast<std::ptrdiff_t>(batch.size()));
+    REQUIRE(history.setController(inserted->back(), inserted->front()));
+    const auto linked = doc->parentCell(inserted->back());
+    const auto unit = std::ranges::find_if(doc->entities(), [](const Entity& e) { return !e.packetRecord; });
+    REQUIRE(unit != doc->entities().end());
+    std::vector<EntityId> ordered;
+    for (const auto& e : doc->entities()) ordered.push_back(e.id);
+    const auto out = editor::tests::inputs().placementOutput;
+    REQUIRE(doc->save(out / "tree-before", {}));
+    const auto fit = doc->fitBytes();
+    const auto pak = std::vector<std::byte>(doc->pakBytes().begin(), doc->pakBytes().end());
+
+    // An objective's target stays and is counted.
+    EntityId named{};
+    for (const auto& objective : doc->objectives()) for (const auto& list : objective.entries) for (const auto& entry : list)
+        if (entry.reference.status == ReferenceStatus::Resolved && entry.reference.target && doc->entity(*entry.reference.target)->packetRecord)
+            named = *entry.reference.target;
+    REQUIRE(named.value != 0);
+    const std::vector<EntityId> pick{(*inserted)[1], named, (*inserted)[3], (*inserted)[1]};
+    const auto done = eraseMany(history, pick); REQUIRE(done);
+    CHECK(done->removed == 2); CHECK(done->kept == 1);
+    CHECK(doc->entity((*inserted)[1]) == nullptr); CHECK(doc->entity((*inserted)[3]) == nullptr);
+    CHECK(doc->entity((*inserted)[2]) != nullptr); CHECK(doc->entity(named) != nullptr);
+    CHECK(doc->parentCell(inserted->back()) == linked);
+    CHECK(records() == base + static_cast<std::ptrdiff_t>(batch.size()) - 2);
+    REQUIRE(doc->save(out / "tree-erased", {}));
+    auto reopened = MissionDocument::read((out / "tree-erased.fit").string(), (out / "tree-erased.pak").string(), {},
+        editor::tests::inputs().markerObjects);
+    REQUIRE(reopened);
+    CHECK(reopened->entities().size() == doc->entities().size());
+    CHECK(reopened->parentCell(inserted->back()) == linked);
+    REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == fit); CHECK(std::ranges::equal(doc->pakBytes(), pak));
+    std::vector<EntityId> restored;
+    for (const auto& e : doc->entities()) restored.push_back(e.id);
+    CHECK(restored == ordered);
+    CHECK(doc->parentCell(inserted->back()) == linked);
+    REQUIRE(doc->save(out / "tree-after", {}));
+    CHECK(fileBytes(out / "tree-after.fit") == fileBytes(out / "tree-before.fit"));
+    CHECK(fileBytes(out / "tree-after.pak") == fileBytes(out / "tree-before.pak"));
+
+    // Refusals and no-ops leave bytes and history alone.
+    const auto used = history.bytesUsed();
+    const auto refused = [&](auto result) { CHECK_FALSE(result); CHECK(doc->fitBytes() == fit); CHECK(history.bytesUsed() == used); };
+    refused(eraseMany(history, std::vector{inserted->front()}));          // the turret is linked to it
+    refused(eraseMany(history, std::vector{unit->id}));
+    const auto none = eraseMany(history, std::vector{named}); REQUIRE(none);
+    CHECK(none->removed == 0); CHECK(none->kept == 1); CHECK(history.bytesUsed() == used);
+
+    // One bad item: nothing is inserted and the error names it.
+    const auto before = records();
+    auto bad = batch; bad[1].transform.position[0] = std::numeric_limits<double>::quiet_NaN();
+    const auto rejected = insertMany(history, bad); REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().reason.starts_with("item_2:"));
+    CHECK(records() == before); CHECK(doc->fitBytes() == fit); CHECK(history.bytesUsed() == used);
+    const auto more = insertMany(history, std::span<const BuildingPlacement>(batch).first(3)); REQUIRE(more);
+    REQUIRE(history.undo());
+    CHECK(records() == before); CHECK(doc->fitBytes() == fit);
+}

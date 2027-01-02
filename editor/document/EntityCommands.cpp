@@ -115,25 +115,22 @@ std::vector<EntityId> identities(const MissionDocument& document)
 }
 }
 
-std::expected<EntityId, LoadError> CommandHistory::insertBuilding(const BuildingPlacement& building)
+std::expected<void, LoadError> appendBuilding(std::string& fit, std::vector<std::byte>& placements,
+    std::size_t count, const BuildingPlacement& building)
 {
-    const auto reject = [this](std::string reason) {
-        if (log_) log_("[EDITOR_PLACEMENT_REJECT v1] reason=" + reason);
-        return std::unexpected(LoadError{"placement", std::move(reason), 0});
-    };
+    const auto reject = [](std::string reason) { return std::unexpected(LoadError{"placement", std::move(reason), 0}); };
     if (!valid(building.transform) || building.team < -1 || building.team >= 8 || building.damage < 0 ||
         building.forestInstance < -1 || building.forestInstance == std::numeric_limits<std::int32_t>::max() ||
         building.scale < 0 || (building.markerRadius && (!std::isfinite(*building.markerRadius) ||
             *building.markerRadius < 0 || *building.markerRadius > std::numeric_limits<float>::max()))) return reject("invalid_placement");
-    auto fit = document_.fitBytes();
     if (building.markerRadius) {
         auto syntax = decodeFit(fit);
         if (!syntax) return std::unexpected(syntax.error());
         const auto* markers = root(*syntax, "NavMarkers");
-        const auto* count = markers ? find(*syntax, *markers, "NumNavMarkers") : nullptr;
-        if (markers && (!count || count->value.size() != 1 || !std::holds_alternative<std::int64_t>(count->value[0])))
+        const auto* markerCount = markers ? find(*syntax, *markers, "NumNavMarkers") : nullptr;
+        if (markers && (!markerCount || markerCount->value.size() != 1 || !std::holds_alternative<std::int64_t>(markerCount->value[0])))
             return reject("invalid_marker_count");
-        const auto number = count ? std::get<std::int64_t>(count->value[0]) : 0;
+        const auto number = markerCount ? std::get<std::int64_t>(markerCount->value[0]) : 0;
         if (number < 0 || number >= nodeLimit || root(*syntax, "NavMarker" + std::to_string(number))) return reject("invalid_marker_count");
         const auto nl = newline(fit);
         std::string body = nl;
@@ -141,11 +138,9 @@ std::expected<EntityId, LoadError> CommandHistory::insertBuilding(const Building
         body += "[NavMarker" + std::to_string(number) + "]" + nl + "f xPos = " + real(building.transform.position[0]) + nl +
             "f yPos = " + real(building.transform.position[1]) + nl + "f radius = " + real(*building.markerRadius) + nl;
         std::vector<Edit> edits{{{syntax->endMarker, syntax->endMarker}, std::move(body)}};
-        if (count) edits.push_back({count->syntax, std::to_string(number + 1)});
+        if (markerCount) edits.push_back({markerCount->syntax, std::to_string(number + 1)});
         fit = edited(std::move(fit), std::move(edits));
     }
-    auto placements = document_.placements_;
-    const auto count = std::ranges::count_if(document_.entities(), [](const Entity& e) { return e.packetRecord.has_value(); });
     if (count >= nodeLimit) return reject("entity_count_limit");
     if (placements.empty()) placements.resize(4);
     const auto offset = placements.size();
@@ -158,6 +153,18 @@ std::expected<EntityId, LoadError> CommandHistory::insertBuilding(const Building
     put(placements, offset + 28, building.parentCell);
     put(placements, offset + 32, static_cast<std::uint32_t>(building.forestInstance + 1));
     put(placements, offset + 36, building.forestInstance == -1 ? 0 : static_cast<std::uint32_t>(building.scale));
+    return {};
+}
+
+std::expected<EntityId, LoadError> CommandHistory::insertBuilding(const BuildingPlacement& building)
+{
+    const auto count = std::ranges::count_if(document_.entities(), [](const Entity& e) { return e.packetRecord.has_value(); });
+    auto fit = document_.fitBytes();
+    auto placements = document_.placements_;
+    if (auto added = appendBuilding(fit, placements, static_cast<std::size_t>(count), building); !added) {
+        if (log_) log_("[EDITOR_PLACEMENT_REJECT v1] reason=" + added.error().reason);
+        return std::unexpected(added.error());
+    }
     const EntityId id{document_.nextEntityId_};
     auto ids = identities(document_);
     ids.insert(ids.begin() + count, id);

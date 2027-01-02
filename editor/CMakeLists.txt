@@ -21,6 +21,7 @@ add_library(editor_document STATIC
     document/EntityCommands.cpp
     document/BrainPathCommands.cpp
     document/UnitOrderCommands.cpp
+    document/TreeCommands.cpp
     document/FileResolver.cpp
     document/ObjectCatalog.cpp
     document/ResourceNames.cpp
