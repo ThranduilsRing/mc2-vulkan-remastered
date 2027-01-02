@@ -361,7 +361,7 @@ def preflight(games, work):
     if found.get("UE Viewer (umodel_64)"):
         env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
-        if found.get("Mw5Extract") and Path(found["Mw5Extract"]).suffix.lower() == ".exe":
+        if found.get("Mw5Extract") and Path(found["Mw5Extract"]).name.lower() == "mw5extract.exe":
             env["MW5_EXTRACT_DLL"] = found["Mw5Extract"]   # the program itself, not a dll for dotnet (make_mech.extractor)
         elif found.get("Mw5Extract"):
             try:
