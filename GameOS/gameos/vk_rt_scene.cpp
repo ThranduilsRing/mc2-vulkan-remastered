@@ -1194,8 +1194,8 @@ bool ptScene(PtScene& out) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || (consumers().consumers & static_cast<uint32_t>(Consumer::PathTracer)) == 0) return false;
     State& s = State::instance();
-    // With movers the frame TLAS carries the static instances as well; without, the static snapshot alone.
-    const AccelStructure& tlas = s.moverTlas ? s.moverTlas : s.tlas;
+    // The frame TLAS holds the movers alone (the sun ray traces it next to the static one), so the reference picture takes the static snapshot: terrain and props.
+    const AccelStructure& tlas = s.tlas ? s.tlas : s.moverTlas;
     if (!tlas || !s.materials || !s.uvIndex || s.propVbo == 0 || s.propStride == 0 || s.terrainBlas.empty()) return false;
     uint32_t gen = 0;
     const bool off = mc2_color_prop_island_get_albedo_off_arrays(out.alphaOff, &gen) != 0;

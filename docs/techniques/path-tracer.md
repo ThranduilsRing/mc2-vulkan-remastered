@@ -11,13 +11,14 @@ constants) is `RenderCore/pt_sampling.h`, pinned by `tests/unit/test_pt_sampling
 
 ## What is in the picture
 
-A three-bounce Lambertian reference of the frozen proxy scene: the terrain tiles, every static prop and the movers of the ray scene.
+A three-bounce Lambertian reference of the frozen proxy scene: the terrain tiles and every static prop of the ray scene. Movers live in a per-frame TLAS
+that the reference does not bind, so they are absent (neither seen nor casting shadows).
 
 - Camera ray through a random point of the pixel (box filter over the pixel; the average is linear, the game's tone mapping follows).
 - Every hit: the cut-out test of `rt_scene_probe.comp.slang` (alpha at `frac(uv) * uvScale`, kept when `>= alphaCut`), so leaves and fences cast and
   receive leaf-shaped light.
-- Matte surface. Props: the albedo texel of the prop's colour-prop array (mip 0) at the hit's uv. Terrain and movers: the named grey `kGroundAndMoverAlbedo`
-  = 0.5 (they have no colour at a hit yet).
+- Matte surface. Props: the albedo texel of the prop's colour-prop array (mip 0) at the hit's uv. Terrain: the named grey `kGroundAndMoverAlbedo`
+  = 0.5 (no colour at a hit yet).
 - Sun, once per path vertex: one shadow ray to a uniform point of a 0.53 degree disc, radiance `E / solid angle` with `kSunIrradiance = pi`, so a white
   surface facing the sun has radiance 1. The sky has no sun disc, so the sun is counted by the shadow ray only.
 - Indirect: cosine-weighted bounce, throughput times albedo (`cos / pdf * albedo / pi`). Vertex 0 is the camera hit, then 3 bounces; the ray leaving the
