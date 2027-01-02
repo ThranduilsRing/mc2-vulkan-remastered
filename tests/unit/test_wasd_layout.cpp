@@ -1,4 +1,4 @@
-// Trigger paths: code/wasd_layout.h, code/missiongui.cpp (the commands[] table), GameOS/include/gameos.hpp (KEY_ values).
+// Trigger paths: code/wasd_layout.h, code/missiongui.cpp (the commands[] table), GameOS/include/gameos/input.hpp (KEY_ values).
 // The stock key column is read from the real table source, so a row added or moved there is seen here.
 #include "wasd_layout.h"
 #include "doctest.h"
@@ -31,7 +31,7 @@ struct Table {
 Table stockTable() {
 	const std::filesystem::path root(MC2_REPO_ROOT);
 	std::map<std::string, long> names = {{"SHIFT", kShift}, {"CTRL", kCtrl}, {"ALT", kAlt}, {"WAYPT", kWayPt}};
-	const std::string hpp = slurp(root / "GameOS/include/gameos.hpp");
+	const std::string hpp = slurp(root / "GameOS/include/gameos/input.hpp");
 	const std::regex keyDef(R"(\b(KEY_\w+)\s*=\s*('.'|0x[0-9A-Fa-f]+|\d+)\s*,)");
 	for (std::sregex_iterator it(hpp.begin(), hpp.end(), keyDef), end; it != end; ++it) {
 		const std::string v = (*it)[2];

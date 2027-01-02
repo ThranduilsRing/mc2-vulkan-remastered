@@ -1658,6 +1658,16 @@ target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_unit_order_desk.
 target_sources(mc2_tests PRIVATE test_agent_seat.cpp)
 set_source_files_properties(test_brain_abl_objective_guards.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_mission_results_gate.cpp test_pilot_camera.cpp test_pilot_drive_core.cpp test_static_footprint.cpp test_lod_pop_census.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_techbrain_style.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp test_battle_result.cpp)
+
+# Each GameOS topic header compiled alone: one translation unit per header that includes only it.
+file(GLOB mc2_gameos_topic_headers RELATIVE "${MC2_WORKTREE_ROOT}/GameOS/include/gameos" CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/GameOS/include/gameos/*.hpp")
+foreach(topic_header ${mc2_gameos_topic_headers})
+    string(REPLACE ".hpp" "" topic_name "${topic_header}")
+    set(topic_tu "${CMAKE_CURRENT_BINARY_DIR}/generated/gameos_alone_${topic_name}.cpp")
+    file(GENERATE OUTPUT "${topic_tu}" CONTENT "#include \"gameos/${topic_header}\"\n")
+    target_sources(mc2_tests PRIVATE "${topic_tu}")
+endforeach()
+target_sources(mc2_tests PRIVATE test_gameos_headers_alone.cpp)
 target_sources(mc2_tests PRIVATE test_techbrain_tables.cpp)
 
 # Campaign supply and vehicle salvage seams: verbatim slices of the production decisions (regenerated on source change); the
