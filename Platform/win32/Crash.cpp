@@ -885,9 +885,10 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
                                 tail.resize(fread(tail.data(), 1, tail.size(), f));
                                 fclose(f);
                             } else tail.clear();
-                            if (partial) tail.erase(0, (std::min)(tail.size(), tail.find('
-') == std::string::npos ? tail.size() : tail.find('
-') + 1));
+                            if (partial) {   // the tail starts mid-row: its first line is dropped
+                                const auto nl = tail.find('\n');
+                                tail.erase(0, nl == std::string::npos ? tail.size() : nl + 1);
+                            }
                             append_battle_line(nullptr, mc2::crash::lastCheckpointStep(tail));
                             g_previousHasBattle = true;
                         }
