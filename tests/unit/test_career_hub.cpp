@@ -81,7 +81,8 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     const std::string hubBranch = menu.substr(load, menu.find("status = missionEntryStatus();", load) - load);
     CHECK(hubBranch.find("setDrawBackground( true );") != std::string::npos);   // the career window draws only on the background menu
     CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
-    CHECK(menu.find("repairLoad = !carryOn &&") != std::string::npos);           // a career copy continued by the hook keeps its slot ownership check
+    CHECK(menu.find("externalCopy || !mc2::rules_switch::state().repairLoad") != std::string::npos);   // repair mode never skips the slot ownership check of an outside copy
+    CHECK(menu.find("loadCampaignSave(file, mechlopedia, true)") != std::string::npos);                 // and the boot load is that outside copy
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
     CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 900);        // the boot-load hook routes the same way, after the career hook's handoff

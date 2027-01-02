@@ -673,7 +673,8 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file, mc2::rules::GameR
 		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
-static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
+// externalCopy: a file from outside (the boot load) owns its slot or gets its own even in repair mode; only the in-process rules switch keeps the slot.
+static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia, bool externalCopy = false)
 {
 	const auto recordedRules = mc2::rules::readFit(file);
 	const auto layers = saveLayers(file, recordedRules);
@@ -709,7 +710,7 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	}
 	modSwitchStage("save_load.campaign");
 	const auto loaded = LogisticsData::instance->load(file);
-	if ( loaded && LogisticsData::instance->career.active() && !mc2::rules_switch::state().repairLoad )
+	if ( loaded && LogisticsData::instance->career.active() && ( externalCopy || !mc2::rules_switch::state().repairLoad ) )
 	{
 		// A copy must not inherit another company's local hub or quicksave slot.
 		auto& data = *LogisticsData::instance;
@@ -1129,10 +1130,9 @@ void MainMenu::update()
 				name += ".fit";
 			FitIniFile file;
 			const bool carryOn = !mc2::gate::str<"MC2_BOOT_CAREER">().empty();   // the career hook goes on with this company
-			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h). Not when the
-			// career hook goes on with it: repair mode skips the slot ownership check, and a copy would settle over its original's slot.
-			mc2::rules_switch::state().repairLoad = !carryOn && std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
-			const bool bootLoaded = NO_ERR == file.open( name.c_str(), READ, 50, true ) && loadCampaignSave(file, mechlopedia);
+			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h).
+			mc2::rules_switch::state().repairLoad = std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
+			const bool bootLoaded = NO_ERR == file.open( name.c_str(), READ, 50, true ) && loadCampaignSave(file, mechlopedia, true);
 			if ( bootLoaded && mc2::rules_switch::state().repairLoad )
 				LogisticsData::instance->noteRulesSwitch();
 			mc2::rules_switch::state().repairLoad = false;
