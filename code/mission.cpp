@@ -52,6 +52,7 @@
 #include <imgui.h>
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/utils/colour_grade.h"
+#include "mission_load_guard.h"
 
 namespace {
 struct MissionOrderAccess {
@@ -1367,6 +1368,8 @@ void Mission::resetTeamsAndCommanders()
 void Mission::destroy (bool initLogistics)
 {
 	saveInMissionSave = false;
+	// A load that ends before Mission::start (refused, or a quickload that cannot be restored) must not leave the load-progress art on the menu.
+	loadProgress = mc2::progressAfterAbortedLoad(loadProgress);
 	missionTest = {};
 	gateNoticeHistory() = {};
 	ZoneScopedN("Mission.Destroy");
