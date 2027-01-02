@@ -999,8 +999,12 @@ TEST_CASE("pilot hint: keyboard and no-mech text stay, a pad names its button or
 	CHECK(std::string(pilotHintText(false, false, "Back", b)) == "Pilot mode on: select a mech and press F8");
 	CHECK(std::string(pilotHintText(true, true, "Back", b)) == "No mech to pilot");
 	CHECK(std::string(pilotHintText(false, true, "Back", b)) == "Pilot mode on: select a mech and press Back (or F8)");
-	CHECK(std::string(pilotHintText(false, true, nullptr, b)).find("Options > Controls") != std::string::npos);
-	CHECK(std::string(pilotHintText(false, true, "", b)).find("Options > Controls") != std::string::npos);
+	for (const char* unbound : {static_cast<const char*>(nullptr), ""}) {
+		const std::string t = pilotHintText(false, true, unbound, b);
+		CHECK(t.find("Pilot: take / release mech in Options > Controls") != std::string::npos);
+		CHECK(t.size() < sizeof b - 1);   // not cut by the buffer: the closing "(or press F8)" is there
+		CHECK(t.ends_with("(or press F8)"));
+	}
 	const std::string longName(24, 'W');
 	const char* r = pilotHintText(false, true, longName.c_str(), b);
 	CHECK(std::strlen(r) < sizeof b);

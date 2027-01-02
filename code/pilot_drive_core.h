@@ -379,7 +379,7 @@ inline const char* pilotHintText(bool noMech, bool padPresent, const char* takeL
 	if (noMech) return "No mech to pilot";
 	if (!padPresent) return "Pilot mode on: select a mech and press F8";
 	if (takeLabel && takeLabel[0]) std::snprintf(buf, sizeof buf, "Pilot mode on: select a mech and press %s (or F8)", takeLabel);
-	else std::snprintf(buf, sizeof buf, "Pilot mode on: select a mech, then set Pilot: take / release mech under Options > Controls (or press F8)");
+	else std::snprintf(buf, sizeof buf, "Pilot mode on: set Pilot: take / release mech in Options > Controls (or press F8)");
 	return buf;
 }
 
