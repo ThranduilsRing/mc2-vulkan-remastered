@@ -338,6 +338,8 @@ public:
     std::size_t terrainSide() const { return terrainSide_; }
     std::uint64_t terrainRevision() const { return terrainRevision_; }
     const std::vector<Entity>& entities() const { return entities_; }
+    // The current object records (packet 1), for a command that edits them and commits the result.
+    std::span<const std::byte> placementBytes() const { return placements_; }
     std::span<const std::uint32_t> markerObjects() const { return markerObjects_; }
     const std::vector<Objective>& objectives() const { return objectives_; }
     TeamFlags teamFlags(std::uint32_t team) const;

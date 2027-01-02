@@ -389,3 +389,49 @@ TEST_CASE("placement/invalid inputs reject atomically without truncation") {
     CHECK(doc->fitBytes() == before); CHECK(doc->revision() == revision); CHECK_FALSE(history.canUndo());
 }
 }
+
+namespace {
+// A command written outside CommandHistory: only document(), placementBytes() and the public commit.
+std::expected<void, LoadError> moveRecord(CommandHistory& history, EntityId id, double x)
+{
+    const auto& doc = history.document();
+    const auto* entity = doc.entity(id);
+    if (!entity || !entity->packetRecord) return std::unexpected(LoadError{"entity", "missing_entity", 0});
+    std::vector<std::byte> placements(doc.placementBytes().begin(), doc.placementBytes().end());
+    const auto bits = std::bit_cast<std::uint32_t>(static_cast<float>(x));
+    for (unsigned i = 0; i < 4; ++i) placements[4 + *entity->packetRecord * 40 + 4 + i] = static_cast<std::byte>(bits >> (8 * i));
+    std::vector<EntityId> ids;
+    for (const auto& other : doc.entities()) ids.push_back(other.id);
+    return history.commitStructure(doc.fitBytes(), std::move(placements), ids, "Move record");
+}
+std::expected<EntityId, LoadError> copyLastRecord(CommandHistory& history)
+{
+    const auto& doc = history.document();
+    std::vector<std::byte> placements(doc.placementBytes().begin(), doc.placementBytes().end());
+    const auto count = (std::to_integer<std::uint32_t>(placements[0]) | std::to_integer<std::uint32_t>(placements[1]) << 8);
+    placements.insert(placements.end(), placements.end() - 40, placements.end());
+    placements[0] = static_cast<std::byte>((count + 1) & 0xff); placements[1] = static_cast<std::byte>((count + 1) >> 8);
+    std::vector<EntityId> ids;
+    for (const auto& other : doc.entities()) ids.push_back(other.id);
+    ids.push_back({});
+    auto done = history.commitStructureInserting(doc.fitBytes(), std::move(placements), std::move(ids), "Copy record");
+    if (!done) return std::unexpected(done.error());
+    return done->back();
+}
+}
+
+TEST_CASE("placement/a command outside CommandHistory edits placement bytes and issues fresh ids") {
+    auto doc = baseline(); REQUIRE(doc);
+    CommandHistory history(*doc);
+    BuildingPlacement value; value.objectNumber = 263; value.transform = {{-4288, 4288, 200}, 0};
+    const auto id = history.insertBuilding(value); REQUIRE(id);
+    REQUIRE(moveRecord(history, *id, -3000));
+    CHECK(doc->entity(*id)->position[0] == -3000);
+    REQUIRE(history.undo());
+    CHECK(doc->entity(*id)->position[0] == -4288);
+    const auto first = copyLastRecord(history); REQUIRE(first);
+    REQUIRE(history.undo());
+    const auto second = copyLastRecord(history); REQUIRE(second);
+    CHECK(second->value > first->value);
+    CHECK(doc->entity(*second) != nullptr);
+}

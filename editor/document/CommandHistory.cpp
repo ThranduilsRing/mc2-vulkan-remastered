@@ -158,6 +158,17 @@ std::expected<void, LoadError> CommandHistory::commitStructure(std::string fit, 
     }
     return commit(StructuralCommand{document_.structuralState(), std::move(*candidate), std::move(label)});
 }
+std::expected<std::vector<EntityId>, LoadError> CommandHistory::commitStructureInserting(std::string fit,
+    std::vector<std::byte> placements, std::vector<EntityId> ids, std::string label,
+    const std::unordered_map<std::string, std::string>& renamed)
+{
+    auto next = document_.nextEntityId_;
+    for (auto& id : ids) if (id.value == 0) id.value = next++;
+    auto applied = commitStructure(std::move(fit), std::move(placements), ids, std::move(label), renamed);
+    if (!applied) return std::unexpected(applied.error());
+    document_.nextEntityId_ = next;
+    return ids;
+}
 bool CommandHistory::undo()
 {
     if (!canUndo()) return false;

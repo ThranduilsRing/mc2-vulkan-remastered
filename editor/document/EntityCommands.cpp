@@ -1,4 +1,5 @@
 #include "CommandHistory.h"
+#include "CommandSupport.h"
 #include "ObjectCatalog.h"
 #include "../../mclib/mission_codec.h"
 #include "../../code/unitdesg.h"
@@ -81,6 +82,7 @@ std::uint32_t controllerCell(const MissionDocument& doc, const std::array<double
     if (row < 0 || col < 0 || row >= side || col >= side) return 0;
     return (static_cast<std::uint32_t>(row) << 16) | static_cast<std::uint32_t>(col);
 }
+}
 std::expected<void, LoadError> updateLinks(const MissionDocument& doc, const Entity& entity,
     std::vector<std::byte>& placements, const Transform* move)
 {
@@ -104,6 +106,7 @@ std::expected<void, LoadError> updateLinks(const MissionDocument& doc, const Ent
     if (linked && occupied) return reject("ambiguous_controller_cell");
     return {};
 }
+namespace {
 std::vector<EntityId> identities(const MissionDocument& document)
 {
     std::vector<EntityId> ids;

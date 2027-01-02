@@ -87,6 +87,17 @@ public:
     bool canRedo() const { return cursor_ != commands_.size(); }
     std::size_t evicted() const { return evicted_; }
     std::size_t bytesUsed() const { return used_; }
+    // For command files: a command is a free function that reads history.document(), builds its FIT and placement
+    // bytes, and ends in one commit below.
+    const MissionDocument& document() const { return document_; }
+    std::expected<void, LoadError> commitStructure(std::string fit, std::vector<std::byte> placements,
+        const std::vector<EntityId>& ids, std::string label,
+        const std::unordered_map<std::string, std::string>& renamed = {});
+    // As commitStructure, but an id of value 0 stands for a record this command inserts: each gets a fresh id, and the
+    // counter moves only after the commit succeeded, so an id issued before an undo is never issued again.
+    std::expected<std::vector<EntityId>, LoadError> commitStructureInserting(std::string fit,
+        std::vector<std::byte> placements, std::vector<EntityId> ids, std::string label,
+        const std::unordered_map<std::string, std::string>& renamed = {});
 private:
     MissionDocument& document_;
     std::deque<DocumentCommand> commands_;
@@ -108,8 +119,5 @@ private:
     std::expected<void, LoadError> apply(const DocumentCommand& command, bool forward);
     std::expected<void, LoadError> setScalar(NodeId section, std::string_view key,
         std::string_view prefix, Scalar value, std::string label, bool exactReal = false);
-    std::expected<void, LoadError> commitStructure(std::string fit, std::vector<std::byte> placements,
-        const std::vector<EntityId>& ids, std::string label,
-        const std::unordered_map<std::string, std::string>& renamed = {});
 };
 }
