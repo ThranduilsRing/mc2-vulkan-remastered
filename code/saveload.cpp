@@ -1472,7 +1472,8 @@ void Mission::load (mc2::czstring loadFileName)
 		else
 			MC2_LOG(Io, Error, "load: going back to the mission before the load failed; the splash screen follows");
 	}
-	g_resaveAfterQuickload = false;
+	if (!completed)
+		g_resaveAfterQuickload = false;   // a load that went through keeps the re-save a test run asked for
 	loadRestoreInput(f);
 	if (completed || recovered) {
 		if (recovered) {
