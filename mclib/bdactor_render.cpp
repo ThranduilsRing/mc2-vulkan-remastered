@@ -582,7 +582,7 @@ bool TreeAppearance::drawRecordCurrent() const
 
 void TreeAppearance::captureDrawRecord()
 {
-	mc2::fillStaticOverlayRect(*this, appearType, position, rotation, selected);
+	mc2::fillStaticOverlayRect(screenPos, upperLeft, lowerRight, appearType, position, rotation, selected);
 	drawRecord_.position = position;
 	drawRecord_.selected = selected;
 	drawRecord_.teamId = teamId;

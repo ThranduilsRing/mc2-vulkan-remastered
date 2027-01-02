@@ -232,7 +232,8 @@ namespace mc2 {
 bool projectAppearanceBoxRect(const AppearanceType* type, const glm::vec3& pos, float rot, StaticBoxRect& out);
 // Fills the overlay members (bar, brackets, name anchor) of a static object that shows one this frame; without a usable
 // rectangle they are put back to the off-screen value so nothing is drawn from a stale one.
-void fillStaticOverlayRect(Appearance& app, const AppearanceType* type, const glm::vec3& pos, float rot, long selected);
+void fillStaticOverlayRect(Stuff::Vector4D& screenPos, Stuff::Vector4D& upperLeft, Stuff::Vector4D& lowerRight,
+                           const AppearanceType* type, const glm::vec3& pos, float rot, long selected);
 }
 
 class BldgAppearance : public ObjectAppearance
