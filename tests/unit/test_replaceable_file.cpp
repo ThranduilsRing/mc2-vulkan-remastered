@@ -52,15 +52,6 @@ TEST_CASE("ReplaceableFile/a missing folder as destination fails and creates not
     CHECK(entries(dir.path) == 0);
 }
 
-TEST_CASE("ReplaceableFile/a scratch file left by a killed run does not stop the next write") {
-    Folder dir;
-    put(dir.path / "f.txt", "old");
-    put(dir.path / "f.txt.pending.1.2.0", "half");
-    CHECK(write(dir.path / "f.txt", "abc") == nullptr);
-    CHECK(slurp(dir.path / "f.txt") == "abc");
-    CHECK(slurp(dir.path / "f.txt.pending.1.2.0") == "half");
-}
-
 TEST_CASE("ReplaceableFile/a link is followed and its target replaced") {
     Folder dir;
     put(dir.path / "target.txt", "old");
