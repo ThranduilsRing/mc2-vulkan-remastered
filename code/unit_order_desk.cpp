@@ -21,11 +21,14 @@ bool tagOn() {
 	return on;
 }
 }  // namespace
+namespace { void writersLine(bool reset); }
 
 void arm() {
-	// A run that ends on its tick limit never reaches Mission::destroy: the counts of the mission still running are printed at exit.
-	static const bool exitLine = tagOn() && std::atexit(missionEnd) == 0;
-	(void)exitLine;
+	// A headless run that ends on its tick limit is killed without a mission end: with the tag on the running totals are also
+	// printed every 250 steps, so the last line of such a run is its total.
+	static unsigned step = 0;
+	if (tagOn() && ++step % 250 == 0)
+		writersLine(false);
 }
 
 void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller) {
@@ -43,18 +46,26 @@ void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* calle
 	}
 }
 
-void missionEnd() {
-	auto n = [](OrderWriter w) { return s_counts[static_cast<int>(w)].exchange(0, std::memory_order_relaxed); };
+namespace {
+void writersLine(bool reset) {
+	auto n = [reset](OrderWriter w) {
+		auto& c = s_counts[static_cast<int>(w)];
+		return reset ? c.exchange(0, std::memory_order_relaxed) : c.load(std::memory_order_relaxed);
+	};
 	const unsigned script = n(OrderWriter::Script), ingress = n(OrderWriter::Ingress), pilot = n(OrderWriter::PilotLance);
 	const unsigned reissue = n(OrderWriter::Reissue), rule = n(OrderWriter::GameRule), unknown = n(OrderWriter::Unknown);
-	for (int w = 0; w < kWriters; ++w)   // the writers without a line here start the next mission at zero too
-		(void)s_counts[w].exchange(0, std::memory_order_relaxed);
-	const unsigned absorbed = s_absorbed.exchange(0, std::memory_order_relaxed);
+	if (reset)
+		for (auto& c : s_counts) c.store(0, std::memory_order_relaxed);   // writers without a column start the next mission at zero too
+	const unsigned absorbed = reset ? s_absorbed.exchange(0, std::memory_order_relaxed) : s_absorbed.load(std::memory_order_relaxed);
 	if (tagOn()) {
-		std::fprintf(stdout, "[ORDER_DESK] writers script=%u ingress=%u pilot=%u reissue=%u rule=%u unknown=%u absorbed=%u\n",
+		std::fprintf(stdout, "[ORDER_DESK] writers script=%u ingress=%u pilot=%u reissue=%u rule=%u unknown=%u absorbed=%u
+",
 			script, ingress, pilot, reissue, rule, unknown, absorbed);
 		std::fflush(stdout);
 	}
 }
+}  // namespace
+
+void missionEnd() { writersLine(true); }
 
 }  // namespace mc2::order_desk
