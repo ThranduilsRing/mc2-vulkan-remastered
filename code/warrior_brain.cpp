@@ -18,6 +18,7 @@
 #include "mc2fmt.h"
 #include "brain_value_count.h"
 #include <iterator>
+#include <map>
 #include <utility>
 #include "sim_trace.h"
 #include "net/runtime.h"
@@ -277,8 +278,15 @@ long MechWarrior::runBrain (void) {
 		// Well, we'll just set it every frame so it doesn't screw up :)
 		setUseGoalPlan(!MPlayer && !underPlayerCommand());
 		// The two-seat fixture shows each unit's choice at the start: the guest's pilots must not plan goals (a row only for fixture roster units).
-		if (GetMissionTurn() < 3)
-			mc2::net::combatEvent("pilot", getVehicle()->getWatchID(false), useGoalPlan ? 1 : 0, 0);
+		if (mc2::net::active()) {
+			static std::map<std::uint32_t, bool> shown;   // trace only: not part of the pilot's saved state
+			const auto watch = static_cast<std::uint32_t>(getVehicle()->getWatchID(false));
+			const auto [at, fresh] = shown.try_emplace(watch, useGoalPlan);
+			if (fresh || at->second != useGoalPlan) {
+				at->second = useGoalPlan;
+				mc2::net::combatEvent("pilot", watch, useGoalPlan ? 1 : 0, 0);
+			}
+		}
 
 		if (useGoalPlan) {
 			if (objective_script_bridge::missionIsScriptHeld())   // MC1 port missions only; a stock brain keeps the goal plan
