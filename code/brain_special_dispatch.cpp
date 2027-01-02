@@ -2808,8 +2808,11 @@ static std::vector<char> eventOwnedEntries(const SpecialIndex& index, size_t own
     std::vector<char> owned = walkEventOwned(index, -1);
     const int left = chooseUnitEntry(index, own, owned);
     if (left >= 0 && declaresEntry(index[static_cast<size_t>(left)])) return owned;
-    std::vector<char> rootsOnly(index.size(), 0);
-    for (size_t i = 0; i < index.size(); ++i) rootsOnly[i] = index[i].eventRoot;
+    std::vector<char> rootsOnly(index.size(), 0), nonRoots(index.size(), 0);
+    for (size_t i = 0; i < index.size(); ++i) { rootsOnly[i] = index[i].eventRoot; nonRoots[i] = !index[i].eventRoot; }
+    // The file declares its entry in a root already: what that root reaches is the runner's, whatever its key says.
+    const int rootEntry = chooseUnitEntry(index, own, nonRoots);
+    if (rootEntry >= 0 && declaresEntry(index[static_cast<size_t>(rootEntry)])) return owned;
     const int declared = chooseUnitEntry(index, own, rootsOnly);
     return declared >= 0 && declaresEntry(index[static_cast<size_t>(declared)]) ? walkEventOwned(index, declared) : owned;
 }

@@ -1,0 +1,28 @@
+FITini
+
+; Mission runner fixture (strict): the MissionSpecial is the file's scenario_main and calls a helper whose key has scenario_main in it too; an ordinary entry follows.
+
+TechSpecial {
+    key = "rm.scenario_main"
+    type = "MissionSpecial"
+    Body {
+        DO TechSpecial.Call "rm.scenario_main.reinforce"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "rm.scenario_main.reinforce"
+    Body {
+        DO Var.Set "rm_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "rm.guard"
+    Body {
+        DO Var.Set "rm_guard_body" 1 scope=Mission
+        STOP
+    }
+}
