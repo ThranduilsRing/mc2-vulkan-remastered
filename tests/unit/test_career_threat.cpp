@@ -42,7 +42,7 @@ TEST_CASE("Career threat: reinforcements land once, on their day") {
     const long day = s.side[1].pendingDay;
     CHECK(day >= 100 + p.delayMin);
     CHECK(day <= 100 + p.delayMax);
-    monthly(s, 2, 130, 7, p);                                   // a second settlement asks for nothing more
+    monthly(s, 1, 101, 7, p);                                   // a second call before the landing asks for nothing more
     CHECK(s.side[1].pendingDay == day);
     const long before = s.side[1].figure;
     arrivals(s, day - 1, p);
