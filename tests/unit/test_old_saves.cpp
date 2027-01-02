@@ -223,7 +223,7 @@ TEST_CASE("old saves: every release up to this build has a campaign and a missio
     REQUIRE_MESSAGE(now.minor == 2, "release range: this build is no longer 0.2.x, say how 0.2.* and later are counted");
     for (int patch = 0; patch <= now.patch; ++patch) {
         const std::string release = "0.2." + std::to_string(patch);
-        for (const char* kind : {"campaign", "mission"}) {
+        for (const std::string kind : {"campaign", "mission"}) {
             INFO(release << " " << kind);
             const bool has = have.count({release, kind}) != 0;
             const bool gap = isMissing(release, kind);
