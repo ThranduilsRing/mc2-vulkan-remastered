@@ -239,6 +239,8 @@ void dropHdriPrefetch()
 
 void startHdriPrefetch(mc2::czstring path)
 {
+    // Main-thread reads of the sky source before the decode job exists: the whole scope is file reading.
+    MC2_LOAD_SCOPE("io.sky.sourceRead");
     auto input = snapshotHdriSource(path);
     if (hdriBc6hOn()) input.cooked = mc2::textures::loadCookedSidecar(path);
     const bool usable = input.cooked && input.cooked->isCompressed &&
