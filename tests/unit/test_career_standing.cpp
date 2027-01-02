@@ -55,7 +55,7 @@ TEST_CASE("Career standing: terms move the pay by their share, none leave it alo
     State s, base;
     REQUIRE(s.start("Plain", 100000, Order::campaign));
     base = s;
-    const Contract c{s.nextId, 1, {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true}};
+    const Contract c{s.nextId, {"", "mc2_01", "f", "Ember Quay Cooperative", "obj", 37500, true}, 1};
     REQUIRE(cs::chooseTerms(s, {4, 0, 0, 0}));
     REQUIRE(sign(s, c).empty());
     REQUIRE(sign(base, c).empty());
