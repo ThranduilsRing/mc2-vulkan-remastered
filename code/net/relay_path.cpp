@@ -143,6 +143,7 @@ bool RelayPath::receive(Endpoint& from, View& payload, std::uint32_t now) {
     Route incoming = Route::Direct;
     if (host_ && startedTurn_ && !releasedTurn_ && from == turn_.server()) {
         const auto d = turn_.receive(payload, now);
+        noteTurn(now);
         if (!d) return true;
         from = d->peer;
         payload = d->payload;

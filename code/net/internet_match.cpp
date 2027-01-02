@@ -88,8 +88,8 @@ const LobbyGame* playNowPick(const std::vector<LobbyGame>& games, std::string_vi
 std::string stunLogLine(const Session::NatReport& report, std::uint32_t waitedMs) {
     const char* router = report.router == PortBackend::State::Open ? "open" : report.router == PortBackend::State::Direct ? "direct"
                        : report.router == PortBackend::State::Pending ? "pending" : "none";
-    // One answer cannot show a stable port; the reason text is matched by count, never copied.
-    const char* reason = report.reason.empty() ? "none" : report.stunAnswers == 0 ? "no_reply" : report.stunAnswers == 1 ? "one_reply" : "other";
+    // The label follows the answers received, not the probe's own text: the wait here ends before the probe has written its reason.
+    const char* reason = report.stunAnswers == 0 ? "no_reply" : report.stunAnswers == 1 ? "one_reply" : report.reason.empty() ? "none" : "other";
     return "lobby: stun waited " + std::to_string(waitedMs) + " ms, answers " + std::to_string(report.stunAnswers) + ", mapping changed " +
            (report.stunAnswers < 2 ? "unknown" : report.symmetric ? "yes" : "no") + ", router port " + router + ", reason " + reason;
 }

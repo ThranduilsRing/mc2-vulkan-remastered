@@ -879,6 +879,15 @@ TEST_CASE("internet match: the log lines say what was tried and never hold an ad
     Session::MeetingReport reached, probing;
     reached.state = Meeting::State::Reached; probing.state = Meeting::State::Probing;
     CHECK(relayLogLine(false, false, reached) == "lobby: relay offered no, available no, credentials no, offer no, way direct");
+    Session::NatReport asking, one;   // the wait ended before the probe wrote a reason
+    one.stunAnswers = 1;
+    CHECK(stunLogLine(asking, 3000).ends_with("mapping changed unknown, router port none, reason no_reply"));
+    CHECK(stunLogLine(one, 3000).ends_with("reason one_reply"));
+    found.symmetric = false;
+    CHECK(stunLogLine(found, 1).find("mapping changed no") != std::string::npos);
+    Session::MeetingReport relayed = probing;
+    relayed.relaySelected = true; relayed.relayCredentials = true;
+    CHECK(relayLogLine(true, false, relayed) == "lobby: relay offered yes, available yes, credentials yes, offer no, way relay");
     CHECK(relayLogLine(true, true, probing) == "lobby: relay offered yes, available no, credentials no, offer no, way none");
     CHECK(relayLogLine(true, false, probing) == "lobby: relay offered yes, available unknown, credentials no, offer no, way none");
     CHECK(relayRefusalLine("sign_in_refused", 2500) == "lobby: relay ended after 2500 ms, reason sign_in_refused");
