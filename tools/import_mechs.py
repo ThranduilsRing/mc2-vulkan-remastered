@@ -338,7 +338,8 @@ def preflight(games, work):
     errors = {kind: [] for kind in games}
     env = os.environ.copy()
     env.update(TEMP=str(work), TMP=str(work), DOTNET_CLI_HOME=str(work / "dotnet-home"),
-               NUGET_PACKAGES=str(work / "nuget"), PYTHONDONTWRITEBYTECODE="1")
+               NUGET_PACKAGES=str(work / "nuget"), PYTHONDONTWRITEBYTECODE="1",
+               DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false")   # else dotnet writes its temp tools dir into the player's user PATH at every import
     found = {}
     for piece, needs, where, how in requirements(games):
         found[piece] = where
