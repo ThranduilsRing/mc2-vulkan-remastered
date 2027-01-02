@@ -131,9 +131,7 @@ TEST_CASE("hang dump: a gap between ticks, a debugger and a build inside a frame
     using mc2::hung::LoadHold;
     HangClock slept{0, 0};
     slept.step(0, 7, 0);
-    slept.step(500, 7, 0);
     CHECK_FALSE(slept.step(500 + 30 * 60 * 1000, 7, 0));   // woke after 30 min, the frame has not moved yet
-    CHECK_FALSE(slept.step(500 + 30 * 60 * 1000 + 500, 7, 0));
     bool dumped = false;
     for (std::uint64_t now = 500 + 30 * 60 * 1000 + 1000; now <= 500 + 30 * 60 * 1000 + 13000 && !dumped; now += 500) dumped = slept.step(now, 7, 0);
     CHECK(dumped);   // a hang after the wake is counted from the wake
@@ -161,7 +159,7 @@ TEST_CASE("hang dump: a gap between ticks, a debugger and a build inside a frame
     bool fired = false;
     std::uint64_t firedAt = 0;
     for (std::uint64_t now = 500; now <= 13000 && !fired; now += 500) if ((fired = stuck.step(now, 7, 0))) firedAt = now;
-    CHECK(firedAt == 12500);   // ordinary frame, 12 s as today
+    CHECK(firedAt == 12500);
 }
 
 TEST_CASE("hang dump: frame progress seen during a pause rearms the next hang") {

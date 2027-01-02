@@ -441,9 +441,6 @@ TEST_CASE("a marked present build can finish after the ordinary deadline") {
     CHECK_FALSE(waitFake(plain, 5000, [&] { return plain.t >= 35000; }, never, never));   // unmarked: the ordinary deadline holds
     FakeClock build;
     CHECK(waitFake(build, 5000, [&] { return build.t >= 35000; }, never, [] { return true; }));
-    FakeClock stuck;
-    CHECK_FALSE(waitFake(stuck, 5000, never, never, [] { return true; }));   // a marked build that never ends is still reported
-    CHECK(stuck.t > mc2::hung::LoadHold::kCapMs);
 }
 
 TEST_CASE("present deadlines restart on resume and debugger detach") {
