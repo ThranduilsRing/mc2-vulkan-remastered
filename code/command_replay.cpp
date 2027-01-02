@@ -45,6 +45,7 @@ struct Session {
     struct Mark { std::uint64_t step; std::string what; };
     std::optional<Mark> firstMark;
     bool inexact = false;
+    std::filesystem::path path;   // the battle recorder's file
     bool automatic = false;   // the battle recorder: no tick limit, the file is kept by count
     std::string start;        // the playing file's start row
 };
@@ -105,17 +106,52 @@ std::string lineHash(std::string_view line) {
     return text;
 }
 std::filesystem::path ownershipList(const std::filesystem::path& directory) { return directory / "battles.own"; }
-void recordOwnership(const std::filesystem::path& directory, const std::filesystem::path& file) {
-    std::ofstream list(ownershipList(directory), std::ios::app | std::ios::binary);   // binary: a line ends in \n alone, as ownedAndClosed looks for it
-    list << file.filename().string() << ' ' << lineHash(firstLine(file)) << '\n';
-    list.flush();
-    if (!list) throw std::runtime_error("cannot write the battle list");
+// A line is written when a recording is closed: "<name> <first-line hash> <last write time>". The header alone says "this
+// mission on this build", which every PC writes alike, so the time ties the entry to the one file this game closed: a copy
+// has another time. The name's entries go when the name is taken again or its file is deleted.
+std::string readList(const std::filesystem::path& directory) {
+    std::ifstream in(ownershipList(directory), std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
+    return std::string(std::istreambuf_iterator<char>(in), {});
 }
-// Only what this recorder wrote and has closed: on the list with the same first line, and ending in the footer. A file with no
-// footer may be a game still running (a paused mission writes nothing), so it stays however old it is.
+void writeList(const std::filesystem::path& directory, const std::string& text) {
+    std::ofstream out(ownershipList(directory), std::ios::trunc | std::ios::binary);   // binary: a line ends in \n alone
+    out << text;
+    out.flush();
+    if (!out) throw std::runtime_error("cannot write the battle list");
+}
+std::string withoutName(const std::string& list, std::string_view name) {
+    std::string kept;
+    for (std::size_t at = 0; at < list.size();) {
+        const auto end = list.find('\n', at);
+        if (end == std::string::npos) break;   // a part-written line is dropped
+        const auto line = std::string_view(list).substr(at, end - at + 1);
+        if (!line.starts_with(std::string(name) + ' ')) kept += line;
+        at = end + 1;
+    }
+    return kept;
+}
+std::string closedEntry(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto time = std::filesystem::last_write_time(file, ec).time_since_epoch().count();
+    if (ec) return {};
+    return file.filename().string() + ' ' + lineHash(firstLine(file)) + ' ' + std::to_string(time) + '\n';
+}
+// Taking a name: what the list says about an earlier file of that name is no longer true.
+void forgetOwnership(const std::filesystem::path& directory, const std::filesystem::path& file) {
+    const auto list = readList(directory);
+    writeList(directory, withoutName(list, file.filename().string()));   // also proves the list can be written
+}
+void recordClosed(const std::filesystem::path& file) {
+    const auto entry = closedEntry(file);
+    if (entry.empty()) return;
+    std::ofstream list(ownershipList(file.parent_path()), std::ios::app | std::ios::binary);
+    list << entry;
+}
+// Only what this recorder wrote and closed: on the list with this first line and write time, and ending in the footer. A file
+// with no footer may be a game still running (a paused mission writes nothing), so it stays however old it is.
 bool ownedAndClosed(const std::filesystem::path& file, const std::string& list) {
-    const auto entry = file.filename().string() + ' ' + lineHash(firstLine(file)) + '\n';
-    if (list.find('\n' + entry) == std::string::npos && !list.starts_with(entry)) return false;
+    const auto entry = closedEntry(file);
+    if (entry.empty() || (list.find('\n' + entry) == std::string::npos && !list.starts_with(entry))) return false;
     std::error_code ec;
     const auto size = std::filesystem::file_size(file, ec);
     if (ec) return false;
@@ -128,21 +164,23 @@ bool ownedAndClosed(const std::filesystem::path& file, const std::string& list) 
 }
 // After the new header is on disk: the oldest closed battle files beyond `keep` (the new one counts) go. Other files stay.
 void rotateBattleFiles(const std::filesystem::path& directory, const std::filesystem::path& current, unsigned keep) {
-    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
+    std::vector<std::pair<std::size_t, std::filesystem::path>> old;   // the place in the list: the order they were closed in
     std::error_code ec;
-    std::string list;
-    {
-        std::ifstream in(ownershipList(directory), std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
-        list.assign(std::istreambuf_iterator<char>(in), {});
-    }
+    const auto list = readList(directory);
     for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
         unsigned number = 0;
         if (it->path() == current || !it->is_regular_file(ec) || !numbered(it->path(), number)) continue;
-        const auto time = std::filesystem::last_write_time(it->path(), ec);
-        if (!ec && ownedAndClosed(it->path(), list)) old.emplace_back(time, it->path());
+        if (!ownedAndClosed(it->path(), list)) continue;
+        const auto at = list.find(it->path().filename().string() + ' ');
+        old.emplace_back(at, it->path());
     }
     std::ranges::sort(old);
-    for (std::size_t i = 0; i + (keep - 1) < old.size(); ++i) std::filesystem::remove(old[i].second, ec);
+    std::string kept = list;
+    for (std::size_t i = 0; i + (keep - 1) < old.size(); ++i)
+        if (std::filesystem::remove(old[i].second, ec)) kept = withoutName(kept, old[i].second.filename().string());
+    try {
+        if (kept != list) writeList(directory, kept);
+    } catch (const std::exception&) {}   // stale lines are harmless: a name taken again forgets them
 }
 // A battle has no known length, so a version 4 file and its parse are bounded.
 constexpr std::size_t maxV4Bytes = 8u << 20, maxV4Line = 1u << 20, footerReserve = 64;
@@ -170,6 +208,7 @@ void finishRecording() {
     const bool ok = !session.failed;
     session.record.close();
     if (!ok) return;
+    if (session.automatic) recordClosed(session.path);
     session.complete = true;
     std::fprintf(stderr, "[REPLAY_RECORDED v1] tick=%llu commands=%zu checkpoints=%zu unrecorded=%s\n",
         static_cast<unsigned long long>(session.lastTick), session.recordedCommands, session.recordedHashes,
@@ -271,6 +310,9 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
         opened = reserveBattleFile(file, session.record);
         drop.path = opened;   // not a brace assignment: its temporary would run the destructor and delete the file
         drop.armed = true;
+        // No list, no automatic recording: the file could never be told from a player's own.
+        forgetOwnership(file, opened);
+        session.path = opened;
         session.hashEvery = 30;   // one hash row per second of the 30 Hz step: a battle is long, the file stays small
         session.version = 4;
         session.automatic = true;
@@ -290,8 +332,6 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
     }
     put(header.str() + rows, true);
     if (session.failed || !session.record) throw std::runtime_error("cannot write replay header");
-    // Without the entry the file could never be rotated, and nothing else may be: no ownership, no automatic recording.
-    if (!explicitFile) recordOwnership(file, opened);
     drop.armed = false;
     if (!explicitFile) rotateBattleFiles(file, opened, keep);
 }

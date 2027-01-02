@@ -461,61 +461,63 @@ TEST_CASE("command replay battle recorder keeps the newest files and leaves othe
         ("mc2-unit-battles-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
     const auto now = std::filesystem::file_time_type::clock::now();
+    const auto slurp = [](const std::filesystem::path& file) {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto battle = [&](int k) { return directory / ("battle-" + std::to_string(k) + ".mc2replay"); };
     Here here; here.directory = directory;
     useIdentity(here);
-    const auto open = directory / "battle-4.mc2replay";
     {
-        // Three battles this recorder wrote and closed.
+        // Three battles this recorder wrote and closed, then one that never got its footer (a running or paused game).
         mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> many{"10"};
         for (int i : {1, 2, 3}) {
-            mc2::replay::begin("unit", 100 + i);
+            mc2::replay::begin("unit", 123);
             REQUIRE(mc2::replay::active());
             mc2::replay::end();
-            const auto file = directory / ("battle-" + std::to_string(i) + ".mc2replay");
-            REQUIRE(std::filesystem::exists(file));
-            std::filesystem::last_write_time(file, now - std::chrono::hours(10 - i));
+            REQUIRE(std::filesystem::exists(battle(i)));
         }
-        // One this recorder wrote that never got its footer (a game still running, or paused for a long time).
-        mc2::replay::begin("unit", 104);
-        REQUIRE(std::filesystem::exists(open));
-        std::filesystem::last_write_time(open, now - std::chrono::hours(200));
+        mc2::replay::begin("unit", 123);
+        REQUIRE(std::filesystem::exists(battle(4)));
+        std::filesystem::last_write_time(battle(4), now - std::chrono::hours(200));
     }
     { std::ofstream out(directory / "notes.txt"); out << "mine"; }
-    // A closed version 4 file a friend's recorder wrote, copied in under a battle name: the oldest of all, and not ours.
-    const auto foreign = directory / "battle-7.mc2replay";
+    // A closed version 4 file of another recorder copied in under a battle name, the oldest of all.
+    const auto friendText = slurp(battle(1));
     {
-        std::ifstream in(directory / "battle-1.mc2replay", std::ios::binary);
-        std::string text((std::istreambuf_iterator<char>(in)), {});
-        const auto seed = text.find(" 101 ");
+        auto text = friendText;
+        const auto seed = text.find(" 123 ");
         REQUIRE(seed != std::string::npos);
         text.replace(seed, 5, " 999 ");
-        std::ofstream out(foreign, std::ios::binary);
+        std::ofstream out(battle(7), std::ios::binary);
         out << text;
     }
-    std::filesystem::last_write_time(foreign, now - std::chrono::hours(100));
-    {
-        std::ifstream in(directory / "battles.own", std::ios::binary);
-        std::string list((std::istreambuf_iterator<char>(in)), {});
-        CAPTURE(list);
-        std::ifstream first(directory / "battle-1.mc2replay", std::ios::binary);
-        std::string line;
-        std::getline(first, line);
-        CAPTURE(line);
-        CHECK(list.find("battle-1.mc2replay ") == 0);
-    }
+    std::filesystem::last_write_time(battle(7), now - std::chrono::hours(100));
     mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"2"};
     mc2::replay::begin("unit", 123);
     CHECK(mc2::replay::active());
-    CHECK(std::filesystem::exists(directory / "battle-5.mc2replay"));
-    CHECK(std::filesystem::exists(directory / "battle-3.mc2replay"));
-    CHECK_FALSE(std::filesystem::exists(directory / "battle-1.mc2replay"));
-    CHECK_FALSE(std::filesystem::exists(directory / "battle-2.mc2replay"));
-    CHECK(std::filesystem::exists(open));
+    CHECK(std::filesystem::exists(battle(5)));
+    CHECK(std::filesystem::exists(battle(3)));
+    CHECK_FALSE(std::filesystem::exists(battle(1)));
+    CHECK_FALSE(std::filesystem::exists(battle(2)));
+    CHECK(std::filesystem::exists(battle(4)));   // no footer
+    CHECK(std::filesystem::exists(battle(7)));   // not written here
     CHECK(std::filesystem::exists(directory / "notes.txt"));
-    CHECK(std::filesystem::exists(foreign));
     // A battle nobody asked to record lets a fixture verb through and notes it as unrecorded.
     CHECK_FALSE(mc2::replay::blocksFixtureMutation("teleport 512 -2450 -5500", mc2::replay::active()));
     CHECK(mc2::replay::unrecordedSummary() == "fixture:1");
     mc2::replay::end();
+    // A friend's battle-1 of the same mission, byte for byte what this game once wrote under that name, copied in after the
+    // name was rotated away: the same header, still not ours.
+    {
+        std::ofstream out(battle(1), std::ios::binary);
+        out << friendText;
+    }
+    mc2::replay::begin("unit", 123);
+    REQUIRE(mc2::replay::active());
+    mc2::replay::end();
+    CHECK(slurp(battle(1)) == friendText);
+    CHECK_FALSE(std::filesystem::exists(battle(3)));   // the oldest of this recorder's own went instead
+    CHECK(std::filesystem::exists(battle(5)));
     std::filesystem::remove_all(directory);
 }
