@@ -67,12 +67,12 @@ std::atomic<uint64_t> steps{0};   // rebuild steps the worker finished (noteStep
 // Main-side wait on the worker, `lock` held. Pumps the window thread's sent messages throughout (see present_thread_wait.h).
 template <class Pred>
 void waitWorker(std::unique_lock<std::mutex>& lock, Pred pred, std::string_view hungReason) {
-    if (detail::waitPumping(lock, changed, pred, pumpWindowMessages, kStall)) return;
+    if (detail::waitPumping(lock, changed, pred, pumpWindowMessages, kStall, std::chrono::milliseconds(2), detail::NoProgress{}, debuggerAttached)) return;
     std::fprintf(stderr, "[PRESENT_THREAD] STALL >5s; inline rollback after owner quiescence\n");
     rollback = true;
     // A slow swapchain rebuild that still finishes steps is not hung; the limit counts from its last step.
     while (!detail::waitPumping(lock, changed, pred, pumpWindowMessages, kHung - kStall, std::chrono::milliseconds(2),
-                                [] { return steps.load(std::memory_order_relaxed); })) {
+                                [] { return steps.load(std::memory_order_relaxed); }, debuggerAttached)) {
         if (debuggerAttached()) continue;
         lock.unlock();
         mc2::fatalBackendFailure(mc2::FatalKind::Stall, std::string(hungReason).c_str());
@@ -82,7 +82,7 @@ void waitWorker(std::unique_lock<std::mutex>& lock, Pred pred, std::string_view 
 // start(): the worker only flags itself ready, so no stall rollback; past kHung it never started.
 template <class Pred>
 void waitStarted(std::unique_lock<std::mutex>& lock, Pred pred) {
-    while (!detail::waitPumping(lock, changed, pred, pumpWindowMessages, kHung)) {
+    while (!detail::waitPumping(lock, changed, pred, pumpWindowMessages, kHung, std::chrono::milliseconds(2), detail::NoProgress{}, debuggerAttached)) {
         if (debuggerAttached()) continue;
         lock.unlock();
         mc2::fatalBackendFailure("present worker never started");

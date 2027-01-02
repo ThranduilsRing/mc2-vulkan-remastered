@@ -369,8 +369,10 @@ static void start_main_stall_watchdog()
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
             const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
+            const bool debugger = mc2::platform::DebuggerAttached();
+            if (hang.pausedAt(SDL_GetTicks(), debugger)) loadHold.restart(SDL_GetTicks());
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
-            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs, mc2::platform::DebuggerAttached())))
+            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs, debugger)))
                 crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
         }
     }).detach();

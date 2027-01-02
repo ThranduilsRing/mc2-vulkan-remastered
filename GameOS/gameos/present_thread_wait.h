@@ -38,19 +38,24 @@ void workPumping(Work&& work, Pump&& pump) {
 }
 
 struct NoProgress { constexpr uint64_t operator()() const { return 0; } };
+struct NeverPaused { constexpr bool operator()() const { return false; } };
 
 // Wait for pred() with `lock` held on entry and on return. Returns false only when `limit` passed with pred() still false.
 // `limit` counts from the last change of progress(): a wait whose other side keeps finishing steps is not a stand-still.
-template <class Pred, class Pump, class Progress = NoProgress>
+template <class Pred, class Pump, class Progress = NoProgress, class Paused = NeverPaused>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
-                 Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}) {
+                 Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}, Paused paused = {}) {
     auto end = Clock::now() + limit;
     auto prev = Clock::now();
+    auto prevWall = std::chrono::system_clock::now();   // counts the time of a suspend where a monotonic clock may not
     auto seen = progress();
     while (!pred()) {
         const auto now = Clock::now();
-        // This thread did not run for seconds (sleep and wake): that is no stand-still of the other side.
-        if (mc2::hung::HangClock::jumped(std::chrono::duration_cast<std::chrono::milliseconds>(prev.time_since_epoch()).count(),
+        // This thread did not run for seconds (sleep and wake), or a debugger holds the process: that is no stand-still of the other side.
+        const auto wall = std::chrono::system_clock::now();
+        const auto wallGap = std::chrono::duration_cast<std::chrono::milliseconds>(wall - prevWall).count();
+        prevWall = wall;
+        if (paused() || wallGap > static_cast<long long>(mc2::hung::HangClock::kGapMs) || mc2::hung::HangClock::jumped(std::chrono::duration_cast<std::chrono::milliseconds>(prev.time_since_epoch()).count(),
                                          std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count())) end = now + limit;
         prev = now;
         if (const auto step = progress(); step != seen) { seen = step; end = now + limit; }

@@ -47,11 +47,12 @@ struct HangClock {
     bool ticked = false;
     std::uint64_t lastTickMs = 0;
     // A stopped debugger stands the game still as well; the clock restarts when it lets go.
+    bool pausedAt(std::uint64_t now, bool debugger) const { return debugger || (ticked && jumped(lastTickMs, now)); }
     bool step(std::uint64_t now, std::uint32_t frame, std::uint64_t lastLoadMs, bool debugger = false) {
-        const bool paused = debugger || (ticked && jumped(lastTickMs, now));
+        const bool paused = pausedAt(now, debugger);
         ticked = true;
         lastTickMs = now;
-        if (paused) { lastFrame = frame; frameChangedMs = now; return false; }
+        if (paused) { if (frame != lastFrame) dumped = false; lastFrame = frame; frameChangedMs = now; return false; }
         if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; dumped = false; return false; }
         if (frame == 0 || dumped || now - (std::max)(frameChangedMs, lastLoadMs) <= kFrameMs) return false;
         return dumped = true;
@@ -67,6 +68,7 @@ struct LoadHold {
     std::uint32_t open = 0;
     std::uint64_t openSinceMs = 0;
     std::uint64_t heldMs = 0;
+    void restart(std::uint64_t now) { if (open) openSinceMs = now; }   // after a pause: an open load's allowance starts anew as well
     std::uint64_t stamp(std::uint64_t now, std::uint32_t scope, std::uint64_t lastPumpMs) {
         if (scope == 0) { open = 0; return (std::max)(lastPumpMs, heldMs); }
         if (open != scope) { open = scope; openSinceMs = now; }

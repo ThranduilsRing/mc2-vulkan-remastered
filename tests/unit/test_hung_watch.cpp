@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/hung_watch.h"
 #include "../../GameOS/gameos/focus_regain_meter.h"
+#include "../../GameOS/gameos/present_thread_wait.h"
 
 using mc2::hung::Edge;
 using mc2::hung::Watch;
@@ -171,4 +172,45 @@ TEST_CASE("hang dump: a gap between ticks, a debugger and a build inside a frame
     CHECK_FALSE(woke.due(95000, false));   // the clock jumped: 60 s start anew
     for (std::uint64_t now = 95500; now < 95000 + LoadHold::kCapMs; now += 500) CHECK_FALSE(woke.due(now, false));
     CHECK(woke.due(95000 + LoadHold::kCapMs, false));
+}
+
+TEST_CASE("hang dump: frame progress seen during a pause rearms the next hang") {
+    for (const bool byDebugger : {false, true}) {
+        mc2::hung::HangClock c{0, 0};
+        c.step(0, 7, 0);
+        bool first = false;
+        std::uint64_t now = 500;
+        for (; now <= 13000 && !first; now += 500) first = c.step(now, 7, 0);
+        REQUIRE(first);
+        const std::uint64_t seen = byDebugger ? now : now + 60000;   // the new frame is first seen in a paused sample
+        CHECK_FALSE(c.step(seen, 8, 0, byDebugger));
+        bool second = false;
+        for (now = seen + 500; now <= seen + 13000 && !second; now += 500) second = c.step(now, 8, 0);
+        CHECK(second);
+    }
+}
+
+TEST_CASE("hang dump: an open load gets a fresh allowance after a pause") {
+    mc2::hung::LoadHold hold;
+    mc2::hung::HangClock c{0, 0};
+    c.step(0, 7, 0);
+    std::uint64_t now = 500;
+    for (; now <= 50000; now += 500) CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));   // 50 s into an inline build
+    now += 30 * 60 * 1000;   // suspended inside it
+    if (c.pausedAt(now, false)) hold.restart(now);
+    CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));
+    for (now += 500; now <= 50000 + 30 * 60 * 1000 + 55000; now += 500) CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));
+}
+
+TEST_CASE("present wait: a debugger or a resume gives the wait a fresh limit, a plain stand-still still ends it") {
+    namespace d = mc2vk::present_thread::detail;
+    std::mutex m;
+    std::condition_variable cv;
+    std::unique_lock lock(m);
+    using namespace std::chrono_literals;
+    int looks = 0;
+    const auto start = d::Clock::now();
+    CHECK_FALSE(d::waitPumping(lock, cv, [] { return false; }, [] {}, 30ms, 2ms, d::NoProgress{}, [&] { return ++looks < 40 && d::Clock::now() - start < 1s; }));
+    CHECK(d::Clock::now() - start > 60ms);   // held past the limit while the debugger was there
+    CHECK_FALSE(d::waitPumping(lock, cv, [] { return false; }, [] {}, 30ms));
 }
