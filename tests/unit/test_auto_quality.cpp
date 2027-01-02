@@ -366,3 +366,17 @@ TEST_CASE("auto quality/chips that share the processor's power start on match-th
         CHECK(limitAfter(mo::DeviceInfo{}, put) == put);
     }
 }
+
+TEST_CASE("auto quality/a Deck or Mac still shows its tuned preset whatever the frame limit is") {
+    auto deck = dev("AMD Custom GPU 0405", 1, 8192, true, true);
+    deck.vendorId = 0x1002; deck.deviceId = 0x163F;
+    for (const auto& d : {deck, dev("Apple M1", 1, 16384, false, true, true)}) {
+        mo::RenderOptions r; gp::Toggles t;
+        const aq::Pick p = aq::pickPreset(d);
+        aq::applyPick(p, r, t);
+        for (const int limit : {0, 2, 6}) {
+            r.frameRateLimit = limit;
+            CHECK(aq::shownPreset(r, t, d).preset == p.preset);
+        }
+    }
+}

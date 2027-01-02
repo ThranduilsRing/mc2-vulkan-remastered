@@ -80,7 +80,6 @@ inline Pick pickPreset(const DeviceInfo& d) {
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
     if (p.reflectionQuality >= 0) r.reflectionQuality = p.reflectionQuality;
-    if (p.frameRateLimit >= 0) r.frameRateLimit = p.frameRateLimit;
     if (p.terrainLadder >= 0) {
         r.terrainLadder = p.terrainLadder;
         r.grass = (p.terrainLadder & 2) != 0;   // the automatic cut shows Grass off
@@ -117,6 +116,8 @@ inline bool startsWithNewTrees(const DeviceInfo& d) {
 inline void applyPick(const Pick& p, RenderOptions& r, gp::Toggles& t) {
     gp::applyPreset(p.preset, r, t);
     applyTierCuts(p, r);
+    // Not in applyTierCuts: presets never touch the frame limit, and shownPreset rebuilds the tuned preset through the cuts.
+    if (p.frameRateLimit >= 0) r.frameRateLimit = p.frameRateLimit;
     if (p.textureAuto) r.textureQuality = -1;
     r.rtSunShadows = r.rtTreeShadows = p.rayTraced;
 }
