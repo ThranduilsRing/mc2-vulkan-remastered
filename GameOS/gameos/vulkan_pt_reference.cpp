@@ -63,7 +63,7 @@ static_assert(sizeof(Push) == 32);
 constexpr uint32_t kMinEdge = 64, kStartEdge = 128;
 constexpr double kGrowBelowMs = 8.0, kShrinkAboveMs = 16.0, kStopMs = 20.0, kHardMs = 50.0;
 constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
-constexpr bool kFlipY = false;                               // set from the first picture: the terrain MVP's clip y against the image's top row
+constexpr bool kFlipY = true;                                // the terrain MVP clip y points down the image; the compute image row 0 is the top row
 constexpr uint32_t kRgba16F = 97;                            // VK_FORMAT_R16G16B16A16_SFLOAT
 
 struct Counters { uint32_t camera, bounce, sun, normal; };
