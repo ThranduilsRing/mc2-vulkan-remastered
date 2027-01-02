@@ -131,6 +131,12 @@ node `<name>_socket`; a socket on a bone the mesh lacks (2 here) is a
 kept only where the compressed data has scale keys (authored zero scale stays);
 non-UE animation codecs stay on the bridge.
 
+## Streak loop
+
+`--streaks THREADS` reads no game file: `tools/mw5_mechs/bake_extras.py` sends the grime and rust seeds through the pipe and gets
+the flowed pictures back, bit for bit what its own SciPy loop gives. `MW5_BAKE_THREADS` sets the threads (default 2). Without
+the mode (an older build) the Python loop runs.
+
 ## Static meshes and slot tables (cockpit interior)
 
 `--static /Game/.../X_STM.X_STM[,...]` (alone or with `--request`) extracts StaticMesh LOD0 to `statics/<id>.bin` (same MW5M layout, one
