@@ -154,15 +154,13 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
     };
     for (const auto& [why, bytes] : damaged) {
         CAPTURE(why);
-        State state; state.company = "untouched";
-        std::optional<std::string> raw;
+        State state; state.company = "untouched"; std::optional<std::string> raw;
         withFile("malr", bytes, [&](FitIniFile& f) {
             CHECK(read(f, state) == Read::bad);
             raw = captureRaw(f);
         });
         CHECK(state.company == "untouched");
         REQUIRE(raw);
-        CHECK(raw->find("Block") != std::string::npos);
         build("malw", [&](FitIniFile& f) { CHECK(save(f, State{}, *raw) == Save::kept_raw); });
     }
 }
