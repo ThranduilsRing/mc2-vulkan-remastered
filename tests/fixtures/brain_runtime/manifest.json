@@ -1123,6 +1123,15 @@
       "gates_required": [],
       "partial": true,
       "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): a STOP before the open Call line keeps the called Special's marks."
+    },
+    {
+      "name": "held-call",
+      "file": "mc2_01_held_call_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "partial": true,
+      "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): a Call line held by a closed WAIT_UNTIL keeps the called Special's marks."
     }
   ]
 }

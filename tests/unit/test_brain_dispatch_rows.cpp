@@ -667,6 +667,25 @@ TEST_CASE("called Specials give their orders through the caller's marks") {
         CHECK(brainrows::orders.size() == 1);
     }
 
+    SUBCASE("a Call line held by a closed WAIT_UNTIL keeps the marks of its Special") {
+        Loaded l("mc2_01_held_call_specials.fit");
+        REQUIRE(l.body.loaded);
+        Pilot pilot;
+        const auto vars = [&](const char* c, const char* b, const char* go) {
+            pilot.runtime.varStore.set("c", c, VarScope::Unit);
+            pilot.runtime.varStore.set("b", b, VarScope::Unit);
+            pilot.runtime.varStore.set("go", go, VarScope::Unit);
+        };
+        vars("1", "0", "0");
+        stepBody(pilot, l, 0);
+        REQUIRE(brainrows::orders.size() == 1);
+        vars("0", "1", "0");   // the first Call line is skipped, the second is held
+        stepBody(pilot, l, 1000);
+        vars("0", "1", "1");
+        stepBody(pilot, l, 2000);
+        CHECK(brainrows::orders.size() == 1);
+    }
+
     SUBCASE("a script write to the unit's Special binding is refused") {
         const std::string path = runnerFixture("mc2_01_unit_bound_specials.fit");
         techScriptMarkStrict(path);

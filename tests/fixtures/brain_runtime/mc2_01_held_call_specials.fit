@@ -1,0 +1,24 @@
+FITini
+; A Call line held back by a closed WAIT_UNTIL has not been reached: a skipped Call line of the same Special must not take the marks back.
+
+TechSpecial {
+    key  = "hc.main"
+    type = "MissionSpecial"
+    Body {
+        IF Var [c] == 1
+        DO TechSpecial.Call "hc.upd"
+        ENDIF
+        IF Var [b] == 1
+        WAIT_UNTIL Var [go] == 1
+        ENDIF
+        DO TechSpecial.Call "hc.upd"
+    }
+}
+
+TechSpecial {
+    key  = "hc.upd"
+    type = "MissionSpecial"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
