@@ -23384,8 +23384,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "GameOS"
     categories = "debug_log_candidate"
-    firstSourceFile = "GameOS/gameos/gameosmain.cpp"
-    firstLine = 304
+    firstSourceFile = "GameOS/gameos/gameosmain_events.cpp"
+    firstLine = 166
 }
 
 String {
@@ -23846,8 +23846,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "GameOS"
     categories = "debug_log_candidate"
-    firstSourceFile = "GameOS/gameos/gameosmain.cpp"
-    firstLine = 280
+    firstSourceFile = "GameOS/gameos/gameosmain_events.cpp"
+    firstLine = 153
 }
 
 String {
@@ -33577,8 +33577,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "GameOS"
     categories = "debug_log_candidate"
-    firstSourceFile = "GameOS/gameos/gameosmain.cpp"
-    firstLine = 225
+    firstSourceFile = "GameOS/gameos/gameosmain_events.cpp"
+    firstLine = 147
 }
 
 String {
@@ -33591,8 +33591,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "GameOS"
     categories = "debug_log_candidate"
-    firstSourceFile = "GameOS/gameos/gameosmain.cpp"
-    firstLine = 229
+    firstSourceFile = "GameOS/gameos/gameosmain_events.cpp"
+    firstLine = 143
 }
 
 String {
@@ -33605,8 +33605,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "GameOS"
     categories = "debug_log_candidate"
-    firstSourceFile = "GameOS/gameos/gameosmain.cpp"
-    firstLine = 222
+    firstSourceFile = "GameOS/gameos/gameosmain_events.cpp"
+    firstLine = 145
 }
 
 String {
