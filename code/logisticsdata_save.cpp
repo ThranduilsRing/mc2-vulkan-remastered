@@ -78,7 +78,7 @@ void printCampaignState( std::string_view when, Data& data, const Inventory& inv
 	// mission-scoped flags the file does not carry.
 	for ( auto& pilot : pilots )
 	{
-		std::string row = std::format( "{}:{:.3f}:{:.3f}:{}:{}:{}:{}:{}:{}:", pilot.getFileName(), pilot.getGunnery(), pilot.getPiloting(), pilot.getMechKills(),
+		std::string row = std::format( "{}:{:.6f}:{:.6f}:{}:{}:{}:{}:{}:{}:", pilot.getFileName(), pilot.getGunnery(), pilot.getPiloting(), pilot.getMechKills(),
 			pilot.getVehicleKills(), pilot.getInfantryKills(), pilot.getNumberMissions(), mc2::campaignstate::storedWounds( pilot.isDead(), pilot.wounds ), pilot.isDead() ? 1 : 0 );
 		for ( int i = 0; i < MAX_MISSIONS; ++i ) row += pilot.getMissionPlayed( i ) ? '1' : '0';
 		row += ':';
