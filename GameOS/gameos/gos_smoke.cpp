@@ -25,6 +25,7 @@
 #include "diagnostic_trace.h"
 #include "hitch_stats.h"
 #include "vulkan_context.h"
+#include "Platform/GameStartup.hpp"
 #include "Platform/Process.hpp"
 #include "Platform/Thread.hpp"
 
@@ -71,6 +72,8 @@ bool                g_firstFrameSeen = false;
 double              g_simSeconds = 0.0;
 bool                g_simExtendLogged = false;
 uint32_t            g_fixedSimFrame = 0;     // S9D: sim-frames where fixed step advanced
+bool                g_changePending = false; // first mission's budget is spent, the change to --then is not yet taken
+bool                g_changeDone = false;
 
 double elapsedMsSince(uint64_t t0) {
     if (!t0 || !g_freq) return 0.0;
@@ -146,6 +149,9 @@ void parseArgs(int argc, char** argv) {
                 failMissingValue("--ticks (must be integer 1..10000000)");
             }
             g_state.tickBudget = static_cast<int>(v);
+        } else if (std::strcmp(a, "--then") == 0) {
+            if (i + 1 >= argc) failMissingValue("--then");
+            g_state.thenMission = argv[++i];
         } else if (std::strcmp(a, "--smoke-active") == 0) {
             g_state.active = true;
         }
@@ -160,6 +166,14 @@ void parseArgs(int argc, char** argv) {
     if (!g_state.enabled && !g_state.mission.empty()) {
         // Smoke args without env -- refuse.
         mc2::fmt::print_out("[SMOKE v1] event=summary result=fail reason=argv_error stage=parseArgs detail=\"--mission requires MC2_SMOKE_MODE to be set\"\n");
+        std::fflush(stdout);
+        std::exit(2);
+    }
+    if (!g_state.thenMission.empty() &&
+        (!g_state.enabled || g_state.tickBudget <= 0 || !g_state.fixedTimestep || g_state.durationSec <= 0 ||
+         g_state.thenMission.front() == '-' || mc2::platform::HasNativeStartupArgument("--host") ||
+         mc2::platform::HasNativeStartupArgument("--join"))) {
+        mc2::fmt::print_out("[SMOKE v1] event=summary result=fail reason=argv_error stage=parseArgs detail=\"--then needs smoke mode, --ticks, --duration above 0, the fixed clock and a mission stem, and no multiplayer\"\n");
         std::fflush(stdout);
         std::exit(2);
     }
@@ -403,6 +417,10 @@ bool shouldQuit() {
     if (g_state.tickBudget > 0 && g_state.fixedTimestep) {
         // Tick-budget exit: sim ticks, not wall time. --duration stays the runner's timeout.
         if (g_fixedSimFrame < static_cast<uint32_t>(g_state.tickBudget)) return false;
+        if (!g_state.thenMission.empty() && !g_changeDone) {
+            g_changePending = true;   // the loop goes on; the next logic frame swaps the mission
+            return false;
+        }
         mc2::fmt::print_out("[SMOKE v1] event=tick_budget ticks={:d}\n", mc2::fmt::as_i32(static_cast<int>(g_fixedSimFrame)));
         std::fflush(stdout);
         return true;
@@ -436,6 +454,20 @@ void markMissionReady() {
         mc2_hitch2::stats().missionReady.store(true);
         if (g_state.enabled) emitTiming("mission_ready");
     }
+}
+
+bool takeMissionChange(std::string& stem) {
+    if (!g_changePending) return false;
+    g_changePending = false;
+    g_changeDone = true;
+    stem = g_state.thenMission;
+    return true;
+}
+
+void missionChanged() {
+    g_fixedSimFrame = 0;
+    g_missionReadyT = 0;
+    g_simSeconds = 0.0;
 }
 
 bool missionHasStarted() {

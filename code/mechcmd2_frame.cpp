@@ -25,6 +25,8 @@
 #include "logisticsdialog.h"
 #include "pausewindow.h"
 #include "tick_commit.h"
+#include "sim_overlap.h"
+#include <string>
 #include <chrono>
 #include "match_keys.h"
 #include "missionbegin.h"
@@ -451,6 +453,23 @@ static void returnToMenuAfterStop(mc2::net::StopNotice notice)
 
 //
 //
+namespace {
+bool s_missionReadyMarked = false;   // SmokeMode's ready mark fires once per mission; a smoke mission change clears it
+
+// Tears the running mission down and starts `name` as a solo quick start. `initBegan` (when given) is taken after the
+// teardown, so a second-load time leaves the first mission's destroy out.
+void restartSoloMission(const char* name, bool keepCampaign, std::chrono::steady_clock::time_point* initBegan = nullptr)
+{
+	logistics->setLogisticsState(log_STARTMISSIONFROMCMDLINE);
+	mission->destroy();
+	if (keepCampaign) logistics->keepCampaignForMatch();
+	char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
+	if (initBegan) *initBegan = std::chrono::steady_clock::now();
+	mission->init(name, MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
+	eye->activate(); eye->update(); mission->start();
+}
+}
+
 void __stdcall DoGameLogic()
 {
 	ZoneScopedN("GameLogic");
@@ -538,12 +557,7 @@ void __stdcall DoGameLogic()
 					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
 					// Only the editor's start quits after its mission; a match returns to the menu, and a later solo mission must not quit.
 					justStartMission = mc2::net::justStartMissionAfterStart(!coopMission.empty());
-					logistics->setLogisticsState(log_STARTMISSIONFROMCMDLINE);
-					mission->destroy();
-					if (!coopMission.empty()) logistics->keepCampaignForMatch();
-					char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
-					mission->init(missionName, MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
-					eye->activate(); eye->update(); mission->start();
+					restartSoloMission(missionName, !coopMission.empty());
 				}
 				if (result == log_DONE)
 				{
@@ -649,15 +663,31 @@ void __stdcall DoGameLogic()
 			else
 			if (mission && options.runMission && mc2::net::missionUpdates(s_keptForResult, mission->isActive()))
 			{
+				// Smoke --then: the first mission's tick budget is spent; the second one replaces it in this process.
+				if (std::string thenStem; SmokeMode::takeMissionChange(thenStem))
+				{
+					mc2::overlap::waitWorker();   // the early kick of the last frame may still run A's tick
+					mc2::tick::commitTickQueues();
+					mc2::fmt::print_out("[SMOKE v1] event=mission_change from={} to={}\n", mc2::fmt::safe(missionName), mc2::fmt::safe(thenStem.c_str()));
+					std::fflush(stdout);
+					const std::string fromStem = missionName;
+					std::snprintf(missionName, sizeof(missionName), "%s", thenStem.c_str());
+					std::chrono::steady_clock::time_point initBegan;
+					restartSoloMission(missionName, false, &initBegan);
+					SmokeMode::missionChanged();
+					s_missionReadyMarked = false;
+					const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - initBegan).count();
+					mc2::fmt::print_out("[SECOND_LOAD v1] from={} to={} ms={:.1f}\n", mc2::fmt::safe(fromStem.c_str()), mc2::fmt::safe(thenStem.c_str()), ms);
+					std::fflush(stdout);
+				}
+
 				game_editor::tick();
 				long result = mission->update();
 
-				// Gameplay-ready marker. Fires exactly once per process when
-				// Mission::active becomes true (set in Mission::start()).
+				// Gameplay-ready marker. Fires once per mission (set in Mission::start()).
 				// Drives both smoke-mode timing AND the in-mission frame cap
 				// selection in gameosmain.cpp; must run regardless of smoke mode.
 				{
-					static bool s_missionReadyMarked = false;
 					if (!s_missionReadyMarked &&
 						mission && mission->isActive()) {
 						SmokeMode::markMissionReady();
