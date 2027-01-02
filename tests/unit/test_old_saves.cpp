@@ -76,7 +76,7 @@ void checkMission(const fs::path& path) {
 const std::set<Key> kMissing = {{"0.2.3", "campaign"}, {"0.2.3", "mission"}, {"0.2.4", "campaign"}, {"0.2.4", "mission"}, {"0.2.5", "campaign"}, {"0.2.5", "mission"}};   // each goes when its file lands
 }  // namespace
 TEST_CASE("old saves: no archive on this machine, the manifest lines are not checked") { if (!env("MC2_SAVE_ARCHIVE")) std::printf("old saves: no archive on this machine, %zu manifest lines not checked\n", readManifest().size()); }
-TEST_CASE("old saves: every manifest file matches its recorded bytes and passes today's pre-teardown checks") {
+TEST_CASE("old saves: every manifest file matches its recorded bytes and passes today's pre-teardown checks" * doctest::skip(!env("MC2_SAVE_ARCHIVE"))) {
     const char* root = env("MC2_SAVE_ARCHIVE");
     if (!root) return;
     const auto lines = readManifest();
@@ -95,7 +95,7 @@ TEST_CASE("old saves: every manifest file matches its recorded bytes and passes 
         if (l.kind == "campaign") checkCampaign(bytes); else checkMission(path);
     }
 }
-TEST_CASE("old saves: every release up to this build has a campaign and a mission save, except the listed gaps") {
+TEST_CASE("old saves: every release up to this build has a campaign and a mission save, except the listed gaps" * doctest::skip(!env("MC2_SAVE_ARCHIVE"))) {
     if (!env("MC2_SAVE_ARCHIVE")) return;
     std::set<Key> have;   for (const auto& l : readManifest()) have.insert({l.release, l.kind});
     std::ifstream in(fs::path(MC2_REPO_ROOT) / "CMakeLists.txt");
