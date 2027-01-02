@@ -22,10 +22,14 @@ bool tagOn() {
 }
 }  // namespace
 
-void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller) {
+void arm() {
 	// A run that ends on its tick limit never reaches Mission::destroy: the counts of the mission still running are printed at exit.
 	static const bool exitLine = tagOn() && std::atexit(missionEnd) == 0;
 	(void)exitLine;
+}
+
+void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller) {
+	arm();
 	const OrderWriter w = current();
 	if (absorbed)
 		s_absorbed.fetch_add(1, std::memory_order_relaxed);

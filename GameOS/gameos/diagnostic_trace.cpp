@@ -108,6 +108,7 @@ const std::unordered_set<std::string>& knownTags() {
         "VFX_COMBAT", // VFX combat-event trace the VFX oracle (Sol G3) reads to line effects up with weapon fire. Opt-in.
         "SALVO_COUNT", // [SALVO_COUNT v1] rack vs bolts spawned per pull (WeaponBolt::splitSalvo). Opt-in.
         "FX_PACKET", // Weapon bolt and carnage draw inputs. Opt-in.
+        "ORDER_DESK",    // [ORDER_DESK] who wrote each general order: unknown writes and a per-mission writers line (unit_order_desk.cpp). Opt-in.
         "PERF_COUNTERS", // [PERF_COUNTERS v1] per-frame means over a bench run (battle_bench.h). Opt-in; run_smoke adds it.
         "DUST_POOF",     // [DUST_POOF v1] mech foot-dust gate and start rows (mech3d_geometry.cpp, MECHS-FX-04.4). Opt-in.
         "CULL_PARITY",   // [CULL_PARITY v1] sampled GPU-vs-CPU cull mask parity totals (vulkan_post_hzb_native.cpp). Opt-in; run_smoke adds it.

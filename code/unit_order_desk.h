@@ -86,6 +86,8 @@ private:
 	const char* earlier_;
 };
 
+// Called every simulation step: with the tag on, registers the line at process exit.
+void arm();
 // One write that reached the general-order setter. `absorbed` = the route check refused it.
 void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller);
 // Prints the writers line (tag ORDER_DESK on) and starts the next mission's counts at zero.

@@ -1354,6 +1354,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	{
 		simLength();
 		mc2::pilot::simTickBegin();
+		mc2::order_desk::arm();
 		updateObjectManager();
 		updateSimSystems();
 
