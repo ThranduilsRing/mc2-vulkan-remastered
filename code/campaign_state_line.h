@@ -10,7 +10,7 @@
 
 namespace mc2::campaignstate {
 
-struct Unit { std::string chassis, variant; int damagePct = 0; };
+struct Unit { std::string chassis, variant; int damagePct = 0; std::string pilot, damage; };   // damage: every stored loss, damagePct its rounded total
 
 struct State
 {
@@ -31,7 +31,7 @@ inline std::uint64_t fnv( std::uint64_t h, std::string_view s )
 	return h;
 }
 
-inline std::string key( const Unit& u ) { return u.chassis + '\x1e' + u.variant + '\x1e' + std::to_string( u.damagePct ); }
+inline std::string key( const Unit& u ) { return u.chassis + '\x1e' + u.variant + '\x1e' + std::to_string( u.damagePct ) + '\x1e' + u.pilot + '\x1e' + u.damage; }
 inline std::string key( const std::string& p ) { return p; }
 inline std::string key( const std::pair<std::string, int>& p ) { return p.first + '\x1e' + std::to_string( p.second ); }
 
@@ -77,7 +77,7 @@ inline std::uint64_t digest( const State& s )
 	h = detail::fnv( h, s.mission );
 	h = detail::fnv( h, std::to_string( s.missionNum ) );
 	h = detail::fnv( h, std::to_string( s.cbills ) );
-	h = detail::fnv( h, std::to_string( s.resourcePoints ) );
+	// resourcePoints is printed but not hashed: a load starts it at zero, so it never survives a save and load.
 	h = detail::fnv( h, detail::hex16( unitsDigest( s ) ) );
 	h = detail::fnv( h, detail::hex16( pilotsDigest( s ) ) );
 	h = detail::fnv( h, detail::hex16( partsDigest( s ) ) );

@@ -15,7 +15,7 @@ State sample()
 	s.missionNum = 1;
 	s.cbills = 1000;
 	s.resourcePoints = 50;
-	s.units = { { "bushwacker", "prime", 0 }, { "hunchback", "hbk4g", 20 } };
+	s.units = { { "bushwacker", "prime", 0, "pilot_a", "0,0" }, { "hunchback", "hbk4g", 20, "pilot_b", "3,0" } };
 	s.pilots = { "pilot_a:3:1:0:0:0:0:0", "pilot_b:2:0:0:0:0:0:0" };
 	s.parts = { { "10", 2 }, { "20", 1 } };
 	return s;
@@ -38,7 +38,7 @@ TEST_CASE("campaign state digest moves with each change, and only its own part d
 	const State base = sample();
 
 	State unit = base;
-	unit.units.push_back({ "atlas", "as7d", 0 });
+	unit.units.push_back({ "atlas", "as7d", 0, "", "0,0" });
 	CHECK(digest(unit) != digest(base));
 	CHECK(unitsDigest(unit) != unitsDigest(base));
 	CHECK(pilotsDigest(unit) == pilotsDigest(base));
@@ -63,4 +63,21 @@ TEST_CASE("campaign state line has a fixed prefix and no space inside a value")
 	const std::string text = line("saved", s);
 	CHECK(text.starts_with("[CAMPAIGN_STATE v1] when=saved "));
 	CHECK(text.find("campaign=My_Campaign ") != std::string::npos);
+}
+
+TEST_CASE("campaign state digest sees a reassigned pilot and a sub-percent loss, not the resource points")
+{
+	const State base = sample();
+
+	State swapped = base;
+	std::swap(swapped.units[0].pilot, swapped.units[1].pilot);
+	CHECK(unitsDigest(swapped) != unitsDigest(base));
+
+	State scratch = base;
+	scratch.units[1].damage = "4,0";   // same rounded percent, one more point lost
+	CHECK(unitsDigest(scratch) != unitsDigest(base));
+
+	State points = base;
+	points.resourcePoints = 0;
+	CHECK(digest(points) == digest(base));
 }

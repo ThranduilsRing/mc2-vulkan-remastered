@@ -43,7 +43,7 @@ namespace {
 // Everything a save keeps of the roster, read from the loaded state: hidden inventory and every pilot's stored fields. The parts are the
 // installed component ids (what the mechs carry), not the shop's availability catalog.
 template <class Data, class Inventory, class Pilots>
-void printCampaignState( std::string_view when, Data& data, const Inventory& inventory, const Pilots& pilots )
+void printCampaignState( std::string_view when, Data& data, const Inventory& inventory, Pilots& pilots )
 {
 	mc2::campaignstate::State state;
 	state.campaign = data.getCampaignName();
@@ -58,7 +58,12 @@ void printCampaignState( std::string_view when, Data& data, const Inventory& inv
 		const int full = d.armorFull + d.structureFull;
 		const int lost = d.armorLost() + d.structureLost();
 		const int pct = full > 0 ? std::min( 100, lost * 100 / full ) : ( d.any() ? 100 : 0 );
-		state.units.push_back( { mech->getFileName(), mech->getName(), pct } );
+		std::string lost11;
+		for ( const int p : d.armor ) lost11 += std::format( "{},", p );
+		for ( const int p : d.structure ) lost11 += std::format( "{},", p );
+		lost11 += std::format( "{},{},{},{}", d.engine, d.wreck, d.armorFull, d.structureFull );
+		const LogisticsPilot* holder = mech->getPilot();
+		state.units.push_back( { mech->getFileName(), mech->getName(), pct, holder ? holder->getFileName() : mech->getKeptPilotKey(), std::move( lost11 ) } );
 		long ids[128];
 		long count = 0;
 		if ( mech->getComponentCount() <= static_cast<long>( std::size( ids ) ) )
@@ -68,9 +73,19 @@ void printCampaignState( std::string_view when, Data& data, const Inventory& inv
 		}
 	}
 	for ( const auto& [id, n] : installed ) state.parts.emplace_back( std::to_string( id ), n );
-	for ( const auto& pilot : pilots )
-		state.pilots.push_back( std::format( "{}:{}:{}:{}:{}:{}:{}:{}", pilot.getFileName(), pilot.getRank(), pilot.getMechKills(), pilot.getVehicleKills(),
-			pilot.getInfantryKills(), pilot.wounds, pilot.isDead() ? 1 : 0, pilot.isUsed() ? 1 : 0 ) );
+	// Only what the save file holds and the load restores: the rank is derived from the skills at load, and "used" and "just died" are
+	// mission-scoped flags the file does not carry.
+	for ( auto& pilot : pilots )
+	{
+		std::string row = std::format( "{}:{:.3f}:{:.3f}:{}:{}:{}:{}:{}:{}:", pilot.getFileName(), pilot.getGunnery(), pilot.getPiloting(), pilot.getMechKills(),
+			pilot.getVehicleKills(), pilot.getInfantryKills(), pilot.getNumberMissions(), pilot.wounds, pilot.isDead() ? 1 : 0 );
+		for ( int i = 0; i < MAX_MISSIONS; ++i ) row += pilot.getMissionPlayed( i ) ? '1' : '0';
+		row += ':';
+		for ( int i = 0; i < MAX_MEDAL; ++i ) row += pilot.getMedalArray()[i] ? '1' : '0';
+		row += ':';
+		for ( int i = 0; i < NUM_SPECIALTY_SKILLS; ++i ) row += pilot.getSpecialtySkills()[i] ? '1' : '0';
+		state.pilots.push_back( std::move( row ) );
+	}
 	MC2_LOG( Io, Info, "{}", mc2::campaignstate::line( when, state ) );
 }
 
