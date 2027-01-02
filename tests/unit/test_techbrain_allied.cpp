@@ -1,13 +1,9 @@
 // Trigger: code/techbrain_allied.h (allied lance rules).
 #include "doctest.h"
-
 #include "techbrain_allied.h"
-
 #include <cstring>
 #include <vector>
-
 using namespace mc2::techbrain;
-
 namespace {
 struct Writer {
 	std::vector<unsigned char> bytes;
@@ -21,24 +17,20 @@ struct Reader {
 	void get(void* p, std::size_t n) { std::memcpy(p, bytes.data() + at, n); at += n; }
 };
 } // namespace
-
 TEST_CASE("unit allied target: the player's sightings join fire, ally-only ones surprise") {
 	const std::vector<Seen> a = {{1, 400, false, true}, {2, 700, true, false}, {3, 900, true, true}};
 	CHECK(spottedCount(a) == 2);
 	const AlliedPick p = alliedTarget(a);
 	CHECK(p.target == 2);
 	CHECK(p.joinFire);
-
 	const std::vector<Seen> b = {{4, 500, false, true}, {5, 400, false, true}};
 	const AlliedPick q = alliedTarget(b);
 	CHECK(q.target == 5);
 	CHECK_FALSE(q.joinFire);
-
 	CHECK(alliedTarget({}).target == 0);
 	const std::vector<Seen> none = {{6, 100, false, false}};
 	CHECK(alliedTarget(none).target == 0);
 }
-
 TEST_CASE("unit allied counts: first detection counts once, for the player when both saw it") {
 	AlliedCounts c;
 	std::vector<std::uint64_t> known;
@@ -52,7 +44,6 @@ TEST_CASE("unit allied counts: first detection counts once, for the player when 
 	noteSeen(c, s3, known);
 	CHECK(c.spottedFirst == 2);
 }
-
 TEST_CASE("unit allied blind seconds only while the allies fire with nothing spotted") {
 	AlliedCounts c;
 	for (int i = 0; i < 3; ++i) noteFight(c, true, 0, 1.0f);
@@ -60,7 +51,6 @@ TEST_CASE("unit allied blind seconds only while the allies fire with nothing spo
 	noteFight(c, false, 0, 1.0f);
 	CHECK(c.blindSeconds == doctest::Approx(3.0f));
 }
-
 TEST_CASE("unit allied speech is limited to one line in twenty seconds") {
 	float last = -1.0f;
 	CHECK(alliedMaySay(last, 0.0f));
@@ -69,7 +59,6 @@ TEST_CASE("unit allied speech is limited to one line in twenty seconds") {
 	CHECK_FALSE(alliedMaySay(last, 39.0f));
 	CHECK(alliedMaySay(last, 40.0f));
 }
-
 TEST_CASE("unit allied counts survive a write and a read archive") {
 	AlliedCounts c{4, 3, 7.5f};
 	Writer w;
