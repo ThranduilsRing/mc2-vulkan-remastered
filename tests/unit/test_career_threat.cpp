@@ -95,7 +95,8 @@ TEST_CASE("Career threat: rows round trip") {
 TEST_CASE("Career threat: a front needs two distinct monthly settlements and moves once") {
     const auto p = shipped();
     Sides s = carver();
-    s.side[1].figure = 10000;                                   // 278 percent
+    s.side[1].figure = 10000;                                   // 278 percent, and no power to call on, so nothing lands between the months
+    s.side[1].power = 0;
     monthly(s, 1, 100, 7, p);
     monthly(s, 1, 101, 7, p);                                   // the same month again is not a second settlement
     CHECK(s.side[0].commitment == 100);
@@ -105,6 +106,7 @@ TEST_CASE("Career threat: a front needs two distinct monthly settlements and mov
     for (Num m = 3; m < 6; ++m) for (const auto& t : monthly(s, m, 100 + m * 30, 7, p)) again |= t.starts_with("front") || t.starts_with("call");
     CHECK_FALSE(again);
     Sides b = carver();
+    b.side[1].power = 0;
     b.side[1].figure = 10000;
     monthly(b, 1, 100, 7, p);
     b.side[1].figure = 21400;                                   // balanced in month 2: the streak restarts
