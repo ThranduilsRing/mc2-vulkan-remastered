@@ -27,6 +27,7 @@
 #include <array>
 #include <memory>
 #include <span>
+#include "control_verbs.h"
 #include "order_menu.h"
 #include "wasd_layout.h"
 namespace mc2::render_view { struct HudSnapshot; }
@@ -409,6 +410,10 @@ public:
 
 		// UI-COMMAND-CHANNEL-1: MC2_UI_COMMAND_FILE polling (see missiongui.cpp)
 		void processUiCommandChannel();
+	public:
+		// One test-command line through the verb chain, with the recording check first; the file channel and any other transport call this.
+		UiCmdResult uiCommandRun(const std::string& line);
+	private:
 		// One group of the verb chain per function; each returns true when a verb matched (see missiongui_uicmd*.cpp).
 		bool uiCmdBasic(UiCmdCtx& c);
 		bool uiCmdWorld(UiCmdCtx& c);

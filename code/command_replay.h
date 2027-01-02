@@ -1,4 +1,5 @@
 #pragma once
+#include "control_verbs.h"
 #include "tactical_order_queue.h"
 #include <array>
 #include <optional>
@@ -7,11 +8,9 @@
 
 namespace mc2::replay {
 inline bool blocksFixtureMutation(std::string_view command, bool recording) {
-    const auto verb = command.substr(0, command.find_first_of(" \t"));
-    // Fail closed: new fixture verbs must be audited before recording can use them.
-    return recording && !(verb == "select" || verb == "order" || verb == "status" ||
-        verb == "list" || verb == "unit" || verb == "mission_status" || verb == "light_state" ||
-        verb == "camera" || verb == "camera_follow" || verb == "debugview" || verb == "screenshot");
+    // Fail closed: a verb without a row, or a row not marked recordable, must be audited before recording can use it.
+    const VerbRow* row = findVerb(command);
+    return recording && !(row && row->recordable);
 }
 void begin(std::string_view mission, std::uint32_t seed);
 bool active();

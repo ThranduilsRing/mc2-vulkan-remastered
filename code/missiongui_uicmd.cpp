@@ -2,6 +2,7 @@
 // MissionInterfaceManager: UI-command channel: file polling, verb dispatch and the ack epilogue.
 // Declared in missiongui.h; shared names in missiongui_internal.h.
 #include <atomic>
+#include <set>
 #include <filesystem>
 #include <system_error>
 #include "missiongui_internal.h"
@@ -266,20 +267,10 @@ void MissionInterfaceManager::processUiCommandChannel()
 	FILE* ack = fopen(ackPath.c_str(), "ab");
 
 	for (const auto & line : due) {
-		UiCmdCtx c{line};
-		// Groups run in the original verb-chain order: prefix matches are order-sensitive
-		// ("order move " before "order ", "list buildings" before "list").
-		if (mc2::replay::blocksFixtureMutation(line, mc2::replay::active())) {
-			c.result = "blocked";
-			c.note = "fixture mutations are not replayed during command recording";
-			mc2::replay::failRecording(line);
-			mc2::fmt::print(stderr, "UI command refused: {} ({})\n", line, c.note);
-		} else {
-			(void)(uiCmdBasic(c) || uiCmdWorld(c) || uiCmdReadback(c) || uiCmdProbe(c) || uiCmdUnitAi(c) || uiCmdFixture(c));
-		}
-		const char* result = c.result;
-		const std::string& note = c.note;
-		const std::string& extra = c.extra;
+		const UiCmdResult r = uiCommandRun(line);
+		const char* result = r.result.c_str();
+		const std::string& note = r.note;
+		const std::string& extra = r.extra;
 
 		if (ack) {
 			// GAMEPLAY-DRIVER-2: echo the render frame number on EVERY ack. The
@@ -300,6 +291,29 @@ void MissionInterfaceManager::processUiCommandChannel()
 		fflush(ack);
 		fclose(ack);
 	}
+}
+
+// The ordered verb chain behind every transport. Groups run in the original verb-chain order: prefix matches are
+// order-sensitive ("order move " before "order ", "list buildings" before "list").
+UiCmdResult MissionInterfaceManager::uiCommandRun(const std::string& line)
+{
+	UiCmdCtx c{line};
+	if (mc2::replay::playing()) {
+		c.result = "blocked";
+		c.note = "commands are not accepted during command playback";
+	} else if (mc2::replay::blocksFixtureMutation(line, mc2::replay::active())) {
+		c.result = "blocked";
+		c.note = "fixture mutations are not replayed during command recording";
+		mc2::replay::failRecording(line);
+		mc2::fmt::print(stderr, "UI command refused: {} ({})\n", line, c.note);
+	} else if (uiCmdBasic(c) || uiCmdWorld(c) || uiCmdReadback(c) || uiCmdProbe(c) || uiCmdUnitAi(c) || uiCmdFixture(c)) {
+		// A verb the chain handles but the table lacks would stay blocked while recording; smoke runs name it once.
+		const std::string_view word = std::string_view(line).substr(0, line.find_first_of(" \t"));
+		static std::set<std::string> s_reported;
+		if (SmokeMode::state().enabled && !findVerb(word) && s_reported.insert(std::string(word)).second)
+			mc2::fmt::print(stderr, "[CONTROL v1] verb without a row: {}\n", std::string(word));
+	}
+	return UiCmdResult{c.result, std::move(c.note), std::move(c.extra)};
 }
 
 // Pause menu, dialog and capture verbs (toggle_pause, press, debugview, screenshot). Returns true when a verb of this group matched.
