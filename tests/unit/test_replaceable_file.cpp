@@ -3,6 +3,7 @@
 #include "Platform/NativeFile.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -62,6 +63,19 @@ TEST_CASE("ReplaceableFile/a dangling link is followed and its target created") 
     CHECK(fs::is_symlink(dir.path / "link.txt"));
     CHECK(slurp(dir.path / "shared" / "target.txt") == "abc");
 }
+
+#ifdef _WIN32
+TEST_CASE("ReplaceableFile/a file this user may not write is refused") {
+    Folder dir;
+    put(dir.path / "f.txt", "old");
+    const std::string user = std::getenv("USERNAME") ? std::getenv("USERNAME") : "";
+    const std::string file = "\"" + (dir.path / "f.txt").string() + "\"";
+    if (user.empty() || std::system(("icacls " + file + " /deny \"" + user + "\":(W) > nul 2>&1").c_str()) != 0) return;
+    CHECK(write(dir.path / "f.txt", "abc") != nullptr);   // no read-only attribute, yet not writable
+    std::system(("icacls " + file + " /remove:d \"" + user + "\" > nul 2>&1").c_str());
+    CHECK(slurp(dir.path / "f.txt") == "old");
+}
+#endif
 
 TEST_CASE("ReplaceableFile/a read-only destination is refused and stays as it is") {
     Folder dir;
