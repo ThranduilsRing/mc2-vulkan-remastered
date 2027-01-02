@@ -501,7 +501,9 @@ void BuildDecalStaticVBOFromInputs(bool overlayMetadata, HardFieldInputs* previe
                 ++cementSuppressed; owner[ownerAt] = RoadOwnerGroundSlab; continue;
             }
 
-            const DWORD overlayTexId = tex_resolve(overlayHandle);
+            // The preview runs before the first draw: resolving here would load the art earlier than the legacy
+            // bake does and move the frame. It takes the art as resolved; the published bake later corrects a tile that is not.
+            const DWORD overlayTexId = preview ? 1 : tex_resolve(overlayHandle);
             if (overlayTexId == 0) { ++unresolved; owner[ownerAt] = RoadOwnerUnresolved; continue; }
 
             const DWORD slot = Terrain::mapData->getTexture(tileR, tileC) & 0xffffu;
