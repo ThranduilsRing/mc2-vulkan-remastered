@@ -28,34 +28,48 @@ std::string_view trim(std::string_view text) {
     return text;
 }
 
+// FitIniFile::textToLong: "0x" anywhere makes the rest hex, else decimal.
+long fitLong(std::string_view token) {
+    const std::string text(token);
+    const auto hex = text.find("0x");
+    if (hex == std::string::npos) return std::atol(text.c_str());
+    std::uint32_t value = 0;
+    for (std::size_t i = hex + 2; i < text.size(); ++i) {
+        const int c = std::toupper(static_cast<unsigned char>(text[i]));
+        if (c >= '0' && c <= '9') value = (value << 4) | static_cast<std::uint32_t>(c - '0');
+        else if (c >= 'A' && c <= 'F') value = (value << 4) | static_cast<std::uint32_t>(c - 'A' + 10);
+        else break;
+    }
+    return static_cast<std::int32_t>(value);
+}
+
 // A flat [section] / "type key = value" reader; keys and sections are not case sensitive, as in FitIniFile.
-struct Section { std::vector<std::pair<std::string, std::string>> lines; std::vector<long> declared; };   // declared: the N of "l[N] key", else -1
+// declared: the N of "l[N] key", else -1; types: the type word in front of the key ("c", "l", "ul", ...).
+struct Section { std::vector<std::pair<std::string, std::string>> lines; std::vector<long> declared; std::vector<std::string> types; };
 using Sections = std::map<std::string, Section>;
 
 Sections parse(std::string_view text) {
     Sections out;
     Section* current = nullptr;
-    std::vector<std::string> pieces;
+    // Every line is cut at ';' as the brain reader (slotParseLine) does, inside a multi-line block too; a brace block on one line
+    // ("PrimaryOPORD { type = Escort; target = Warrior3; }") is also cut at the braces.
+    std::vector<std::string> lines;
     while (!text.empty()) {
         const auto end = text.find('\n');
-        std::string_view raw = text.substr(0, end);
+        std::string one(text.substr(0, end));
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
-        // A brace block written on one line ("PrimaryOPORD { type = Escort; target = Warrior3; }") is several statements.
-        if (raw.find('{') == std::string_view::npos) { pieces.emplace_back(raw); continue; }
-        std::string one(raw);
-        for (auto& c : one) if (c == '{' || c == '}' || c == ';') c = '\n';
-        pieces.push_back(std::move(one));
-    }
-    std::vector<std::string_view> lines;
-    for (const auto& piece : pieces)
-        for (std::string_view rest = piece; !rest.empty();) {
-            const auto cut = rest.find('\n');
-            lines.push_back(rest.substr(0, cut));
-            rest = cut == std::string_view::npos ? std::string_view{} : rest.substr(cut + 1);
+        if (const auto comment = one.find("//"); comment != std::string::npos) one.resize(comment);
+        const bool braces = one.find('{') != std::string::npos;
+        for (auto& c : one) if (c == ';' || (braces && (c == '{' || c == '}'))) c = '\n';
+        for (std::size_t from = 0; from <= one.size();) {
+            const auto cut = one.find('\n', from);
+            lines.push_back(one.substr(from, cut == std::string::npos ? std::string::npos : cut - from));
+            if (cut == std::string::npos) break;
+            from = cut + 1;
         }
-    for (std::string_view raw : lines) {
+    }
+    for (const auto& raw : lines) {
         std::string_view line = trim(raw);
-        if (const auto comment = line.find("//"); comment != std::string_view::npos) line = trim(line.substr(0, comment));
         if (line.empty()) continue;
         if (line.front() == '[') {
             const auto close = line.find(']');
@@ -73,16 +87,17 @@ Sections parse(std::string_view text) {
         }
         if (!current || eq == std::string_view::npos) continue;
         const auto left = trim(line.substr(0, eq));
-        const auto space = left.find_last_of(" \t");
+        const auto space = left.find_last_of(" 	");
         std::string value(trim(line.substr(eq + 1)));
         if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
         long declared = -1;
         if (space != std::string_view::npos && left.size() > 3 && (left[0] == 'l' || left[0] == 'L') && left[1] == '[') {
             const auto close = left.find(']');
-            if (close != std::string_view::npos && close < space) declared = std::strtol(std::string(left.substr(2, close - 2)).c_str(), nullptr, 10);
+            if (close != std::string_view::npos && close < space) declared = fitLong(left.substr(2, close - 2));
         }
         current->lines.emplace_back(lower(space == std::string_view::npos ? left : left.substr(space + 1)), std::move(value));
         current->declared.push_back(declared);
+        current->types.push_back(space == std::string_view::npos ? std::string() : lower(trim(left.substr(0, space))));
     }
     return out;
 }
@@ -102,40 +117,51 @@ double number(const Sections& s, const std::string& section, std::string_view ke
     if (lower(*v) == "false") return 0;
     return std::strtod(v->c_str(), nullptr);
 }
+// The values of an array the way the loader's word reader splits them (commas and blanks), each by fitLong.
 std::vector<long> list(const std::string& value) {
     std::vector<long> out;
-    const char* p = value.c_str();
-    while (*p) {
-        char* end = nullptr;
-        const long v = std::strtol(p, &end, 10);
-        if (end == p) { ++p; continue; }
-        out.push_back(v);
-        p = end;
+    for (std::size_t i = 0; i < value.size();) {
+        const auto end = value.find_first_of(", \t", i);
+        if (end != i) out.push_back(fitLong(std::string_view(value).substr(i, end == std::string::npos ? std::string::npos : end - i)));
+        if (end == std::string::npos) break;
+        i = end + 1;
     }
     return out;
 }
 
-// FitIniFile::readIdLongArray: "l[N] key" reads exactly N values; an N past the caller's capacity, or more N than values, gives nothing.
-std::vector<long> array(const Sections& s, const std::string& section, std::string_view key, long capacity) {
+// FitIniFile::readIdLongArray: "l[N] key" reads exactly N values. Anything else (no N, an N past the caller's capacity, a count of values
+// that is not N) is not understood completely: the values that stand there are returned, but complete is false and the caller protects them.
+struct Array { std::vector<long> values; bool complete = true; };
+Array array(const Sections& s, const std::string& section, std::string_view key, long capacity) {
     const auto it = s.find(section);
     if (it == s.end()) return {};
     const auto k = lower(key);
     for (std::size_t i = 0; i < it->second.lines.size(); ++i) {
         if (it->second.lines[i].first != k) continue;
-        auto values = list(it->second.lines[i].second);
+        Array out{list(it->second.lines[i].second), true};
         const long declared = it->second.declared[i];
-        if (declared < 0) return values;
-        if (declared > capacity || static_cast<long>(values.size()) < declared) return {};
-        values.resize(static_cast<std::size_t>(declared));
-        return values;
+        out.complete = declared >= 0 && declared <= capacity && static_cast<long>(out.values.size()) == declared;
+        return out;
     }
     return {};
 }
 
-// A byte field as the loader reads it (readIdChar): below -1 is 0, -1 is "none", past the last is the last.
-std::uint32_t identity(double field, int count) {
-    const auto byte = static_cast<signed char>(static_cast<long>(field));
-    return byte < -1 ? 0u : byte == -1 ? kNone : static_cast<std::uint32_t>(std::min<int>(byte, count - 1));
+// A team or commander field as the loader reads it: the byte form (readIdChar, a signed char), for the commander also the long form
+// (readIdLong, the full value); then boundPartId. `bound` is set for anything but a plain id 0..count-1 or -1: the part is then protected.
+std::uint32_t identity(const Sections& s, const std::string& section, std::string_view key, int count, bool longForm, bool& bound) {
+    const auto it = s.find(section);
+    const auto k = lower(key);
+    long v = 0;
+    bool read = false;
+    if (it != s.end())
+        for (std::size_t i = 0; i < it->second.lines.size() && !read; ++i) {
+            if (it->second.lines[i].first != k) continue;
+            const auto& type = it->second.types[i];
+            if (type == "c") { v = static_cast<signed char>(fitLong(it->second.lines[i].second)); read = true; }
+            else if (longForm && type == "l") { v = fitLong(it->second.lines[i].second); read = true; }
+        }
+    if (!read || v < -1 || v >= count) bound = true;
+    return v == -1 ? kNone : v < -1 ? 0u : static_cast<std::uint32_t>(std::min<long>(v, count - 1));
 }
 
 // code/objective.cpp areCloseEnough: the same relative tolerance.
@@ -169,6 +195,7 @@ const char* bindingName(Binding b) {
         case Binding::Dormant: return "it starts dormant";
         case Binding::Capturable: return "it is capturable";
         case Binding::SpecialBrain: return "it has its own brain";
+        case Binding::Unreadable: return "the text about it is not understood completely";
     }
     return "";
 }
@@ -240,22 +267,40 @@ std::set<std::pair<int, int>> groupAsks(std::string_view source) {
         for (const auto& [name, commander] : names) {
             const std::size_t length = std::strlen(name);
             if (!word.starts_with(name) || word.find_first_not_of("0123456789", length) != std::string_view::npos) continue;
-            int group = 0;
-            for (std::size_t d = length; d < word.size(); ++d) group = group * 10 + (word[d] - '0');
-            // Only "name + number" is a group that is known; any other expression after it may reach any group of the commander.
-            auto p = i;
-            while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
-            if (p < text.size() && text[p] != ';' && text[p] != ')' && text[p] != ',') {
-                if (text[p] != '+') group = -1;
-                else {
-                    auto end = text.find_first_of(";),", p);
-                    const auto rest = std::string(text.substr(p + 1, (end == std::string::npos ? text.size() : end) - p - 1));
-                    const auto from = rest.find_first_not_of(" \t"), to = rest.find_last_not_of(" \t");
-                    const auto literal = from == std::string::npos ? std::string() : rest.substr(from, to - from + 1);
-                    if (!literal.empty() && literal.find_first_not_of("0123456789") == std::string::npos) group += std::atoi(literal.c_str());
-                    else group = -1;
+            // A group is known only when it stands alone (or as name + decimal number) as an argument or the right side of an assignment: after
+            // '(' of a call, ',' or '=' and before ')', ',' or ';'. Whatever else stands around it may reach any group of the commander.
+            const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+            int group = -1;
+            if (word.size() > length && word.size() - length <= 3) {
+                group = 0;
+                for (std::size_t d = length; d < word.size(); ++d) group = group * 10 + (word[d] - '0');
+            }
+            auto before = start;
+            while (before > 0 && blank(text[before - 1])) --before;
+            bool opened = false;
+            if (before > 0) {
+                const char mark = text[before - 1];
+                if (mark == ',' || mark == '=') opened = true;
+                else if (mark == '(') {   // the bracket of a call, not one that only groups an expression
+                    auto call = before - 1;
+                    while (call > 0 && blank(text[call - 1])) --call;
+                    opened = call > 0 && (std::isalnum(static_cast<unsigned char>(text[call - 1])) || text[call - 1] == '_');
                 }
             }
+            const auto closes = [&](std::size_t at) { return at < text.size() && (text[at] == ')' || text[at] == ',' || text[at] == ';'); };
+            auto p = i;
+            while (p < text.size() && blank(text[p])) ++p;
+            bool closed = closes(p);
+            if (!closed && p < text.size() && text[p] == '+' && group >= 0) {
+                auto digits = p + 1;
+                while (digits < text.size() && blank(text[digits])) ++digits;
+                auto stop = digits;
+                while (stop < text.size() && std::isdigit(static_cast<unsigned char>(text[stop]))) ++stop;
+                auto after = stop;
+                while (after < text.size() && blank(text[after])) ++after;
+                if (stop > digits && stop - digits <= 3 && closes(after)) { group += std::atoi(text.substr(digits, stop - digits).c_str()); closed = true; }
+            }
+            if (!opened || !closed) group = -1;
             asks.emplace(commander, group);
         }
     }
@@ -284,15 +329,19 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
     const long numParts = static_cast<long>(number(sections, "parts", "NumParts"));
     std::map<std::uint32_t, long> squadMax;
     bool typesUnknown = false;
+    std::set<std::uint32_t> unclearSquads;   // squads whose alternatives list is not understood
+    std::set<long> namedParts;               // parts a list that is not understood names: bound
 
     for (long i = 1; i <= numParts; ++i) {
         const auto part = "part" + std::to_string(i);
         Unit u;
         u.part = static_cast<std::uint32_t>(i);
         u.objectNumber = static_cast<std::uint32_t>(number(sections, part, "ObjectNumber"));
-        u.team = identity(number(sections, part, "TeamID"), maxTeams);
+        bool unclear = false;
+        u.team = identity(sections, part, "TeamID", maxTeams, false, unclear);
         if (u.team == 2) u.team = 0;   // code/mission_init_parts.cpp:307, single player
-        u.commander = identity(number(sections, part, "CommanderID"), maxCommanders);
+        u.commander = identity(sections, part, "CommanderID", maxCommanders, true, unclear);
+        if (unclear) u.bindings |= static_cast<std::uint16_t>(Binding::Unreadable);
         u.pilot = static_cast<std::uint32_t>(number(sections, part, "Pilot"));
         u.squad = static_cast<std::uint32_t>(number(sections, part, "SquadNum"));
         if (const auto* v = find(sections, part, "VariantNumber")) u.variant = *v; else u.variant = "0";
@@ -329,9 +378,16 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
 
         if (find(sections, part, "IndicesOfAlternatives")) {
             std::vector<std::uint32_t> ids;
-            for (const long id : array(sections, part, "IndicesOfAlternatives", maxAlternatives)) {
-                if (id == -1 || static_cast<long>(ids.size()) >= maxAlternatives) break;
-                ids.push_back(static_cast<std::uint32_t>(id));
+            const auto listed = array(sections, part, "IndicesOfAlternatives", maxAlternatives);
+            if (listed.complete) {
+                for (const long id : listed.values) {
+                    if (id == -1 || static_cast<long>(ids.size()) >= maxAlternatives) break;
+                    ids.push_back(static_cast<std::uint32_t>(id));
+                }
+            } else {
+                // The loader's list is then cut short or empty: the whole squad and every part the list names are protected.
+                unclearSquads.insert(u.squad);
+                namedParts.insert(listed.values.begin(), listed.values.end());
             }
             auto& most = squadMax[u.squad];
             most = std::max<long>(most, static_cast<long>(ids.size()));
@@ -349,18 +405,33 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
             else { facts.unknown.push_back("part " + std::to_string(u.part) + " names alternative part " + std::to_string(id) + ", which has no block"); id = 0; }
         }
         if (squadMax[u.squad] > 0) u.bindings |= static_cast<std::uint16_t>(Binding::Squad);
+        if (unclearSquads.contains(u.squad)) u.bindings |= static_cast<std::uint16_t>(Binding::Unreadable);
     }
 
     // An escort's target is protected as much as the escort.
+    // A target is protected whatever else the block says; a Warrior or Part name on any other line of it that is not a brain name is a
+    // line this reader does not understand, and the unit it names counts as bound.
+    const auto bindPilot = [&units](std::uint32_t pilot, Binding how) {
+        for (auto& other : units) if (other.pilot == pilot) other.bindings |= static_cast<std::uint16_t>(how);
+    };
     for (const auto& u : units)
         for (const auto owner : {"part" + std::to_string(u.part), "warrior" + std::to_string(u.pilot)})
             if (const auto held = sections.find(owner); held != sections.end())
-                for (const auto& [key, value] : held->second.lines)
-                    if ((key == "target" || key == "escorttarget") && (u.bindings & static_cast<std::uint16_t>(Binding::Escort)) != 0) {
-                        const auto digits = lower(value).starts_with("warrior") ? value.c_str() + 7 : value.c_str();
-                        const auto pilot = static_cast<std::uint32_t>(std::strtoul(digits, nullptr, 10));
-                        for (auto& other : units) if (other.pilot == pilot) other.bindings |= static_cast<std::uint16_t>(Binding::Escort);
-                    }
+                for (const auto& [key, value] : held->second.lines) {
+                    const auto text = lower(value);
+                    if (key == "target" || key == "escorttarget") {
+                        const auto digits = text.starts_with("warrior") ? value.c_str() + 7 : value.c_str();
+                        bindPilot(static_cast<std::uint32_t>(std::strtoul(digits, nullptr, 10)), Binding::Escort);
+                    } else if (key != "brain")
+                        for (const auto* word : {"warrior", "part"})
+                            for (auto at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+                                const auto digits = text.c_str() + at + std::strlen(word);
+                                if (!std::isdigit(static_cast<unsigned char>(*digits))) continue;
+                                const auto number = static_cast<std::uint32_t>(std::strtoul(digits, nullptr, 10));
+                                if (word[0] == 'w') bindPilot(number, Binding::Unreadable);
+                                else if (number >= 1 && number <= units.size()) units[number - 1].bindings |= static_cast<std::uint16_t>(Binding::Unreadable);
+                            }
+                }
 
     // Commander groups: the slot a mate has in its group is the position in the Mates line (code/mission_init_load.cpp:903-918).
     for (int c = 0; c < maxCommanders; ++c)
@@ -368,11 +439,16 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
             const auto name = "commander" + std::to_string(c) + "group:" + std::to_string(g);
             if (!sections.count(name)) break;
             int slot = 0;
-            for (const long mate : array(sections, name, "Mates", maxGroupMates)) {
+            const auto mates = array(sections, name, "Mates", maxGroupMates);
+            if (!mates.complete) { namedParts.insert(mates.values.begin(), mates.values.end()); continue; }   // named parts are bound, group -1
+            for (const long mate : mates.values) {
                 if (mate > 0 && mate <= numParts) { units[mate - 1].group = g; units[mate - 1].mate = slot; }
                 ++slot;
             }
         }
+
+    for (const long named : namedParts)
+        if (named >= 1 && named <= numParts) units[named - 1].bindings |= static_cast<std::uint16_t>(Binding::Unreadable);
 
     // Goals that find a unit by its place.
     for (int t = 0; t < maxTeams; ++t) {
@@ -446,7 +522,7 @@ Facts read(std::string_view mission, std::string_view fitText, const Inputs& inp
 
     for (auto& u : units) {
         std::string why;
-        for (std::uint16_t bit = 1; bit != 0 && bit <= static_cast<std::uint16_t>(Binding::SpecialBrain); bit = static_cast<std::uint16_t>(bit << 1))
+        for (std::uint16_t bit = 1; bit != 0 && bit <= static_cast<std::uint16_t>(Binding::Unreadable); bit = static_cast<std::uint16_t>(bit << 1))
             if (u.bindings & bit) why += (why.empty() ? "" : "; ") + std::string(bindingName(static_cast<Binding>(bit)));
         if (u.moverClass == MoverClass::Vehicle) why = "vehicle" + (why.empty() ? std::string() : "; " + why);
         if (!inputs.type || (u.moverClass == MoverClass::Other && why.empty())) { u.verdict = Verdict::Unknown; u.reason = "mover class not known from the files"; }

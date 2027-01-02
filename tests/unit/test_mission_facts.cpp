@@ -99,6 +99,14 @@ TEST_CASE("ownership preserves sentinels and bounds") {
     CHECK_FALSE(f.units[0].starter);
     CHECK(f.units[1].commander == 0);   // 200 is -56 in the byte the loader reads, and below -1 is 0
     CHECK(f.units[1].starter);
+    CHECK((f.units[1].bindings & bit(Binding::Unreadable)) != 0);   // outside 0..7: bound, never free
+    // The long form keeps the whole value: 200 is the last commander, not 0.
+    auto wide = part(10, 0, 200, 2, 5, 5);
+    wide.replace(wide.find("c CommanderID"), 1, "l");
+    const auto longForm = read("t", twoParts(part(10, 0, 0, 1, 0, 0), wide), typesRead);
+    CHECK(longForm.units[1].commander == 7);
+    CHECK(longForm.units[1].verdict == Verdict::Fixed);
+    CHECK(longForm.units[0].verdict == Verdict::Free);
     CHECK(f.commanders == 1);
     const auto past = read("t", twoParts(part(10, 0, 9, 1, 0, 0), part(10, 0, -5, 2, 5, 5)), types);
     CHECK(past.units[0].commander == 7);
@@ -111,6 +119,17 @@ TEST_CASE("FIT array continuations preserve values") {
     CHECK(f.units[1].mate == 1);
     CHECK(f.units[1].group == 0);   // the second group reads only its declared one value
     CHECK(f.units[0].alternatives == std::vector<std::uint32_t>{77});
+    // A count that differs from the declared one: every named part is bound and gets no group.
+    CHECK((f.units[1].bindings & bit(Binding::Unreadable)) != 0);
+    // Hexadecimal values and declarations read as the loader reads them.
+    const auto hex = read("t", twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Commander0Group:0]\nl[0x1] Mates = 0x2\n"), typesRead);
+    CHECK(hex.units[1].group == 0);
+    CHECK(hex.units[0].group == -1);
+    CHECK(hex.units[0].verdict == Verdict::Free);
+    const auto cut = read("t", twoParts(part(10, 0, 0, 1, 0, 0), part(10, 0, 0, 2, 5, 5), "[Commander0Group:0]\nl[3] Mates = 1,2\n"), typesRead);
+    CHECK(cut.units[0].group == -1);
+    CHECK(cut.units[0].verdict == Verdict::Fixed);
+    CHECK(cut.units[1].verdict == Verdict::Fixed);
 }
 
 TEST_CASE("authored movement protects participants") {
@@ -121,6 +140,17 @@ TEST_CASE("authored movement protects participants") {
     CHECK((f.units[1].bindings & bit(Binding::Escort)) != 0);
     CHECK((f.units[2].bindings & bit(Binding::Escort)) != 0);
     CHECK(f.units[3].verdict == Verdict::Free);
+    // The same body line inside a multi-line block, in both orders.
+    for (const char* body : {"type = Escort; target = Warrior3;", "target = Warrior3; type = Escort;", "type = Escort; EscortTarget = 3;"}) {
+        const auto g = read("t", std::string("[Parts]\nul NumParts = 4\n[Warrior2]\nPrimaryOPORD {\n") + body + "\n}\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) +
+                                     "[Part2]\n" + part(10, 1, 1, 2, 5, 5) + "[Part3]\n" + part(10, 1, 1, 3, 9, 9) + "[Part4]\n" + part(10, 1, 1, 4, 19, 19), typesRead);
+        CHECK((g.units[1].bindings & bit(Binding::Escort)) != 0);
+        CHECK((g.units[2].bindings & bit(Binding::Escort)) != 0);
+        CHECK(g.units[3].verdict == Verdict::Free);
+    }
+    // A unit named on a line that is not understood is bound.
+    const auto odd = read("t", "[Parts]\nul NumParts = 2\n[Warrior1]\nst Follow = Warrior2\n[Part1]\n" + part(10, 1, 1, 1, 0, 0) + "[Part2]\n" + part(10, 1, 1, 2, 5, 5), typesRead);
+    CHECK(odd.units[1].verdict == Verdict::Fixed);
 }
 
 TEST_CASE("objective bindings agree with engine rules") {
@@ -150,6 +180,12 @@ TEST_CASE("ABL tokens distinguish calls comments and group targets") {
     CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) == 0);
     other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("status(PlayerLance0 + 1 * 2);"); };
     CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) != 0);   // not a known group: every group of the commander
+    for (const char* call : {"status((PlayerLance0 + 1) + 1);", "status(1 + PlayerLance0);"}) {
+        other.readFile = [call](std::string_view) -> std::optional<std::string> { return std::string(call); };
+        CHECK((read("t", text, other).units[0].bindings & bit(Binding::GroupSlot)) != 0);   // an operand or bracket around it: any group
+    }
+    other.readFile = [](std::string_view) -> std::optional<std::string> { return std::string("status(PlayerLance0);"); };
+    CHECK((read("t", text, other).units[1].bindings & bit(Binding::GroupSlot)) == 0);
 }
 
 TEST_CASE("unresolved references prevent free verdicts") {

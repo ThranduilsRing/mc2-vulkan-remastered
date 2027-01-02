@@ -36,6 +36,7 @@ enum class Binding : std::uint16_t {
     Dormant = 1 << 8,       // not active or not existing at the start: a reinforcement a script or trigger wakes
     Capturable = 1 << 9,
     SpecialBrain = 1 << 10, // a brain other than the default one
+    Unreadable = 1 << 11,   // the text that names or describes it is not understood completely: it counts as bound, never as free
 };
 
 // Team or commander a part does not have (the file says -1): never a player's, never group zero.
