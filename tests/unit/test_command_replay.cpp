@@ -6,6 +6,8 @@
 #include "Gates/gate_cold.h"
 #include <filesystem>
 #include <fstream>
+#include <sstream>
+#include <vector>
 
 // The platform RNG is not linked into the standalone tier.
 std::uint32_t mc2GetSimRngState() { return 123; }
@@ -126,11 +128,11 @@ TEST_CASE("command replay rejects truncated recordings") {
 TEST_CASE("command replay rejects previous and unknown versions with a specific diagnostic") {
     ReplayEnvironment fixture;
     fixture.playing();
-    for (unsigned version : {1u, 2u, 4u}) {
+    for (unsigned version : {1u, 2u, 5u}) {
         { std::ofstream file(fixture.path); file << "MC2REPLAY " << version << " \"unit\" 123 123 "
             << mc2_anim_rng::state() << " \"unit-mission-mod-fingerprint\"\n"; }
         CHECK_THROWS_WITH(mc2::replay::begin("unit", 123),
-            ("unsupported replay format version " + std::to_string(version) + "; expected 3").c_str());
+            ("unsupported replay format version " + std::to_string(version) + "; expected 3 or 4").c_str());
     }
 }
 
@@ -158,4 +160,93 @@ TEST_CASE("command replay journals pilot input rows and plays them back by tick"
     CHECK(*mc2::replay::pilotPlayback(7) == "11 1 3f800000 0 0 0 0");
     CHECK(*mc2::replay::pilotPlayback(9) == "0 0 0 0 0 bd23d70a 0");
     CHECK_FALSE(mc2::replay::pilotPlayback(8));   // no row = idle input
+}
+
+namespace {
+std::string readAll(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+std::string replayHeader(unsigned version) {
+    std::ostringstream text;
+    text << "MC2REPLAY " << version << " \"unit\" 123 123 " << mc2_anim_rng::state()
+         << " \"unit-mission-mod-fingerprint\" " << MC2_SIM_CODE_HASH << '\n';
+    return text.str();
+}
+std::array<std::uint64_t, 5> valuesAt(std::uint64_t tick) { return {tick, tick + 1, tick + 2, tick + 3, tick + 4}; }
+}
+
+TEST_CASE("command replay with no tick limit ends with the mission and a cut file still plays") {
+    ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    for (std::uint64_t tick = 1; tick <= 3; ++tick) mc2::replay::hashes(tick, valuesAt(tick));
+    CHECK_FALSE(mc2::replay::complete());
+    mc2::replay::end();
+    CHECK(mc2::replay::complete());
+    const auto text = readAll(fixture.path);
+    CHECK(text.starts_with("MC2REPLAY 4 "));
+    CHECK(text.ends_with("\nE 0 3\n"));
+    mc2::replay::end();
+    CHECK(readAll(fixture.path) == text);
+    // A crash leaves no footer and half of the last row.
+    const auto last = text.rfind("H 3 ");
+    { std::ofstream file(fixture.path, std::ios::trunc); file << text.substr(0, last + 6); }
+    fixture.playing();
+    mc2::replay::begin("unit", 123);
+    mc2::replay::hashes(1, valuesAt(1));
+    mc2::replay::hashes(2, valuesAt(2));
+    CHECK(mc2::replay::complete());
+    CHECK_FALSE(mc2::replay::failed());
+    CHECK(mc2::replay::endedTruncated());
+}
+
+TEST_CASE("command replay with sparse hashes asks for those steps only") {
+    constexpr std::uint64_t every = 30;
+    ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_HASH_EVERY"> sparse{"30"};
+    const auto run = [&] {
+        std::vector<std::uint64_t> wanted;
+        for (std::uint64_t tick = 1; tick <= 2 * every; ++tick)
+            if (mc2::replay::wantsHashes(tick)) { wanted.push_back(tick); mc2::replay::hashes(tick, valuesAt(tick)); }
+        return wanted;
+    };
+    const std::vector<std::uint64_t> expected{every, 2 * every};
+    CHECK_FALSE(mc2::replay::wantsHashes(every));   // no session
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    CHECK(run() == expected);
+    mc2::replay::end();
+    fixture.playing();
+    mc2::replay::begin("unit", 123);
+    CHECK(run() == expected);
+    CHECK(mc2::replay::complete());
+    CHECK_FALSE(mc2::replay::failed());
+    mc2::replay::begin("unit", 123);
+    CHECK(mc2::replay::wantsHashes(every));
+    CHECK_FALSE(mc2::replay::wantsHashes(every + 1));   // the checkpoint step went by without a hash
+    CHECK(mc2::replay::failed());
+}
+
+TEST_CASE("command replay at the default gates writes the version 3 bytes") {
+    ReplayEnvironment fixture;
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    mc2::replay::hashes(1, {11, 22, 33, 44, 55});
+    mc2::replay::hashes(2, {12, 23, 34, 45, 56});
+    CHECK(readAll(fixture.path) == replayHeader(3) + "H 1 b 16 21 2c 37\nH 2 c 17 22 2d 38\nE 0 2\n");
+}
+
+TEST_CASE("command replay version 4 skips unknown metadata rows and refuses unknown row kinds") {
+    ReplayEnvironment fixture;
+    fixture.playing();
+    { std::ofstream file(fixture.path); file << replayHeader(4) << "H 1 1 2 3 4 5\nX 1\nE 0 1\n"; }
+    CHECK_THROWS(mc2::replay::begin("unit", 123));
+    { std::ofstream file(fixture.path); file << replayHeader(4) << "M future thing\nH 1 1 2 3 4 5\nE 0 1\n"; }
+    CHECK_NOTHROW(mc2::replay::begin("unit", 123));
+    mc2::replay::hashes(1, {1, 2, 3, 4, 5});
+    CHECK(mc2::replay::complete());
+    CHECK_FALSE(mc2::replay::endedTruncated());
 }

@@ -468,6 +468,15 @@ flags:
     doc: "COLORMAP-BC7-KTX2-1: prefer .burnin.ktx2 BC7 sidecar in BuildColormapAtlas (gos_terrain_indirect.cpp)."
     verified: true
     registry: {feature_id: MC2_FEATURE_COLORMAP_KTX2, kind: Feature, order: 20, default_on: true}
+  - name: MC2_COMMAND_REPLAY_HASH_EVERY
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: code
+    doc: "A recording writes one hash row every N steps (1 = every step, the version 3 file)."
+    range: {lo: 1, hi: 1800, style: reject}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_COMMAND_REPLAY_PLAY
     kind: String
     default: ""
@@ -491,8 +500,8 @@ flags:
     default: 180
     rule: Prefix
     owner: gameos
-    doc: "Number of fixed ticks in a command replay recording."
-    range: {lo: 1, hi: 108000, style: reject}
+    doc: "Number of fixed ticks in a command replay recording; 0 records until the mission ends."
+    range: {lo: 0, hi: 108000, style: reject}
     smoke_passthrough: true
     verified: true
   - name: MC2_CONE_POOL_POLICY

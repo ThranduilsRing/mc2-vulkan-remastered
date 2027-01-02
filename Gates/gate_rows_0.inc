@@ -89,9 +89,10 @@ L(Lead0Kill, "MC2_COLORMAP_CPU_RETIRE", Bool, true, "terrain", "", "COLORMAP-CPU
 // history: docs/gate-history.md#MC2_COLORMAP_DISPLACE_PROBE
 // history: docs/gate-history.md#MC2_COLORMAP_KTX2
 L(Lead0Kill, "MC2_COLORMAP_KTX2", Bool, true, "terrain", "", "COLORMAP-BC7-KTX2-1: prefer .burnin.ktx2 BC7 sidecar in BuildColormapAtlas (gos_terrain_indirect.cpp).", registry(Feature, "MC2_FEATURE_COLORMAP_KTX2", 20, true) | verified),
+P("MC2_COMMAND_REPLAY_HASH_EVERY", Int, 1, "code", "", "A recording writes one hash row every N steps (1 = every step, the version 3 file).", range(1, 1800) | passthrough | verified),
 G("MC2_COMMAND_REPLAY_PLAY", String, "", "code", "", "Play a command replay through the existing Replay queue source.", passthrough | registry(Trace, "MC2_COMMAND_REPLAY_PLAY", -1, false) | verified),
 G("MC2_COMMAND_REPLAY_RECORD", String, "", "code", "", "Record accepted tactical commands and per-tick subsystem hashes.", passthrough | registry(Trace, "MC2_COMMAND_REPLAY_RECORD", -1, false) | verified),
-P("MC2_COMMAND_REPLAY_TICKS", Int, 180, "gameos", "", "Number of fixed ticks in a command replay recording.", range(1, 108000) | passthrough | verified),
+P("MC2_COMMAND_REPLAY_TICKS", Int, 180, "gameos", "", "Number of fixed ticks in a command replay recording; 0 records until the mission ends.", range(0, 108000) | passthrough | verified),
 // history: docs/gate-history.md#MC2_CONE_POOL_POLICY
 L(Lead0Kill, "MC2_CONE_POOL_POLICY", Bool, true, "code", "", "CONE-SPILL-POLICY-1: pool-placement policy for building/beacon spotlight ground pools on the DEFAULT path (MC2_CONE_SPILL_COUPLING OFF).", passthrough | registry(Feature, "MC2_FEATURE_CONE_POOL_POLICY", -1, true) | verified),
 // history: docs/gate-history.md#MC2_CONE_POOL_REACH

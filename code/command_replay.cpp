@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <charconv>
 #include <unordered_map>
+#include <utility>
 #include "sim_rng_state.h"
 #include "sim_code_identity.h"
 
@@ -28,8 +29,44 @@ struct Session {
     std::unordered_map<std::uint64_t, std::string> pilotRows;
     std::size_t nextHash = 0;
     std::size_t recordedCommands = 0, recordedHashes = 0;
+    // Version 3 is the every-step, fixed-length file; version 4 is anything else.
+    unsigned version = 3;
+    std::uint64_t hashEvery = 1, lastTick = 0;
+    std::size_t bytes = 0;
+    bool truncated = false;
+    std::vector<std::pair<std::string, std::string>> meta;
 };
 Session session;
+// A battle has no known length, so a version 4 file and its parse are bounded.
+constexpr std::size_t maxV4Bytes = 8u << 20, maxV4Line = 1u << 20, footerReserve = 64;
+void put(const std::string& text, bool flush, bool footer = false) {
+    if (session.failed || !session.record.is_open()) return;
+    if (session.version >= 4 && session.bytes + text.size() + (footer ? 0 : footerReserve) > maxV4Bytes) {
+        failRecording("size cap");
+        return;
+    }
+    session.record << text;
+    if (flush || session.version < 4) session.record << std::flush;
+    session.bytes += text.size();
+    if (!session.record) failRecording("write failed");
+}
+void finishRecording() {
+    put("E " + std::to_string(session.recordedCommands) + ' ' + std::to_string(session.recordedHashes) + '\n', true, true);
+    const bool ok = !session.failed;
+    session.record.close();
+    if (!ok) return;
+    session.complete = true;
+    std::fprintf(stderr, "[REPLAY_RECORDED v1] tick=%llu commands=%zu checkpoints=%zu\n",
+        static_cast<unsigned long long>(session.lastTick), session.recordedCommands, session.recordedHashes);
+    std::fflush(stderr);
+}
+void reportClock(std::uint64_t expected, std::uint64_t actual) {
+    session.failed = true;
+    std::fprintf(stderr, "[REPLAY_DIVERGED v1] tick=%llu subsystem=clock expected=%llu actual=%llu\n",
+        static_cast<unsigned long long>(expected), static_cast<unsigned long long>(expected),
+        static_cast<unsigned long long>(actual));
+    std::fflush(stderr);
+}
 constexpr std::array names{"movers", "objects", "abl", "animation", "rng"};
 std::string encode(sim::OrderEnvelope envelope) {
     save::Archive archive;
@@ -77,9 +114,13 @@ void begin(std::string_view mission, std::uint32_t seed) {
     if (!record.empty()) {
         session.record.open(record, std::ios::trunc);
         if (!session.record) throw std::runtime_error("cannot open replay recorder");
-        session.record << "MC2REPLAY 3 " << std::quoted(std::string(mission)) << ' ' << seed << ' '
-                       << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content)
-                       << ' ' << MC2_SIM_CODE_HASH << '\n' << std::flush;
+        session.hashEvery = static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_HASH_EVERY">());
+        session.version = gate::get<"MC2_COMMAND_REPLAY_TICKS">() > 0 && session.hashEvery == 1 ? 3 : 4;
+        std::ostringstream header;
+        header << "MC2REPLAY " << session.version << ' ' << std::quoted(std::string(mission)) << ' ' << seed << ' '
+               << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content)
+               << ' ' << MC2_SIM_CODE_HASH << '\n';
+        put(header.str(), true);
         return;
     }
     std::ifstream file(play); // path-audit: loose-only (explicit replay artifact, outside the content VFS)
@@ -90,8 +131,10 @@ void begin(std::string_view mission, std::uint32_t seed) {
     std::getline(file, line);
     std::istringstream header(line);
     header >> magic >> version;
-    if (magic == "MC2REPLAY" && version != 3)
-        throw std::runtime_error("unsupported replay format version " + std::to_string(version) + "; expected 3");
+    if (magic == "MC2REPLAY" && version != 3 && version != 4)
+        throw std::runtime_error("unsupported replay format version " + std::to_string(version) + "; expected 3 or 4");
+    const bool v4 = version == 4;
+    session.version = version;
     header >> std::quoted(recordedMission) >> recordedSeed >> initialSim >> initialAnim
            >> std::quoted(recordedContent) >> recordedSimCode;
     if (header && recordedSimCode != MC2_SIM_CODE_HASH)
@@ -99,13 +142,28 @@ void begin(std::string_view mission, std::uint32_t seed) {
     if (!header || magic != "MC2REPLAY" || recordedMission != mission || recordedSeed != seed ||
         initialSim != mc2GetSimRngState() || initialAnim != mc2_anim_rng::state() || recordedContent != content)
         throw std::runtime_error("replay mission, RNG or content fingerprint mismatch");
-    bool ended = false;
+    bool ended = false, sawBody = false;
+    std::size_t total = line.size() + 1, commandsAtCheckpoint = 0;
+    std::vector<std::uint64_t> pilotSinceCheckpoint;
     while (std::getline(file, line)) {
+        if (v4) {
+            // A last line without its line end is a write the crash cut off.
+            if (file.eof()) break;
+            total += line.size() + 1;
+            if (line.size() > maxV4Line || total > maxV4Bytes) throw std::runtime_error("replay recording too large");
+        }
         if (ended) throw std::runtime_error("data after replay footer");
         std::istringstream row(line);
         char kind = 0;
         row >> kind;
-        if (kind == 'C') {
+        if (kind != 'M') sawBody = true;
+        if (kind == 'M' && v4) {
+            std::string key, text;
+            row >> key;
+            if (!row || sawBody) throw std::runtime_error("invalid replay metadata row");
+            std::getline(row >> std::ws, text);
+            session.meta.emplace_back(std::move(key), std::move(text));
+        } else if (kind == 'C') {
             Command command;
             std::string bytes;
             row >> command.admitted >> bytes;
@@ -119,13 +177,17 @@ void begin(std::string_view mission, std::uint32_t seed) {
             std::getline(row >> std::ws, payload);
             if (!row && payload.empty()) throw std::runtime_error("truncated pilot journal row");
             session.pilotRows[tick] = payload;
+            pilotSinceCheckpoint.push_back(tick);
         } else if (kind == 'H') {
             Checkpoint checkpoint{};
             row >> checkpoint.tick >> std::hex;
             for (auto& value : checkpoint.values) row >> value;
-            if (!row || (!session.checkpoints.empty() && checkpoint.tick != session.checkpoints.back().tick + 1))
-                throw std::runtime_error("missing replay checkpoint");
+            const bool order = session.checkpoints.empty() ||
+                (v4 ? checkpoint.tick > session.checkpoints.back().tick : checkpoint.tick == session.checkpoints.back().tick + 1);
+            if (!row || !order) throw std::runtime_error("missing replay checkpoint");
             session.checkpoints.push_back(checkpoint);
+            commandsAtCheckpoint = session.commands.size();
+            pilotSinceCheckpoint.clear();
         } else if (kind == 'E') {
             std::size_t commands = 0, checkpoints = 0;
             row >> commands >> checkpoints;
@@ -133,6 +195,14 @@ void begin(std::string_view mission, std::uint32_t seed) {
                 throw std::runtime_error("replay footer count mismatch");
             ended = true;
         } else throw std::runtime_error("invalid replay record");
+    }
+    if (file.bad()) throw std::runtime_error("replay read error");
+    if (v4 && !ended && !session.checkpoints.empty()) {
+        // Stop at the last whole checkpoint: nothing after it is applied.
+        session.commands.resize(commandsAtCheckpoint);
+        for (auto tick : pilotSinceCheckpoint) session.pilotRows.erase(tick);
+        session.truncated = true;
+        ended = true;
     }
     if (!ended || session.checkpoints.empty()) throw std::runtime_error("incomplete replay recording");
     session.playback = true;
@@ -160,14 +230,14 @@ std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue
     const auto result = queue.submitNext(envelope, validator);
     if (result && session.record.is_open()) {
         envelope.applyTick = result->applyTick;
-        session.record << "C " << queue.executingTick().value_or(queue.completedTick()) << ' ' << encode(envelope) << '\n' << std::flush;
+        put("C " + std::to_string(queue.executingTick().value_or(queue.completedTick())) + ' ' + encode(envelope) + '\n', false);
         ++session.recordedCommands;
     }
     return result;
 }
 void journalPilot(std::uint64_t tick, std::string_view payload) {
     if (!session.record.is_open() || session.failed) return;
-    session.record << "P " << tick << ' ' << payload << '\n' << std::flush;
+    put("P " + std::to_string(tick) + ' ' + std::string(payload) + '\n', false);
 }
 std::optional<std::string> pilotPlayback(std::uint64_t tick) {
     const auto row = session.pilotRows.find(tick);
@@ -184,27 +254,23 @@ void pump(sim::TacticalOrderQueue& queue, const sim::OrderAdmissionValidator& va
 }
 void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
     if (session.failed) return;
+    session.lastTick = tick;
     if (session.record.is_open()) {
-        session.record << "H " << std::dec << tick << std::hex;
-        for (auto value : values) session.record << ' ' << value;
-        session.record << '\n' << std::dec << std::flush;
-        if (++session.recordedHashes >= static_cast<std::size_t>(gate::get<"MC2_COMMAND_REPLAY_TICKS">())) {
-            session.record << "E " << session.recordedCommands << ' ' << session.recordedHashes << '\n' << std::flush;
-            session.record.close();
-            session.complete = true;
-            std::fprintf(stderr, "[REPLAY_RECORDED v1] tick=%llu commands=%zu checkpoints=%zu\n",
-                static_cast<unsigned long long>(tick), session.recordedCommands, session.recordedHashes);
-            std::fflush(stderr);
-        }
+        std::ostringstream row;
+        row << "H " << std::dec << tick << std::hex;
+        for (auto value : values) row << ' ' << value;
+        row << '\n';
+        put(row.str(), true);
+        ++session.recordedHashes;
+        if (session.failed) return;
+        // Zero means until the mission ends; a sparse file counts steps, not rows.
+        const auto limit = static_cast<std::uint64_t>(gate::get<"MC2_COMMAND_REPLAY_TICKS">());
+        if (limit > 0 && (session.version < 4 ? session.recordedHashes >= limit : tick >= limit)) finishRecording();
     }
     if (!playing() || session.failed || session.complete) return;
     const auto& expected = session.checkpoints[session.nextHash];
     if (tick != expected.tick) {
-        session.failed = true;
-        std::fprintf(stderr, "[REPLAY_DIVERGED v1] tick=%llu subsystem=clock expected=%llu actual=%llu\n",
-            static_cast<unsigned long long>(expected.tick), static_cast<unsigned long long>(expected.tick),
-            static_cast<unsigned long long>(tick));
-        std::fflush(stderr);
+        reportClock(expected.tick, tick);
         return;
     }
     for (std::size_t i = 0; i < values.size(); ++i) if (values[i] != expected.values[i]) {
@@ -217,9 +283,28 @@ void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
     }
     if (++session.nextHash == session.checkpoints.size()) {
         session.complete = true;
-        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu\n",
-            static_cast<unsigned long long>(tick), session.commands.size(), session.checkpoints.size());
+        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu end=%s\n",
+            static_cast<unsigned long long>(tick), session.commands.size(), session.checkpoints.size(),
+            session.truncated ? "truncated" : "footer");
         std::fflush(stderr);
     }
 }
+bool wantsHashes(std::uint64_t tick) {
+    if (!active()) return false;
+    if (session.version < 4) return true;
+    if (session.record.is_open()) return session.hashEvery <= 1 || tick % session.hashEvery == 0;
+    if (session.failed) return false;
+    const auto expected = session.checkpoints[session.nextHash].tick;
+    if (tick > expected) {   // the step went by with no hash: the clock is off, whatever the movers do
+        reportClock(expected, tick);
+        return false;
+    }
+    return tick == expected;
+}
+void end() {
+    if (!session.record.is_open()) return;
+    if (session.failed) session.record.close();
+    else finishRecording();
+}
+bool endedTruncated() { return session.truncated; }
 }

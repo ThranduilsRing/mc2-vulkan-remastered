@@ -27,4 +27,11 @@ void pump(sim::TacticalOrderQueue&, const sim::OrderAdmissionValidator&);
 void journalPilot(std::uint64_t tick, std::string_view payload);
 std::optional<std::string> pilotPlayback(std::uint64_t tick);
 void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values);
+// Whether this step carries a hash row; a step without one costs the caller nothing. While playing a sparse file it also
+// reports a checkpoint step that went by unhashed as a clock divergence, so call it on every step.
+bool wantsHashes(std::uint64_t tick);
+// Writes the footer and closes an open recording (the mission ended); nothing when none is open or it failed.
+void end();
+// True when the playing file had no footer and stops at its last whole checkpoint.
+bool endedTruncated();
 }

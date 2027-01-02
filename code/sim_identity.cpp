@@ -332,7 +332,8 @@ extern "C" int mc2SimIdentityWriteJson(char* buf, int cap,
 // One line per SIM frame into the run log. Opt-in (MC2_SIM_IDENTITY_TRACE).
 // Called from the fixed-step sim advance; see code/mission.cpp.
 extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) {
-	if ((!simIdentityEnabled() || !simIdentityTrace()) && !mc2::replay::active() && !mc2::net::active() && simIdentityDetailTick() <= 0) return;
+	const bool replayWants = mc2::replay::wantsHashes(static_cast<std::uint64_t>(turn));
+	if ((!simIdentityEnabled() || !simIdentityTrace()) && !replayWants && !mc2::net::active() && simIdentityDetailTick() <= 0) return;
     if (!ObjectManager)
 		return;
 
@@ -370,7 +371,7 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
     // reach only the replay/net streams. The normal [SIMID v1] line sees combat state only once it moves position, damage, target or
     // gesture, and RNG state only through draw counts; adding them to the line changes every pinned chain, so it waits for a re-pin.
     const bool detail = simIdentityDetailTick() > 0 && static_cast<long>(turn) == simIdentityDetailTick();
-    const bool compared = mc2::replay::active() || mc2::net::active();
+    const bool compared = replayWants || mc2::net::active();
     if (compared || detail) {
         std::vector<mc2::simid_detail::AnimMarks> animMarks;
         mc2::save::Archive animation;

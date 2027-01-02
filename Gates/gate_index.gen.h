@@ -67,6 +67,7 @@ inline constexpr IndexEntry kIndex[] = {
     {"MC2_COALESCE_FORCE_DISARM", Kind::Enum, Rule::Std, "|alloc_failed|mixed_alpha|no_extension|size_mismatch"},
     {"MC2_COLORMAP_CPU_RETIRE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_COLORMAP_KTX2", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_COMMAND_REPLAY_HASH_EVERY", Kind::Int, Rule::Prefix, {}},
     {"MC2_COMMAND_REPLAY_PLAY", Kind::String, Rule::Std, {}},
     {"MC2_COMMAND_REPLAY_RECORD", Kind::String, Rule::Std, {}},
     {"MC2_COMMAND_REPLAY_TICKS", Kind::Int, Rule::Prefix, {}},

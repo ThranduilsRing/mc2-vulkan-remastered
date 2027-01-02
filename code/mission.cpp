@@ -1392,6 +1392,7 @@ void Mission::destroy (bool initLogistics)
     mc2::render_view::resetClock();
     mission_phase_mark("mission_destroy");   // the warm-up state and the spare host-memory reservation end with the mission
     restoreSoloScriptValues();
+    mc2::replay::end();
     mc2::net::endMission();
     colour_grade::endMission();   // a Warm afternoon gain does not stay on the menus
     extern void gosRendererReleaseHudTextures(uint32_t);
