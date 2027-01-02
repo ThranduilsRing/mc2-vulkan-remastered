@@ -45,9 +45,9 @@ struct NeverPaused { constexpr bool operator()() const { return false; } };
 template <class Pred, class Pump, class Progress = NoProgress, class Paused = NeverPaused>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
                  Clock::duration slice = std::chrono::milliseconds(2), Progress progress = {}, Paused paused = {}) {
-    auto end = Clock::now() + limit;
-    auto prev = Clock::now();
     auto prevWall = std::chrono::system_clock::now();   // counts the time of a suspend where a monotonic clock may not
+    auto prev = Clock::now();   // one read for the deadline and the gap check: a suspend between two reads could not be seen
+    auto end = prev + limit;
     auto seen = progress();
     while (!pred()) {
         const auto now = Clock::now();
