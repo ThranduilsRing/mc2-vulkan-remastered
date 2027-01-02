@@ -6,6 +6,8 @@ extracts them gets a working install, with no dependency on the dev deploy. The
 **release gate** (`scripts/test_release_zip_install.py`, S11) proves that from
 the zips alone and emits a machine-readable verdict.
 
+Before a cut, on the PC that holds the save archive: set `MC2_SAVE_ARCHIVE` to it and run `mc2_tests -tc="old saves*"` (0 failures); then add the new release's own saves to the archive and `tests/fixtures/saves/archive-manifest.txt` (`MC2_SAVE_ARCHIVE_RECORD=1` prints the missing lines), and empty its entry in the test's `kMissing` list.
+
 ## Before publishing zips
 
 ```

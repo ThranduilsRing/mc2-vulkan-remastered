@@ -18,6 +18,7 @@
 #include "render_view.h"
 #include "saved_objects_check.h"
 #include "save_sections.h"
+#include "save_stamp.h"
 #include "unit_stance.h"
 #include "script_reveal.h"
 #include "save_identity.h"
@@ -55,8 +56,6 @@
 #include "../GameOS/gameos/gpu_memory_report.h"
 extern float MaxExtractUnitDistance;
 extern bool GeneralAlarm;
-// Old readers must reject extended warrior packets before reading their native prefix.
-static constexpr char orderSaveVersion[] = "MC2SAVE.WQT2";  // v1 stamp; v2 saves write mc2::save::saveStampV2
 // The mission clocks accumulate float ticks; the legacy "{:f}" text keeps six decimals, which is coarser than one ulp below
 // about 8 s, so an early save loaded back a clock one ulp off and every float timer derived from it drifted. Nine significant
 // digits round-trip a float exactly and atof reads them back as before (legacy saves load unchanged).
@@ -759,26 +758,19 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 	const auto versionSize = loadFile.getPacketSize();
 	if (versionSize <= 0 || versionSize > sizeof(versionCheck) ||
 		loadFile.readPacket(currentPacket, reinterpret_cast<MemoryPtr>(versionCheck)) != versionSize ||
-		!((versionSize == sizeof(orderSaveVersion) && memcmp(versionCheck, orderSaveVersion, versionSize) == 0) ||
-		  (versionSize == sizeof(mc2::save::saveStampV2) && memcmp(versionCheck, mc2::save::saveStampV2, versionSize) == 0) ||
-		  (versionSize == strlen(versionStamp) + 1 && memcmp(versionCheck, versionStamp, versionSize) == 0))) {
+		mc2::save::classifySaveStamp(versionCheck, versionSize, versionStamp) == mc2::save::StampKind::None) {
 		mc2::fmt::print_err("[SAVE v1] event=reject reason=version file={}\n", mc2::fmt::safe(loadFileName));
 		f.incompatibleSave = true;
 		return true;
 	}
-	f.saveV2 = versionSize == sizeof(mc2::save::saveStampV2) && memcmp(versionCheck, mc2::save::saveStampV2, versionSize) == 0;
+	f.saveV2 = mc2::save::classifySaveStamp(versionCheck, versionSize, versionStamp) == mc2::save::StampKind::V2;
 	if (f.saveV2) {
 		// Validate the section container before the running mission is torn down: the last written packet, right after END.
-		int last = loadFile.getNumPackets() - 1;
-		while (last > 0 && (loadFile.seekPacket(last) != NO_ERR || loadFile.getPacketSize() <= 0))
-			--last;
-		char end[4]{};
+		const int last = mc2::save::lastSavedPacket(loadFile);
 		std::string why;
 		// Layout tail: logistics, currentMissionNum (4 bytes), END, sections. loadLogistics expects sections at END + 1; a file whose tail
 		// does not look like that is refused here, before teardown, instead of loading partially with default sections.
-		if (last < 5 || loadFile.seekPacket(last - 1) != NO_ERR || loadFile.getPacketSize() != 4 ||
-			loadFile.readPacket(last - 1, reinterpret_cast<MemoryPtr>(end)) != 4 || memcmp(end, "END", 4) != 0 ||
-			loadFile.seekPacket(last - 2) != NO_ERR || loadFile.getPacketSize() != 4)
+		if (!mc2::save::v2TailLooksRight(loadFile, last))
 			why = "section_position";
 		else if (loadFile.seekPacket(last) != NO_ERR || loadFile.getPacketSize() > static_cast<int>(mc2::save::maxFileBytes))
 			why = "section_size";
