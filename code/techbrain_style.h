@@ -34,7 +34,7 @@ struct Style {
 	bool joinFire = true;          // false: never takes over the lance leader's or a neighbour's target
 	float moraleLoss = 1.0f;       // x the level's morale loss: 0.5 holds twice as long, 0 never breaks
 	float tactics[kTacticCount] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   // x the level's tactic weights, tactic_table.h order
-	bool duel = false;             // one against one (order 2102); read and kept, not yet acted on
+	bool duel = false;             // one against one; read and kept, not yet acted on
 };
 
 inline constexpr int kMaxStyles = 32;
