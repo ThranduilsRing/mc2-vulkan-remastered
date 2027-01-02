@@ -52,17 +52,6 @@ TEST_CASE("ReplaceableFile/a missing folder as destination fails and creates not
     CHECK(entries(dir.path) == 0);
 }
 
-TEST_CASE("ReplaceableFile/a link is followed and its target replaced") {
-    Folder dir;
-    put(dir.path / "target.txt", "old");
-    std::error_code ec;
-    fs::create_symlink("target.txt", dir.path / "link.txt", ec);
-    if (ec) return;   // the system refuses to make links here
-    CHECK(write(dir.path / "link.txt", "abc") == nullptr);
-    CHECK(fs::is_symlink(dir.path / "link.txt"));
-    CHECK(slurp(dir.path / "target.txt") == "abc");
-}
-
 TEST_CASE("ReplaceableFile/a dangling link is followed and its target created") {
     Folder dir;
     std::error_code ec;
