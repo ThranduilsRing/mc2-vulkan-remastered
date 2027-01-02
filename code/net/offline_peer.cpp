@@ -47,9 +47,11 @@ Rows readRows(std::istream& in) {
                 (outcome != "Won" && outcome != "Lost" && outcome != "Draw")) { rows.fault = "malformed T row"; return rows; }
             rows.end = std::to_string(tick) + ' ' + outcome;
         } else if (kind == "END") {
-            std::string agreedText, linkText;
-            row >> agreedText >> linkText;
-            agreed = !rows.end.empty() && agreedText == "agreed=1" && linkText == "link=open";
+            std::string agreedText, linkText, waitText, rest;
+            row >> agreedText >> linkText >> waitText;
+            // Every field whole: a row cut inside its last number would still look agreed.
+            agreed = !rows.end.empty() && agreedText == "agreed=1" && linkText == "link=open" && waitText.starts_with("wait_ms=") &&
+                waitText.size() > 8 && std::ranges::all_of(waitText.substr(8), [](unsigned char c) { return std::isdigit(c) != 0; }) && !(row >> rest);
             if (!agreed) { rows.fault = "the end was not agreed by both seats"; return rows; }
         }
     }

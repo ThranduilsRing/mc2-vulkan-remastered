@@ -753,6 +753,13 @@ TEST_CASE("net coop fixture: the compare names the first differing step and part
     CHECK(unusable("STOP MP_DESYNC tick=3\n" + full));
     CHECK(unusable("R 4 101 0 Late(6)\n" + full));
     CHECK(unusable(cutAfterT + "END agreed=0 link=lost wait_ms=5000\n"));
+    for (const char* cut : {"END", "END agreed=1", "END agreed=1 link=open", "END agreed=1 link=open wait_ms=", "END agreed=1 link=open wait_ms=5x",
+                            "END agreed=1 link=open wait_ms=0 extra"})
+        CHECK(unusable(cutAfterT + cut + "\n"));
+    {   // the complete END is the positive case of the same loop
+        std::istringstream a(full), b(cutAfterT + "END agreed=1 link=open wait_ms=137\n");
+        CHECK(net::compareFixtureTraces(a, b).find("equal") != std::string::npos);
+    }
     CHECK(unusable("H 1 zz 2 3 4 5\n" + full.substr(full.find('\n') + 1)));
     CHECK(unusable(full.substr(0, full.find("T 5")) + "T 5 win\nEND agreed=1 link=open wait_ms=0\n"));
     CHECK(compare(cutAfterT, full).find("unusable trace=first") != std::string::npos);
