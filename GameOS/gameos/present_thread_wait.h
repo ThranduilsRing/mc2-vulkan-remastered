@@ -62,7 +62,7 @@ struct RealNow {
 // Wait for pred() with `lock` held on entry and on return. Returns false only when `limit` passed with pred() still false.
 // `limit` counts from the last change of progress(): a wait whose other side keeps finishing steps is not a stand-still. It counts anew
 // after a gap between two looks of this thread (sleep and wake) and whenever paused() says a debugger holds the process. While loading()
-// says a marked shader build runs, the limit is the load allowance the frame watchdog gives (LoadHold::kCapMs), so neither ends it first.
+// says a marked shader build runs, the limit counts from the last look that saw it, for at most the load allowance (LoadHold::kCapMs).
 // The clock and the probes are passed in so tests/unit drive the decision with a fake clock.
 template <class Pred, class Pump, class Progress = NoProgress, class Paused = NeverPaused, class Now = RealNow, class Loading = NeverLoading>
 bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv, Pred pred, Pump&& pump, Clock::duration limit,
@@ -71,14 +71,23 @@ bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv
     uint64_t prev = nowMs();   // the deadline and the gap check start from one read: a suspend between two reads could not be seen
     uint64_t anchor = prev;
     auto seen = progress();
+    uint64_t markedSince = prev;
+    bool marked = false;
     while (!pred()) {
         const uint64_t now = nowMs();
-        if (paused() || mc2::hung::HangClock::jumped(prev, now)) anchor = now;
+        if (paused() || mc2::hung::HangClock::jumped(prev, now)) { anchor = now; markedSince = now; }
         prev = now;
         if (const auto step = progress(); step != seen) { seen = step; anchor = now; }
-        const uint64_t allow = loading() ? (std::max)(limitMs, mc2::hung::LoadHold::kCapMs) : limitMs;
-        if (now - anchor >= allow) return false;
-        const Clock::duration left = std::chrono::milliseconds(allow - (now - anchor));
+        // The limit counts from the last look that saw the mark (as the frame watchdog's load hold does), and one mark run ends after kCapMs.
+        if (loading()) {
+            if (!marked) { marked = true; markedSince = now; }
+            if (now - markedSince >= mc2::hung::LoadHold::kCapMs) return false;
+            anchor = now;
+        } else {
+            marked = false;
+        }
+        if (now - anchor >= limitMs) return false;
+        const Clock::duration left = std::chrono::milliseconds(limitMs - (now - anchor));
         if (cv.wait_for(lock, left < slice ? left : slice, pred)) return true;
         lock.unlock();
         pump();

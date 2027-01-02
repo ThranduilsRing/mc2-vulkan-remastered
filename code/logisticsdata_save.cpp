@@ -2,6 +2,7 @@
 #include "campaign_extra_game.h"
 // LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
+#include "../GameOS/gameos/gos_render.h"
 #include "pilot_pick.h"
 #include "rules_switch.h"
 #include "career_archive.h"
@@ -275,6 +276,7 @@ void restoreCampaignGlobalVars(const int (&in)[16]);
 
 long	LogisticsData::save( FitIniFile& file, bool afterMission )
 {
+	const graphics::HangLoadScope saveLoad;	// the menus save inside an ordinary frame: a slow volume is no hang
 	// A roster the loader refuses (a count past the cap) is never written: the staged writer keeps the previous save.
 	long customVariants = 0;
 	for (const auto& variant : variants)

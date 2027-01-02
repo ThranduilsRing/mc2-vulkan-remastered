@@ -63,7 +63,7 @@ constexpr auto kHung = std::chrono::seconds(30);
 void sleepUntilPrecise(detail::Clock::time_point due) { mc2::platform::SleepUntilPrecise(due); }
 bool debuggerAttached() { return mc2::platform::DebuggerAttached(); }
 // A marked shader build (HDR rebuild, pipeline compile) on the worker being waited on gets the frame watchdog's load allowance here too.
-bool buildMarked() { return graphics::g_openLoads.load(std::memory_order_relaxed) > 0; }
+bool buildMarked() { return graphics::g_workerLoads.load(std::memory_order_relaxed) > 0; }
 std::atomic<uint64_t> steps{0};   // rebuild steps the worker finished (noteStep)
 
 // Main-side wait on the worker, `lock` held. Pumps the window thread's sent messages throughout (see present_thread_wait.h).
@@ -93,6 +93,7 @@ void waitStarted(std::unique_lock<std::mutex>& lock, Pred pred) {
 
 void run() {
     isWorker = true;
+    graphics::t_presentWorker = true;
     crashbundle_guard_thread_stack();
     mc2::overlap::registerThread(mc2::overlap::Owner::Render);
     {

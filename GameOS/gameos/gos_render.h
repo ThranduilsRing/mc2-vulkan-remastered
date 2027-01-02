@@ -125,9 +125,19 @@ struct LoadPresentStats {
 inline std::atomic<int> g_openLoads{0};
 inline std::atomic<std::uint32_t> g_loadScopeSerial{0};   // the newest scope opened (LoadHold caps each one on its own)
 inline std::atomic<bool> g_exitDisarmed{false};   // set once when the frame loop ends: the ordinary hang watchdog gives no verdict from then on (hung_watch.h ExitTimer)
+// The present worker's own marked builds: main's present waits extend their limit for these only, not for a scope main itself holds.
+inline std::atomic<int> g_workerLoads{0};
+inline thread_local bool t_presentWorker = false;
 struct HangLoadScope {
-    HangLoadScope() { if (g_openLoads.fetch_add(1, std::memory_order_relaxed) == 0) g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed); }
-    ~HangLoadScope() { g_openLoads.fetch_sub(1, std::memory_order_relaxed); }
+    const bool onWorker = t_presentWorker;
+    HangLoadScope() {
+        if (g_openLoads.fetch_add(1, std::memory_order_relaxed) == 0) g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed);
+        if (onWorker) g_workerLoads.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~HangLoadScope() {
+        g_openLoads.fetch_sub(1, std::memory_order_relaxed);
+        if (onWorker) g_workerLoads.fetch_sub(1, std::memory_order_relaxed);
+    }
     HangLoadScope(const HangLoadScope&) = delete;
     HangLoadScope& operator=(const HangLoadScope&) = delete;
 };

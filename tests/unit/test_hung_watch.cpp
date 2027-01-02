@@ -196,4 +196,9 @@ TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger 
     for (std::uint64_t now = 1000; now <= 3 * ExitTimer::kMs; now += 1000) CHECK_FALSE(held.due(now, true));   // a debugger holds the teardown
     for (std::uint64_t now = 3 * ExitTimer::kMs + 1000; now < 4 * ExitTimer::kMs; now += 1000) CHECK_FALSE(held.due(now, false));   // detached: counted from the last held look
     CHECK(held.due(4 * ExitTimer::kMs, false));
+    ExitTimer woke{0, 0};
+    for (std::uint64_t now = 1000; now <= 30000; now += 1000) woke.due(now, false);
+    CHECK_FALSE(woke.due(95000, false));   // the clock jumped: 60 s start anew
+    CHECK_FALSE(woke.due(95000 + ExitTimer::kMs - 1000, false));
+    CHECK(woke.due(95000 + ExitTimer::kMs, false));
 }

@@ -441,6 +441,10 @@ TEST_CASE("a marked present build can finish after the ordinary deadline") {
     CHECK_FALSE(waitFake(plain, 5000, [&] { return plain.t >= 35000; }, never, never));   // unmarked: the ordinary deadline holds
     FakeClock build;
     CHECK(waitFake(build, 5000, [&] { return build.t >= 35000; }, never, [] { return true; }));
+    FakeClock ends;   // the mark closes at 30 s: the 5 s limit counts from the last look that saw it
+    CHECK(waitFake(ends, 5000, [&] { return ends.t >= 33000; }, never, [&] { return ends.t < 30000; }));
+    FakeClock after;
+    CHECK_FALSE(waitFake(after, 5000, [&] { return after.t >= 36000; }, never, [&] { return after.t < 30000; }));
 }
 
 TEST_CASE("present deadlines restart on resume and debugger detach") {
