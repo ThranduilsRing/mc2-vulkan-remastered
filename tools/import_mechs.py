@@ -11,8 +11,10 @@ from __future__ import annotations
 import argparse
 import atexit
 from concurrent import futures
+import contextlib
 from datetime import datetime
 import fnmatch
+import hashlib
 import importlib.metadata
 import importlib.util
 import json
@@ -54,6 +56,14 @@ BT_DLC_ONLY = ("annihilator", "archer", "assassin", "bullshark", "crab", "cyclop
 WINDOWS_ONLY = "MechWarrior 5: Windows only"   # its extractor and UE Viewer are Windows programs
 BT_LEFT_OUT = "left out: needs Flashpoint / Urban Warfare / Heavy Metal"
 LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fault
+PACKS = {"mw5": "mw5_mechs", "bt": "bt2018_mechs"}
+LOCK_WAIT = 600   # seconds a second import waits while another one uses the installed pack
+STATE = "import-state.json"   # in the MW5 pack: what each mech was built from and the SHA-256 of every file the importer put there
+SET_ASIDE = {}   # folder -> the files this run copied there because the player had changed them
+# What a built MW5 mech depends on besides its recipe (files below ROOT); a unit test follows the imports of make_mech.py through this list.
+TOOL_SOURCES = ("scripts/console_child.py", "tools/assets/common.py", "tools/mc2x_import/fst.py", "tools/bt2018_import/cook_ktx2_textures.py",
+                *(f"tools/bt2018_mechs/{n}" for n in ("btjson.py", "compile.py", "glb_guard.py", "render_icons.py", "data/roster.json")),
+                "tools/mw5_kit/extract/*.*", "tools/mw5_mechs/*.py", "tools/mw5_mechs/*.json")
 METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
 INTERIOR_MAX_BYTES = 64 << 20   # the game reader refuses a cockpit file over 64 MB (code/pilot_drive.cpp loadInterior)
 
@@ -418,8 +428,24 @@ def check_material_defaults(defaults):
 def link_or_copy(source, dest):
     try:
         os.link(source, dest)
+    except FileExistsError:   # a copy would write through the link that is there
+        raise
     except OSError:
         shutil.copy2(source, dest)
+
+
+def can_link(folder):
+    """True when the drive of `folder` makes hard links: without them every place would be a full copy of the game's data."""
+    one, two = folder / "link-probe-1", folder / "link-probe-2"
+    try:
+        one.write_bytes(b"")
+        os.link(one, two)
+        return True
+    except OSError:
+        return False
+    finally:
+        one.unlink(missing_ok=True)
+        two.unlink(missing_ok=True)
 
 
 def base_install(install, stage):
@@ -474,7 +500,8 @@ def validate(pack, dump=None, log=None, only=None):
             broken[rel] = bad
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
         raise RuntimeError("builder produced no complete mod")
-    mark_personal_use(pack / "mod.json")
+    if only is None or "mod.json" in only:
+        mark_personal_use(pack / "mod.json")
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
     packages = [rel.rsplit("/", 1)[-1] for rel in sorted(only or ()) if rel.endswith(".package.json")]
@@ -484,25 +511,115 @@ def validate(pack, dump=None, log=None, only=None):
          "--dump", dump or pack, *(["--only", ",".join(packages)] if packages else [])], log or pack.parent / "validate.log")
 
 
-def publish_mw5(pack, target, log):
+@contextlib.contextmanager
+def installed_pack(target):
+    """The only way to an installed pack: one process at a time (a second import waits), and a pack that a killed run left as .bak is put
+    back before anything looks."""
+    from tools.bt2018_mechs.build_pack import recover_dir, target_lock
+    with target_lock(target, LOCK_WAIT, STOPPED.wait):
+        recover_dir(target)
+        yield
+
+
+def file_digests(folder, names=None):
+    """{relative path: SHA-256} of every file below `folder`, or of those in `names` that are there."""
+    from tools.bt2018_mechs.build_pack import sha256
+    names = [p.relative_to(folder).as_posix() for p in folder.rglob("*")] if names is None else names
+    names = [n for n in names if (folder / n).is_file()]
+    with futures.ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 1) - 2))) as pool:
+        return dict(zip(names, pool.map(lambda n: sha256(folder / n), names)))
+
+
+def read_state(target):
+    """The pack's list of what the importer made, or None (an older import, or a list that cannot be used): then nothing is known."""
+    try:
+        state = json.loads((target / STATE).read_text(encoding="utf-8"))
+        if state["schema"] == 1 and isinstance(state["others"], dict) and all(
+                isinstance(m["files"], dict) and "key" in m and "cockpit" in m for m in state["mechs"].values()):
+            return state
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def set_aside(target, names):
+    """Copy files of the installed pack to mods/_set_aside/<pack>/ before they are replaced; no copy made earlier is overwritten."""
+    from tools.bt2018_mechs.build_pack import sha256
+    for name in names:
+        n = 1
+        while True:
+            folder = target.parent / "_set_aside" / (target.name + (f"-{n}" if n > 1 else ""))
+            if not (folder / name).exists():
+                (folder / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target / name, folder / name)
+            elif sha256(folder / name) != sha256(target / name):
+                n += 1
+                continue
+            SET_ASIDE.setdefault(folder, set()).add(name)
+            break
+
+
+def keep_players_files(target, state, fresh):
+    """Before a publish: what the player changed and `fresh` (the new files' digests) would replace is copied away. Without a list only
+    mod.json tells: when it is not the one the importer writes, the whole pack is copied."""
+    there = {name.lower(): name for p in target.rglob("*") if p.is_file() and (name := p.relative_to(target).as_posix())}
+    new = {there[name.lower()]: digest for name, digest in fresh.items() if name.lower() in there}
+    now = file_digests(target, new)
+    if state is None and "mod.json" in fresh:
+        if now.get("mod.json") != fresh["mod.json"]:
+            set_aside(target, there.values())
+        return
+    parts = [state["others"], *(m["files"] for m in state["mechs"].values())] if state else []
+    known = {name.lower(): digest for part in parts for name, digest in part.items()}
+    set_aside(target, [name for name, digest in now.items() if digest not in (new[name], known.get(name.lower()))])
+
+
+def new_state(target, state, fresh, mech, defaults):
+    """The list after `mech` (family, key, cockpit) is published; None when there is none yet and only a cockpit comes (the body is unknown).
+    `others`: mod.json, what an older import had put there when the list was begun, and what a mech no longer has."""
+    if state is None:
+        if "mod.json" not in fresh:
+            return None
+        state = {"schema": 1, "mechs": {}, "others": file_digests(target)}
+    family, key, cockpit = mech
+    files = {name: digest for name, digest in fresh.items() if name != "mod.json"}
+    old = state["mechs"].get(family, {"key": None, "files": {}})
+    if "mod.json" in fresh:
+        state["others"].update(old["files"])
+        state["others"]["mod.json"], state["defaults"] = fresh["mod.json"], defaults
+    else:   # a cockpit alone: the body stays what it was built from
+        key, files = old["key"], {**old["files"], **files}
+    state["others"] = {name: digest for name, digest in state["others"].items() if name not in files and name != STATE}
+    state["mechs"][family] = {"key": key, "cockpit": cockpit, "files": files}
+    return state
+
+
+def publish_mw5(pack, target, log, mech=None, defaults=""):
     """Merge into a sibling staging dir, validate what is new in it, then swap it in: a full disk or a kill during the copy
     leaves the installed pack as it was (swap_dir keeps a .bak that the next run restores).
-    The stage shares the unchanged files with the installed pack (hard links), so nothing may write into one: a file the new pack
-    brings is never linked, and mod.json, which validate may rewrite, is a copy."""
-    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
-    with target_lock(target):   # a second importer is refused; recover, stage, validate and swap never interleave
-        recover_dir(target)
+    The new files go in first. Then the unchanged ones are shared with the installed pack (hard links) under names that are still free,
+    compared without case, so nothing is ever written into a linked file; mod.json and the list, which are rewritten, are copies.
+    `mech`: (family, key, cockpit) for the list."""
+    from tools.bt2018_mechs.build_pack import swap_dir
+    with installed_pack(target):
         stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        names = {p.relative_to(pack).as_posix() for p in pack.rglob("*")}
+        taken = {name.lower() for name in names}
 
         def keep(old, new):
-            rel = Path(new).relative_to(stage)
-            if not (pack / rel).exists():
-                (shutil.copy2 if rel == Path("mod.json") else link_or_copy)(old, new)
+            rel = Path(new).relative_to(stage).as_posix().lower()
+            if rel not in taken:
+                (shutil.copy2 if rel in ("mod.json", STATE) else link_or_copy)(old, new)
         try:
+            shutil.copytree(pack, stage)
             if target.exists():
-                shutil.copytree(target, stage, copy_function=keep)
-            shutil.copytree(pack, stage, dirs_exist_ok=True)
-            validate(stage, log=log, only={p.relative_to(pack).as_posix() for p in pack.rglob("*")})
+                shutil.copytree(target, stage, dirs_exist_ok=True, copy_function=keep)
+            validate(stage, log=log, only=names)
+            state, fresh = read_state(target), file_digests(stage, names)
+            keep_players_files(target, state, fresh)
+            state = new_state(target, state, fresh, mech, defaults) if mech else None
+            if state:
+                (stage / STATE).write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
             swap_dir(stage, target)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)   # after a good swap there is no stage left
@@ -510,14 +627,41 @@ def publish_mw5(pack, target, log):
 
 
 def check_installed(target, log, report):
-    """Once per run, after its last publish: every mech in the installed pack, also those of earlier runs."""
-    from tools.bt2018_mechs.build_pack import target_lock
+    """Once per run, after its last publish: every mech in the installed pack, also those of earlier runs. Changes nothing in it."""
     print("Checking all installed MechWarrior 5 mechs", flush=True)
     try:
-        with target_lock(target):
-            validate(target, log=log)
+        with installed_pack(target):
+            validate(target, log=log, only={p.relative_to(target).as_posix() for p in target.rglob("*")} - {"mod.json"})
     except Exception as exc:
         report.append(("mw5", "(whole pack)", "FAIL", str(exc)))
+
+
+def tool_digest(ktx_version):
+    """One digest over the bytes of everything a build reads from this kit, and the KTX tool's version text."""
+    total = hashlib.sha256(ktx_version.encode())
+    for path in sorted({p for pattern in TOOL_SOURCES for p in ROOT.glob(pattern) if p.is_file()}):
+        total.update(path.relative_to(ROOT).as_posix().encode() + hashlib.sha256(path.read_bytes()).digest())
+    return total.hexdigest()
+
+
+def source_digest(game, defaults):
+    """Name, size and time of every pak (60 GB are not read for this) and the digest of the material defaults."""
+    paks = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted((game / LAYOUTS["mw5"]).rglob("*.pak"))]
+    return hashlib.sha256(json.dumps([defaults, paks]).encode()).hexdigest()
+
+
+def mech_key(recipe, paint, tool, source):
+    """What a built mech depends on, as one word: the same key means the same bytes."""
+    return hashlib.sha256("\n".join((json.dumps(recipe, sort_keys=True), paint, tool, source)).encode()).hexdigest()
+
+
+def unchanged(target, state, keys):
+    """The families whose key is the recorded one and whose files are all there with their recorded bytes."""
+    if not state or not (target / "mod.json").is_file():
+        return set()
+    same = {family: state["mechs"][family]["files"] for family, key in keys.items() if state["mechs"].get(family, {}).get("key") == key}
+    now = file_digests(target, {name for files in same.values() for name in files})
+    return {family for family, files in same.items() if all(now.get(name) == digest for name, digest in files.items())}
 
 
 def recipe_dlcs(recipe):
@@ -576,9 +720,10 @@ def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
         return f"cockpit not made: {(said[-1].split(':', 1)[1].strip() if said else exc)}"
 
 
-def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only=False, workers=1):
+def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only=False, workers=1, rebuild=False):
     """Build the mechs in `workers` places (0: as many as this PC carries) and publish each as it is finished, one at a time. No file
-    of the pack is shared by two mechs (mod.json has the same bytes in all), so the order of publishing changes nothing."""
+    of the pack is shared by two mechs (mod.json has the same bytes in all), so the order of publishing changes nothing.
+    A mech that is installed with the same key and the same bytes is kept (`rebuild`: none is)."""
     env = dict(env, MW5_INSTALL=str(game))
     recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
     missing = missing_dlcs(env, game, work, recipes)
@@ -587,6 +732,25 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
             report.append(("mw5", recipe["family"], LEFT, left_out(recipe, missing)))
     recipes = [(p, r) for p, r in recipes if not left_out(r, missing)]
     material_defaults(env, game, work)
+    target = install / "mods" / PACKS["mw5"]
+    defaults = hashlib.sha256(readable(Path(env.get("MW5_MATERIAL_DEFAULTS", ""))).encode()).hexdigest()
+    tools, source = tool_digest(probe(env.get("KTX"), "--version")), source_digest(game, defaults)
+    keys = {r["family"]: mech_key(r, paint, tools, source) for _, r in recipes}
+    with installed_pack(target):
+        state = read_state(target)
+        kept = set() if rebuild else unchanged(target, state, keys)
+    # A cockpit that was not made is tried again alone, unless this tool has no recipe for it.
+    again = {r["family"] for _, r in recipes if r["family"] in kept and state["mechs"][r["family"]]["cockpit"] is not True and "cockpit_interior" in r}
+    kept -= again
+    report += [("mw5", r["family"], "PASS", "unchanged, kept") for _, r in recipes if r["family"] in kept]
+    recipes = [(p, r) for p, r in recipes if r["family"] not in kept]
+    if kept:
+        print(f"{len(kept)} mechs did not change and are kept", flush=True)
+        if not recipes:
+            return check_installed(target, work / "validate-all.log", report)
+    if workers != 1 and not can_link(work):
+        print("The temp folder's drive makes no hard links: the mechs are built one after the other", flush=True)
+        workers = 1
     workers = min(workers, len(recipes)) or 1 if workers else worker_count(os.cpu_count() or 1, free_memory(), len(recipes))
     places, publishing, rows = queue.SimpleQueue(), threading.Lock(), {}
     for k in range(workers):
@@ -602,13 +766,14 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
         dest = work / name
         stage = places.get()
         pack = stage / "mods/mw5_mechs"
+        cockpit_alone = cockpits_only or name in again
         try:
             dest.mkdir()
             if pack.exists():   # could not be removed after the mech before
                 shutil.rmtree(pack)
-            if cockpits_only:   # the installed pack keeps its mechs; only the cockpit file is added
-                with publishing:   # between the two renames of a publish the installed pack is not there
-                    there = (install / "mods/mw5_mechs/data/tgl" / f"{recipe['mc2']['stem']}.glb").is_file()
+            if cockpit_alone:   # the installed pack keeps its mechs; only the cockpit file is added
+                with publishing, installed_pack(target):   # between the two renames of a publish the installed pack is not there
+                    there = (target / "data/tgl" / f"{recipe['mc2']['stem']}.glb").is_file()
                 if not there:
                     raise RuntimeError("not imported yet: run without --cockpits-only first")
                 pack.mkdir(parents=True)
@@ -618,11 +783,15 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
                      "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
                 validate(pack)
             note = cockpit(recipe_path, recipe, dest, stage, pack, env, install, label)
-            with publishing:
-                publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
-            failed = cockpits_only and note.startswith("cockpit not made")   # nothing else was done in this run: say so in the exit code
+            no_cockpit = note.startswith("cockpit not made")
+            if not (cockpit_alone and no_cockpit):
+                with publishing:
+                    publish_mw5(pack, target, dest / "publish-validate.log", (name, keys[name], note if no_cockpit else True), defaults)
+            if name in again:
+                note = "unchanged, kept; " + note
+            failed = cockpits_only and no_cockpit   # nothing else was done in this run: say so in the exit code
             note += parts_left_out(dest)   # empty in a cockpits-only run: no body is built there
-            rows[number] = ("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note)
+            rows[number] = ("mw5", name, "FAIL" if failed else "PASS", note if cockpit_alone else f"{note}; log: {dest / 'build.log'}")
         except Exception as exc:
             rows[number] = ("mw5", name, "FAIL", str(exc))
         finally:
@@ -647,7 +816,7 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
             raise
     report += [rows[n] for n in sorted(rows)]
     if any(row[0] == "mw5" and row[2] == "PASS" for row in report):
-        check_installed(install / "mods/mw5_mechs", work / "validate-all.log", report)
+        check_installed(target, work / "validate-all.log", report)
 
 
 def clans(game, work, env, recipes, report):
@@ -769,9 +938,8 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
          "--out", pack, "--only", ",".join(row["btname"] for row in rows)], work / "build.log", env)
     validate(pack, dump)
     target = install / "mods/bt2018_mechs"
-    from tools.bt2018_mechs.build_pack import recover_dir, swap_dir, target_lock
-    with target_lock(target):   # a second importer is refused; recover, merge, stage and swap never interleave
-        recover_dir(target)   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
+    from tools.bt2018_mechs.build_pack import swap_dir
+    with installed_pack(target):   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
         if target.exists():
             pack = merge_bt_pack(pack, target)
         stage = target.parent / f".{target.name}.new-{os.getpid()}"
@@ -818,6 +986,11 @@ def keep_failed_logs(report, work, install, games):
     return folder
 
 
+def mw5_recipes():
+    recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
+    return [(p, r) for p, r in recipes if r.get("schema") == "mw5-mech-recipe/1"]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install", required=True, type=Path, help="your MC2 game folder (from modkit: ..)")
@@ -830,6 +1003,7 @@ def main(argv=None):
     parser.add_argument("--cockpits-only", action="store_true",
                         help="add the MW5 cockpits to mechs already imported, without building the mechs again")
     parser.add_argument("--workers", type=int, default=0, help="how many MechWarrior 5 mechs are built at the same time (0, the default: by this PC's cores and free memory)")
+    parser.add_argument("--rebuild", action="store_true", help="build the MechWarrior 5 mechs again, also those that did not change")
     parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -847,7 +1021,13 @@ def main(argv=None):
             parser.error(f"--{kind} must contain {LAYOUTS[kind]}")
         games[kind] = explicit.resolve()
     if args.check:
-        return check(games)
+        code, target = check(games), install / "mods" / PACKS["mw5"]
+        state = read_state(target)
+        if "mw5" in games and state:   # the material defaults need the extractor: those of the last import stand for them
+            tools, source = tool_digest(probe(ktx_tool()[0], "--version")), source_digest(games["mw5"], state.get("defaults", ""))
+            kept = unchanged(target, state, {r["family"]: mech_key(r, args.paint, tools, source) for _, r in mw5_recipes()})
+            print(f"MechWarrior 5 mechs that did not change and would be kept: {len(kept)}")
+        return code
     if not games:
         parser.error("No games detected; pass --bt or --mw5 with your game folder")
     work = Path(tempfile.mkdtemp(prefix="mc2-import-mechs-", dir=os.environ.get("TEMP")))
@@ -856,10 +1036,18 @@ def main(argv=None):
         shutil.rmtree(work, ignore_errors=True)
         parser.error(problem)
     atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
+    SET_ASIDE.clear()
+    try:
+        for name in PACKS.values():   # whatever this run does next, the game has its packs again
+            if (install / "mods" / f".{name}.bak").is_dir():
+                with installed_pack(install / "mods" / name):
+                    pass
+    except (OSError, RuntimeError) as exc:
+        print(f"The installed mechs could not be put back in place: {exc}", flush=True)
+        return 1
     print(f"Work/logs: {work}", flush=True)
     print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
-    recipes = [(p, json.loads(p.read_text())) for p in sorted((ROOT / "tools/mw5_mechs/recipes").glob("*.json"))]
-    recipes = [(p, r) for p, r in recipes if r.get("schema") == "mw5-mech-recipe/1"]
+    recipes = mw5_recipes()
     # A roster row without weapons needs its reviewed recipe; the modkit leaves out recipes that copy the game's own data.
     roster = json.loads((ROOT / "tools/bt2018_mechs/data/roster.json").read_text())
     bt_names = sorted(n for n, row in roster.items() if not n.startswith("_")
@@ -894,7 +1082,7 @@ def main(argv=None):
             if errors[kind]:
                 raise RuntimeError("; ".join(errors[kind]))
             if kind == "mw5":
-                mercs(game, install, dest, env, game_recipes, report, args.paint, args.cockpits_only, max(args.workers, 0))
+                mercs(game, install, dest, env, game_recipes, report, args.paint, args.cockpits_only, max(args.workers, 0), args.rebuild)
             elif kind == "clans":
                 clans(game, dest, env, game_recipes, report)
             else:
@@ -923,6 +1111,8 @@ def main(argv=None):
         print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
     if "mw5" in games and not only:
         print("MechWarrior 5 chassis in your game that this kit has no recipe for yet: " + ", ".join(MW5_NO_RECIPE), flush=True)
+    for folder, names in SET_ASIDE.items():   # the last line: import_game.py hands it on
+        print(f"SET ASIDE You had changed files that this import replaced: your copies ({len(names)} files) are in {folder}", flush=True)
     return int(any(r[2] == "FAIL" for r in report) or not any(r[2] in ("PASS", LEFT) for r in report))   # only left-out mechs missing is good
 
 
