@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <expected>
 #include <cstdlib>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -86,28 +85,38 @@ inline std::expected<std::vector<Zone>, std::string> zones(const Sector& sector,
     for (std::size_t i = 0; i < sector.systems.size(); ++i)
         if (!tagged(sector.systems[i], "no_war") && !tagged(sector.systems[i], "no_contracts")) eligible.push_back(i);
     if (eligible.size() < 2) return std::unexpected("the sector has fewer than two systems that may be at war: it cannot hold two War Zones");
-    struct Slot { long end = 0; std::size_t system = 0, previous = std::numeric_limits<std::size_t>::max(); bool first = true; };
+    struct Slot { long end = 0; std::size_t system = 0; bool first = true; };
     const std::size_t count = std::min<std::size_t>(2 + keyOf(seed, {}, 0, 0x5107) % 2, eligible.size());
     std::vector<Slot> slots(count);
-    for (long m = 0; m <= month; ++m)
+    for (long m = 0; m <= month; ++m) {
+        std::vector<std::size_t> last;   // what was at war the month before
+        if (m > 0) for (const auto& s : slots) last.push_back(s.system);
         for (std::size_t k = 0; k < count; ++k) {
             if (m != slots[k].end) continue;
-            // Other slots keep their systems; the own last one is left out when another is free, so an episode never runs on by chance.
-            std::vector<std::size_t> pool;
+            // Other slots keep their systems; a system another slot just left is not taken over, so no run of months is longer than an episode.
+            // Ends never fall on the same month, so a free system is always left. Only a sector with as many systems as slots must repeat.
+            std::vector<std::size_t> pool, fresh;
             for (const std::size_t e : eligible) {
                 bool taken = false;
                 for (std::size_t j = 0; j < count; ++j) taken = taken || (j != k && !slots[j].first && slots[j].system == e && slots[j].end > m);
-                if (!taken) pool.push_back(e);
+                if (taken) continue;
+                pool.push_back(e);
+                if (std::find(last.begin(), last.end(), e) == last.end()) fresh.push_back(e);
             }
-            std::vector<std::size_t> fresh;
-            for (const std::size_t e : pool) if (e != slots[k].system || slots[k].first) fresh.push_back(e);
             const auto& from = fresh.empty() ? pool : fresh;
             const std::uint64_t r = keyOf(seed, {}, m, 0xe915ull + k);
-            slots[k].previous = slots[k].system;
+            std::vector<long> lengths;
+            for (long len = slots[k].first ? 1 : minEpisode; len <= (slots[k].first ? 4 : minEpisode + spanEpisode - 1); ++len) {
+                bool clash = false;
+                for (std::size_t j = 0; j < count; ++j) clash = clash || (j != k && slots[j].end == m + len);
+                if (!clash) lengths.push_back(len);
+            }
+            if (lengths.empty()) lengths.push_back(minEpisode);
             slots[k].system = from[r % from.size()];
-            slots[k].end = m + (slots[k].first ? 1 + static_cast<long>((r >> 20) % 4) : minEpisode + static_cast<long>((r >> 20) % spanEpisode));
+            slots[k].end = m + lengths[(r >> 20) % lengths.size()];
             slots[k].first = false;
         }
+    }
     std::vector<std::size_t> now;
     for (const auto& s : slots) now.push_back(s.system);
     std::sort(now.begin(), now.end());
