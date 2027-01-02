@@ -25,5 +25,9 @@
  "exclude_files": [
   "mission2.cpp"
  ],
- "split_commit": "e8aaccaa1"
+ "split_commit": "e8aaccaa1",
+ "linkage": [
+  "mission_orders::PeerAdmission"
+ ],
+ "_linkage_reason": "mission_orders.cpp / mission_objectives.cpp: the second cut (order entry, objectives). PeerAdmission was a type of the unnamed namespace that Mission::start constructs and the order code defines; it is declared in mission_internal.h in namespace mission_orders and its permitted() is defined once in mission_orders.cpp. Mission::start is unchanged (a using-declaration in mission.cpp). Everything else moved verbatim; the unnamed-namespace order access and application types stay local to mission_orders.cpp, which owns all their users."
 }

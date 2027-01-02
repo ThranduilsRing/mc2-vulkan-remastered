@@ -33,6 +33,8 @@
     "code/mission_update*",
     "code/mission_init_load.cpp",
     "code/mission_movers.cpp",
+    "code/mission_objectives.cpp",
+    "code/mission_orders.cpp",
     "code/saveload*",
     "code/objmgr_io.cpp",
     "code/objmgr_mission_objects.cpp",

@@ -1,7 +1,7 @@
 #include "Gates/preferences_legacy.h"
-// Shared surface of the mission.cpp translation units (mission.cpp, mission_{update,movers,init}.cpp).
+// Shared surface of the mission.cpp translation units (mission.cpp, mission_{update,movers,init,orders,objectives}.cpp).
 //
-// mission.cpp keeps the mission globals, render, difficulty setup, start/destroy and the objective timers; the rest of
+// mission.cpp keeps the mission globals, speed and script values, render, difficulty setup, start/destroy; the rest of
 // Mission is split by responsibility (see DOC in each piece).
 #ifndef MISSION_INTERNAL_H
 #define MISSION_INTERNAL_H
@@ -305,6 +305,16 @@ extern __int64 MCTimeMissionScript;
 extern __int64 MCTimeAnimationCalc;
 extern float   OneOverProcessorSpeed;
 #endif
+
+// Peer order admission (mission_orders.cpp); Mission::start hands it to the network queue.
+namespace mission_orders {
+struct PeerAdmission final : mc2::sim::OrderAdmissionValidator {
+    Mission& owner;
+    mutable mc2::sim::Tick lastRefusal = 0;
+    explicit PeerAdmission(Mission& mission) : owner(mission) {}
+    bool permitted(const mc2::sim::OrderSource& source, const mc2::sim::OrderEnvelope& e) const override;
+};
+}
 
 bool IsGateDisabled (int objectWID);
 bool IsGateOpen (int objectWID);
