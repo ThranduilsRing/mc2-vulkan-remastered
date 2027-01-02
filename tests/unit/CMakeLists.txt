@@ -1650,6 +1650,8 @@ mc2_height_slice(objective_mover_marks code/mover.h "unsigned char saveMarkBits 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objective_mover_marks.inc" CONTENT "${objective_mover_marks}")
 target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_unit_order_desk.cpp test_brain_abl_objective_guards.cpp test_withdraw_rule.cpp test_techbrain_group.cpp test_techbrain_hunt.cpp test_unit_ai_fight.cpp test_techbrain_duel.cpp test_techbrain_allied.cpp)
 target_sources(mc2_tests PRIVATE test_techbrain_agent.cpp)
+target_sources(mc2_tests PRIVATE test_warrior_ai_rules.cpp test_unit_order_desk.cpp test_brain_abl_objective_guards.cpp test_withdraw_rule.cpp test_techbrain_group.cpp test_techbrain_hunt.cpp test_unit_ai_fight.cpp)
+target_sources(mc2_tests PRIVATE test_agent_seat.cpp)
 set_source_files_properties(test_brain_abl_objective_guards.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 target_sources(mc2_tests PRIVATE test_mission_results_gate.cpp test_pilot_camera.cpp test_pilot_drive_core.cpp test_static_footprint.cpp test_lod_pop_census.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_techbrain_style.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp test_battle_result.cpp)
 target_sources(mc2_tests PRIVATE test_techbrain_tables.cpp)
