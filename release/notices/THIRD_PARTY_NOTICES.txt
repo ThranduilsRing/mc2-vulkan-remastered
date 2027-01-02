@@ -432,7 +432,14 @@ Shipped as two files in the modkit folder; the importer packs the textures of a 
 
 CUE4Parse v1.2.2 / CUE4Parse-Conversion v1.2.1
 Apache-2.0, copyright FabianFG and contributors. Source: https://github.com/FabianFG/CUE4Parse/tree/v1.2.2 (commit 920dc1682278d70ee738383b6fbd3a1e9b7523ea)
-Not vendored: NuGet-restored with exact pins and packages.lock.json by the optional MW5 extractor in tools/mw5_kit/ (code only; the player supplies their own MW5 install and Oodle). A distributed built extractor must also carry the Apache-2.0 text and its transitive package licences.
+Shipped built, with its packages and the .NET 8 runtime, as the self-contained program modkit/bin/Mw5Extract/ (win-x64; the importer reads the player's own MechWarrior 5 with it). Every package of packages.lock.json and the runtime have their licence text in modkit/bin/Mw5Extract/LICENSES.txt. The player supplies their own MW5 install and Oodle; no Oodle codec ships (Oodle.NET.dll is only the MIT wrapper).
+
+UE Viewer / umodel (modkit/bin/umodel_64.exe)
+MIT, copyright 2022 Konstantin Nosov. Source: https://github.com/gildor2/UEViewer
+Shipped as one program for the importer; licence text: modkit/bin/LICENSE-UE-Viewer.txt.
+
+Simple DirectMedia Layer 2 (modkit/bin/SDL2_64.dll)
+zlib licence, copyright Sam Lantinga. Loaded by UE Viewer; licence text: modkit/bin/LICENSE-SDL2.txt.
 
 Magic Brain Library (mods/magic-brain-1.45)
 FixABL 1.45 corebrain by Magic. Redistributed with attribution by permission

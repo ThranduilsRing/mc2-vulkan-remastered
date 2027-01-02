@@ -559,6 +559,34 @@ done
 Licensed under the Apache License 2.0:
 
 '; cat "$REPO/release/licenses/Apache-2.0.txt"; } > "$STAGE/engine/modkit/bin/LICENSE-KTX-Software.txt"
+# The MechWarrior 5 import needs no install on the player's PC: UE Viewer (MIT) with its SDL2 DLL (zlib), and Mw5Extract published
+# self-contained for win-x64 (no .NET on the PC). Programs only; every one is named with its sha256 in scripts/release_modkit_bin.sha256
+# and the asset guard refuses any other file of these names. The codec DLL of the games (oo2core*) is the player's own and never ships.
+UMODEL_SRC="${MC2_UMODEL_DIR:-A:/Games/mc2-tools/umodel}"
+for f in umodel_64.exe SDL2_64.dll LICENSE.txt; do
+    [ -s "$UMODEL_SRC/$f" ] || { echo "[modkit] FAIL: $UMODEL_SRC/$f missing (UE Viewer umodel_win32 for the importer)"; exit 1; }
+done
+cp "$UMODEL_SRC/umodel_64.exe" "$UMODEL_SRC/SDL2_64.dll" "$STAGE/engine/modkit/bin/"
+cp "$UMODEL_SRC/LICENSE.txt" "$STAGE/engine/modkit/bin/LICENSE-UE-Viewer.txt"
+cp "$REPO/release/licenses/SDL2-zlib.txt" "$STAGE/engine/modkit/bin/LICENSE-SDL2.txt"
+MW5X_TMP="$STAGE/mw5extract.tmp"
+( cd "$REPO/tools/mw5_kit/extract" && dotnet publish Mw5Extract.csproj -c Release -r win-x64 --self-contained true -p:RestoreLockedMode=true \
+    -p:DebugType=none -o "$MW5X_TMP/out" --artifacts-path "$MW5X_TMP/art" > "$MW5X_TMP.log" 2>&1 ) \
+    || { cat "$MW5X_TMP.log"; echo "[modkit] FAIL: Mw5Extract could not be published (.NET 8 SDK and the NuGet cache are needed on the build machine)"; exit 1; }
+( cd "$MW5X_TMP/out" && rm -f *.pdb createdump.exe mscordbi.dll mscordaccore*.dll )
+# The licence texts of every package and of the runtime are kept whole in release/notices/Mw5Extract-licenses.txt, whose first line
+# names the packages.lock.json they were written for: another package set stops the release until the texts are renewed.
+MW5X_LOCK_SUM="$(tr -d '\r' < "$REPO/tools/mw5_kit/extract/packages.lock.json" | sha256sum | cut -d' ' -f1)"
+[ "$(head -n 1 "$REPO/release/notices/Mw5Extract-licenses.txt" | tr -d '\r')" = "packages.lock.json (CR removed) sha256 $MW5X_LOCK_SUM" ] \
+    || { echo "[modkit] FAIL: release/notices/Mw5Extract-licenses.txt was not written for this packages.lock.json"; exit 1; }
+cp "$REPO/release/notices/Mw5Extract-licenses.txt" "$MW5X_TMP/out/LICENSES.txt"
+mkdir -p "$STAGE/engine/modkit/bin/Mw5Extract"
+cp -r "$MW5X_TMP/out/." "$STAGE/engine/modkit/bin/Mw5Extract/"
+rm -rf "$MW5X_TMP" "$MW5X_TMP.log"
+diff <(cd "$STAGE/engine/modkit/bin" && find . -type f ! -name 'ktx.*' ! -name 'LICENSE-*' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum | LC_ALL=C sort -k2) \
+     <(grep -v '^#' "$REPO/scripts/release_modkit_bin.sha256" | LC_ALL=C sort -k2) > /dev/null \
+    || { echo "[modkit] FAIL: modkit/bin differs from scripts/release_modkit_bin.sha256 (renew the list only after reading why)"; exit 1; }
+echo "[modkit] UE Viewer and self-contained Mw5Extract staged and verified ($(du -sm "$STAGE/engine/modkit/bin" | cut -f1) MB)"
 cp "$REPO/release/notices/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"

@@ -166,7 +166,7 @@ def compiled_flow(pair, nrm, cov, down, steps, step_px, decay):
     data = b"".join((np.int32([h, w, steps, len(at)]).tobytes(), np.float32(decay).tobytes(), at.astype(np.int32).tobytes(),
                      y.tobytes(), x.tobytes(), np.stack(pair, -1).tobytes()))
     try:
-        done = subprocess.run(["dotnet", dll, "--streaks", os.environ.get("MW5_BAKE_THREADS") or "2"], input=data, timeout=900,
+        done = subprocess.run(([dll] if dll.lower().endswith(".exe") else ["dotnet", dll]) + ["--streaks", os.environ.get("MW5_BAKE_THREADS") or "2"], input=data, timeout=900,
                               capture_output=True, **console_child.child_kwargs(redirected=True))
         problem = done.stderr.decode("utf-8", "replace").strip()[:200] if done.returncode or len(done.stdout) != 8 * h * w else None
     except (OSError, subprocess.SubprocessError) as exc:

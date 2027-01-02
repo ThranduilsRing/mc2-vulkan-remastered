@@ -326,6 +326,21 @@ MODKIT_BIN = {
     "modkit/bin/ktx.exe": "9718ed380605db33e18a74621978434cedaf119fa4fe25e142a30cabe02c34ef",
     "modkit/bin/ktx.dll": "6a5bfec1731cbb41e36a54bba56c67b58a78e05acef809fed20190588178d873",
 }
+
+
+def _modkit_programs() -> dict[str, str]:
+    """The other programs of modkit/bin (path -> sha256), named one by one: UE Viewer with its SDL2 DLL and the self-contained
+    Mw5Extract folder. The name filters (umodel*, cue4parse*, oodle*, mw5*) still refuse every file that is not listed here with
+    exactly this content; the game's own codec DLL (oo2core*) is never listed."""
+    listed = {}
+    for row in (Path(__file__).resolve().parent / "release_modkit_bin.sha256").read_text(encoding="utf-8").splitlines():
+        if row and not row.startswith("#"):
+            digest, _, path = row.partition(" *")
+            listed["modkit/bin/" + path.casefold()] = digest
+    return listed
+
+
+MODKIT_BIN.update(_modkit_programs())
 MODKIT_PINNED = {**_modkit_python(), **MODKIT_BIN}
 
 

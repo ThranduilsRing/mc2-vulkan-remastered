@@ -76,7 +76,7 @@ on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 If you own MechCommander 1 (Gold) or MechWarrior 4: Mercenaries, open **Mods** in the main menu and
 open **Import from another game**. Choose the old game's folder (for MechCommander 1 the one that holds
 `MISSION.FST` and `DATA`), wait until the check under it says the folders are right, then press **IMPORT**.
-It takes 20 to 60 minutes for campaigns; all mechs of MechWarrior 5 take one to several hours, and an import started again does not redo finished mechs. MechWarrior 5 needs KTX-Software 4.4 or newer, the .NET 8 SDK and UE Viewer installed first. It needs about 10 GB free (MechWarrior 4: 12 GB). Your copy is only read; what is
+It takes 20 to 60 minutes for campaigns; all mechs of MechWarrior 5 take one to several hours, and an import started again does not redo finished mechs. Nothing else is to be installed: the programs the import needs come with the release. It needs about 10 GB free (MechWarrior 4: 12 GB). Your copy is only read; what is
 made is for you alone. MechCommander 1 also needs both campaign downloads and, once, the internet. Keep the
 game open and do not start a mission; then choose the campaign under **New Campaign**.
 

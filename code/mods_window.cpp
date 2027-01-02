@@ -207,7 +207,7 @@ void draw(float uiScale) {
         ImGui::TextDisabled("The import kit is damaged. Install the update again.");
         return;
     }
-    ImGui::TextWrapped("Use your own copy of an older game; it is only read. Needs 10 GB free (MechWarrior 4: 12 GB) and takes 20 to 60 minutes for campaigns; all MechWarrior 5 mechs take one to several hours, and a new import does not redo finished mechs. MechWarrior 5 needs KTX-Software 4.4+, the .NET 8 SDK and UE Viewer installed first. MechCommander 1 also needs the campaigns download and, once, the internet. Keep the game open; do not start a mission.");
+    ImGui::TextWrapped("Use your own copy of an older game; it is only read. Needs 10 GB free (MechWarrior 4: 12 GB) and takes 20 to 60 minutes for campaigns; all MechWarrior 5 mechs take one to several hours, and a new import does not redo finished mechs. Nothing else is to be installed. MechCommander 1 also needs the campaigns download and, once, the internet. Keep the game open; do not start a mission.");
     bool dialogOpen;   // one folder dialog at a time: its answer must reach the row that asked
     {
         std::lock_guard<std::mutex> lock(pickMutex);

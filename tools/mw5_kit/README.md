@@ -1,6 +1,7 @@
 # Native MW5 reader (parity PASS on the Mercs Timber Wolf, 2026-11-17)
 
-This lane uses .NET 8 and exact NuGet pins CUE4Parse **1.2.2** and
+The release carries Mw5Extract published self-contained for win-x64 (modkit/bin/Mw5Extract, no .NET on the player's PC; licence
+texts in LICENSES.txt beside it, built by scripts/build_release.sh). This lane uses .NET 8 and exact NuGet pins CUE4Parse **1.2.2** and
 CUE4Parse-Conversion **1.2.1**. Both are Apache-2.0:
 [package](https://www.nuget.org/packages/CUE4Parse/1.2.2),
 [source and licence](https://github.com/FabianFG/CUE4Parse/tree/v1.2.2).

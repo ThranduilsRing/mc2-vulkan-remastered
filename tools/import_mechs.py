@@ -150,8 +150,9 @@ def separation_error(install, work, games):
     return None
 
 
-def tool(name, env, candidates):
-    for value in [os.environ.get(env, ""), shutil.which(name) or "", *map(str, candidates)]:
+def tool(name, env, candidates, shipped=()):
+    """The program the release carries (modkit/bin) first, then the PC: the variable `env`, PATH, the usual places."""
+    for value in [*map(str, shipped), os.environ.get(env, ""), shutil.which(name) or "", *map(str, candidates)]:
         if value and allowed(Path(value)) and Path(value).is_file():
             return str(Path(value).resolve())
     return None
@@ -236,12 +237,18 @@ def worker_count(cores, free_bytes, mechs, per_worker=3 * 2**30, spare_cores=2):
     return max(1, min(cores - spare_cores, free_bytes // per_worker, mechs))
 
 
-KTX_HOW = ("You need the free program KTX-Software (version 4.4 or newer) from Khronos. Download and install it from "
-           "https://github.com/KhronosGroup/KTX-Software/releases/tag/v4.4.2 , then start the import again. "
+SHIPPED = ROOT / "bin"   # the programs the release carries: ktx, UE Viewer, the self-contained Mw5Extract
+
+
+def missing_program(name):
+    return f"{name} comes with the release in its modkit folder and was not found there. Download the release again and unpack it completely."
+
+
+KTX_HOW = ("The texture packer (ktx, KTX-Software 4.4 or newer) that comes with the release was not found or does not run. "
+           "Download the release again and unpack it completely, then start the import again. "
            "Nothing was imported and your game is unchanged.")
-KTX_FOLDERS = [ROOT / "bin/ktx.exe"] + [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
+KTX_FOLDERS = [SHIPPED / "ktx.exe"] + [Path(os.environ[v]) / sub / "KTX-Software/bin/ktx.exe" for v, sub in
                (("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(v)]   # the installer's usual places
-DOTNET_HOW = "Install .NET 8 SDK: https://dotnet.microsoft.com/download/dotnet/8.0 ; restart the terminal"
 
 
 def probe(*cmd):
@@ -267,7 +274,7 @@ def dotnet_sdk():
 
 def ktx_tool():
     """(ktx when it is KTX-Software 4.4 or newer, the version it reports): the cookers pass `ktx create --assign-tf`, new in 4.4."""
-    exe = tool("ktx", "KTX", KTX_FOLDERS)
+    exe = tool("ktx", "KTX", KTX_FOLDERS[1:], KTX_FOLDERS[:1])
     match = re.search(r"v(\d+)\.(\d+)\.\d+", probe(exe, "--version")) if exe else None
     return (exe if match and (int(match[1]), int(match[2])) >= (4, 4) else None), match and match[0]
 
@@ -285,32 +292,28 @@ def requirements(kinds):
     """Every piece the named games need, found or not: (piece, games that need it, where it was found or None, how to get it)."""
     kinds = tuple(kinds)
     unreal = tuple(k for k in kinds if k in ("mw5", "clans"))
-    pip = subprocess.list2cmdline([sys.executable, "-m", "pip", "install"])   # quoted: a path with spaces is pasted into Command Prompt
     # 3.14 reads the release's Zstandard stock.mc2pak (zipfile ZIP_ZSTANDARD).
     rows = [("Python 3.14 or newer", kinds, sys.version_info >= (3, 14) and platform.python_version(),
-             f"Install Python 3.14 from https://www.python.org/downloads/ ; this is {platform.python_version()}")]
+             f"Start the import with the release's own Python: modkit/python/python.exe tools/import_mechs.py ... ; this one is {platform.python_version()}")]
     rows += [(f"Python package {pip_name}", kinds, importlib.util.find_spec(module) and "installed",
-              f"Install Python dependency: {pip} {pip_name}")
+              f"{pip_name} is part of the release's own Python (modkit/python); start the import with it")
              for module, pip_name in [("numpy", "numpy"), ("scipy", "scipy"), ("PIL", "Pillow"), ("pygltflib", "pygltflib")]]
     if "bt" in kinds:
         unitypy, pin = unitypy_version()
         rows.append((f"Python package UnityPy {pin}", ("bt",), unitypy == pin and "installed",
-                     f"Install bundle reader: {pip} -r {subprocess.list2cmdline([str(ROOT / 'tools/bt2018_import/requirements.txt')])}"
+                     f"UnityPy {pin} is part of the release's own Python (modkit/python); start the import with it"
                      + (f" (this Python has UnityPy {unitypy})" if unitypy else "")))
     ktx, ktx_version = ktx_tool()
     rows.append(("KTX-Software 4.4+ (ktx)", kinds, ktx, KTX_HOW + (f" (this ktx is {ktx_version})" if ktx_version else "")))
     if unreal and os.name != "nt":
         rows.append((WINDOWS_ONLY, unreal, None, WINDOWS_ONLY))
     elif "mw5" in kinds:
-        idle_helper = Path("A:/Games/mc2-ops/idle_run.py")  # drive-path: ok optional workstation wrapper used by make_mech.py
-        if idle_helper.is_file():
-            rows.append(("Python package psutil", ("mw5",), importlib.util.find_spec("psutil") and "installed",
-                         f"Install workstation idle helper dependency: {pip} psutil"))
         rows.append(("UE Viewer (umodel_64)", ("mw5",),
-                     tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"]),
-                     "Attachments still need UE Viewer (MIT): https://www.gildor.org/en/projects/umodel ; set UMODEL to umodel_64.exe (not bundled)"))
+                     tool("umodel_64", "UMODEL", [Path.home() / "Downloads/umodel_win32/umodel_64.exe"], [SHIPPED / "umodel_64.exe"]),
+                     missing_program("UE Viewer (umodel_64.exe)")))
     if unreal and os.name == "nt":
-        rows.append((".NET 8 SDK (dotnet)", unreal, dotnet_sdk(), DOTNET_HOW))
+        shipped = SHIPPED / "Mw5Extract/Mw5Extract.exe"   # self-contained: no .NET on the PC; a source checkout builds it with the SDK
+        rows.append(("Mw5Extract", unreal, (str(shipped) if shipped.is_file() else None) or dotnet_sdk(), missing_program("Mw5Extract")))
     return rows
 
 
@@ -328,8 +331,8 @@ def check(games):
         if not found:
             print(f"           {how}")
             blocked |= any(kind in games for kind in needs)
-    print("Ready: import with  py -3 tools/import_mechs.py --install .. --only atlas" if not blocked else
-          "Not ready: install what is MISSING for your game, then run --check again")
+    print("Ready: import with  python\python.exe tools\import_mechs.py --install .. --only atlas" if not blocked else
+          "Not ready: what is MISSING belongs to the release; download and unpack it again, then run --check again")
     return int(blocked)
 
 
@@ -358,7 +361,9 @@ def preflight(games, work):
     if found.get("UE Viewer (umodel_64)"):
         env["UMODEL"] = found["UE Viewer (umodel_64)"]
     if any(kind in games for kind in ("mw5", "clans")):
-        if found.get(".NET 8 SDK (dotnet)"):
+        if found.get("Mw5Extract") and Path(found["Mw5Extract"]).suffix.lower() == ".exe":
+            env["MW5_EXTRACT_DLL"] = found["Mw5Extract"]   # the program itself, not a dll for dotnet (make_mech.extractor)
+        elif found.get("Mw5Extract"):
             try:
                 run(["dotnet", "build", ROOT / "tools/mw5_kit/extract/Mw5Extract.csproj", "-c", "Release",
                      "--artifacts-path", work / "dotnet", "-p:RestoreLockedMode=true"],   # restore the shipped lock file; never rewrite it in the kit
@@ -367,14 +372,15 @@ def preflight(games, work):
             except (OSError, RuntimeError) as exc:
                 for kind in ("mw5", "clans"):
                     if kind in errors:
-                        errors[kind].append(f"Mw5Extract build failed ({exc}); install .NET 8 SDK and allow NuGet restore, then rerun")
+                        errors[kind].append(f"Mw5Extract build failed ({exc}); the .NET 8 SDK and NuGet restore are needed to build it from source")
     return env, errors
 
 
 def extract(env, game, kind, request, out, work):
     req = work / "request.json"
     req.write_text(json.dumps(request), encoding="utf-8")
-    cmd = ["dotnet", env["MW5_EXTRACT_DLL"], "--install", game, "--paks", game / LAYOUTS[kind],
+    dll = env["MW5_EXTRACT_DLL"]
+    cmd = ([dll] if dll.lower().endswith(".exe") else ["dotnet", dll]) + ["--install", game, "--paks", game / LAYOUTS[kind],
            "--ue", "5.5" if kind == "clans" else "4.26", "--request", req, "--out", out]
     if kind == "clans" and env.get("MW5_USMAP"):
         cmd += ["--usmap", env["MW5_USMAP"]]

@@ -11,7 +11,7 @@ Game bytes stay in --work (outside git); the pack is written to <install>/mods/<
   last) to <install>/mods/<mod id>/data/cockpits/cockpit_interior_<stem>.glb, the file the game's cockpit reader loads. It needs no
   body step. LOCAL ONLY: the release asset guard rejects every cockpit_interior name.
 
-Environment: MW5_INSTALL (game root), MW5_EXTRACT_DLL (Mw5Extract.dll), UMODEL (umodel_64.exe), KTX (ktx.exe),
+Environment: MW5_INSTALL (game root), MW5_EXTRACT_DLL (Mw5Extract.exe of the release, or Mw5Extract.dll for dotnet), UMODEL (umodel_64.exe), KTX (ktx.exe),
 MW5_MATERIAL_DEFAULTS (json of the shared painted-metal material's default parameters).
 """
 import argparse
@@ -57,6 +57,12 @@ def env(name):
     if not value:
         raise SystemExit(f"set {name}")
     return value
+
+
+def extractor():
+    """Mw5Extract as a command: the release's self-contained program (an .exe), or dotnet with a built dll."""
+    path = env("MW5_EXTRACT_DLL")
+    return [path] if path.lower().endswith(".exe") else ["dotnet", path]
 
 
 def run(*cmd, ok=(0,)):   # ok=None: any exit code
@@ -123,7 +129,7 @@ def extract(recipe, work):
     request.write_text(json.dumps(native_request(recipe), indent=1))
     game = Path(env("MW5_INSTALL"))
     if not (native / "bridge.json").is_file():   # the extractor refuses a non-empty output: delete --work/native to redo
-        run("dotnet", env("MW5_EXTRACT_DLL"), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
+        run(*extractor(), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
             "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))  # 2 = assets left on the bridge
     work.joinpath("hull.gltf").write_text(json.dumps(from_native.convert(native), allow_nan=False))
     objects = [ex["cockpit"]["hull"]] + ([ex["cockpit"]["glass"]] if ex["cockpit"].get("glass") else []) + list(ex["weapons"].values())
@@ -289,7 +295,7 @@ def interior(recipe, work, install, mod_id):
         request.write_text(json.dumps({"mesh": cfg["mesh"], "clips": [], "materials": [], "loadouts": [], "textures": [], "statics": [cfg["glass"]]}))
         game = Path(env("MW5_INSTALL"))
         try:
-            run("dotnet", env("MW5_EXTRACT_DLL"), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
+            run(*extractor(), "--install", game, "--paks", game / "MW5Mercs/Content/Paks",
                 "--ue", "4.26", "--request", request, "--out", native, ok=(0, 2))   # 2 = base materials left on the bridge
         except SystemExit as exc:
             raise RuntimeError(f"interior extraction {exc}") from None
