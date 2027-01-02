@@ -59,9 +59,9 @@ LEFT = "LEFT"   # result of a mech the player's copy has no files for: not a fau
 PACKS = {"mw5": "mw5_mechs", "bt": "bt2018_mechs"}
 LOCK_WAIT = 600   # seconds a second import waits while another one uses the installed pack
 STATE = "import-state.json"   # in the MW5 pack: what each mech was built from and the SHA-256 of every file the importer put there
-SET_ASIDE = {}   # folder -> the files this run copied there because the player had changed them
+SET_ASIDE = {}   # folder -> the files this run copied there because they were not as the importer had written them
 # What a built MW5 mech depends on besides its recipe (files below ROOT); a unit test follows the imports of make_mech.py through this list.
-TOOL_SOURCES = ("scripts/console_child.py", "tools/assets/common.py", "tools/mc2x_import/fst.py", "tools/bt2018_import/cook_ktx2_textures.py",
+TOOL_SOURCES = ("tools/import_mechs.py", "scripts/console_child.py", "tools/assets/common.py", "tools/mc2x_import/fst.py", "tools/bt2018_import/cook_ktx2_textures.py",
                 *(f"tools/bt2018_mechs/{n}" for n in ("btjson.py", "compile.py", "glb_guard.py", "render_icons.py", "data/roster.json")),
                 "tools/mw5_kit/extract/*.*", "tools/mw5_mechs/*.py", "tools/mw5_mechs/*.json")
 METALS = ("Base Metal", "Gun Metal", "Black Metal", "Steel", "Aluminum", "Matte", "Anodized", "Sensor")
@@ -521,13 +521,19 @@ def installed_pack(target):
         yield
 
 
-def file_digests(folder, names=None):
-    """{relative path: SHA-256} of every file below `folder`, or of those in `names` that are there."""
+def file_digests(folder, names, unreadable_ok=False):
+    """{relative path: SHA-256} of the files in `names` that are there; None for one that cannot be read, if that is allowed."""
     from tools.bt2018_mechs.build_pack import sha256
-    names = [p.relative_to(folder).as_posix() for p in folder.rglob("*")] if names is None else names
+
+    def digest(name):
+        try:
+            return sha256(folder / name)
+        except OSError:
+            if not unreadable_ok:
+                raise
     names = [n for n in names if (folder / n).is_file()]
     with futures.ThreadPoolExecutor(max(1, min(8, (os.cpu_count() or 1) - 2))) as pool:
-        return dict(zip(names, pool.map(lambda n: sha256(folder / n), names)))
+        return dict(zip(names, pool.map(digest, names)))
 
 
 def read_state(target):
@@ -560,33 +566,29 @@ def set_aside(target, names):
 
 
 def keep_players_files(target, state, fresh):
-    """Before a publish: what the player changed and `fresh` (the new files' digests) would replace is copied away. Without a list only
-    mod.json tells: when it is not the one the importer writes, the whole pack is copied."""
+    """Before a publish: every installed file that `fresh` (the new files' digests) would change is copied away, unless the list has it
+    with the digest it has now. Without a list nothing is known to be the importer's."""
     there = {name.lower(): name for p in target.rglob("*") if p.is_file() and (name := p.relative_to(target).as_posix())}
     new = {there[name.lower()]: digest for name, digest in fresh.items() if name.lower() in there}
     now = file_digests(target, new)
-    if state is None and "mod.json" in fresh:
-        if now.get("mod.json") != fresh["mod.json"]:
-            set_aside(target, there.values())
-        return
     parts = [state["others"], *(m["files"] for m in state["mechs"].values())] if state else []
     known = {name.lower(): digest for part in parts for name, digest in part.items()}
     set_aside(target, [name for name, digest in now.items() if digest not in (new[name], known.get(name.lower()))])
 
 
-def new_state(target, state, fresh, mech, defaults):
+def new_state(state, fresh, mech, defaults, mod_json):
     """The list after `mech` (family, key, cockpit) is published; None when there is none yet and only a cockpit comes (the body is unknown).
-    `others`: mod.json, what an older import had put there when the list was begun, and what a mech no longer has."""
+    `others`: mod.json and what a mech no longer has. Only files that an import with this list wrote are in it."""
     if state is None:
         if "mod.json" not in fresh:
             return None
-        state = {"schema": 1, "mechs": {}, "others": file_digests(target)}
+        state = {"schema": 1, "mechs": {}, "others": {}}
     family, key, cockpit = mech
     files = {name: digest for name, digest in fresh.items() if name != "mod.json"}
     old = state["mechs"].get(family, {"key": None, "files": {}})
     if "mod.json" in fresh:
         state["others"].update(old["files"])
-        state["others"]["mod.json"], state["defaults"] = fresh["mod.json"], defaults
+        state["others"]["mod.json"], state["mod_json"], state["defaults"] = fresh["mod.json"], mod_json, defaults
     else:   # a cockpit alone: the body stays what it was built from
         key, files = old["key"], {**old["files"], **files}
     state["others"] = {name: digest for name, digest in state["others"].items() if name not in files and name != STATE}
@@ -600,9 +602,9 @@ def publish_mw5(pack, target, log, mech=None, defaults=""):
     The new files go in first. Then the unchanged ones are shared with the installed pack (hard links) under names that are still free,
     compared without case, so nothing is ever written into a linked file; mod.json and the list, which are rewritten, are copies.
     `mech`: (family, key, cockpit) for the list."""
-    from tools.bt2018_mechs.build_pack import swap_dir
+    from tools.bt2018_mechs.build_pack import new_stage, swap_dir
     with installed_pack(target):
-        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        stage = new_stage(target)
         names = {p.relative_to(pack).as_posix() for p in pack.rglob("*")}
         taken = {name.lower() for name in names}
 
@@ -611,13 +613,13 @@ def publish_mw5(pack, target, log, mech=None, defaults=""):
             if rel not in taken:
                 (shutil.copy2 if rel in ("mod.json", STATE) else link_or_copy)(old, new)
         try:
-            shutil.copytree(pack, stage)
+            shutil.copytree(pack, stage, dirs_exist_ok=True)
             if target.exists():
                 shutil.copytree(target, stage, dirs_exist_ok=True, copy_function=keep)
             validate(stage, log=log, only=names)
             state, fresh = read_state(target), file_digests(stage, names)
             keep_players_files(target, state, fresh)
-            state = new_state(target, state, fresh, mech, defaults) if mech else None
+            state = new_state(state, fresh, mech, defaults, (stage / "mod.json").read_bytes().decode("utf-8")) if mech else None
             if state:
                 (stage / STATE).write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
             swap_dir(stage, target)
@@ -650,17 +652,68 @@ def source_digest(game, defaults):
     return hashlib.sha256(json.dumps([defaults, paks]).encode()).hexdigest()
 
 
-def mech_key(recipe, paint, tool, source):
-    """What a built mech depends on, as one word: the same key means the same bytes."""
-    return hashlib.sha256("\n".join((json.dumps(recipe, sort_keys=True), paint, tool, source)).encode()).hexdigest()
+def stock_digest(install):
+    """One digest over the CSVs and INIs of the installed game that the builders read: those in its stock data and the loose ones.
+    One that cannot be read counts as new in every run, so no mech is kept on a guess."""
+    from tools.mc2x_import import fst
+    total = hashlib.sha256()
+
+    def add(name, raw):
+        total.update(name.encode() + b"\0" + hashlib.sha256(raw).digest())
+    try:
+        for name, raw in fst.install_files(str(install), lambda n: n.startswith("data/objects/") and n.endswith(".csv")):
+            add("stock " + name, raw)
+    except Exception:   # a broken pack, or a Python that cannot unpack it: the builders say what is wrong
+        total.update(os.urandom(16))
+    for path in sorted([*(install / "data/objects").glob("*.csv"), *(install / "data/tgl").glob("*.ini")]):
+        try:
+            add(path.relative_to(install).as_posix(), path.read_bytes())
+        except OSError:
+            total.update(os.urandom(16))
+    return total.hexdigest()
+
+
+def mech_key(recipe, paint, *digests):
+    """What a built mech depends on, as one word: the same key means the same bytes. `digests`: the tool's, the source's, the stock data's."""
+    return hashlib.sha256("\n".join((json.dumps(recipe, sort_keys=True), paint, *digests)).encode()).hexdigest()
+
+
+def good_mod_json(raw, state):
+    """True when these bytes are the mod.json that the importer recorded, and a JSON object."""
+    try:
+        return hashlib.sha256(raw).hexdigest() == state["others"].get("mod.json") and isinstance(json.loads(raw), dict)
+    except ValueError:
+        return False
+
+
+def installed_mod_json(target):
+    try:
+        return (target / "mod.json").read_bytes()
+    except OSError:
+        return b""
+
+
+def repair_mod_json(target, state):
+    """Write a missing, damaged or edited mod.json anew from the list (what was there is set aside), so that no mech is built again for it."""
+    text = (state or {}).get("mod_json")
+    if not isinstance(text, str) or good_mod_json(installed_mod_json(target), state) or not good_mod_json(text.encode("utf-8"), state):
+        return
+    try:
+        if (target / "mod.json").exists():
+            set_aside(target, ["mod.json"])
+        new = target.parent / f".{target.name}.mod.json.new"
+        new.write_bytes(text.encode("utf-8"))
+        os.replace(new, target / "mod.json")
+    except OSError as exc:
+        print(f"The mod.json of {target.name} could not be written anew: {exc}", flush=True)
 
 
 def unchanged(target, state, keys):
-    """The families whose key is the recorded one and whose files are all there with their recorded bytes."""
-    if not state or not (target / "mod.json").is_file():
+    """The families whose key is the recorded one and whose files are all there with their recorded bytes; none without a good mod.json."""
+    if not state or not good_mod_json(installed_mod_json(target), state):
         return set()
     same = {family: state["mechs"][family]["files"] for family, key in keys.items() if state["mechs"].get(family, {}).get("key") == key}
-    now = file_digests(target, {name for files in same.values() for name in files})
+    now = file_digests(target, {name for files in same.values() for name in files}, unreadable_ok=True)
     return {family for family, files in same.items() if all(now.get(name) == digest for name, digest in files.items())}
 
 
@@ -735,9 +788,11 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
     target = install / "mods" / PACKS["mw5"]
     defaults = hashlib.sha256(readable(Path(env.get("MW5_MATERIAL_DEFAULTS", ""))).encode()).hexdigest()
     tools, source = tool_digest(probe(env.get("KTX"), "--version")), source_digest(game, defaults)
-    keys = {r["family"]: mech_key(r, paint, tools, source) for _, r in recipes}
+    stock = stock_digest(install)
+    keys = {r["family"]: mech_key(r, paint, tools, source, stock) for _, r in recipes}
     with installed_pack(target):
         state = read_state(target)
+        repair_mod_json(target, state)
         kept = set() if rebuild else unchanged(target, state, keys)
     # A cockpit that was not made is tried again alone, unless this tool has no recipe for it.
     again = {r["family"] for _, r in recipes if r["family"] in kept and state["mechs"][r["family"]]["cockpit"] is not True and "cockpit_interior" in r}
@@ -938,13 +993,13 @@ def publish_bt(game, install, work, env, rows, conv, tex, dump):
          "--out", pack, "--only", ",".join(row["btname"] for row in rows)], work / "build.log", env)
     validate(pack, dump)
     target = install / "mods/bt2018_mechs"
-    from tools.bt2018_mechs.build_pack import swap_dir
+    from tools.bt2018_mechs.build_pack import new_stage, swap_dir
     with installed_pack(target):   # an earlier run killed mid-swap left the last good pack as .bak: merge into it, do not drop it
         if target.exists():
             pack = merge_bt_pack(pack, target)
-        stage = target.parent / f".{target.name}.new-{os.getpid()}"
+        stage = new_stage(target)
         try:
-            shutil.copytree(pack, stage)
+            shutil.copytree(pack, stage, dirs_exist_ok=True)
             swap_dir(stage, target)
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1020,22 +1075,6 @@ def main(argv=None):
         if not allowed(explicit) or not (explicit / LAYOUTS[kind]).is_dir():
             parser.error(f"--{kind} must contain {LAYOUTS[kind]}")
         games[kind] = explicit.resolve()
-    if args.check:
-        code, target = check(games), install / "mods" / PACKS["mw5"]
-        state = read_state(target)
-        if "mw5" in games and state:   # the material defaults need the extractor: those of the last import stand for them
-            tools, source = tool_digest(probe(ktx_tool()[0], "--version")), source_digest(games["mw5"], state.get("defaults", ""))
-            kept = unchanged(target, state, {r["family"]: mech_key(r, args.paint, tools, source) for _, r in mw5_recipes()})
-            print(f"MechWarrior 5 mechs that did not change and would be kept: {len(kept)}")
-        return code
-    if not games:
-        parser.error("No games detected; pass --bt or --mw5 with your game folder")
-    work = Path(tempfile.mkdtemp(prefix="mc2-import-mechs-", dir=os.environ.get("TEMP")))
-    problem = separation_error(install, work.resolve(), games)
-    if problem:
-        shutil.rmtree(work, ignore_errors=True)
-        parser.error(problem)
-    atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
     SET_ASIDE.clear()
     try:
         for name in PACKS.values():   # whatever this run does next, the game has its packs again
@@ -1045,6 +1084,26 @@ def main(argv=None):
     except (OSError, RuntimeError) as exc:
         print(f"The installed mechs could not be put back in place: {exc}", flush=True)
         return 1
+    if args.check:
+        code, target = check(games), install / "mods" / PACKS["mw5"]
+        if "mw5" in games and target.parent.is_dir():
+            with installed_pack(target):
+                state = read_state(target)
+                if state and not good_mod_json(installed_mod_json(target), state):
+                    print("The mod.json of your MechWarrior 5 mechs was changed or is damaged: the next import sets it aside and writes it anew")
+                elif state:   # the material defaults need the extractor: those of the last import stand for them
+                    digests = (tool_digest(probe(ktx_tool()[0], "--version")), source_digest(games["mw5"], state.get("defaults", "")), stock_digest(install))
+                    kept = unchanged(target, state, {r["family"]: mech_key(r, args.paint, *digests) for _, r in mw5_recipes()})
+                    print(f"MechWarrior 5 mechs that did not change and would be kept: {len(kept)}")
+        return code
+    if not games:
+        parser.error("No games detected; pass --bt or --mw5 with your game folder")
+    work = Path(tempfile.mkdtemp(prefix="mc2-import-mechs-", dir=os.environ.get("TEMP")))
+    problem = separation_error(install, work.resolve(), games)
+    if problem:
+        shutil.rmtree(work, ignore_errors=True)
+        parser.error(problem)
+    atexit.register(shutil.rmtree, work, ignore_errors=True)  # only the folder this run made
     print(f"Work/logs: {work}", flush=True)
     print("Detected: " + "; ".join(f"{GAME_NAMES[k]} = {v}" for k, v in games.items()), flush=True)
     recipes = mw5_recipes()
@@ -1112,7 +1171,7 @@ def main(argv=None):
     if "mw5" in games and not only:
         print("MechWarrior 5 chassis in your game that this kit has no recipe for yet: " + ", ".join(MW5_NO_RECIPE), flush=True)
     for folder, names in SET_ASIDE.items():   # the last line: import_game.py hands it on
-        print(f"SET ASIDE You had changed files that this import replaced: your copies ({len(names)} files) are in {folder}", flush=True)
+        print(f"SET ASIDE This import replaced files that were changed or not from it: the old ones ({len(names)} files) are in {folder}", flush=True)
     return int(any(r[2] == "FAIL" for r in report) or not any(r[2] in ("PASS", LEFT) for r in report))   # only left-out mechs missing is good
 
 
