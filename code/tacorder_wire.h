@@ -110,13 +110,16 @@ constexpr int32_t decode_fire_range(uint32_t word1) {
 	return static_cast<int32_t>(word1 & kAttackRangeMask) - kFireRangeBias;
 }
 
-// Refit stage 1 (move): Advance as soon as the truck stands within range, even with steps or a path request left; GiveUp/Repath only once the walk has ended.
-// Power-down (stage 2) and the truck's opening animation follow from that, not from the end of the walk.
+// Refit stage 1 (move): Advance once the truck is within range and its walk has ended, or within range and stalled; GiveUp/Repath only once the walk has ended out of range.
+// Power-down (stage 2) and the truck's opening animation follow from that.
 enum class RefitMove { Advance, GiveUp, Repath, Wait };
 
-constexpr RefitMove refit_move_stage(float distance, float range, long stepsLeft, bool pathRequestPending, bool timedOut) {
-	if (distance < range)
-		return RefitMove::Advance;
+constexpr RefitMove refit_move_stage(float distance, float range, long stepsLeft, bool pathRequestPending, bool timedOut, bool stalled = false) {
+	if (distance < range) {
+		// In range the truck drives its path to the end, as the original did; only a truck that has stopped getting closer (blocked, target walking) advances early.
+		const bool driving = stepsLeft != 0 || pathRequestPending;
+		return (driving && !stalled) ? RefitMove::Wait : RefitMove::Advance;
+	}
 	if (stepsLeft == 0 && !pathRequestPending)
 		return timedOut ? RefitMove::GiveUp : RefitMove::Repath;
 	return RefitMove::Wait;

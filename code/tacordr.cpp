@@ -1532,13 +1532,24 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 				switch(stage) 
 				{
 					case 1:	// move
-						switch (tacorder_wire::refit_move_stage(warrior->getVehicle()->distanceFrom(target->getPosition()), Mover::refitRange,
-							warrior->getMovePath()->numStepsWhenNotPaused, warrior->getMovePathRequest() != nullptr, time != 0 && scenarioTime > time + 5))
+						{
+						// delayedTime = closest distance seen in range, lastTime = when it last got closer; both ride along in the saved order and a load only restarts the 2 seconds.
+						const float refitDistance = warrior->getVehicle()->distanceFrom(target->getPosition());
+						if (refitDistance >= Mover::refitRange || delayedTime < 0.0f || lastTime > scenarioTime || refitDistance < delayedTime - 1.0f)
+						{
+							delayedTime = (refitDistance < Mover::refitRange) ? refitDistance : -1.0f;
+							lastTime = scenarioTime;
+						}
+						const bool refitStalled = scenarioTime > lastTime + 2.0f;
+						switch (tacorder_wire::refit_move_stage(refitDistance, Mover::refitRange,
+							warrior->getMovePath()->numStepsWhenNotPaused, warrior->getMovePathRequest() != nullptr, time != 0 && scenarioTime > time + 5, refitStalled))
 						{
 						case tacorder_wire::RefitMove::Advance:
 							warrior->clearMoveOrders();	// in range: stop here (path and pending path request), never drive on while repairing
 							stage++;
 							time = 0;
+							delayedTime = -1.0f;
+							lastTime = -1.0f;
 							break;
 						case tacorder_wire::RefitMove::GiveUp:
 							{
@@ -1561,6 +1572,7 @@ long TacticalOrder::status (MechWarriorPtr warrior) {
 							if (warrior->getMovePath()->numStepsWhenNotPaused > 0)
 								time = 0;
 							break;
+						}
 						}
 						break;
 					case 2: // power-down (or other cool animation...)

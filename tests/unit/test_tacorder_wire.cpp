@@ -93,10 +93,14 @@ TEST_CASE("tacorder_wire: a missing target cancels object orders and keeps GUARD
 	CHECK(tw::decode_code(guard).guardLocation);
 }
 
-TEST_CASE("tacorder_wire: refit_move_stage advances in range even while the truck still walks or waits for a path") {
+TEST_CASE("tacorder_wire: refit_move_stage waits in range while the truck drives, advances when it arrived or is stalled") {
 	using R = tw::RefitMove;
-	CHECK(tw::refit_move_stage(20.0f, 30.0f, 5, false, false) == R::Advance);
-	CHECK(tw::refit_move_stage(20.0f, 30.0f, 0, true, false) == R::Advance);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 5, false, false) == R::Wait);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 0, true, false) == R::Wait);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 0, false, false) == R::Advance);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 5, false, false, true) == R::Advance);
+	CHECK(tw::refit_move_stage(20.0f, 30.0f, 0, true, false, true) == R::Advance);
+	CHECK(tw::refit_move_stage(60.0f, 30.0f, 5, false, false, true) == R::Wait);
 	CHECK(tw::refit_move_stage(60.0f, 30.0f, 5, false, false) == R::Wait);
 	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, true, false) == R::Wait);
 	CHECK(tw::refit_move_stage(60.0f, 30.0f, 0, false, false) == R::Repath);
@@ -107,6 +111,7 @@ TEST_CASE("tacorder_wire: the truck opens at any refit distance under the refit 
 	using R = tw::RefitMove;
 	// 149 world units is under refitRange (150) but over the old 128 opening limit: the truck stops here and must still open
 	CHECK(tw::refit_move_stage(149.0f, 150.0f, 0, false, false) == R::Advance);
+	CHECK(tw::refit_move_stage(149.0f, 150.0f, 3, false, false, true) == R::Advance);
 	CHECK(tw::refit_truck_opens(7, true));
 	CHECK(!tw::refit_truck_opens(7, false));
 	CHECK(!tw::refit_truck_opens(0, true));
