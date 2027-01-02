@@ -3,6 +3,9 @@
 #include "mission.h"
 #include "game_rules.h"
 #include "weaponbolt.h"
+#include <cstring>
+#include <memory>
+#include <new>
 
 TEST_CASE("weapon bolt master id is bounded above and below before indexing the master list")
 {
@@ -12,6 +15,21 @@ TEST_CASE("weapon bolt master id is bounded above and below before indexing the 
     CHECK_FALSE(weaponBoltMasterIdInRange(-1, 5));
     CHECK_FALSE(weaponBoltMasterIdInRange(2147483647, 5));
     CHECK_FALSE(weaponBoltMasterIdInRange(0, 0)); // offline decoders: empty master list
+}
+
+TEST_CASE("an object constructed after a load starts with no view and no threat") {
+    // A load leaves initialize off, so GameObject::init skips its view and threat reset: the members must start clean on their own.
+    struct RestoreInitialize {
+        bool previous = GameObject::initialize;
+        ~RestoreInitialize() { GameObject::initialize = previous; }
+    } restore;
+    GameObject::setInitialize(false);
+    alignas(WeaponBolt) unsigned char storage[sizeof(WeaponBolt)];
+    std::memset(storage, 0xCD, sizeof(storage));
+    auto* bolt = ::new (static_cast<void*>(storage)) WeaponBolt;
+    CHECK(bolt->appearance == nullptr);
+    CHECK(bolt->threatRating == 0);
+    std::destroy_at(bolt);
 }
 #include "carnage.h"
 #include "game_rules.h"
