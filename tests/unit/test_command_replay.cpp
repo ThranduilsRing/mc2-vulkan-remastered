@@ -445,6 +445,7 @@ TEST_CASE("command replay plays a file that says unknown-company") {
 
 TEST_CASE("command replay writer refuses a header value that holds a path") {
     ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};   // version 4 is the file that has header rows
     for (const auto* value : {"C:\\Users\\x", "a/b", "C:/x", "one\ntwo"}) {
         CAPTURE(value);
         Here here; here.settings = value;
