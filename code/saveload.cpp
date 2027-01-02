@@ -159,21 +159,19 @@ static long createSaveFit( FitIniFile& file, const char* name )
 	return NO_ERR;
 }
 
-// The sound stays as it was; the sentence tells the player why, the log keeps it.
-static void announceSaveFailure(SaveResult result)
-{
-	soundSystem->playDigitalSample(INVALID_GUI);
-	const std::string text(saveFailureText(result));
-	if (text.empty())
-		return;
-	MC2_LOG(Io, Warn, "save: {}", text);
-	if (missionInterface)
-		missionInterface->getControlGui()->setChatText("", text.c_str(), 0, 0xffffffff);
-}
-
 SaveResult Mission::save (mc2::czstring saveFileName)
 {
 	if (mc2::net::active()) return SaveResult::notInNetGame;
+	// The sound stays as it was; the sentence tells the player why, the log keeps it.
+	auto announceSaveFailure = [this](SaveResult result) {
+		soundSystem->playDigitalSample(INVALID_GUI);
+		const std::string text(saveFailureText(result));
+		if (text.empty())
+			return;
+		MC2_LOG(Io, Warn, "save: {}", text);
+		if (missionInterface)
+			missionInterface->getControlGui()->setChatText("", text.c_str(), 0, 0xffffffff);
+	};
 	if (!*saveFileName) {
 		announceSaveFailure(SaveResult::noName);
 		return SaveResult::noName;
