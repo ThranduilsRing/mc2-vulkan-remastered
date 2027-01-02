@@ -19,6 +19,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include "ui_map_line.h"
 
 class LogisticsScreen;
 
@@ -195,6 +196,9 @@ public:
     bool getElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h);
     bool drawButtonArt(const std::string& key, float x, float y, float w, float h,
                        const char* label, int fontSize, bool pressed);
+    // Every button update() hit-tests, as fractions (0..1) of the authored canvas, for the screen's UI map. Same message id,
+    // visible and enabled state as the hit test reads; offsets as passed to update().
+    void collectClickable(LogisticsScreen* target, int xOffset, int yOffset, std::vector<mc2::uimap::Item>& out) const;
     // Authored page-local rect of an element (800x600 logical units).
     bool getElementPageRect(const std::string& key, long& x, long& y, long& w, long& h) const;
     // page mirrors this legacy control section?

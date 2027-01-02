@@ -1268,6 +1268,24 @@ bool LogisticsScreen::drawDefsButtonArt(const std::string& key, float x, float y
 	return defsUiPage && defsUiPage->drawButtonArt(key, x, y, w, h, label, fontSize, pressed);
 }
 
+void LogisticsScreen::collectUiMap(std::vector<mc2::uimap::Item>& out) const
+{
+	if (defsUiPageUsable())
+	{
+		// The same offset update() hit-tests with.
+		defsUiPage->collectClickable(const_cast<LogisticsScreen*>(this), globalX(), globalY(), out);
+		return;
+	}
+	const float cw = Environment.screenWidth > 0 ? float(Environment.screenWidth) : 800.f;
+	const float ch = Environment.screenHeight > 0 ? float(Environment.screenHeight) : 600.f;
+	for (int i = 0; i < buttonCount; i++)
+	{
+		aAnimButton& b = buttons[i];
+		out.push_back({"button", b.getID(), b.globalLeft() / cw, b.globalTop() / ch, b.width() / cw, b.height() / ch,
+			b.isEnabled(), b.isShowing(), std::string()});
+	}
+}
+
 bool LogisticsScreen::getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h)
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;

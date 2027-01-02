@@ -61,6 +61,8 @@ bool padOwnsPointer();
 bool padPointerNorm(float* nx, float* ny, bool* down);
 // True while an MC2_INPUT_SCRIPT is driving the pointer.
 bool scriptActive();
+// Window fraction a scripted click must name to reach (cx, cy) on the authored canvas, both 0..1.
+void canvasToWindowFraction(float cx, float cy, float* fx, float* fy);
 // A front-end relaunch: record how many script lines ran, so the child resumes there instead of replaying the script.
 bool inputFocused(); // false while the window is unfocused
 

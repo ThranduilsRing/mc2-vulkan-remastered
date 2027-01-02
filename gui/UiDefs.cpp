@@ -674,6 +674,23 @@ bool UiDefs::GameOSPage::getElementScreenRect(const std::string& key, float& x, 
     return false;
 }
 
+void UiDefs::GameOSPage::collectClickable(LogisticsScreen* target, int xOffset, int yOffset, std::vector<mc2::uimap::Item>& out) const
+{
+    if (!isLoaded() || !target || impl->localWidth <= 0 || impl->localHeight <= 0)
+        return;
+    const float lw = static_cast<float>(impl->localWidth), lh = static_cast<float>(impl->localHeight);
+    for (const UiElement& e : impl->elements) {
+        if (e.kind != UiElement::Button)
+            continue;
+        const int messageId = messageIdForElement(target, e);
+        if (messageId <= 0)
+            continue;
+        // The pointer lands on the text rectangle as well as the art; the art's rectangle is what a player aims at.
+        out.push_back({"button", messageId, (e.rect.x + xOffset) / lw, (e.rect.y + yOffset) / lh, e.rect.w / lw, e.rect.h / lh,
+                       isButtonEnabled(target, e), e.visible, e.text.empty() ? e.key : e.text});
+    }
+}
+
 bool UiDefs::GameOSPage::getElementPageRect(const std::string& key, long& x, long& y, long& w, long& h) const
 {
     if (!isLoaded()) return false;

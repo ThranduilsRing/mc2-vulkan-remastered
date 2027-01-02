@@ -8,6 +8,7 @@
 #include "alistbox.h"
 #include "asystem.h"
 
+#include <algorithm>
 #include <concepts>
 #include <string>
 #include <string_view>
@@ -71,4 +72,22 @@ TEST_CASE("edit text input focus: a focused field destroyed releases its hold")
 		CHECK(mc2::gui::editTextInputFocusCount() == 1);
 	}
 	CHECK(mc2::gui::editTextInputFocusCount() == 0);
+}
+
+#include "ui_map_line.h"
+
+TEST_CASE("ui map line: a pixel rectangle prints its centre on the 800x600 script grid")
+{
+	const mc2::uimap::Item items[] = {{"button", 7, 800, 600, 100, 40, true, true, "HIRE PILOTS"}, {"button", 8, 0, 0, 160, 120, false, true, ""}};
+	const std::string out = mc2::uimap::line("mech_bay", items, 1600, 1200);
+	CHECK(out.find("screen=mech_bay kind=button id=7 x=425 y=310 ") != std::string::npos);
+	CHECK(out.find("text=HIRE_PILOTS\n") != std::string::npos);
+	CHECK(out.find("id=8 x=40 y=30 w=80 h=60 enabled=0 showing=1") != std::string::npos);
+	CHECK(out.ends_with("[UI_MAP v1] screen=mech_bay items=2\n"));
+	CHECK(std::count(out.begin(), out.end(), '\n') == 3);
+}
+
+TEST_CASE("ui map line: a screen with no items says why")
+{
+	CHECK(mc2::uimap::line("load", {}, 800, 600, "legacy_loading") == "[UI_MAP v1] screen=load items=0 reason=legacy_loading\n");
 }

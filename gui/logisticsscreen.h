@@ -11,6 +11,8 @@ LogisticsScreen.h			: Interface for the LogisticsScreen component.
 #include <array>
 #include <string>
 #include <vector>
+#include "ui_map_line.h"
+#include <vector>
 //*************************************************************************************************
 class FitIniFile;
 class aObject;
@@ -140,6 +142,9 @@ class LogisticsScreen : public aObject
 	// bridge-render legacy widgets the defs page does not mirror.
 	void renderUncoveredLegacyWidgets( int xOffset, int yOffset );
 	bool getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h);
+	// The buttons the pointer can reach now, as fractions (0..1) of the authored canvas: the defs page when it draws
+	// the screen, else the legacy buttons. Rows of list boxes are not collected.
+	void collectUiMap(std::vector<mc2::uimap::Item>& out) const;
 	bool drawDefsButtonArt(const std::string& key, float x, float y, float w, float h,
 		const char* label = nullptr, int fontSize = 0, bool pressed = false);
 	// The page's twelve deployment slots (<pageKey>.image.dep_team_combo_item_1..12), page-local x,y,w,h.

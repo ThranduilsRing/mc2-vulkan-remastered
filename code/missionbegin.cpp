@@ -42,7 +42,8 @@ MissionBegin.cpp			: Implementation of the MissionBegin component.
 #include"../GuiRuntime/GuiRuntime.h"   // MENU-STALE-CLEAR-2: ImGui-layer dim rect
 #include "imgui.h"
 #include "gos_render.h"
-#include"../GameOS/gameos/gos_smoke.h"   // SmokeMode: harness starts build their screens synchronously
+#include"../GameOS/gameos/gos_input.h"
+#include"../GameOS/gameos/gos_smoke.h"  // SmokeMode: harness starts build their screens synchronously
 #include"../GameOS/gameos/gos_dev_shell.h"   // DEV-SHELL-1: ui_reload command registration
 #include"../GameOS/gameos/gos_screenshot.h"
 #include <cstdlib>
@@ -870,6 +871,55 @@ long MissionBegin::getCurrentScreenId()
 
 
 // Dump the front-end state to the LOGISTICS diagnostic event when the screen changes.
+static const char* frontEndScreenName( long x, long y )
+{
+	switch ( 10 * x + y )
+	{
+		case 1:  return "campaign_select";    // [0][1] MissionSelectionScreen
+		case 11: return "mission_briefing";   // [1][1] BriefingScreen
+		case 21: return "mech_bay";           // [2][1] MechBayScreen
+		case 20: return "mech_purchase";      // [2][0] PurchaseMechScreen
+		case 22: return "mech_lab_loadout";   // [2][2] MechLabScreen
+		case 31: return "pilot_ready_launch"; // [3][1] PilotSelectionScreen
+		case 41: return "load";               // [4][1] LoadScreen
+		default: return "unknown";
+	}
+}
+
+// MC2_INPUT_SCRIPT only: print where the active screen's buttons are, on the script's 800x600 grid, whenever the
+// set of them (place, id, enabled, showing, label) changes. Sampled after the screen's own update, so the printed
+// state is the one the next click meets.
+static void printUiMap( const char* name, LogisticsScreen* screen )
+{
+	static const bool scripted = !mc2::gate::str<"MC2_INPUT_SCRIPT">().empty();
+	if ( !scripted || !screen )
+		return;
+	static std::string s_lastName;
+	static std::uint64_t s_lastHash = 0;
+	std::vector<mc2::uimap::Item> items;
+	screen->collectUiMap( items );
+	for ( auto& item : items )
+	{
+		float fx0, fy0, fx1, fy1;
+		input::canvasToWindowFraction( item.x, item.y, &fx0, &fy0 );
+		input::canvasToWindowFraction( item.x + item.w, item.y + item.h, &fx1, &fy1 );
+		item.x = fx0 * mc2::uimap::kGridWidth;
+		item.y = fy0 * mc2::uimap::kGridHeight;
+		item.w = ( fx1 - fx0 ) * mc2::uimap::kGridWidth;
+		item.h = ( fy1 - fy0 ) * mc2::uimap::kGridHeight;
+	}
+	const char* reason = items.empty() ? "no_buttons_reachable" : "";
+	const std::string text = mc2::uimap::line( name, items, mc2::uimap::kGridWidth, mc2::uimap::kGridHeight, reason );
+	std::uint64_t hash = 1469598103934665603ull;
+	for ( unsigned char c : text )
+		hash = ( hash ^ c ) * 1099511628211ull;
+	if ( s_lastName == name && hash == s_lastHash )
+		return;
+	s_lastName = name;
+	s_lastHash = hash;
+	mc2::fmt::print_out( "{}", mc2::fmt::safe( text.c_str() ) );
+}
+
 void MissionBegin::updateDumpFrontEndState() {
 	// LOGISTICS capture: on each front-end screen change, dump the screen + bay/
 	// purchase/loadout/launch state to an MCP-readable LOGISTICS diagnostic event.
@@ -882,18 +932,7 @@ void MissionBegin::updateDumpFrontEndState() {
 		{
 			s_lastDumpX = curScreenX;
 			s_lastDumpY = curScreenY;
-			const char* nm = "unknown";
-			switch ( 10 * curScreenX + curScreenY )
-			{
-				case 1:  nm = "campaign_select";    break; // [0][1] MissionSelectionScreen
-				case 11: nm = "mission_briefing";   break; // [1][1] BriefingScreen
-				case 21: nm = "mech_bay";           break; // [2][1] MechBayScreen
-				case 20: nm = "mech_purchase";      break; // [2][0] PurchaseMechScreen
-				case 22: nm = "mech_lab_loadout";   break; // [2][2] MechLabScreen
-				case 31: nm = "pilot_ready_launch"; break; // [3][1] PilotSelectionScreen
-				case 41: nm = "load";               break; // [4][1] LoadScreen
-				default: break;
-			}
+			const char* nm = frontEndScreenName( curScreenX, curScreenY );
 			LogisticsData::instance->dumpFrontEndState( nm );
 		}
 	}
@@ -1961,6 +2000,8 @@ const char* MissionBegin::update()
 		updateTutorialAnimation(pCurScreen);
 
 		pCurScreen->update();
+		if ( !bSplash && !bMultiplayer )
+			printUiMap( frontEndScreenName( curScreenX, curScreenY ), pCurScreen );
 
 		// CRASH-SOAK: drive the settled logistics screen toward mission start by
 		// synthesizing a NEXT (same lever the launch button pulls). Only when the

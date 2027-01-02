@@ -209,6 +209,20 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
     return mc2::makeCursorMap(1.0f, 1.0f, bx, by, bw, bh, dw, dh, winW, winH);
 }
 
+// The inverse of what gos_GetMouseInfo does to a scripted point: where, as a fraction of the window, a point
+// at (cx, cy) on the authored canvas (0..1) has to be clicked to land there.
+void input::canvasToWindowFraction(float cx, float cy, float* fx, float* fy)
+{
+    int winW = Environment.drawableWidth, winH = Environment.drawableHeight;
+    if (SDL_Window* const window = graphics::getSDLWindow()) SDL_GetWindowSize(window, &winW, &winH);
+    if (winW <= 0) winW = Environment.drawableWidth;
+    if (winH <= 0) winH = Environment.drawableHeight;
+    if (winW <= 0 || winH <= 0) { *fx = cx; *fy = cy; return; }
+    const auto canvas = mouseCanvasMap(winW, winH);
+    *fx = canvas.x(cx) / static_cast<float>(winW);
+    *fy = canvas.y(cy) / static_cast<float>(winH);
+}
+
 void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
 {
     float in[4] = {0, 0, 0, 0};
