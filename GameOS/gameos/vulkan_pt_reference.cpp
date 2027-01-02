@@ -1,7 +1,7 @@
 // vulkan_pt_reference.cpp -- see vulkan_pt_reference.h. One compute pass (shaders/vulkan/pt_reference.comp.slang) over the ray scene, run in micro-batches.
 //
-// BATCHING: this PC lost the device on long submits, so every submit holds a few 64..128 px tiles, is fenced (blocking one-shot) and is timed; the batch
-// grows while it stays under ~8 ms and shrinks above ~16 ms; a submit at the smallest size that still reaches 20 ms, or any submit over 50 ms, stops the
+// BATCHING: this PC lost the device on long submits, so every submit holds a few 64 px tiles, is fenced (blocking one-shot) and is timed; the batch
+// grows while it stays under 3 ms and shrinks above 8 ms; a submit at the smallest size that still reaches 20 ms, or any submit over 50 ms, stops the
 // picture and says so. One sweep over all tiles adds one sample to every pixel; the average is resolved only when a sweep is complete.
 #include "vulkan_pt_reference.h"
 
@@ -63,8 +63,8 @@ static_assert(sizeof(Push) == 32);
 
 constexpr uint32_t kMinEdge = 64, kStartEdge = 64;
 constexpr double kGrowBelowMs = 3.0, kShrinkAboveMs = 8.0, kStopMs = 20.0, kHardMs = 50.0;
-constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;
-constexpr uint32_t kMaxBatch = 32;   // tiles differ in cost by several times: the toy scene reached 49 ms with a whole frame in one submit   // submits per frame stop once this much wall time is spent
+constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
+constexpr uint32_t kMaxBatch = 32;   // tiles differ in cost by several times: the toy scene reached 49 ms with a whole frame in one submit
 constexpr bool kFlipY = false;                               // row 0 is the bottom row like the scene image, so the clip y needs no flip
 constexpr uint32_t kRgba16F = 97;                            // VK_FORMAT_R16G16B16A16_SFLOAT
 
@@ -316,7 +316,7 @@ bool runBatch(VulkanContext& ctx, State& s, const rt::scene::PtScene& ps) {
     }
     if (ms > kShrinkAboveMs) {
         if (s.batch > 1) s.batch = std::max(1u, s.batch / 2);
-        else if (s.edge > kMinEdge) s.pendingEdge = kMinEdge;
+        else if (s.edge > kMinEdge) s.pendingEdge = kMinEdge;   // dormant while the start edge is the minimum; kept so a larger start edge still steps down
     } else if (ms < kGrowBelowMs && s.batch < tiles) {
         s.batch = std::min({tiles, kMaxBatch, s.batch * 2});
     }
@@ -478,29 +478,31 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
     params[9] = static_cast<float>(height);
     params[10] = ps.movers ? 1.0f : 0.0f;
     const bool sceneChanged = ps.generation != s.sceneGen;
-    if (sceneChanged || std::memcmp(params, s.lastParams, sizeof(params)) != 0 || !s.setWritten) {
-        if (!s.setWritten || sceneChanged) {
-            const VkDevice dev = ctx.device();
-            s.set.writeTlas(dev, 0, reinterpret_cast<VkAccelerationStructureKHR>(ps.tlas));
-            s.set.writeBuffer(dev, 1, ps.materials);
-            s.set.writeBuffer(dev, 2, ps.uvIndex);
-            if (!s.sampler) {
-                VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-                sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
-                sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-                sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-                sci.maxLod = VK_LOD_CLAMP_NONE;
-                mc2vk::create(s.sampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); });
-            }
-            for (uint32_t i = 0; i < 8; ++i) s.set.writeImage(dev, 3 + i, s.sampler.get(), reinterpret_cast<VkImageView>(views[i]));
-            s.set.writeBuffer(dev, 11, s.params.get());
-            s.set.writeBuffer(dev, 12, s.sum.get());
-            s.set.writeBuffer(dev, 13, s.display.get());
-            s.set.writeBuffer(dev, 14, s.counters.get());
-            s.set.writeTlas(dev, 15, reinterpret_cast<VkAccelerationStructureKHR>(ps.moverTlas));
-            s.setWritten = true;
-            s.sceneGen = ps.generation;
+    {
+        // Every binding, every frame: the submits are fenced, so the set is idle here, and a handle value that repeats after a retire says nothing
+        // about the object behind it (the same rule as the sun set in writeSunCutouts).
+        const VkDevice dev = ctx.device();
+        s.set.writeTlas(dev, 0, reinterpret_cast<VkAccelerationStructureKHR>(ps.tlas));
+        s.set.writeBuffer(dev, 1, ps.materials);
+        s.set.writeBuffer(dev, 2, ps.uvIndex);
+        if (!s.sampler) {
+            VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+            sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
+            sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+            sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            sci.maxLod = VK_LOD_CLAMP_NONE;
+            mc2vk::create(s.sampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); });
         }
+        for (uint32_t i = 0; i < 8; ++i) s.set.writeImage(dev, 3 + i, s.sampler.get(), reinterpret_cast<VkImageView>(views[i]));
+        s.set.writeBuffer(dev, 11, s.params.get());
+        s.set.writeBuffer(dev, 12, s.sum.get());
+        s.set.writeBuffer(dev, 13, s.display.get());
+        s.set.writeBuffer(dev, 14, s.counters.get());
+        s.set.writeTlas(dev, 15, reinterpret_cast<VkAccelerationStructureKHR>(ps.moverTlas));
+    }
+    if (sceneChanged || std::memcmp(params, s.lastParams, sizeof(params)) != 0 || !s.setWritten) {
+        s.setWritten = true;
+        s.sceneGen = ps.generation;
         std::memcpy(s.lastParams, params, sizeof(params));
         s.params.upload(params, sizeof(params));
         resetAccumulation(s);

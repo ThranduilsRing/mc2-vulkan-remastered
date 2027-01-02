@@ -448,6 +448,9 @@ bool MissionInterfaceManager::uiCmdBasic(UiCmdCtx& c)
 			note = "usage: pt shot <samples> <file>";
 		} else if (mc2::net::active()) {
 			note = "not in multiplayer";
+		} else if (!isPaused()) {
+			// The mover TLAS is rebuilt in place every frame under one handle: a running battle would average mechs over many poses.
+			note = "pause the battle first (the gather needs a standing view)";
 		} else if (!mc2vk::pt::requestShot(samples, file, why)) {
 			note = why;
 		} else {

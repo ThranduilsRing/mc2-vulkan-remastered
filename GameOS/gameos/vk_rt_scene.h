@@ -444,8 +444,9 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
 bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::nullopt);
 bool sunMoversDemanded();
 // The path tracer's view of the scene (vulkan_pt_reference.cpp): one TLAS over the static set and the movers, the material rows, the uv index, the prop
-// VBO and the colour-prop alpha / albedo arrays. The handles are this frame's: use them inside the frame that asked, never keep them. False until every
-// part exists (rows and the alpha arrays are published after the TLAS). `generation` changes with the TLAS handle and the material table.
+// VBO and the colour-prop alpha / albedo arrays. The handles are this frame's: use them inside the frame that asked, never keep them, and write every
+// binding again each frame. False until the static TLAS, rows, uv index and VBO exist; an absent texture group leaves its views null (it may arrive
+// later). `generation` changes at every static publish or invalidate, with the colour-prop map generation and with any texture view: restart the gather.
 struct PtScene {
     VkAccelerationStructureKHR_T* tlas = nullptr;
     VkAccelerationStructureKHR_T* moverTlas = nullptr;   // the frame's movers-only TLAS; the static one stands in while `movers` is false

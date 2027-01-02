@@ -261,6 +261,7 @@ public:
     uint32_t moverInstSameFrame = 0;                // same-frame fresh buffers taken (logged, rate-limited)
     std::vector<VkAccelerationStructureInstanceKHR> instStage;
     AccelStructure moverTlas;
+    uint64_t publishCount = 0;   // bumped at every static publish and invalidate: a handle value alone cannot say a retired object came back
     bool moverTlasDirty = true;
     uint64_t liveHash = 0;           // the live props (type + pose) of the last built movers TLAS: a change rebuilds it
     uint32_t moverLive = 0;          // mover instances in the last built movers TLAS (the sun ray skips mover work at 0)
@@ -441,6 +442,7 @@ void retirePending(VulkanContext& ctx, State& s) {
 }
 
 void publishMaterials(VulkanContext& ctx, State& s) {
+    ++s.publishCount;
     if (s.pendingMat) {
         if (s.materials) ctx.retire(std::move(s.materials));
         s.materials = std::move(s.pendingMat);
@@ -1209,7 +1211,13 @@ bool ptScene(PtScene& out) {
     out.uvIndex = s.uvIndex.get();
     out.propVbo = s.propVbo;
     out.propStride = s.propStride;
-    out.generation = (reinterpret_cast<uint64_t>(out.tlas) * 31u + reinterpret_cast<uint64_t>(out.materials)) * 31u + reinterpret_cast<uint64_t>(out.moverTlas);
+    // Says when the picture must restart; the caller rewrites the set every frame, so a reused handle value cannot leave it stale.
+    auto mix = [](uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001b3ull; };
+    uint64_t g = mix(0xcbf29ce484222325ull, s.publishCount);
+    g = mix(g, gen);
+    for (void* v : out.alphaOff) g = mix(g, reinterpret_cast<uintptr_t>(v));
+    for (void* v : out.alphaOn) g = mix(g, reinterpret_cast<uintptr_t>(v));
+    out.generation = g;
     return true;
 }
 
@@ -2496,6 +2504,7 @@ void invalidateProps() {
     if (!State::exists()) return;
     VulkanContext& ctx = mc2vk::getOrCreateEngineVulkanContext();
     State& s = State::instance();
+    ++s.publishCount;
     // The TLAS references the prop BLASes: it retires first. Terrain BLASes stay; the next updateProps (or noteTerrain) republishes a TLAS.
     s.queuedVbo = 0;
     if (s.sunBake.visibility) ctx.retire(std::move(s.sunBake.visibility));
