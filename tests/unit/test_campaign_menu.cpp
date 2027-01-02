@@ -619,7 +619,11 @@ TEST_CASE("campaign menu/mission titles from mod.json") {
     CHECK(texts("{\"a01\":\"T\",\"\\u0061" "01\":\"U\"}")[0].text == plain[0].text);
     CHECK(texts("{\"a01\":\"T\",\"a02\":{\"x\":1}}")[0].text == plain[0].text);
     // a stem-added line must not equal another line either
+    CHECK(texts("{\"a01\":7},\"mission_titles\":{\"a01\":\"First Field\"}")[0].text == plain[0].text);   // a second field cannot hide the first
+    CHECK(texts("{\"a01\":\"T\"},\"mission_titles\":{\"a01\":\"U\"}")[0].text == plain[0].text);
     rows = texts("{\"a01\":\"Same\",\"a02\":\"Same\",\"a03\":\"Same [a01]\"}", {"a01", "a02", "a03"});
+    REQUIRE(rows.size() == 3);
+    CHECK(rows[2].text == "Same [a01] [mod]");   // a title nobody else shows is kept as written
     for (size_t i = 0; i < rows.size(); ++i)
         for (size_t j = i + 1; j < rows.size(); ++j) CHECK(rows[i].text != rows[j].text);
     rows = texts("{\"a01\":\"Same\",\"a02\":\"Same\"}", {"a01", "a02", "Same [a01]"});
@@ -632,6 +636,16 @@ TEST_CASE("campaign menu/mission titles from mod.json") {
                                         + (std::string(id) == "b" ? "X [a" : "X") + "\"}}");
         put(root / id / "data" / "campaign" / "Main.fit", "[Campaign]\nst CampaignName = \"M\"\n");
         put(root / id / "data" / "missions" / "m.fit", "[MissionSettings]\n");
+    }
+    rows = modMissionEntries(scanModCampaigns(root, true));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].text != rows[1].text);
+    // the same glue with file names only
+    fs::remove_all(root);
+    for (const char* id : {"a [b", "b"}) {
+        put(root / id / "mod.json", std::string("{\"id\":\"") + id + "\",\"type\":\"campaign\",\"campaign_group\":\"G\"}");
+        put(root / id / "data" / "campaign" / "Main.fit", "[Campaign]\nst CampaignName = \"M\"\n");
+        put(root / id / "data" / "missions" / (std::string(id) == "b" ? "X [a.fit" : "X.fit"), "[MissionSettings]\n");
     }
     rows = modMissionEntries(scanModCampaigns(root, true));
     REQUIRE(rows.size() == 2);

@@ -330,11 +330,13 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         struct TitleEntry { std::string stem, title; bool text = true; };
         std::vector<TitleEntry> titleEntries;
         std::string topKey;
+        int titleFields = 0;
+        bool titlesAmbiguous = false;
         const auto seeTitles = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& parsed) {
             using Event = nlohmann::json::parse_event_t;
             if (event == Event::key && depth == 1) {
                 topKey = parsed.get<std::string>();
-                if (topKey == "mission_titles") titleEntries.clear();
+                if (topKey == "mission_titles" && ++titleFields > 1) titlesAmbiguous = true;   // which one the parser keeps is not the manifest's say
             } else if (topKey == "mission_titles" && depth == 2) {
                 if (event == Event::key) titleEntries.push_back({parsed.get<std::string>(), {}, true});
                 else if (!titleEntries.empty() && (event == Event::value || event == Event::object_start || event == Event::array_start)) {
@@ -373,7 +375,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             ec.clear();
             // Read from the manifest already parsed: no mission file or pak is opened for a title.
             if (json.is_object() && json.contains("mission_titles") && json["mission_titles"].is_object()
-                && titleEntries.size() <= 512
+                && !titlesAmbiguous && titleEntries.size() <= 512
                 && std::all_of(titleEntries.begin(), titleEntries.end(), [](const TitleEntry& e) { return e.text; })) {
                 const auto fold = [](std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a'); return s; };
                 std::map<std::string, std::pair<std::string, int>> byFolded;   // folded stem -> title, times named
@@ -525,39 +527,36 @@ inline constexpr std::string_view kMissionKeyPrefix = "mission:";
 inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaigns>& mods,
                                                    const std::function<bool(std::string_view)>& hidden = {}) {
     std::vector<MenuCampaign> result;
-    struct Titled { size_t row; std::string title, stem, id; };
-    std::vector<Titled> titled;
+    struct Source { std::string title, stem, id; bool titled; };
+    std::vector<Source> source;   // parallel to result
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || !mod.problem.empty() || !mod.unavailable.empty() || (hidden && hidden(mod.id))) continue;
         for (const auto& mission : mod.missions) {
             const auto title = mod.missionTitles.find(mission);
-            if (title != mod.missionTitles.end()) titled.push_back({result.size(), title->second, mission, mod.id});
+            source.push_back({title == mod.missionTitles.end() ? std::string() : title->second, mission, mod.id, title != mod.missionTitles.end()});
             result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission),
                               (title == mod.missionTitles.end() ? mission : title->second) + " [" + mod.id + "]",
                               mod.group.empty() || mod.group == mod.name ? mod.name : mod.group + ": " + mod.name});   // one Solo Missions entry per campaign (owner 12-03)
         }
     }
-    // Every line of a group must differ. File-name lines stay as they are; a title that is not unique gets its stem added, and
-    // a line that still meets a taken one falls back to the file name, then to a number.
+    // Every line of a group must differ. A line nobody else shows is kept first; of the rest, file-name lines keep their text
+    // before titled ones get their stem added, and what still meets a taken line gets a number.
     std::map<std::pair<std::string, std::string>, int> shown;
     std::set<std::pair<std::string, std::string>> taken;
     for (const auto& row : result) ++shown[{row.group, row.text}];
-    std::set<size_t> titledRows;
-    for (const auto& item : titled) titledRows.insert(item.row);
-    for (size_t i = 0; i < result.size(); ++i)
-        if (!titledRows.contains(i)) taken.insert({result[i].group, result[i].text});
-    for (const auto& item : titled) {
-        auto& row = result[item.row];
-        const auto plain = row.text;
-        const std::string candidates[] = {plain, item.title + " [" + item.stem + "] [" + item.id + "]", item.stem + " [" + item.id + "]"};
-        std::string chosen;
-        for (size_t i = 0; i < 3 && chosen.empty(); ++i)
-            if ((i > 0 || shown[{row.group, plain}] == 1) && !taken.contains({row.group, candidates[i]})) chosen = candidates[i];
-        for (int n = 2; chosen.empty(); ++n)
-            if (!taken.contains({row.group, candidates[1] + " (" + std::to_string(n) + ")"})) chosen = candidates[1] + " (" + std::to_string(n) + ")";
-        row.text = chosen;
-        taken.insert({row.group, chosen});
-    }
+    for (const auto& row : result)
+        if (shown[{row.group, row.text}] == 1) taken.insert({row.group, row.text});
+    const auto claim = [&](size_t i, const std::string& wanted) {
+        auto label = wanted;
+        for (int n = 2; taken.contains({result[i].group, label}); ++n) label = wanted + " (" + std::to_string(n) + ")";
+        taken.insert({result[i].group, label});
+        result[i].text = label;
+    };
+    for (const bool titledPass : {false, true})
+        for (size_t i = 0; i < result.size(); ++i) {
+            if (source[i].titled != titledPass || shown[{result[i].group, result[i].text}] == 1) continue;
+            claim(i, titledPass ? source[i].title + " [" + source[i].stem + "] [" + source[i].id + "]" : result[i].text);
+        }
     return result;
 }
 // The MC2_* settings the mounted layers' mod.json "env" blocks ask for: the add-ons in MC2_MOD_DEPS order, then the campaign mod
