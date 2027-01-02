@@ -21,13 +21,24 @@ using Bytes = std::vector<std::uint8_t>;
 using Key = std::pair<std::string, std::string>;
 struct Line { std::string release, name, kind; std::uintmax_t bytes = 0; std::string hash; };
 const char* env(const char* key) { const char* v = std::getenv(key); return v && *v ? v : nullptr; }
+// A row that does not parse whole, or an empty manifest, is no manifest: the check must not silently drop the files it owes.
+std::optional<std::vector<Line>> parseManifest(std::istream& in) {
+    std::vector<Line> lines;   Line l;   std::string text, extra;
+    while (std::getline(in, text)) {
+        if (text.empty()) continue;
+        std::istringstream row(text);
+        if (!(row >> l.release >> l.name >> l.kind >> l.bytes >> l.hash) || (row >> extra) || (l.kind != "campaign" && l.kind != "mission") || l.hash.size() != 16 ||
+            l.hash.find_first_not_of("0123456789abcdef") != std::string::npos || l.name.find_first_of("/\\:") != std::string::npos) return std::nullopt;
+        lines.push_back(l);
+    }
+    return lines.empty() ? std::nullopt : std::optional(lines);
+}
 std::vector<Line> readManifest() {
     const char* alt = env("MC2_SAVE_ARCHIVE_MANIFEST");   // a temporary copy with a line removed, for the red run of the coverage case
     std::ifstream in(alt ? fs::path(alt) : fs::path(MC2_REPO_ROOT) / "tests/fixtures/saves/archive-manifest.txt");
-    std::vector<Line> lines;   Line l;
-    for (std::string text; std::getline(in, text);)
-        if (std::istringstream(text) >> l.release >> l.name >> l.kind >> l.bytes >> l.hash) lines.push_back(l);
-    return lines;
+    auto lines = parseManifest(in);
+    REQUIRE(lines.has_value());
+    return *lines;
 }
 std::string fnv1a64(const Bytes& bytes) {
     std::uint64_t h = 0xcbf29ce484222325ull;
@@ -78,7 +89,6 @@ TEST_CASE("old saves: every manifest file matches its recorded bytes and passes 
         }
     for (const auto& l : lines) {
         INFO(l.release << " " << l.name << " " << l.kind);
-        REQUIRE(((l.kind == "campaign" || l.kind == "mission") && l.name.find_first_of("/\\:") == std::string::npos));
         Bytes bytes;   const fs::path path = fs::path(root) / l.release / l.name;
         REQUIRE(readFile(path, bytes));   // a missing file fails; a changed one is a finding, not a repin
         CHECK((bytes.size() == l.bytes && fnv1a64(bytes) == l.hash));
@@ -97,4 +107,12 @@ TEST_CASE("old saves: every release up to this build has a campaign and a missio
             const Key key{"0.2." + std::to_string(p), kind};
             CHECK_MESSAGE(have.count(key) != kMissing.count(key), key.first << " " << key.second << ": no save in the manifest and not listed as missing, or listed and present");
         }
+}
+TEST_CASE("old saves: malformed manifest rows fail closed") {
+    const std::string good = "0.2.0 a.fit campaign 5 0123456789abcdef";
+    for (const std::string bad : {"", "0.2.0 a.fit campaign 5", "0.2.0 a.fit campaign x 0123456789abcdef", "0.2.0 a.fit other 5 0123456789abcdef", "0.2.0 a.fit campaign 5 0123456789abcdeg",
+                                  "0.2.0 a/b.fit campaign 5 0123456789abcdef", "0.2.0 a.fit campaign 5 0123456789abcdef extra"})
+        for (const std::string& text : {bad, good + "\n" + bad}) { std::istringstream in(text); CHECK_FALSE(parseManifest(in).has_value()); }
+    std::istringstream in(good);
+    CHECK(parseManifest(in).has_value());
 }
