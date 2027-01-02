@@ -182,8 +182,7 @@ template<class File> Read read(File& file, State& state) {
         if (!body) return Read::bad;
         // The header line of CR CR LF ends at its first CR, so the body then starts with the second one's line end.
         auto seen = plain(*body);
-        if (!seen.empty() && seen.front() == '
-') seen.erase(0, 1);
+        if (!seen.empty() && seen.front() == '\n') seen.erase(0, 1);
         const auto wrote = plain(written);
         if (seen != wrote && seen != wrote + "\n") return Read::bad;   // a section behind the block adds a blank line
     }
