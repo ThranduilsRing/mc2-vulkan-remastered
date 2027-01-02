@@ -3,7 +3,7 @@ FITini
 ; Mission runner fixture (strict): the handler calls its helper through an alias of TechSpecial.Call, so the helper first in the file is the handler's, not a unit's.
 
 Aliases {
-    Invoke = TechSpecial.Call
+    Invoke = "TechSpecial.Call"
 }
 
 TechSpecial {
