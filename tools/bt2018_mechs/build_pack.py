@@ -26,6 +26,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -136,25 +137,33 @@ def swap_dir(new: Path, out: Path):
 
 
 @contextlib.contextmanager
-def target_lock(out: Path):
+def target_lock(out: Path, wait=0, pause=None):
     """One importer at a time may recover, stage and swap `out`: the lock dies with its process, so a killed run leaves none behind.
-    A second importer is refused with a message; stages of killed runs (.<name>.new-*) are removed once the lock is held."""
+    A second importer waits up to `wait` seconds (one line says so; `pause(seconds)` waits a little and is true when the run is being
+    stopped), then it is refused with a message; stages of killed runs (.<name>.new-*) are removed once the lock is held."""
     out.parent.mkdir(parents=True, exist_ok=True)
     handle = open(out.parent / f".{out.name}.lock", "a+b")
     try:
         if os.path.getsize(handle.name) == 0:   # a locked byte must exist; reading it while another importer holds it is refused
             handle.write(b"x")
             handle.flush()
-        handle.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise RuntimeError(f"another import is replacing {out.name}; wait for it to finish, then import again") from None
+        end, said = time.monotonic() + wait, False
+        while True:
+            handle.seek(0)
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if wait and not said:
+                    print(f"Waiting: another import is using {out.name}", flush=True)
+                    said = True
+                if time.monotonic() >= end or pause(.5):
+                    raise RuntimeError(f"another import is replacing {out.name}; wait for it to finish, then import again") from None
         for stale in out.parent.glob(f".{out.name}.new-*"):
             shutil.rmtree(stale, ignore_errors=True)
         yield
