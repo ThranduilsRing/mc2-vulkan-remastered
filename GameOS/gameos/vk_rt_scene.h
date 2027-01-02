@@ -43,7 +43,8 @@ namespace mc2vk::rt::scene {
 
 enum class Kind : uint8_t { Terrain = 0, StaticProp = 1, Mover = 2 };
 
-enum class Consumer : uint32_t { SelfTest = 1, SunShadows = 2 };
+// PathTracer (vulkan_pt_reference.cpp): the whole static set (terrain, every prop) and the movers, not only what the sun ray can hit.
+enum class Consumer : uint32_t { SelfTest = 1, SunShadows = 2, PathTracer = 4 };
 struct Demand {
     uint32_t consumers = 0;
     // Returns true only when the last consumer leaves (invalidate snapshots).
@@ -442,6 +443,20 @@ void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeigh
 // waterFloorZ (the water island only): appends sunCasterOccupancy for receivers at or above that height to binding 3.
 bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::nullopt);
 bool sunMoversDemanded();
+// The path tracer's view of the scene (vulkan_pt_reference.cpp): one TLAS over the static set and the movers, the material rows, the uv index, the prop
+// VBO and the colour-prop alpha / albedo arrays. The handles are this frame's: use them inside the frame that asked, never keep them. False until every
+// part exists (rows and the alpha arrays are published after the TLAS). `generation` changes with the TLAS handle and the material table.
+struct PtScene {
+    VkAccelerationStructureKHR_T* tlas = nullptr;
+    VkBuffer_T* materials = nullptr;
+    VkBuffer_T* uvIndex = nullptr;
+    uint64_t propVbo = 0;
+    uint32_t propStride = 0;
+    void* alphaOff[4] = {};   // VkImageView per size bucket, null where the bucket is absent
+    void* alphaOn[4] = {};
+    uint64_t generation = 0;
+};
+bool ptScene(PtScene& out);
 // Terrain classes (MC2_TERRAIN_LEAN): the world rectangles (x0, y0, x1, y1) where a ground sun ray could meet a static caster, and where it could meet
 // a live mover; false = unknown (sun unreadable or too low). Trees are not included: the caller has their positions.
 // The static rectangles are kept and rebuilt only when the static TLAS is published again (or the sun or floor changes); `version` changes only

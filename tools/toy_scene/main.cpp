@@ -57,6 +57,7 @@
 #include "mclib/render_submissions.h"
 #include "toy_fx.h"
 #include "toy_mech_anim.h"
+#include "vulkan_pt_reference.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include "RenderCore/axis_convert.h"
@@ -700,6 +701,8 @@ struct Options {
     int frames = 0, captureAt = 6;
     int truthFrames = 0;    // MC2_TRUTH_FRAMES with --capture: frames captureAt..captureAt+N-1 are drawn with one sub-pixel offset each and averaged
     std::string capture, screenshot, preset = "day", camera = "low";
+    int ptSamples = 0;      // --pt-shot: the path-tracer reference (vulkan_pt_reference.h) gathers this many samples at frame captureAt and writes ptFile
+    std::string ptFile;
     std::string scene = "patch";
     bool cameraGiven = false, presetGiven = false;
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
@@ -762,6 +765,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         if (a == "--headless") o.headless = true;
         else if (a == "--frames") { if (!number(o.frames, 1, 100000)) return false; }
         else if (a == "--capture-at") { if (!number(o.captureAt, 1, 100000)) return false; }
+        else if (a == "--pt-shot") { if (!number(o.ptSamples, 1, 1000000) || !value(o.ptFile)) return false; }
         else if (a == "--screenshot") { if (!value(o.screenshot)) return false; }
         else if (a == "--capture") { if (!value(o.capture)) return false; }
         else if (a == "--scene") { if (!value(o.scene) || !toy_scene::findScene(o.scene)) return false; }
@@ -1916,6 +1920,10 @@ int main(int argc, char** argv) {
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();
+        if (options.ptSamples > 0 && g_mc2RenderFrame == unsigned(options.captureAt)) {
+            std::string why;
+            if (!mc2vk::pt::requestShot(unsigned(options.ptSamples), options.ptFile, why)) std::fprintf(stderr, "toy_scene: pt shot refused: %s\n", why.c_str());
+        }
         present.setCaptureFrame(g_mc2RenderFrame, 0);
         if (!present.presentFrame(gW, gH, screenshot != nullptr || RenderCore::truth::pin().load().on)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
         if (options.anim.recording() && !toy_anim::capture(sample - 1, options.screenshot, writePngFromPpm)) {

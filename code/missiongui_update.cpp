@@ -28,6 +28,7 @@
 #include "Gates/preferences_values.h"
 #include "sim_speed.h"
 #include "waypoint_latch.h"
+#include "../GameOS/gameos/vulkan_pt_reference.h"
 
 // Mover::getDamage() is the GameObject stub (always 0): "damaged" means any armor location below its maximum.
 static bool moverBelowFullArmor( MoverPtr m )
@@ -176,6 +177,8 @@ static bool otherInputPressed( gosEnum_KeyIndex waypointKey )
 
 void MissionInterfaceManager::update (void)
 {
+	// The path-tracer reference shows its picture only on a paused battle (isPaused() is false in multiplayer).
+	mc2vk::pt::setPaused( isPaused() );
 	// ACCESS-04: feed the waypoint tap-latch once per frame, before anything reads waypointDown()/waypointReleased().
 	{
 		const bool keyDown = WAYPOINT_KEY != static_cast<gosEnum_KeyIndex>( -1 ) && userInput->getKeyDown( WAYPOINT_KEY );

@@ -571,7 +571,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     inst.reserve(records.size());
     propCount = 0;
     // The sun ray traces only kMaskSunTrace: with no other consumer the instances it can never hit stay out of the TLAS.
-    const bool sunOnly = (consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0;
+    const bool sunOnly = (consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::PathTracer))) == 0;
     uint32_t deadSkipped = 0;
     s.deadSway = s.deadUntextured = s.deadNoRow = 0;
     for (const Record& r : records) {
@@ -1188,6 +1188,27 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !mc2::options::runtimePreferences().useShadows || !State::exists()) return nullptr;
     State& s = State::instance();
     return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
+}
+
+bool ptScene(PtScene& out) {
+    VulkanContext* ctx = rayContext();
+    if (!ctx || !State::exists() || (consumers().consumers & static_cast<uint32_t>(Consumer::PathTracer)) == 0) return false;
+    State& s = State::instance();
+    // With movers the frame TLAS carries the static instances as well; without, the static snapshot alone.
+    const AccelStructure& tlas = s.moverTlas ? s.moverTlas : s.tlas;
+    if (!tlas || !s.materials || !s.uvIndex || s.propVbo == 0 || s.propStride == 0 || s.terrainBlas.empty()) return false;
+    uint32_t gen = 0;
+    const bool off = mc2_color_prop_island_get_albedo_off_arrays(out.alphaOff, &gen) != 0;
+    const bool on = mc2_color_prop_island_get_alpha_arrays(out.alphaOn, &gen) != 0;
+    if (!off) std::fill(std::begin(out.alphaOff), std::end(out.alphaOff), nullptr);
+    if (!on) std::fill(std::begin(out.alphaOn), std::end(out.alphaOn), nullptr);
+    out.tlas = tlas.get();
+    out.materials = s.materials.get();
+    out.uvIndex = s.uvIndex.get();
+    out.propVbo = s.propVbo;
+    out.propStride = s.propStride;
+    out.generation = reinterpret_cast<uint64_t>(out.tlas) * 31u + reinterpret_cast<uint64_t>(out.materials);
+    return true;
 }
 
 // PERF-55 S1: world boxes of the instances the static sun ray (mask 0x0C) can hit; one without BLAS bounds disables the skip (infinite box).
@@ -1855,7 +1876,11 @@ bool sunMoversReady() {
 }
 
 void setConsumer(Consumer consumer, bool registered) {
-    if (!consumers().set(consumer, registered)) return;
+    const uint32_t before = consumers().consumers;
+    const bool lastLeft = consumers().set(consumer, registered);
+    // The path tracer needs the snapshot the sun ray alone leaves out (terrain, every prop): its arrival or leaving rebuilds it.
+    const bool widthChanged = consumer == Consumer::PathTracer && before != consumers().consumers;
+    if (!lastLeft && !widthChanged) return;
     invalidateProps();
     if (State::exists()) {
         // invalidateProps retains terrain BLASes, but may have retired their
@@ -1867,7 +1892,7 @@ void setConsumer(Consumer consumer, bool registered) {
 
 void noteTerrain(const TerrainSource& t) {
     if (!demanded()) return;
-    if ((consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0) return;
+    if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::PathTracer))) == 0) return;
     VulkanContext* ctx = rayContext();
     if (!ctx || !terrainUsable(t)) return;
     const uint64_t key = terrainKey(t);
@@ -2523,7 +2548,7 @@ void invalidateProps() {
 void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos,
                   std::optional<std::span<const LiveProp>> placements) {
     if (!demanded()) return;
-    if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::SunShadows))) == 0) return;
+    if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::SunShadows) | static_cast<uint32_t>(Consumer::PathTracer))) == 0) return;
     VulkanContext* ctx = rayContext();
     if (!ctx || cb == nullptr) return;
     if (geos.empty() && (!placements || placements->empty()) && !State::exists()) return;

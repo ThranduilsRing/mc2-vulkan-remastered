@@ -42,6 +42,7 @@ extern float gos_GetTerrainDaylightLevel();   // gameos_graphics_tparams.cpp
 #include "Gates/render_options.h"
 #define MC2_VULKAN_SHARED_SCENE_COLOR_IMPL_ISLAND
 #include "vulkan_shared_scene_color.h"
+#include "vulkan_pt_reference.h"
 #include "vulkan_mech_island.h"   // mc2_vk_mech_island_object_motion_written
 #define MC2_VULKAN_SHARED_SCENE_DEPTH_IMPL_ISLAND
 #include "vulkan_shared_scene_depth.h"
@@ -2235,6 +2236,9 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     { mc2_hitch2::Scope hs("comp.begin"); if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS) return false; }
 
     if (mvOk) s.motionVectors.record(cc, *upDepth, s.captureFrame, mc2_vk_mech_island_object_motion_written() != 0);   // present-side copy of the scene's g_mc2RenderFrame
+
+    // MC2_PT_REFERENCE / `pt shot`: the gathered picture replaces the scene colour before anything reads it (one flag test when off).
+    if (s.sceneHasWorld) mc2vk::pt::recordDisplay(cc, scene->image.get(), scene->w, scene->h, static_cast<uint32_t>(scene->format));
 
     barrier(cc, scene->image.get(),
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,

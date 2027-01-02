@@ -2106,6 +2106,13 @@ flags:
     owner: props
     doc: ""
     verified: true
+  - name: MC2_PT_REFERENCE
+    kind: Bool
+    default: false
+    rule: Presence
+    owner: render
+    doc: "Path-tracer reference: while paused, the scene shows a true-light gathering (sun, sky, 3 bounces). Needs ray queries. Off = no cost."
+    verified: true
   - name: MC2_PURCHASE_ALL
     kind: Bool
     default: false

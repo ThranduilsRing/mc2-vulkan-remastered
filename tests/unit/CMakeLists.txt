@@ -533,6 +533,7 @@ add_executable(mc2_tests
     test_terrain_forest_mask.cpp  # tree-canopy density splat for the forest-floor layer; header-only (terrain_forest_mask.h)
     test_terrain_lod_rules.cpp  # stitch stride pairs crack-free, cull z range; header-only (mclib/terrain_lod_rules.h)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_cook.cpp
+    test_pt_sampling.cpp  # path-tracer reference: hash, cosine and sun-disc draws (RenderCore/pt_sampling.h); header-only
     test_vk_render_pass_timer.cpp  # VK pass timer tick math (counter wrap, valid bits); header-only, no Vulkan
     test_terrain_skirt_edges.cpp  # skirt N/S/W/E strips lie on their own patch border; slices vulkan_terrain_island_island.cpp
     test_vk_island_fail_policy.cpp  # VK island init failure -> wait/retry/degrade/fatal; header-only, no Vulkan

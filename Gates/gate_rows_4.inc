@@ -204,3 +204,4 @@ P("MC2_HARD_FIELD_AUDIT", Int, 0, "terrain", "", "Audit of the hard-ground field
 L(DefOnLead0, "MC2_AIRFIELD_WORN", Bool, true, "terrain", "", "Worn concrete and roads on the mc2_01 airfield (needs concrete_detail_*_worn.ktx2); 0 = off.", passthrough | verified),
 L(Lead0Kill, "MC2_TREE_UNDERGROWTH", Bool, true, "terrain", "2027-03-31", "Kill switch: =0 leaves out the saplings and bushes beside the new trees (drawn with GroundGrass on).", passthrough | verified),
 L(Lead0Kill, "MC2_GRASS_CROWN_THIN", Bool, true, "terrain", "2027-03-31", "Kill switch: =0 keeps the ground grass at full density under closed tree crowns, with no room for the forest litter.", passthrough | verified),
+L(Presence, "MC2_PT_REFERENCE", Bool, false, "render", "", "Path-tracer reference: while paused, the scene shows a true-light gathering (sun, sky, 3 bounces). Needs ray queries. Off = no cost.", verified),

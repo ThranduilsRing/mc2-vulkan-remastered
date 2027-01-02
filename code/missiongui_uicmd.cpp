@@ -4,6 +4,7 @@
 #include <atomic>
 #include <set>
 #include <filesystem>
+#include <sstream>
 #include <system_error>
 #include "missiongui_internal.h"
 #include "Gates/gate.h"
@@ -16,6 +17,7 @@
 #include "net/runtime.h"
 #include "cursor_selection_policy.h"
 #include "objective_script_bridge.h"
+#include "../GameOS/gameos/vulkan_pt_reference.h"
 
 // `drag <fx0> <fy0> <fx1> <fy1>` (fractions of the drawable): a scripted left-button drag fed through the real
 // doDrag path (synthetic raw mouse + button status), one step per frame. Dev/test channel only.
@@ -430,6 +432,27 @@ bool MissionInterfaceManager::uiCmdBasic(UiCmdCtx& c)
 			gos_dev_shell::scheduleScreenshot(name.c_str());
 			result = "ok";
 			note = "dev_shell_out/" + name + ".tga at end of frame";
+		}
+	}
+	else if (line.compare(0, 8, "pt shot ") == 0) {
+		// pt shot <samples> <file>: gathers that many samples per pixel at the current view and writes a PFM (vulkan_pt_reference.h).
+		std::istringstream args(line.substr(8));
+		unsigned samples = 0;
+		std::string file;
+		args >> samples >> file;
+		std::string why;
+		if (!mc2::gate::get<"MC2_DEV_SHELL">()) {
+			result = "blocked";
+			note = "needs MC2_DEV_SHELL=1";
+		} else if (samples == 0 || file.empty()) {
+			note = "usage: pt shot <samples> <file>";
+		} else if (mc2::net::active()) {
+			note = "not in multiplayer";
+		} else if (!mc2vk::pt::requestShot(samples, file, why)) {
+			note = why;
+		} else {
+			result = "ok";
+			note = "gathering " + std::to_string(samples) + " samples into " + file;
 		}
 	}
 	else
