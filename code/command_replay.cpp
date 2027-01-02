@@ -7,6 +7,7 @@
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <cstdio>
@@ -88,35 +89,57 @@ std::filesystem::path reserveBattleFile(const std::filesystem::path& directory, 
     }
     throw std::runtime_error("no free battle file number");
 }
-// Only what this recorder wrote and is done with: a version 4 header with its start row, and either the footer or no write for
-// ten minutes (a running game writes a hash row every second). A file of the player's own with this name is never touched.
-bool ownedAndClosed(const std::filesystem::path& file, std::filesystem::file_time_type written) {
+// This game's own list of the battle files it wrote: "<name> <hash of the file's first line>". A file a player copied in, even
+// one the same recorder wrote on another PC, is not on the list (its header differs), so it is never rotated away.
+std::string firstLine(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
-    std::string head(4096, '\0');
-    in.read(head.data(), static_cast<std::streamsize>(head.size()));
-    head.resize(static_cast<std::size_t>(in.gcount()));
-    if (!head.starts_with("MC2REPLAY 4 ") || head.find("\nM start ") == std::string::npos) return false;
+    std::string line;
+    std::getline(in, line);
+    return line;
+}
+std::string lineHash(std::string_view line) {
+    std::uint64_t hash = 14695981039346656037ull;   // FNV-1a: the same value in every build, unlike std::hash
+    for (unsigned char c : line) hash = (hash ^ c) * 1099511628211ull;
+    char text[17];
+    std::snprintf(text, sizeof text, "%016llx", static_cast<unsigned long long>(hash));
+    return text;
+}
+std::filesystem::path ownershipList(const std::filesystem::path& directory) { return directory / "battles.own"; }
+void recordOwnership(const std::filesystem::path& directory, const std::filesystem::path& file) {
+    std::ofstream list(ownershipList(directory), std::ios::app);
+    list << file.filename().string() << ' ' << lineHash(firstLine(file)) << '\n';
+    list.flush();
+    if (!list) throw std::runtime_error("cannot write the battle list");
+}
+// Only what this recorder wrote and has closed: on the list with the same first line, and ending in the footer. A file with no
+// footer may be a game still running (a paused mission writes nothing), so it stays however old it is.
+bool ownedAndClosed(const std::filesystem::path& file, const std::string& list) {
+    const auto entry = file.filename().string() + ' ' + lineHash(firstLine(file)) + '\n';
+    if (list.find('\n' + entry) == std::string::npos && !list.starts_with(entry)) return false;
     std::error_code ec;
     const auto size = std::filesystem::file_size(file, ec);
     if (ec) return false;
+    std::ifstream in(file, std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
     std::string tail(64, '\0');
-    in.clear();
     in.seekg(size > tail.size() ? static_cast<std::streamoff>(size - tail.size()) : 0);
     in.read(tail.data(), static_cast<std::streamsize>(tail.size()));
     tail.resize(static_cast<std::size_t>(in.gcount()));
-    const auto footer = tail.rfind("\nE ");
-    if (footer != std::string::npos && tail.back() == '\n') return true;
-    return std::filesystem::file_time_type::clock::now() - written > std::chrono::minutes(10);
+    return tail.rfind("\nE ") != std::string::npos && tail.back() == '\n';
 }
 // After the new header is on disk: the oldest closed battle files beyond `keep` (the new one counts) go. Other files stay.
 void rotateBattleFiles(const std::filesystem::path& directory, const std::filesystem::path& current, unsigned keep) {
     std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
     std::error_code ec;
+    std::string list;
+    {
+        std::ifstream in(ownershipList(directory), std::ios::binary);   // path-audit: loose-only (the player's own replay folder)
+        list.assign(std::istreambuf_iterator<char>(in), {});
+    }
     for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
         unsigned number = 0;
         if (it->path() == current || !it->is_regular_file(ec) || !numbered(it->path(), number)) continue;
         const auto time = std::filesystem::last_write_time(it->path(), ec);
-        if (!ec && ownedAndClosed(it->path(), time)) old.emplace_back(time, it->path());
+        if (!ec && ownedAndClosed(it->path(), list)) old.emplace_back(time, it->path());
     }
     std::ranges::sort(old);
     for (std::size_t i = 0; i + (keep - 1) < old.size(); ++i) std::filesystem::remove(old[i].second, ec);
@@ -267,6 +290,8 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
     }
     put(header.str() + rows, true);
     if (session.failed || !session.record) throw std::runtime_error("cannot write replay header");
+    // Without the entry the file could never be rotated, and nothing else may be: no ownership, no automatic recording.
+    if (!explicitFile) recordOwnership(file, opened);
     drop.armed = false;
     if (!explicitFile) rotateBattleFiles(file, opened, keep);
 }
