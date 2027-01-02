@@ -1850,7 +1850,7 @@ add_library(mc2_unit_config INTERFACE)
 target_link_libraries(mc2_unit_config INTERFACE mc2_unit_compile ${mc2_unit_libraries})
 set(mc2_unit_cases)
 set(mc2_unit_support_sources)
-set(mc2_unit_stub_sources test_main.cpp heap_shim.cpp abl_exec_shim.cpp alloc_probe_new.cpp session_stubs.cpp shape_stubs.cpp)
+set(mc2_unit_stub_sources test_main.cpp heap_shim.cpp abl_exec_shim.cpp alloc_probe_new.cpp shape_stubs.cpp)
 foreach(source IN LISTS mc2_unit_sources)
     if(source IN_LIST mc2_unit_stub_sources)
         continue()
@@ -1877,7 +1877,7 @@ target_link_libraries(mc2_tests PRIVATE mc2_unit_stubs mc2_unit_support)
 
 # The offline career check: one program over the same archive of engine objects, without the doctest main.
 add_executable(mc2_career_check EXCLUDE_FROM_ALL ${MC2_WORKTREE_ROOT}/code/career_catalog_check.cpp
-    heap_shim.cpp abl_exec_shim.cpp alloc_probe_new.cpp session_stubs.cpp shape_stubs.cpp)
+    heap_shim.cpp abl_exec_shim.cpp alloc_probe_new.cpp shape_stubs.cpp)
 target_link_libraries(mc2_career_check PRIVATE mc2_unit_archive)
 
 # Selected header-only cases need doctest but no engine objects or stubs.
