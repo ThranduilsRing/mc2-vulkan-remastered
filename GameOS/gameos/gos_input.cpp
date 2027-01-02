@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Platform/Input.hpp"
+#include "Platform/Dialog.hpp"
 #include "gos_input.h"
 #include "input_capture_policy.h"
 #include <deque>
@@ -739,6 +740,7 @@ void runSDLAcceptance() {
     // moving the game onto a monitor or changing the desktop display mode.
     SDL_Window* hidden = SDL_CreateWindow("SDL acceptance", 320, 200, SDL_WINDOW_HIDDEN);
     if (hidden) {
+        mc2::platform::g_windowsOpened.fetch_add(1);
         Uint32 id = SDL_GetWindowID(hidden);
         SDL_SetWindowSize(hidden, 400, 240);
         SDL_GetWindowSize(hidden, &width, &height);
