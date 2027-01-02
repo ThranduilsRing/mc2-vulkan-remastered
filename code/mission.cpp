@@ -28,6 +28,7 @@
 //----------------------------------------------------------------------------------
 
 #include "mission_internal.h"
+#include "runtime_observation_scope.h"
 #include "tacmap.h"
 #include "mission_init_frame.h"
 #include "render_view.h"
@@ -716,6 +717,7 @@ void Mission::destroy (bool initLogistics)
 	endedMission[sizeof(endedMission) - 1] = 0;
 	const std::string_view endReason = takeMissionEndReason();
 	saveInMissionSave = false;
+	mc2::observation::bridgeMissionLive(false);   // the bridge's queued steps and lines end as cancelled with the mission
 	// A load that ends before Mission::start (refused, or a quickload that cannot be restored) must not leave the load-progress art on the menu.
 	loadProgress = mc2::progressAfterAbortedLoad(loadProgress);
 	missionTest = {};

@@ -37,6 +37,7 @@ enum class CommandKind { Pause, Resume, Step, SetSpeed, Line };
 struct Command { CommandKind kind = CommandKind::Pause; int steps = 0; float speed = 1.0f; std::string text; };
 constexpr size_t maxLineBytes = 512, maxWaitingLines = 64;
 struct LineAnswer { uint64_t id = 0; std::string result, note, extra; };
+struct StepDone { uint64_t id = 0; bool cancelled = false; };
 constexpr int maxStepsPerCommand = 100000;
 constexpr double minSpeed = 0.25, maxSpeed = 4.0;   // the sim-speed multiplier's own clamp
 struct CommandParse {
@@ -60,28 +61,41 @@ public:
     uint64_t ticks() const;
     float lastSpeed() const;
     uint32_t pendingSteps() const;
-    // Step completion: goal is the cumulative step count the last accepted step command ends at; the main thread
-    // counts each step tick it ran, so "done" means the ticks really ran, not merely left the queue.
-    uint64_t stepGoal() const;
-    uint64_t stepsRun() const;
-    void noteStepRan();
-    // Command lines. Worker: postLine (empty result = queued, else the refusal), takeAnswer, dropLines.
-    // Main thread: takeLine, answerLine. A line is only accepted while paused with no step pending.
-    std::string_view postLine(uint64_t id, std::string_view text);
+    // Each accepted step command and each accepted line gets exactly one result: a step when its ticks ran (or, with
+    // cancelled, when some of them never will), a line when the main thread answered it (or "cancelled"). Ids are
+    // process-wide so a later session never sees an earlier session's result under its own seq.
+    uint64_t lastStepId() const;              // worker: id of the step command apply() accepted last
+    void noteStepRan();                       // main thread: one queued step tick finished
+    void dropSteps(int count);                // main thread: taken steps that will not run (load, end, pause in the tick)
+    bool takeStepDone(StepDone& done);        // worker
+    // Main thread: the mission is gone (destroy) or a match owns the clock: nothing queued can run any more.
+    void cancelAll();
+    void setMissionLive(bool live);           // lines are only accepted while a mission updates
+    // Command lines. Worker: postLine (empty result = queued, else the refusal), takeAnswer.
+    // Main thread: takeLine, answerLine. A line is only accepted while a mission runs, paused, with no step unfinished.
+    std::string_view postLine(std::string_view text, uint64_t& id);
     bool takeLine(uint64_t& id, std::string& text);
     void answerLine(uint64_t id, std::string result, std::string note, std::string extra);
     bool takeAnswer(LineAnswer& answer);
-    void dropLines(std::vector<uint64_t>& ids);   // lines not yet taken (resume, disconnect)
 private:
+    struct StepRequest { uint64_t id = 0; uint32_t left = 0; bool cancelled = false; };
+    void flushStepsLocked();
+    void settleStepsLocked(uint32_t count, bool cancelled);
+    void dropUntakenLocked(uint32_t count);
+    void cancelLinesLocked();
     std::atomic<bool> paused_{false};
     std::atomic<uint32_t> steps_{0};
     std::atomic<float> speed_{0.0f};          // 0 = no change queued
     std::atomic<float> lastSpeed_{0.0f};
     std::atomic<uint64_t> ticks_{0};
-    std::atomic<uint64_t> stepGoal_{0}, stepsRun_{0};
-    std::mutex lineMutex_;
+    std::atomic<bool> missionLive_{false}, busy_{false};
+    std::atomic<uint64_t> lastStepId_{0};
+    std::mutex lineMutex_;   // guards everything below
+    uint64_t nextId_ = 1;
     std::deque<std::pair<uint64_t, std::string>> lines_;
     std::deque<LineAnswer> answers_;
+    std::deque<StepRequest> stepQueue_;   // accepted, not yet finished, oldest first
+    std::deque<StepDone> stepDone_;
 };
 Control& control();
 } // namespace mc2::bridge

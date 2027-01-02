@@ -143,29 +143,72 @@ TEST_CASE("runtime_bridge/line command accepts 1 to 512 bytes of one line") {
     CHECK(parseText("list\nquit").error == "bad_argument");
     CHECK(parseCommand(commandMessage("line").dump(), session).error == "bad_argument");
 }
-TEST_CASE("runtime_bridge/lines are queued only while paused and idle, in order, and bounded") {
+TEST_CASE("runtime_bridge/lines are queued only while a mission runs paused and idle, in order, and bounded") {
     using namespace mc2::bridge;
     Control control;
-    CHECK(control.postLine(1, "list") == "not_paused");
+    uint64_t a = 0, b = 0;
+    control.setMissionLive(true);
+    CHECK(control.postLine("list", a) == "not_paused");
     control.apply({CommandKind::Pause});
     control.apply({CommandKind::Step, 3});
-    CHECK(control.postLine(1, "list") == "not_paused");
+    CHECK(control.postLine("list", a) == "not_paused");
     CHECK(control.takeSteps(3) == 3);
-    CHECK(control.postLine(1, "list") == "not_paused");   // taken is not yet run
+    CHECK(control.postLine("list", a) == "not_paused");   // taken is not yet run
     for (int i = 0; i < 3; ++i) control.noteStepRan();
-    CHECK(control.postLine(1, "first").empty());
-    CHECK(control.postLine(2, "second").empty());
+    control.setMissionLive(false);
+    CHECK(control.postLine("list", a) == "not_paused");   // no mission: nobody would drain it
+    control.setMissionLive(true);
+    CHECK(control.postLine("first", a).empty());
+    CHECK(control.postLine("second", b).empty());
+    CHECK(a != b);
     uint64_t id = 0; std::string text;
     REQUIRE(control.takeLine(id, text));
-    CHECK(id == 1); CHECK(text == "first");
+    CHECK(id == a); CHECK(text == "first");
     control.answerLine(id, "ok", "n", "e");
     REQUIRE(control.takeLine(id, text));
-    CHECK(id == 2);
+    CHECK(id == b);
     control.answerLine(id, "blocked", "", "");
     LineAnswer answer;
-    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == 1); CHECK(answer.result == "ok");
-    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == 2);
+    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == a); CHECK(answer.result == "ok");
+    REQUIRE(control.takeAnswer(answer)); CHECK(answer.id == b);
     CHECK_FALSE(control.takeAnswer(answer));
-    for (size_t i = 0; i < maxWaitingLines; ++i) CHECK(control.postLine(10 + i, "x").empty());
-    CHECK(control.postLine(99, "x") == "busy");
+    for (size_t i = 0; i < maxWaitingLines; ++i) CHECK(control.postLine("x", id).empty());
+    CHECK(control.postLine("x", id) == "busy");
+    control.apply({CommandKind::Resume});   // lines that never ran end as cancelled, one result each
+    size_t cancelled = 0;
+    while (control.takeAnswer(answer)) cancelled += answer.result == "cancelled";
+    CHECK(cancelled == maxWaitingLines);
+}
+TEST_CASE("runtime_bridge/a step answers once, only after its own ticks ran or with cancelled") {
+    using namespace mc2::bridge;
+    Control control;
+    StepDone done;
+    control.apply({CommandKind::Pause});
+    control.apply({CommandKind::Step, 4});
+    const uint64_t first = control.lastStepId();
+    CHECK(control.takeSteps(4) == 4);
+    control.apply({CommandKind::Resume});      // the taken ticks still run and are owed
+    for (int i = 0; i < 3; ++i) control.noteStepRan();
+    CHECK_FALSE(control.takeStepDone(done));
+    control.noteStepRan();
+    REQUIRE(control.takeStepDone(done));
+    CHECK(done.id == first); CHECK_FALSE(done.cancelled);
+    control.apply({CommandKind::Pause});      // the next step is not finished by the leftovers of the last
+    control.apply({CommandKind::Step, 4});
+    const uint64_t second = control.lastStepId();
+    CHECK(second != first);
+    CHECK(control.takeSteps(4) == 4);
+    control.noteStepRan();
+    control.dropSteps(3);                      // a load or the mission's end cut the batch
+    REQUIRE(control.takeStepDone(done));
+    CHECK(done.id == second); CHECK(done.cancelled);
+    CHECK_FALSE(control.takeStepDone(done));
+    control.setMissionLive(true);              // a cut batch must not wedge lines
+    uint64_t id = 0;
+    CHECK(control.postLine("list", id).empty());
+    control.apply({CommandKind::Step, 2});     // queued behind the line, never taken
+    control.setMissionLive(false);             // mission destroyed
+    REQUIRE(control.takeStepDone(done)); CHECK(done.cancelled);
+    LineAnswer answer;
+    REQUIRE(control.takeAnswer(answer)); CHECK(answer.result == "cancelled");
 }

@@ -101,10 +101,7 @@ struct Transport {
                                              {"build_id", std::string(MC2_BUILD_GIT_SHA)}});
             Subscription subscription;
             // Requests whose result goes out later as its own message, keyed by the command's seq.
-            std::map<uint64_t, Json> lineSeq;
-            std::deque<std::pair<uint64_t, Json>> stepWaits;   // {step goal, seq}
-            uint64_t nextLineId = 1;
-            bool cancelWaits = false;
+            std::map<uint64_t, Json> lineSeq, stepSeq;   // Control's process-wide ids -> this session's seq
             if (live) std::printf("[BRIDGE v0] ev=session.hello protocol=1\n");
             while (live && !stop) {
                 fd_set read; FD_ZERO(&read); FD_SET(socket, &read);
@@ -124,14 +121,14 @@ struct Transport {
                         std::string_view refused = "not_paused";
                         bool done = false;
                         if (parsed.command && parsed.command->kind == CommandKind::Line) {
-                            refused = control().postLine(nextLineId, parsed.command->text);
+                            uint64_t id = 0;
+                            refused = control().postLine(parsed.command->text, id);
                             done = refused.empty();
-                            if (done) lineSeq[nextLineId++] = reply["seq"];
+                            if (done) lineSeq[id] = reply["seq"];
                         } else {
                             done = parsed.command && control().apply(*parsed.command);
                             if (done && parsed.command->kind == CommandKind::Step)
-                                stepWaits.emplace_back(control().stepGoal(), reply["seq"]);
-                            if (done && parsed.command->kind == CommandKind::Resume) cancelWaits = true;
+                                stepSeq[control().lastStepId()] = reply["seq"];
                         }
                         reply["type"] = done ? "ack" : "nack";
                         if (parsed.command) reply["command"] = std::string(commandName(parsed.command->kind));
@@ -156,32 +153,22 @@ struct Transport {
                     return Json{{"version", 1}, {"type", type}, {"session", session}, {"seq", seq},
                                 {"tick", control().ticks()}};
                 };
-                if (cancelWaits) {   // a resume drops the steps and lines that never ran
-                    cancelWaits = false;
-                    std::vector<uint64_t> dropped;
-                    control().dropLines(dropped);
-                    for (const auto id : dropped) {
-                        auto message = note("line", lineSeq[id]);
-                        message["result"] = "cancelled";
-                        lineSeq.erase(id);
-                        if (live) live = sendJson(socket, message);
-                    }
-                    for (const auto& wait : stepWaits) {
-                        auto message = note("stepped", wait.second);
-                        message["cancelled"] = true;
-                        if (live) live = sendJson(socket, message);
-                    }
-                    stepWaits.clear();
-                }
+                // Results of requests of an earlier session find no seq here and are dropped.
                 for (LineAnswer answer; live && control().takeAnswer(answer);) {
-                    auto message = note("line", lineSeq[answer.id]);
+                    const auto found = lineSeq.find(answer.id);
+                    if (found == lineSeq.end()) continue;
+                    auto message = note("line", found->second);
                     message["result"] = answer.result; message["note"] = answer.note; message["extra"] = answer.extra;
-                    lineSeq.erase(answer.id);
+                    lineSeq.erase(found);
                     live = sendJson(socket, message);
                 }
-                while (live && !stepWaits.empty() && control().stepsRun() >= stepWaits.front().first) {
-                    live = sendJson(socket, note("stepped", stepWaits.front().second));
-                    stepWaits.pop_front();
+                for (StepDone done; live && control().takeStepDone(done);) {
+                    const auto found = stepSeq.find(done.id);
+                    if (found == stepSeq.end()) continue;
+                    auto message = note("stepped", found->second);
+                    if (done.cancelled) message["cancelled"] = true;
+                    stepSeq.erase(found);
+                    live = sendJson(socket, message);
                 }
                 std::string snapshot, transforms;
                 {
@@ -202,8 +189,6 @@ struct Transport {
             closesocket(socket);
             // A controller that is gone must not leave the battle frozen, its steps queued or its lines waiting.
             control().apply({CommandKind::Resume});
-            { std::vector<uint64_t> dropped; control().dropLines(dropped); }
-            for (LineAnswer answer; control().takeAnswer(answer);) {}
             std::printf("[BRIDGE v0] ev=session.degraded protocol=1\n");
         }
         WSACleanup();

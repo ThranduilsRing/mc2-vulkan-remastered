@@ -1603,6 +1603,9 @@ long Mission::update (void)
 			s_tickClock.reset();   // a new mission or a loaded save: no banked time carries over
 		if (float bridgeSpeed = 0.0f; mc2::observation::bridgeTakeSpeed(bridgeSpeed))
 			simSpeedSetMultiplier(bridgeSpeed);   // runtime bridge set_speed, applied on the main thread
+		mc2::observation::bridgeMissionLive(true);
+		if (MPlayer || mc2::net::active())
+			mc2::observation::bridgeCancelAll();   // a pause never holds a match clock: what it queued can never run
 		// Controller command lines run here, between whole ticks and before any queued step is taken, on the main
 		// thread (the overlap worker is joined by now and is not kicked while paused). The mission must already tick.
 		if (missionInterface && LastTimeGetTime != 0xffffffff && mc2::observation::bridgePaused())
@@ -1687,6 +1690,8 @@ long Mission::update (void)
 					return earlyResult;
 				updatePresentationOnly(false, static_cast<float>(s_tickClock.alpha()));
 			}
+			// Every taken step tick is either run or given back, whichever way this loop or the frame ends.
+			struct StepSettle { int left; ~StepSettle() { if (left > 0) mc2::observation::bridgeDropSteps(left); } } stepSettle{bridgeHold ? ticks : 0};
 			const uint64_t budget = tickBudgetBegin();
 			for (int tick = 0; tick < ticks; ++tick)
 			{
@@ -1708,7 +1713,7 @@ long Mission::update (void)
 				mc2::tick::commitTickQueues();
 				s_extraTickInFrame = false;
 				mc2::observation::bridgeNoteTicks(1);
-				if (bridgeHold) mc2::observation::bridgeNoteStepRan();
+				if (bridgeHold) { mc2::observation::bridgeNoteStepRan(); --stepSettle.left; }
 				if (ended)
 					return earlyResult;
 				if (!MPlayer && mc2SimTickFrozen(missionInterface)) break;

@@ -15,6 +15,9 @@ int bridgeTakeSteps(int most);
 bool bridgeTakeSpeed(float& speed);
 void bridgeNoteTicks(int count);
 void bridgeNoteStepRan();   // one queued step tick finished
+void bridgeDropSteps(int count);   // taken step ticks that will not run (pause in the tick, load, end)
+void bridgeMissionLive(bool live); // lines are only accepted while a mission updates; false cancels what is queued
+void bridgeCancelAll();            // a match owns the clock: queued steps and lines end as cancelled
 // Command lines queued by the controller while paused; the main thread runs them between whole steps.
 bool bridgeTakeLine(uint64_t& id, std::string& text);
 void bridgeAnswerLine(uint64_t id, std::string result, std::string note, std::string extra);
