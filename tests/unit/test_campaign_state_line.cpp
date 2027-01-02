@@ -82,7 +82,7 @@ TEST_CASE("campaign state digest sees a reassigned pilot and a sub-percent loss,
 	CHECK(digest(points) == digest(base));
 }
 
-TEST_CASE("campaign state reads what the save stores: no damage text without a loss, no wounds for the dead")
+TEST_CASE("campaign_snapshot_ignores_transient_state: no damage text without a loss, no wounds for the dead")
 {
 	const std::vector<int> armor(11, 0), structure(8, 0);
 	CHECK(damageText(armor, structure, 0, 0, 120, 80).empty());
@@ -94,7 +94,7 @@ TEST_CASE("campaign state reads what the save stores: no damage text without a l
 	CHECK(storedWounds(false, 4) == 4);
 }
 
-TEST_CASE("campaign state digest sees parts moved between two units and a unit moved out of the lance")
+TEST_CASE("persisted_roster_changes_change_digest: parts moved between two units and a unit moved out of the lance")
 {
 	State base = sample();
 	base.units[0].loadout = "1,2,";
