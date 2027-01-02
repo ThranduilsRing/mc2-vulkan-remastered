@@ -448,7 +448,7 @@ void AuditHardField() {
         mc2airfield::airfieldTable();
         for (int y = 0; y < AW_NY; ++y)
             for (int x = 0; x < AW_NX; ++x) {
-                const float wx = AW_X0 + x * AW_CELL, wy = AW_Y0 + y * AW_CELL;
+                const float wx = AW_X0 + x * mc2airfield::AW_CELL, wy = AW_Y0 + y * mc2airfield::AW_CELL;
                 float dist = 0.0f, noGrass = 0.0f;
                 if (mc2airfield::edgeAt(wx, wy, dist, noGrass)) corners.push_back({wx, wy, dist > 0.0f});
             }
