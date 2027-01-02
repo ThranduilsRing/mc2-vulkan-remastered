@@ -3,6 +3,7 @@
 #include "TestInputs.h"
 #include "FitReader.h"
 #include "../../code/brain_missionfit_oporbd.h"
+#include "UnitOrderCommands.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -288,3 +289,123 @@ TEST_CASE("B4/locked specials rollback restores FIT PAK and earlier AI backup") 
     REQUIRE(doc.save(stem, {})); CHECK_FALSE(doc.modified());
 }
 #endif
+
+namespace {
+MissionFitBrain readBrain(const std::string& fit) {
+    MissionFitBrain parsed{}; REQUIRE(parseMissionFitBrains(fit.c_str(), &parsed, 1) == 1);
+    return parsed;
+}
+UnitOrder patrol() {
+    UnitOrder order; order.kind = UnitOrder::Kind::patrol; order.loop = true;
+    order.points = {{10, 20}, {-30.5, 40}, {55, -60.25}};
+    return order;
+}
+}
+
+TEST_CASE("F16b/patrol sentry and guard are read by the game's parser and undo byte for byte") {
+    auto doc = fixture(); CommandHistory history(doc);
+    const auto id = history.insertUnit(unit()); REQUIRE(id);
+    const auto original = doc.fitBytes();
+    const auto order = patrol();
+    REQUIRE(setUnitOrder(history, *id, order));
+    auto brain = readBrain(doc.fitBytes());
+    CHECK(std::string(brain.primary.type) == "Patrol"); CHECK(brain.primary.loop);
+    REQUIRE(brain.primary.waypointCount == static_cast<int>(order.points.size()));
+    for (std::size_t i = 0; i < order.points.size(); ++i) {
+        CHECK(brain.primary.waypoints[i].x == doctest::Approx(order.points[i][0]));
+        CHECK(brain.primary.waypoints[i].y == doctest::Approx(order.points[i][1]));
+    }
+    CHECK(unitOrder(doc, *id) == order);
+    REQUIRE(history.undo()); CHECK(doc.fitBytes() == original); CHECK_FALSE(unitOrder(doc, *id));
+    REQUIRE(history.redo());
+
+    UnitOrder sentry; sentry.kind = UnitOrder::Kind::sentry;
+    REQUIRE(setUnitOrder(history, *id, sentry));
+    brain = readBrain(doc.fitBytes());
+    CHECK(std::string(brain.primary.type) == "Sentry"); CHECK(brain.poweredDown == 1); CHECK(brain.wakeOnAttack == 1);
+    CHECK(unitOrder(doc, *id) == sentry);
+    const auto sentryFit = doc.fitBytes();
+    UnitOrder guard; guard.kind = UnitOrder::Kind::guard; guard.engageRadius = 250; guard.returnToPost = true;
+    REQUIRE(setUnitOrder(history, *id, guard));
+    brain = readBrain(doc.fitBytes());
+    CHECK(std::string(brain.primary.type) == "Guard"); CHECK(brain.engageRadius == doctest::Approx(250));
+    CHECK(brain.returnToPost == 1); CHECK(brain.poweredDown == -1); CHECK(brain.wakeOnAttack == -1);
+    CHECK(unitOrder(doc, *id) == guard);
+    REQUIRE(history.undo()); CHECK(doc.fitBytes() == sentryFit);
+    REQUIRE(history.redo());
+    // Clearing takes the block this command made with it.
+    REQUIRE(setUnitOrder(history, *id, {})); CHECK(doc.fitBytes() == original);
+    REQUIRE(history.undo()); CHECK(unitOrder(doc, *id) == guard);
+}
+
+TEST_CASE("F16b/an order outside the reader's limits is refused and changes nothing") {
+    auto doc = fixture(); CommandHistory history(doc);
+    const auto id = history.insertUnit(unit()); REQUIRE(id);
+    const auto original = doc.fitBytes();
+    auto order = patrol();
+    while (order.points.size() <= unitOrderMaxPoints) order.points.push_back({1, 2});
+    CHECK_FALSE(setUnitOrder(history, *id, order));
+    order = patrol(); order.points[1][0] = std::numeric_limits<double>::infinity();
+    CHECK_FALSE(setUnitOrder(history, *id, order));
+    order = patrol(); order.points.clear();
+    CHECK_FALSE(setUnitOrder(history, *id, order));
+    CHECK(doc.fitBytes() == original);
+}
+
+TEST_CASE("F16b/a hand-written Brain keeps its secondary order tactics and scalar brain; an unknown primary is not touched") {
+    auto doc = fixture(); CommandHistory history(doc);
+    const auto id = history.insertUnit(unit()); REQUIRE(id);
+    auto assignment = doc.brainAssignment(*id); REQUIRE(assignment);
+    assignment->definition = "Brain {\r\n archetype = \"Archetype.InnerSphere.Standard\";\r\n compatibilityMode = \"Enhanced\";\r\n"
+        " PrimaryOPORD { type = Guard; }\r\n SecondaryOPORD { type = Escort; }\r\n"
+        " Tactics { Flank = 0.45; Standard = 0.55 }\r\n}";
+    REQUIRE(history.setBrainAssignment(*assignment));
+    const auto handWritten = doc.fitBytes();
+    const auto before = readBrain(handWritten);
+    CHECK(unitOrder(doc, *id)->kind == UnitOrder::Kind::guard);
+    REQUIRE(setUnitOrder(history, *id, patrol()));
+    const auto after = readBrain(doc.fitBytes());
+    CHECK(std::string(after.primary.type) == "Patrol");
+    CHECK(std::string(after.secondary.type) == std::string(before.secondary.type));
+    CHECK(std::string(after.archetype) == std::string(before.archetype));
+    CHECK(std::string(after.compatibilityMode) == "Enhanced");
+    CHECK(after.tacticCount == before.tacticCount); CHECK(std::string(after.tacticName[0]) == std::string(before.tacticName[0]));
+    CHECK(doc.fitBytes().find("Tactics { Flank = 0.45; Standard = 0.55 }") != std::string::npos);
+    CHECK(doc.fitBytes().find("\"Brain\"") == std::string::npos);
+    REQUIRE(history.undo()); CHECK(doc.fitBytes() == handWritten);
+
+    assignment = doc.brainAssignment(*id); REQUIRE(assignment);
+    assignment->definition = "Brain {\r\n PrimaryOPORD { type = Escort; }\r\n}";
+    REQUIRE(history.setBrainAssignment(*assignment));
+    const auto unknown = doc.fitBytes();
+    const auto refused = setUnitOrder(history, *id, {}); REQUIRE_FALSE(refused);
+    CHECK(refused.error().reason.find("does not write") != std::string::npos);
+    CHECK_FALSE(setUnitOrder(history, *id, patrol()));
+    CHECK(doc.fitBytes() == unknown); CHECK_FALSE(unitOrder(doc, *id));
+}
+
+TEST_CASE("F16b/path and order in one step: Part keys and Brain agree on reopen, one undo restores the file") {
+    auto doc = fixture(); CommandHistory history(doc);
+    auto first = history.insertUnit(unit()), second = history.insertUnit(unit()); REQUIRE(first); REQUIRE(second);
+    const std::array ids{*first, *second};
+    const auto original = doc.fitBytes(); const auto pak = std::vector(doc.pakBytes().begin(), doc.pakBytes().end());
+    const auto route = path();
+    UnitOrder order; order.kind = UnitOrder::Kind::patrol; order.loop = route.loop;
+    for (const auto& point : route.points) order.points.push_back({point.position[0], point.position[1]});
+    auto wrong = order; wrong.loop = !wrong.loop;
+    CHECK_FALSE(setPatrolAndOrder(history, ids, route, wrong));
+    CHECK_FALSE(setPatrolAndOrder(history, ids, std::nullopt, order));
+    CHECK(doc.fitBytes() == original);
+    REQUIRE(setPatrolAndOrder(history, ids, route, order));
+    const auto written = doc.fitBytes();
+    auto reopened = MissionDocument::decode(written, pak, "reopen", {}); REQUIRE(reopened);
+    for (auto id : ids) {
+        const auto value = reopened->patrolPath(id); REQUIRE(value); REQUIRE(*value); CHECK(**value == route);
+        CHECK(unitOrder(*reopened, id) == order);
+    }
+    const auto brain = readBrain(written);
+    CHECK(brain.primary.loop == route.loop); CHECK(brain.primary.waypointCount == static_cast<int>(route.points.size()));
+    // Each Warrior carries one block of its own.
+    MissionFitBrain both[ids.size()]{}; CHECK(parseMissionFitBrains(written.c_str(), both, static_cast<int>(ids.size())) == static_cast<int>(ids.size()));
+    REQUIRE(history.undo()); CHECK(doc.fitBytes() == original); CHECK(std::ranges::equal(doc.pakBytes(), pak));
+}

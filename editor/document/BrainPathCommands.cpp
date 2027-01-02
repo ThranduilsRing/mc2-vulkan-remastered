@@ -1,4 +1,5 @@
 #include "CommandHistory.h"
+#include "UnitOrderCommands.h"
 #include "../../code/brain_memory_limits.h"
 
 #include <algorithm>
@@ -138,8 +139,10 @@ std::expected<BrainAssignment, LoadError> MissionDocument::brainAssignment(Entit
     return result;
 }
 
-std::expected<void, LoadError> CommandHistory::setPatrolPath(std::span<const EntityId> units, std::optional<PatrolPath> path)
+std::expected<std::string, LoadError> patrolPathFit(const MissionDocument& doc, std::string fit,
+    std::span<const EntityId> units, const std::optional<PatrolPath>& path, bool& changed)
 {
+    changed = false;
     if (units.empty()) return reject("missing_units");
     if (path) {
         if (!path->id || !text(path->name) || path->stance < 0 || path->stance > 5 || path->points.empty() || path->points.size() > 128) return reject("invalid_path");
@@ -147,20 +150,18 @@ std::expected<void, LoadError> CommandHistory::setPatrolPath(std::span<const Ent
         for (const auto& point : path->points)
             if (!point.id || !ids.insert(point.id).second || !std::ranges::all_of(point.position, finite)) return reject("invalid_point");
     }
-    bool changed{};
     std::set<std::uint64_t> seen;
-    auto fit = document_.fitBytes();
     auto syntax = decodeFit(fit);
     if (!syntax) return std::unexpected(syntax.error());
     std::vector<Edit> edits;
     const auto nl = fit.find("\r\n") == fit.npos ? "\n" : "\r\n";
     for (const auto id : units) {
-        const auto* unit = document_.entity(id);
+        const auto* unit = doc.entity(id);
         if (!unit || !unit->section || !seen.insert(id.value).second) return reject("invalid_part_assignment");
-        const auto old = document_.patrolPath(id);
+        const auto old = doc.patrolPath(id);
         if (old && *old == path) continue;
         changed = true;
-        const auto index = static_cast<std::size_t>(document_.section(*unit->section) - document_.syntax().sections.data());
+        const auto index = static_cast<std::size_t>(doc.section(*unit->section) - doc.syntax().sections.data());
         const auto& section = syntax->sections[index];
         for (const auto fieldId : section.fields) {
             const auto& field = syntax->fields[static_cast<std::size_t>(fieldId.value - 1)];
@@ -179,8 +180,17 @@ std::expected<void, LoadError> CommandHistory::setPatrolPath(std::span<const Ent
         }
         edits.push_back({{section.syntax.end, section.syntax.end}, std::move(block)});
     }
+    if (!changed) return fit;
+    return edited(std::move(fit), std::move(edits));
+}
+
+std::expected<void, LoadError> CommandHistory::setPatrolPath(std::span<const EntityId> units, std::optional<PatrolPath> path)
+{
+    bool changed{};
+    auto fit = patrolPathFit(document_, document_.fitBytes(), units, path, changed);
+    if (!fit) return std::unexpected(fit.error());
     if (!changed) return {};
-    return commitStructure(edited(std::move(fit), std::move(edits)), document_.placements_, identities(document_), "Patrol path");
+    return commitStructure(std::move(*fit), document_.placements_, identities(document_), "Patrol path");
 }
 
 std::expected<void, LoadError> CommandHistory::setBrainSidecar(std::size_t index, std::optional<std::string> source)
