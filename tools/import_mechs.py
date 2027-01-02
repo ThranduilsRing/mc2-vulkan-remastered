@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+from concurrent import futures
 from datetime import datetime
 import fnmatch
 import importlib.metadata
@@ -18,12 +19,14 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import re
 import shutil
 import string
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.dont_write_bytecode = True   # nothing is written into the tool's own folder, not even __pycache__
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,12 +148,74 @@ def tool(name, env, candidates):
     return None
 
 
+CHILDREN, STOPPED, STARTING = set(), threading.Event(), threading.Lock()
+
+
 def run(cmd, log, env=None, ok=(0,)):
+    """One program, below normal priority (child_kwargs; what it starts inherits that), its output in `log`."""
     with log.open("w", encoding="utf-8") as stream:
-        result = subprocess.run(list(map(str, cmd)), stdout=stream, stderr=subprocess.STDOUT,
-                                env=env, **console_child.child_kwargs(redirected=True))
-    if result.returncode not in ok:
-        raise RuntimeError(f"exit {result.returncode}; see {log}")
+        with STARTING:   # no program starts once stop_children() has looked
+            if STOPPED.is_set():
+                raise RuntimeError("stopped")
+            child = subprocess.Popen(list(map(str, cmd)), stdout=stream, stderr=subprocess.STDOUT,
+                                     env=env, **console_child.child_kwargs(redirected=True))
+            CHILDREN.add(child)
+        try:
+            code = child.wait()
+        except BaseException:   # Ctrl+C
+            kill_tree(child)
+            raise
+        finally:
+            CHILDREN.discard(child)
+    if code not in ok:
+        raise RuntimeError(f"exit {code}; see {log}")
+
+
+def kill_tree(child):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True, **console_child.child_kwargs(redirected=True))
+    else:
+        child.kill()
+
+
+def stop_children():
+    with STARTING:
+        STOPPED.set()
+        running = list(CHILDREN)
+    for child in running:
+        kill_tree(child)
+
+
+def end_with_children():
+    """Windows ends every program this run started when the run itself ends, however it ends: a kill of the tree alone can miss a
+    program that a builder thread starts while the tree is being killed. Without a job object all works as before."""
+    if os.name != "nt":
+        return
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))   # never closed: Windows closes it with this process
+    limits = (ctypes.c_uint32 * 36)()   # JOBOBJECT_EXTENDED_LIMIT_INFORMATION; [4] is LimitFlags
+    limits[4] = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if job and kernel.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits)):
+        kernel.AssignProcessToJobObject(job, ctypes.c_void_p(-1))   # -1: this process
+
+
+def free_memory():
+    """Free bytes of RAM, 0 when they cannot be read."""
+    try:
+        if os.name != "nt":
+            return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        import ctypes
+        state = (ctypes.c_ulonglong * 8)(64)   # MEMORYSTATUSEX: its size, then all and free bytes
+        return state[2] if ctypes.windll.kernel32.GlobalMemoryStatusEx(state) else 0
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def worker_count(cores, free_bytes, mechs, per_worker=3 * 2**30, spare_cores=2):
+    """How many mechs are built side by side: two cores stay free for the player. One bake took 1.1 GB at its peak (Atlas)."""
+    return max(1, min(cores - spare_cores, free_bytes // per_worker, mechs))
 
 
 KTX_HOW = ("You need the free program KTX-Software (version 4.4 or newer) from Khronos. Download and install it from "
@@ -495,7 +560,7 @@ def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
     mech as it is and costs only its own file."""
     if "cockpit_interior" not in recipe:
         return "cockpit not made: this import tool has no cockpit recipe for this mech yet"
-    print(f"{label}: cockpit", flush=True)
+    print(f"{label}: cockpit\n", end="", flush=True)   # one write: builder threads share the output
     out = pack / "data/cockpits" / f"cockpit_interior_{recipe['mc2']['stem']}.glb"
     log = dest / "cockpit.log"
     try:
@@ -511,7 +576,9 @@ def cockpit(recipe_path, recipe, dest, stage, pack, env, install, label):
         return f"cockpit not made: {(said[-1].split(':', 1)[1].strip() if said else exc)}"
 
 
-def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only=False):
+def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only=False, workers=1):
+    """Build the mechs in `workers` places (0: as many as this PC carries) and publish each as it is finished, one at a time. No file
+    of the pack is shared by two mechs (mod.json has the same bytes in all), so the order of publishing changes nothing."""
     env = dict(env, MW5_INSTALL=str(game))
     recipes = [(p, r) for p, r in recipes if r.get("game", "mw5") == "mw5"]
     missing = missing_dlcs(env, game, work, recipes)
@@ -520,35 +587,65 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
             report.append(("mw5", recipe["family"], LEFT, left_out(recipe, missing)))
     recipes = [(p, r) for p, r in recipes if not left_out(r, missing)]
     material_defaults(env, game, work)
-    stage = work / "base"
-    base_install(install, stage)
+    workers = min(workers, len(recipes)) or 1 if workers else worker_count(os.cpu_count() or 1, free_memory(), len(recipes))
+    places, publishing, rows = queue.SimpleQueue(), threading.Lock(), {}
+    for k in range(workers):
+        stage = work / (f"base-{k + 1}" if k else "base")
+        base_install(work / "base" if k else install, stage)   # the first is on the temp drive: the others always link to it
+        places.put(stage)
     print("Each cockpit adds about 1 minute and 7 MB to its mech (measured: Atlas 6.6 MB, Javelin 6.7 MB).", flush=True)
-    for number, (recipe_path, recipe) in enumerate(recipes, 1):
+
+    def build(number, recipe_path, recipe):
         name = recipe["family"]
-        label = f"[{number} of {len(recipes)}] {name}"
+        # import_game.py moves its bar by "[n of m]": with one place by the mech that starts, with more by the mechs that are finished.
+        label = f"[{number} of {len(recipes)}] {name}" if workers == 1 else f"{name} ({number} of {len(recipes)})"
         dest = work / name
-        dest.mkdir()
+        stage = places.get()
         pack = stage / "mods/mw5_mechs"
         try:
+            dest.mkdir()
+            if pack.exists():   # could not be removed after the mech before
+                shutil.rmtree(pack)
             if cockpits_only:   # the installed pack keeps its mechs; only the cockpit file is added
-                if not (install / "mods/mw5_mechs/data/tgl" / f"{recipe['mc2']['stem']}.glb").is_file():
+                with publishing:   # between the two renames of a publish the installed pack is not there
+                    there = (install / "mods/mw5_mechs/data/tgl" / f"{recipe['mc2']['stem']}.glb").is_file()
+                if not there:
                     raise RuntimeError("not imported yet: run without --cockpits-only first")
                 pack.mkdir(parents=True)
             else:
-                print(f"{label}: body", flush=True)
+                print(f"{label}: body\n", end="", flush=True)
                 run([sys.executable, ROOT / "tools/mw5_mechs/make_mech.py", "--recipe", recipe_path,
                      "--work", dest, "--install", stage, "--paint", paint], dest / "build.log", env)
                 validate(pack)
             note = cockpit(recipe_path, recipe, dest, stage, pack, env, install, label)
-            publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
+            with publishing:
+                publish_mw5(pack, install / "mods/mw5_mechs", dest / "publish-validate.log")
             failed = cockpits_only and note.startswith("cockpit not made")   # nothing else was done in this run: say so in the exit code
             note += parts_left_out(dest)   # empty in a cockpits-only run: no body is built there
-            report.append(("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note))
-        except (OSError, ValueError, RuntimeError) as exc:
-            report.append(("mw5", name, "FAIL", str(exc)))
+            rows[number] = ("mw5", name, "FAIL" if failed else "PASS", f"{note}; log: {dest / 'build.log'}" if not cockpits_only else note)
+        except Exception as exc:
+            rows[number] = ("mw5", name, "FAIL", str(exc))
         finally:
-            if pack.exists() and pack.resolve().is_relative_to(stage.resolve()):
-                shutil.rmtree(pack)
+            shutil.rmtree(pack, ignore_errors=True)
+            places.put(stage)
+        return rows[number]
+
+    if workers > 1:
+        print(f"{workers} mechs are built at the same time", flush=True)
+    with futures.ThreadPoolExecutor(workers) as pool:
+        waiting, finished = {pool.submit(build, n, *row) for n, row in enumerate(recipes, 1)}, 0
+        try:
+            while waiting:
+                done, waiting = futures.wait(waiting, timeout=1, return_when=futures.FIRST_COMPLETED)   # a timeout: Ctrl+C gets through
+                for job in done:
+                    finished += 1
+                    if workers > 1:
+                        print(f"[{finished} of {len(recipes)}] {job.result()[1]}: {'finished' if job.result()[2] == 'PASS' else 'not made'}\n", end="", flush=True)
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            stop_children()
+            raise
+    report += [rows[n] for n in sorted(rows)]
     if any(row[0] == "mw5" and row[2] == "PASS" for row in report):
         check_installed(install / "mods/mw5_mechs", work / "validate-all.log", report)
 
@@ -732,6 +829,7 @@ def main(argv=None):
                         help="MechWarrior 5 mechs: camo (every mech in one camouflage palette, the default) or mw5 (each chassis' own colours)")
     parser.add_argument("--cockpits-only", action="store_true",
                         help="add the MW5 cockpits to mechs already imported, without building the mechs again")
+    parser.add_argument("--workers", type=int, default=0, help="how many MechWarrior 5 mechs are built at the same time (0, the default: by this PC's cores and free memory)")
     parser.add_argument("--check", action="store_true", help="list what is installed and what is missing, then stop")
     args = parser.parse_args(argv)
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -796,7 +894,7 @@ def main(argv=None):
             if errors[kind]:
                 raise RuntimeError("; ".join(errors[kind]))
             if kind == "mw5":
-                mercs(game, install, dest, env, game_recipes, report, args.paint, args.cockpits_only)
+                mercs(game, install, dest, env, game_recipes, report, args.paint, args.cockpits_only, max(args.workers, 0))
             elif kind == "clans":
                 clans(game, dest, env, game_recipes, report)
             else:
@@ -829,4 +927,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    end_with_children()
     sys.exit(main())
