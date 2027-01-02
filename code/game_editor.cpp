@@ -1,5 +1,6 @@
 // The game owns rendering and input; the portable document owns authored edits.
 #include "mechcmd2_internal.h"
+#include "mission_end.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
 #include "game_editor_internal.h"
@@ -320,7 +321,7 @@ void leave() {
     if (!fromMenu) { quitGame = true; return; }
     mc2::textures::flushSources(false);
     mc2::VkSceneRenderer::reset();
-    mission->destroy();
+    endMission(MissionEnd::EditorTest);
     justStartMission = false;
     if (defaultedMission) missionName[0] = 0;
     logistics->start(log_SPLASH);
@@ -555,7 +556,7 @@ void reloadScene(std::string_view name) {
     const auto position = eye->getPosition();
     const auto rotation = eye->getRotation();
     objects.clear();
-    mission->destroy();
+    endMission(MissionEnd::EditorTest);
     char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
     mission->init(std::string(name).c_str(), MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
     eye->activate(); eye->setPosition(position, false); eye->setRotation(rotation);

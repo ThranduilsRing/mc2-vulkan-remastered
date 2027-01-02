@@ -12,6 +12,7 @@
 //----------------------------------------------------------------------------------
 
 #include "logistics_internal.h"
+#include "mission_end.h"
 #include "campaign_shell.h"
 #include "logisticsmissioninfo.h"
 #include "mc2fmt.h"
@@ -303,7 +304,7 @@ void Logistics::start (long startMode)
 					{
 						mc2::fmt::print_out("[SOAK] campaign-complete -- terminating\n");
 						fflush(stdout);
-						mission->destroy();
+						endMission(MissionEnd::CampaignOver);
 						gos_TerminateApplication();
 						break;
 					}
@@ -418,7 +419,7 @@ void Logistics::closeCampaign (void)
 {
 	if ( missionResults )
 		missionResults->finalWin = false;   // the final result is saved below; a later quit must not save it again
-	mission->destroy();
+	endMission(MissionEnd::CampaignOver);
 	playFullScreenVideo( LogisticsData::instance->getFinalVideo().c_str() );
 	setLogisticsState(log_SPLASH);
 	missionBegin->beginSplash();
@@ -619,7 +620,7 @@ long Logistics::update (void)
 			}
 			// The finished campaign's kept mission, left by Load or New campaign: it must not reach the next mission.
 			if ( !MPlayer && mission && mission->isActive() )
-				mission->destroy();
+				endMission(MissionEnd::StartAnother);
 			missionResults->end();
 			if ( !justStartMission && !MPlayer )
 			{

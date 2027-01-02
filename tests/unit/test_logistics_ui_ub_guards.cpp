@@ -344,7 +344,7 @@ TEST_CASE("1665 closing the game on the won mission's result pages finishes and 
     REQUIRE_FALSE(release.empty());
     CHECK(release.find("missionResults->closeOnQuit();") != std::string::npos);
     const auto releaseCall = frame.find("logistics->releaseAblModules();");
-    const auto missionDestroy = frame.find("mission->destroy(false);");
+    const auto missionDestroy = frame.find("endMission(MissionEnd::Quit, false);");
     REQUIRE(releaseCall != std::string::npos);
     REQUIRE(missionDestroy != std::string::npos);
     CHECK(releaseCall < missionDestroy);   // finishes the mission while its objects are still alive

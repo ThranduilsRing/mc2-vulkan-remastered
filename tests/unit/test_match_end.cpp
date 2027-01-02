@@ -79,7 +79,7 @@ TEST_CASE("match end: the game calls the holds (source pins: frame gate, paid on
     CHECK(has(readSource("code/logisticsdata_mission_end.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return;"));
     CHECK(has(readSource("code/campaign_extra.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return0;"));
     // The page closed without closeCampaign (Load, New campaign): the kept mission goes down before end() and the next mission.
-    CHECK(has(readSource("code/logistics.cpp"), "if(!MPlayer&&mission&&mission->isActive())mission->destroy();missionResults->end();"));
+    CHECK(has(readSource("code/logistics.cpp"), "if(!MPlayer&&mission&&mission->isActive())endMission(MissionEnd::StartAnother);missionResults->end();"));
     // MW4's own page (begin() branch) leaves the same kept mission in log_RESULTS, so it takes the same gate and release.
     CHECK(has(readSource("code/missionresults.cpp"), "begin();afterWin=false;"));
 }

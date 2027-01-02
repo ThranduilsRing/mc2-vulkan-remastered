@@ -1,6 +1,7 @@
 // Logistics: beginMission, DoBeginMission, initializeLogData, the full-screen video player and the results host-left dialog.
 // Declared in the class headers; shared names in logistics_internal.h.
 #include "logistics_internal.h"
+#include "mission_end.h"
 #include "campaign_extra_game.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <format>
@@ -139,7 +140,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	}
 
 	if (mission)
-		mission->destroy();
+		endMission(MissionEnd::StartAnother);
 
 	long numPlayers = 1;
 	if ( MPlayer )
@@ -176,7 +177,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		refused = mc2::guardedMissionLoad(load);
 	if (refused) {
 		MC2_LOG(Core, Error, "[LOAD_ABORT] mission={} reason={}", missionToLoad, refused->reason);
-		mission->destroy();
+		endMission(MissionEnd::LoadRefused);
 		mc2::rules::publish(rulesBefore);
 		mc2::rules::g_published = rulesPublishedBefore;
 		LogisticsData::instance->strikes = strikesBefore;
@@ -231,7 +232,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			graphics::main_phase("mission_load_wait_mech_data");
 			if (!MPlayer->waitTillMechDataReceived()) {
 				// SERVER DROPPED
-				mission->destroy();
+				endMission(MissionEnd::ServerDropped);
 				return(0);
 			}
 	
@@ -324,7 +325,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		graphics::main_phase("mission_load_wait_loaded");
 		if (!MPlayer->waitTillMissionLoaded()) {
 			// SERVER DROPPED
-			mission->destroy();
+			endMission(MissionEnd::ServerDropped);
 			return(0);
 		}
 
@@ -458,14 +459,14 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		graphics::main_phase("mission_load_wait_setup");
 		if (!MPlayer->waitTillMissionSetup()) {
 			// SERVER DROPPED
-				mission->destroy();
+				endMission(MissionEnd::ServerDropped);
 				return(0);
 		}
 		MPlayer->setMode(MULTIPLAYER_MODE_MISSION);
 	}
 
 	if (MPlayer && MPlayer->hostLeft) {
-		mission->destroy();
+		endMission(MissionEnd::ServerDropped);
 		return(0);
 	}
 

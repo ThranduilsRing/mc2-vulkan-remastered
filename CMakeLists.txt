@@ -614,6 +614,7 @@ set(SOURCES
     code/gamecam.cpp
     "code/gamecam_bookmark.cpp"
     code/mission.cpp
+    code/mission_end.cpp
     "code/mission_orders.cpp"
     "code/mission_objectives.cpp"
     "code/sim_tick_cost.cpp"

@@ -1,4 +1,5 @@
 #include "objective_script_bridge.h"
+#include "mission_end.h"
 #include "autosave.h"
 #include <filesystem>
 #include "steady_ticks.h"
@@ -905,7 +906,7 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 // Tear down the running mission and reset the mech and static-prop batchers.
 void Mission::loadDestroyAndRestore() {
 	soundSystem->stopSupportSample();
-	destroy();
+	endMission(MissionEnd::QuickLoad);
 	mc2::mission_scope::begin();
 	resetOrderIngress();
 
@@ -1359,7 +1360,7 @@ void Mission::load (mc2::czstring loadFileName)
 		g_resaveAfterQuickload = false;
 		loadRestoreInput(f);
 		showIncompatibleSave();
-		destroy();
+		endMission(MissionEnd::LoadRefused);
 		logistics->start(log_SPLASH);
 		logistics->getMissionBegin()->beginSplash();
 		return;
@@ -1376,7 +1377,7 @@ void Mission::load (mc2::czstring loadFileName)
 		g_resaveAfterQuickload = false;
 		loadRestoreInput(f);
 		showIncompatibleSave();
-		destroy();
+		endMission(MissionEnd::LoadRefused);
 		logistics->start(log_SPLASH);
 		logistics->getMissionBegin()->beginSplash();
 		return;

@@ -8,6 +8,7 @@
 // Game main: the per-frame renderer update, engine termination and DoGameLogic.
 // Declared in the class headers; shared names in mechcmd2_internal.h.
 #include "mechcmd2_internal.h"
+#include "mission_end.h"
 #include "logisticsdata.h"
 #include "game_editor.h"
 #include "render_resource_owners.h"
@@ -278,7 +279,7 @@ void __stdcall TerminateGameEngine()
 		if (mission)
 		{
 			ZoneScopedN("Shutdown.Mission");
-			mission->destroy(false);
+			endMission(MissionEnd::Quit, false);
 			ownedMission.reset();
 			mission = nullptr;
 		}
@@ -441,12 +442,7 @@ static void syncLeaveDialog()
 static void returnToMenuAfterStop(mc2::net::StopNotice notice)
 {
 	const CampaignUnits before = campaignUnits();
-	mc2::tick::commitThenDestroy([] { mission->destroy(); });
-	for (long i = 0; i < 3; i++)
-	{
-		DebugGameObject[i] = nullptr;
-		DebugWindow[i + 1]->clear();
-	}
+	mc2::tick::commitThenDestroy([] { endMission(MissionEnd::MatchStopped); });
 	logistics->returnToMenuFromMatch();
 	showMatchStopped(std::move(notice), before);
 }
@@ -461,7 +457,7 @@ bool s_missionReadyMarked = false;   // SmokeMode's ready mark fires once per mi
 void restartSoloMission(const char* name, bool keepCampaign, std::chrono::steady_clock::time_point* initBegan = nullptr)
 {
 	logistics->setLogisticsState(log_STARTMISSIONFROMCMDLINE);
-	mission->destroy();
+	endMission(MissionEnd::StartAnother);
 	if (keepCampaign) logistics->keepCampaignForMatch();
 	char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
 	if (initBegan) *initBegan = std::chrono::steady_clock::now();
@@ -696,11 +692,7 @@ void __stdcall DoGameLogic()
 				}
 
 				if (result == 9999) {
-					mission->destroy();
-					for (long i = 0; i < 3; i++) {
-						DebugGameObject[i] = nullptr;
-						DebugWindow[i + 1]->clear();
-					}
+					endMission(MissionEnd::Abort);
 					if (MPlayer && MPlayer->isServer())
 						MPlayer->sendEndMission(1);
 					quitGame = true;
@@ -725,12 +717,15 @@ void __stdcall DoGameLogic()
 						}
 					else
 						logistics->start(log_RESULTS);		//Should be log_RESULTS!!!!!!
+					const bool wasAborted = aborted;
 					aborted = false;
 					if ( mc2::net::destroyAfterResult( origin, LogisticsData::instance->campaignOver(), MPlayer != nullptr, LogisticsData::instance->isSingleMission() ) ) {
-						mission->destroy();
+						endMission(wasAborted ? MissionEnd::Abort : MissionEnd::Result);
 					}
-					else
+					else {
+						clearMissionDebugObjects();   // the kept mission stays alive, but the debug pointers must not outlive the play
 						s_keptForResult = true;
+					}
 
 					for (long i = 0; i < 3; i++) {
 						DebugGameObject[i] = nullptr;

@@ -1,4 +1,5 @@
 #include "Gates/match_settings.h"
+#include "mission_end.h"
 #include "steady_ticks.h"
 #include "tacticaloverview.h"
 #include "game_rules.h"
@@ -713,6 +714,7 @@ void Mission::destroy (bool initLogistics)
 	char endedMission[sizeof(missionFileName)];
 	std::memcpy(endedMission, missionFileName, sizeof(endedMission));
 	endedMission[sizeof(endedMission) - 1] = 0;
+	const std::string_view endReason = takeMissionEndReason();
 	saveInMissionSave = false;
 	// A load that ends before Mission::start (refused, or a quickload that cannot be restored) must not leave the load-progress art on the menu.
 	loadProgress = mc2::progressAfterAbortedLoad(loadProgress);
@@ -894,7 +896,7 @@ void Mission::destroy (bool initLogistics)
 			rows += std::to_string(left[i].count);
 		}
 		if (rows.empty()) rows = "-";
-		mc2::fmt::print_err("[MISSION_LEFT v1] mission={} gen={} left={} rows={}\n", mc2::fmt::safe(endedMission),
+		mc2::fmt::print_err("[MISSION_LEFT v1] mission={} reason={} gen={} left={} rows={}\n", mc2::fmt::safe(endedMission), endReason,
 			static_cast<unsigned>(mc2::mission_scope::generation()), static_cast<unsigned>(k), mc2::fmt::safe(rows.c_str()));
 	}
 }
