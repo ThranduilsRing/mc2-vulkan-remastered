@@ -10,10 +10,8 @@
 //   Index: parseBrainSpecialBody_RawScan populates a SpecialIndex (key→BrainSpecialBody*).
 //   Dispatch: TechSpecial.Call "<key>" verb recurses into the named body (trace only).
 //   Depth limit: 8 (kCallChainMaxDepth). Per-tick visited set (std::vector<std::string>).
-//   NO effects in chained bodies: Brain.CorePower false in a CALLED body traces but does NOT
-//   call setGeneralTacOrder. Chained-effect execution is deferred to CALL-CHAIN-1B.
-//   FORBIDDEN-CALL CONTRACT (chained dispatch): pure trace + recursion. No order functions.
-//   PURE VERB-STREAM COMPOSITION: chaining introduces NO new order function calls.
+//   executeSpecialBody_TraceOnly only traces chained bodies. executeSpecialBody_Apply runs a called
+//   body like the root (orders, vars, IF, WAIT); its marks are kept per called Special.
 //
 // Gates: MC2_BRAIN_DISPATCH (parse+trace), MC2_BRAIN_DISPATCH_APPLY (effect layer, requires DISPATCH),
 //        MC2_BRAIN_DISPATCH_FSM_TODO (FSM TODO surfacer, requires DISPATCH),
@@ -32,7 +30,7 @@
 //   OPORD.CoreMoveTo x y z [params=N]     → TACTICAL_ORDER_MOVETO_POINT (NaN-coord soft-fail guard)
 //   OPORD.CoreAttack <target_wid>         → TACTICAL_ORDER_ATTACK_OBJECT (triple-guard: bad-WID/self/friendly)
 //   Unit.Retreat (or alias coreRetreat)   → TACTICAL_ORDER_WITHDRAW (no-arg, engine owns withdraw nav)
-// All fire IN THE ROOT BODY ONLY. Chained bodies (via TechSpecial.Call) are trace-only in 1A.
+// All fire in the root body and, through TechSpecial.Call, in called bodies (executeSpecialBody_Apply).
 // BRAIN-FSM-1K-A NOTE: Unit.SetState / Unit.SetStatePrev / Unit.InState / Unit.NotInState are NOT
 // order calls — they write currentState/prevState fields or set stateGateOpen only.
 // FSM verbs NEVER call setGeneralTacOrder. The relaxed_guard_doc checker count = 6 (unchanged).
@@ -1373,9 +1371,8 @@ static bool dispatchBridgeVerb(const char* line, MechWarrior* warrior, int wid, 
 // Returns true if a GENERAL-slot effect (POWERDOWN, EJECT, GUARD, MOVETO, ATTACK, or RETREAT) was applied.
 // Caller uses the return value to suppress the synthetic HOLD_TASK (one GENERAL-slot write per tick).
 //
-// CALL-CHAIN-1A NOTE: TechSpecial.Call verbs in the ROOT body are dispatched trace-only
-// (chained bodies traced without effects). Brain.CorePower false in a CALLED body is
-// traced but does NOT call setGeneralTacOrder. Chained-effect execution = CALL-CHAIN-1B.
+// executeSpecialBody_TraceOnly traces chained bodies and gives no orders; executeSpecialBody_Apply
+// runs them.
 // ---------------------------------------------------------------------------
 // Values, conditions and LET. One evaluator for IF, ELSE IF and WAIT_UNTIL.
 namespace {
@@ -1858,7 +1855,7 @@ BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIn
         // NOT VM-blocking — the body re-executes every deterministic brain tick; an
         // unsatisfied WAIT closes the sequence gate for the verbs after it, then latches
         // open. WAIT_UNTIL gates on a Var condition. STOP ends this tick's execution.
-        // ROOT BODY ONLY (chained bodies via TechSpecial.Call are trace-only anyway).
+        // A called body runs through runCall with the same gates.
         if (flowActive) {
             // IF / ELSE IF / ELSE / ENDIF jump by the links made at load; LET stores a value. A step that
             // makes more bridge calls than kBridgeCallsPerStep stops here.

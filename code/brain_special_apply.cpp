@@ -27,7 +27,7 @@ void applyCorePower(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bo
 // Eject the pilot (Unit.Eject).
 void applyUnitEject(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bool& appliedEffect) {
     // DISPATCH-EFFECT-UNITEJECT-1: Unit.Eject (or alias coreEject) → TACTICAL_ORDER_EJECT.
-    // ROOT BODY ONLY. Fires exactly once (ejectEffectApplied once-guard in warrior.cpp).
+    // Fires exactly once (ejectEffectApplied once-guard in warrior.cpp).
     if (runtime) {
         emitBrainIntent(runtime, wid, TACTICAL_ORDER_EJECT, -1, 0,0,0, 0);
         mc2::fmt::print_err("[BRAIN_INTENT_EMIT] verb=Unit.Eject order=EJECT tick={:d} wid={:d}\n", mc2::fmt::as_u32(getBrainTickIndex()), mc2::fmt::as_i32(wid));
@@ -45,7 +45,7 @@ void applyUnitEject(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bo
 // Order the unit to guard (OPORD.CoreGuard).
 void applyCoreGuard(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bool& appliedEffect) {
     // DISPATCH-EFFECT-COREGUARD-1: OPORD.CoreGuard (or alias coreGuard) → TACTICAL_ORDER_GUARD.
-    // ROOT BODY ONLY. Fires exactly once (guardEffectApplied once-guard in warrior.cpp).
+    // Fires exactly once (guardEffectApplied once-guard in warrior.cpp).
     if (runtime) {
         emitBrainIntent(runtime, wid, TACTICAL_ORDER_GUARD, -1, 0,0,0, 0);
         mc2::fmt::print_err("[BRAIN_INTENT_EMIT] verb=OPORD.CoreGuard order=GUARD tick={:d} wid={:d}\n", mc2::fmt::as_u32(getBrainTickIndex()), mc2::fmt::as_i32(wid));
@@ -192,7 +192,7 @@ void applyCoreAttack(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, b
 // Order the unit to retreat (Unit.Retreat).
 void applyUnitRetreat(MechWarrior* warrior, int wid, MechBrainRuntime* runtime, bool& appliedEffect) {
     // DISPATCH-EFFECT-UNITRETREAT-1: Unit.Retreat (or alias coreRetreat) → TACTICAL_ORDER_WITHDRAW.
-    // ROOT BODY ONLY. Fires exactly once (retreatEffectApplied once-guard in warrior.cpp).
+    // Fires exactly once (retreatEffectApplied once-guard in warrior.cpp).
     if (runtime) {
         emitBrainIntent(runtime, wid, TACTICAL_ORDER_WITHDRAW, -1, 0,0,0, 0);
         mc2::fmt::print_err("[BRAIN_INTENT_EMIT] verb=Unit.Retreat order=WITHDRAW tick={:d} wid={:d}\n", mc2::fmt::as_u32(getBrainTickIndex()), mc2::fmt::as_i32(wid));

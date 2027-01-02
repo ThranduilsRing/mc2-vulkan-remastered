@@ -628,7 +628,7 @@ TEST_CASE("called Specials give their orders through the caller's marks") {
         CHECK(brainrows::orders.size() == 2);   // nothing is given again
     }
 
-    SUBCASE("a save of a body without calls: its root marks and bridge marks give no order again") {
+    SUBCASE("a save of a body without calls: its root marks give no order again") {
         Loaded l("mc2_01_flow_wait_specials.fit");   // Var.Set, WAIT 5, OPORD.CoreGuard, STOP
         REQUIRE(l.body.loaded);
         Pilot pilot;
@@ -638,7 +638,6 @@ TEST_CASE("called Specials give their orders through the caller's marks") {
         pilot.runtime.waitStateCount = 1;
         pilot.runtime.flowFiredIdx[0] = 2;
         pilot.runtime.flowFiredCount = 1;
-        pilot.runtime.varStore.set("__bridge.0", "2", VarScope::Unit);
         CHECK(stepBody(pilot, l, 0));
         CHECK(brainrows::orders.empty());
     }

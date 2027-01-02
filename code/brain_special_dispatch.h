@@ -66,7 +66,7 @@ mc2::player::UnitIntent producePlayerIntent(MechWarrior* warrior,
 //   or ANY movement/attack/order function.
 //   Calls ONLY: token parsing + fprintf + recursive dispatch (chained bodies).
 //   CALL-CHAIN-1A: chaining is PURE VERB-STREAM COMPOSITION — no new order function calls,
-//   no state writes, no effects in chained bodies (effects deferred to CALL-CHAIN-1B).
+//   no state writes, no effects in chained bodies (executeSpecialBody_Apply runs them).
 //   Verified by inspection.
 //
 // RELAXED-CALL GUARD (1B — executeSpecialBody_Apply + commitBrainIntents):
@@ -298,8 +298,7 @@ void executeSpecialBody_TraceOnlyChained(const BrainSpecialBody& body,
 // warrior must be non-null (caller guards).
 // varStore: pass &brainRuntime->varStore when DISPATCH_VAR=1; nullptr is safe.
 // index: pass &brainRuntime->specialIndex when DISPATCH_CALL=1; nullptr is safe.
-// CALL-CHAIN-1A NOTE: TechSpecial.Call verbs in the ROOT body are dispatched for trace only
-//   (chained bodies traced without effects). Chained-effect execution is CALL-CHAIN-1B.
+// TechSpecial.Call verbs: called bodies run like the root; their marks are kept per called Special.
 // Returns true if a recognized effect was applied (caller uses to suppress synthetic HOLD).
 // warrior null: a mission Special (the mission runner); unit orders are refused there and the WORLD and CAMPAIGN bridge calls are allowed.
 // flowState: the wait latches, fired marks and bridge marks of this body when it is not the unit's own (a Special started by an event,
