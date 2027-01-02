@@ -176,22 +176,34 @@ def remove_dead_stages(out: Path):
 def swap_dir(new: Path, out: Path):
     """Replace `out` with the finished `new` dir: old -> .bak, new -> out, delete .bak.
     A failed rename puts the old dir back; `out` is never left deleted or half-written.
-    A .bak left by a killed run is restored first (recover_dir), never deleted while `out` is missing."""
+    A .bak left by a killed run is restored first (recover_dir), never deleted while `out` is missing.
+    Only a .bak with our marker is deleted; any other is moved to _set_aside."""
     bak = out.parent / f".{out.name}.bak"
     recover_dir(out)
     if bak.exists():
-        shutil.rmtree(bak)
+        if stage_owner(bak, out.name):
+            shutil.rmtree(bak)
+        else:
+            aside, n = out.parent / "_set_aside" / f"{out.name}-bak", 1
+            while os.path.lexists(aside):
+                n += 1
+                aside = aside.with_name(f"{out.name}-bak-{n}")
+            aside.parent.mkdir(exist_ok=True)
+            bak.rename(aside)
     had_old = out.exists()
     if had_old:
+        if not (out / STAGE_MARKER).exists():   # a file of that name that is not ours stays as it is
+            (out / STAGE_MARKER).write_text(json.dumps({"pack": out.name, "pid": os.getpid()}), encoding="utf-8")
         out.rename(bak)
     try:
         new.rename(out)
     except BaseException:
         if had_old:
             bak.rename(out)
+            recover_dir(out)
         raise
     (out / STAGE_MARKER).unlink(missing_ok=True)
-    if had_old:
+    if had_old and stage_owner(bak, out.name):
         shutil.rmtree(bak, ignore_errors=True)
 
 

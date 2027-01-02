@@ -123,16 +123,18 @@ public static class Native
         if (h < 2 || w < 2 || steps < 0 || count < 0 || count > (long)h * w) throw new InvalidDataException("Invalid streak header");
         float decay = Read<float>(1)[0];
         int[] at = Read<int>(count), from = new int[count], right = new int[count], below = new int[count];
-        float[] fy = Read<float>(count), fx = Read<float>(count);
+        float[] y = Read<float>(count), x = Read<float>(count);
+        double[] fy = new double[count], fx = new double[count];
         var seeds = Read<double>(checked(h * w));
         for (int i = 0; i < count; i++)
         {
-            if ((uint)at[i] >= (uint)seeds.Length || !float.IsFinite(fy[i]) || !float.IsFinite(fx[i])) throw new InvalidDataException("Invalid streak pixel");
-            // Past the border = the border pixel.
-            float y = Math.Clamp(fy[i], 0, h - 1), x = Math.Clamp(fx[i], 0, w - 1);
-            int row = (int)y, column = (int)x;
-            (right[i], below[i]) = (column < w - 1 ? 1 : 0, row < h - 1 ? w : 0);
-            (from[i], fy[i], fx[i]) = (row * w + column, y - row, x - column);
+            if ((uint)at[i] >= (uint)seeds.Length || !float.IsFinite(y[i]) || !float.IsFinite(x[i])) throw new InvalidDataException("Invalid streak pixel");
+            // SciPy's rule: weights from the coordinate as it is, each tap index held inside the picture on its own.
+            double top = Math.Floor(y[i]), left = Math.Floor(x[i]);
+            int row = (int)Math.Clamp(top, -1, h - 1), column = (int)Math.Clamp(left, -1, w - 1);
+            int r = Math.Max(row, 0), c = Math.Max(column, 0);
+            (right[i], below[i]) = (Math.Min(column + 1, w - 1) - c, (Math.Min(row + 1, h - 1) - r) * w);
+            (from[i], fy[i], fx[i]) = (r * w + c, y[i] - top, x[i] - left);
         }
         var current = (double[])seeds.Clone();
         var next = (double[])seeds.Clone();
@@ -150,13 +152,13 @@ public static class Native
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     static void StreakStep(double[] current, double[] next, double[] seeds, int[] at, int[] from, int[] right, int[] below,
-        float[] fy, float[] fx, float decay, int begin, int end)
+        double[] fy, double[] fx, float decay, int begin, int end)
     {
         var fade = Vector128.Create(decay);
         for (int i = begin; i < end; i++)
         {
             int o = from[i], e = right[i], s = below[i];
-            double north = 1 - (double)fy[i], west = 1 - (double)fx[i], south = 1 - north, east = 1 - west;
+            double north = 1 - fy[i], west = 1 - fx[i], south = 1 - north, east = 1 - west;
             var sum = Pair(current[o]) * north * west + Pair(current[o + e]) * north * east
                 + Pair(current[o + s]) * south * west + Pair(current[o + s + e]) * south * east;
             var flowed = Vector128.Narrow(sum, sum) * fade;
