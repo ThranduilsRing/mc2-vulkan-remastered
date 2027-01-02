@@ -9,9 +9,16 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "doctest.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <thread>
+
+#include "Platform/FolderLock.hpp"
 
 namespace {
 
@@ -44,7 +51,21 @@ REGISTER_LISTENER("cases_ran", 1, CasesRan);
 
 }  // namespace
 
+// Path of this executable, for the cases that start a copy of it as a child process.
+std::string test_self_exe;
+
 int main(int argc, char** argv) {
+    test_self_exe = std::filesystem::absolute(argv[0]).string();
+    // --folder-lock-child=<dir>: take the folder lock, say so with <dir>/ready, and wait to be killed (test_folder_lock.cpp).
+    constexpr char lockChild[] = "--folder-lock-child=";
+    for (int i = 1; i < argc; ++i)
+        if (std::strncmp(argv[i], lockChild, sizeof(lockChild) - 1) == 0) {
+            const std::filesystem::path dir = argv[i] + sizeof(lockChild) - 1;
+            const auto lock = mc2::platform::FolderLock::take(dir);
+            if (!lock.held()) return 2;
+            std::ofstream(dir / "ready") << "ready";
+            for (;;) std::this_thread::sleep_for(std::chrono::hours(1));
+        }
     constexpr char option[] = "--cases-ran=";
     for (int i = 1; i < argc; ++i)
         if (std::strncmp(argv[i], option, sizeof(option) - 1) == 0)

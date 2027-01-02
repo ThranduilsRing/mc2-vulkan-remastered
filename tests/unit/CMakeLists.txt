@@ -696,15 +696,15 @@ else()
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_stdlib.cpp
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_io.cpp)
 endif()
-target_sources(mc2_tests PRIVATE test_platform_portability.cpp test_platform_winbase.cpp test_data_path.cpp)
+target_sources(mc2_tests PRIVATE test_platform_portability.cpp test_platform_winbase.cpp test_data_path.cpp test_folder_lock.cpp)
 target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/DataPath.cpp ${MC2_WORKTREE_ROOT}/Platform/Dialog.cpp
     ${MC2_WORKTREE_ROOT}/Platform/SdlServices.cpp
     ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/FolderLock.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
     target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32 winhttp)
 else()
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/FolderLock.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
 endif()
 
 # Match main build's preprocessor environment so engine headers parse the
