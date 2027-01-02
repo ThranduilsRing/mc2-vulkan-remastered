@@ -1,6 +1,7 @@
 #include "offline_peer.h"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <sstream>
 
 namespace mc2::net {
@@ -18,29 +19,43 @@ struct Rows {
     std::string end;          // "<step> <outcome>"
     std::string fault;
 };
+bool hexToken(const std::string& text) {
+    return !text.empty() && text.size() <= 16 && std::ranges::all_of(text, [](unsigned char c) { return std::isxdigit(c) != 0; });
+}
 Rows readRows(std::istream& in) {
     Rows rows;
     std::string line;
+    bool agreed = false;
     while (std::getline(in, line)) {
         std::istringstream row(line);
         std::string kind;
         row >> kind;
+        // A stop, a desync or a refused order means the run did not play what the orders said: its hashes prove nothing.
+        if (kind == "STOP" || kind == "R" || kind == "FORCE_DESYNC" || kind.starts_with("[MP_DESYNC")) { rows.fault = "the run recorded " + kind; return rows; }
         if (kind == "H") {
             unsigned long long tick = 0;
             std::array<std::string, 5> values;
             bool good = static_cast<bool>(row >> tick);
-            for (auto& value : values) good = good && static_cast<bool>(row >> value);
+            for (auto& value : values) good = good && static_cast<bool>(row >> value) && hexToken(value);
             std::string rest;
-            if (!good || (row >> rest) || tick != rows.hashes.size() + 1) { rows.fault = "malformed or non-contiguous H row"; return rows; }
+            if (!good || (row >> rest) || tick != rows.hashes.size() + 1 || !rows.end.empty()) { rows.fault = "malformed, non-contiguous or late H row"; return rows; }
             rows.hashes.push_back(values);
         } else if (kind == "T") {
-            std::string tick, outcome, rest;
-            if (!(row >> tick >> outcome) || (row >> rest) || !rows.end.empty()) { rows.fault = "malformed T row"; return rows; }
-            rows.end = tick + ' ' + outcome;
+            unsigned long long tick = 0;
+            std::string outcome, rest;
+            if (!(row >> tick >> outcome) || (row >> rest) || !rows.end.empty() || tick != rows.hashes.size() ||
+                (outcome != "Won" && outcome != "Lost" && outcome != "Draw")) { rows.fault = "malformed T row"; return rows; }
+            rows.end = std::to_string(tick) + ' ' + outcome;
+        } else if (kind == "END") {
+            std::string agreedText, linkText;
+            row >> agreedText >> linkText;
+            agreed = !rows.end.empty() && agreedText == "agreed=1" && linkText == "link=open";
+            if (!agreed) { rows.fault = "the end was not agreed by both seats"; return rows; }
         }
     }
     if (rows.hashes.empty()) rows.fault = "no H rows";
     else if (rows.end.empty()) rows.fault = "no T row (the run did not end)";
+    else if (!agreed) rows.fault = "no agreed END row (the trace is cut)";
     return rows;
 }
 }

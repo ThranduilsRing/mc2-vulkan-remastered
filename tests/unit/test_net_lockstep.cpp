@@ -733,13 +733,27 @@ TEST_CASE("net coop fixture: the compare names the first differing step and part
             for (unsigned part = 0; part < 5; ++part) out << ' ' << std::hex << (step == badStep && part == badPart ? 99u : part + 1) << std::dec;
             out << '\n';
         }
-        if (ended) out << "T " << steps << " win\n";
+        if (ended) out << "T " << steps << " Won\nEND agreed=1 link=open wait_ms=0\n";
         return out.str();
     };
+    const auto unusable = [&](const std::string& second) {
+        std::istringstream a(rows(5, 0, 0)), b(second);
+        return net::compareFixtureTraces(a, b).find("unusable") != std::string::npos;
+    };
     const auto compare = [](const std::string& a, const std::string& b) { std::istringstream first(a), second(b); return net::compareFixtureTraces(first, second); };
-    CHECK(compare(rows(5, 0, 0), rows(5, 0, 0)) == "[COOP_FIXTURE v1] equal steps=5 end_step=5 outcome=win");
+    CHECK(compare(rows(5, 0, 0), rows(5, 0, 0)) == "[COOP_FIXTURE v1] equal steps=5 end_step=5 outcome=Won");
     CHECK(compare(rows(5, 0, 0), rows(5, 3, 2)) == "[COOP_FIXTURE v1] first_difference step=3 part=abl");
     CHECK(compare(rows(5, 0, 0), rows(4, 0, 0)) == "[COOP_FIXTURE v1] first_difference step=5 part=clock");
-    CHECK(compare(rows(5, 0, 0), rows(5, 0, 0, false)).find("unusable") != std::string::npos);
-    CHECK(compare(rows(5, 0, 0), "H 1 1 2 3 4\nT 1 win\n").find("unusable") != std::string::npos);
+    const auto full = rows(5, 0, 0);
+    const auto cutAfterT = full.substr(0, full.find("END"));
+    CHECK(unusable(rows(5, 0, 0, false)));
+    CHECK(unusable(cutAfterT));
+    CHECK(unusable("H 1 1 2 3 4\nT 1 Won\n"));
+    CHECK(unusable(full + "H 6 1 2 3 4 5\n"));
+    CHECK(unusable("STOP MP_DESYNC tick=3\n" + full));
+    CHECK(unusable("R 4 101 0 Late(6)\n" + full));
+    CHECK(unusable(cutAfterT + "END agreed=0 link=lost wait_ms=5000\n"));
+    CHECK(unusable("H 1 zz 2 3 4 5\n" + full.substr(full.find('\n') + 1)));
+    CHECK(unusable(full.substr(0, full.find("T 5")) + "T 5 win\nEND agreed=1 link=open wait_ms=0\n"));
+    CHECK(compare(cutAfterT, full).find("unusable trace=first") != std::string::npos);
 }
