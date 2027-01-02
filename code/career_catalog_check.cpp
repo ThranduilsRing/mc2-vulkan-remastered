@@ -101,6 +101,13 @@ int main(int argc, char** argv) {
     fs::current_path(installDir, ec);
     if (ec) { std::fprintf(stderr, "cannot enter %s\n", installDir.string().c_str()); return 2; }
     const bool archives = startFastFiles(".");
+    // The game's own folders for missions and brains come from system.cfg, not from the built-in defaults.
+    FitIniFile system;
+    const bool systemRead = system.open("system.cfg") == NO_ERR && system.seekBlock("systemPaths") == NO_ERR;
+    if (systemRead) {
+        system.readIdString("missionPath", missionPath, 79);
+        system.readIdString("warriorPath", warriorPath, 79);
+    }
     Objects objects;
 
     Ask base;
@@ -153,7 +160,7 @@ int main(int argc, char** argv) {
     std::vector<Line> lines;
     for (std::size_t i = 0; i < sources.size(); ++i) lines.push_back(checkOne(sources[i], i < baseCount ? base : pack));
 
-    std::string report = "install " + installDir.generic_string() + "; archives " + (archives ? "read" : "none found") + "; object packets " +
+    std::string report = "install " + installDir.generic_string() + "; archives " + (archives ? "read" : "none found") + "; system.cfg paths " + (systemRead ? "read" : "NOT read, defaults") + "; object packets " +
                          (objects.open ? "read" : "NOT read") + "; packs with missions:";
     for (const auto& n : packNames) report += " " + n;
     if (packNames.empty()) report += " none";
