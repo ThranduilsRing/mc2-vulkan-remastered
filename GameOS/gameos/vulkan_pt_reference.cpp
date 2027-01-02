@@ -496,8 +496,9 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
         s.msMax = s.gatherMs = 0.0;
         std::memset(s.rays, 0, sizeof(s.rays));
         s.submits = 0;
-        MC2_EVENT(Vk, "PT", 1, "gather restart size={}x{} eye=({:.1f},{:.1f},{:.1f}) sun={} matrix_space={}", width, height, params[0], params[1], params[2],
-                  params[7] > 0.5f ? "up" : "below_horizon", stuffSpace ? "stuff" : "world");
+        MC2_EVENT(Vk, "PT", 1, "gather restart size={}x{} eye=({:.1f},{:.1f},{:.1f}) sun={} matrix_space={} centre_dir=({:.3f},{:.3f},{:.3f})", width, height, params[0], params[1], params[2],
+                  params[7] > 0.5f ? "up" : "below_horizon", stuffSpace ? "stuff" : "world",
+                  params[24] / params[27] - params[0], params[25] / params[27] - params[1], params[26] / params[27] - params[2]);
     }
 
     const auto t0 = std::chrono::steady_clock::now();
