@@ -1,6 +1,9 @@
 // The game's hard-ground distance field: what each drawer draws, read from the same words and art the drawers read.
 #include "hard_field_game.h"
 #include "hard_sources.h"
+#include "hard_audit.h"
+#include "airfield_wear_table.h"
+#include "Gates/gate_cold.h"
 #include "gos_terrain_indirect_internal.h"
 #include "../../mclib/texture_assets.h"
 #include "mc2fmt.h"
@@ -14,6 +17,7 @@
 
 int  gos_terrain_indirect_getCementAtlasGridSide();
 bool gos_terrain_indirect_isTransitionMaskReady();
+float gos_terrain_indirect_HardSurfaceCoverageReadOnly(float wx, float wy);
 
 namespace gos_terrain_indirect {
 
@@ -31,6 +35,7 @@ HardFieldInputs g_preview;
 std::vector<uint32_t> g_pending;   // tiles named by mutations since the last build
 bool g_all = true;                 // a change that names no tile
 bool g_valid = false;
+bool g_auditPending = false;       // a full build ran since the last audit
 
 struct Key {
     long mapSide = 0;
@@ -74,6 +79,36 @@ struct Words {
         return p[plane][static_cast<size_t>(row) * mapSide + col];
     }
 };
+
+// The alpha of one cement atlas cell at the shader's 16 level.
+std::vector<uint8_t> cutAtlasLayer(const mc2terrain::FieldImage<uint8_t>& atlas, int grid, int tileSide, int side16, int layer) {
+    const int ox = (layer % grid) * tileSide, oy = (layer / grid) * tileSide;
+    std::vector<uint8_t> cell(static_cast<size_t>(tileSide) * tileSide * 4u);
+    for (int y2 = 0; y2 < tileSide; ++y2)
+        std::memcpy(cell.data() + static_cast<size_t>(y2) * tileSide * 4u,
+                    atlas.texels.data() + (static_cast<size_t>(oy + y2) * atlas.width + ox) * 4u, static_cast<size_t>(tileSide) * 4u);
+    cell = mc2hard::halveToLevel(std::move(cell), tileSide, [](const std::vector<uint8_t>& px, uint32_t w, uint32_t h) {
+        return mc2tex::boxDownsampleRgba8(px, w, h);
+    });
+    std::vector<uint8_t> cut(static_cast<size_t>(side16) * side16, 0);
+    for (size_t i = 0; i < cut.size() && i * 4u + 3u < cell.size(); ++i) cut[i] = cell[i * 4u + 3u];
+    return cut;
+}
+
+// The overlay art's alpha at the drawer's UV window, bilinear.
+double artBilinear(const RenderCore::KtxImage& img, double u, double v) {
+    const int w = img.width, h = img.height;
+    const double px = (kArtMin + (kArtMax - kArtMin) * u) * w - 0.5, py = (kArtMin + (kArtMax - kArtMin) * v) * h - 0.5;
+    const int x0 = static_cast<int>(std::floor(px)), y0 = static_cast<int>(std::floor(py));
+    const double fx = px - x0, fy = py - y0;
+    const auto tap = [&](int x, int y) -> double {
+        x = std::clamp(x, 0, w - 1);
+        y = std::clamp(y, 0, h - 1);
+        return img.pixels[(static_cast<size_t>(y) * w + x) * 4u + 3u];
+    };
+    const double a = tap(x0, y0), b = tap(x0 + 1, y0), c = tap(x0, y0 + 1), d = tap(x0 + 1, y0 + 1);
+    return std::clamp(std::round((a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy), 0.0, 255.0);
+}
 
 uint8_t hexDigit(unsigned v) { return static_cast<uint8_t>(v < 10 ? '0' + v : 'a' + v - 10); }
 
@@ -179,18 +214,7 @@ const mc2hard::Field& HardField() {
     const auto atlas16 = [&](int layer, int x, int y) -> double {
         if (!atlasOk || layer < 0 || static_cast<size_t>(layer) >= g_ctx.layers.size()) return 0.0;
         auto& cut = g_ctx.layers[layer];
-        if (cut.empty()) {
-            const int ox = (layer % grid) * tileSide, oy = (layer / grid) * tileSide;
-            std::vector<uint8_t> cell(static_cast<size_t>(tileSide) * tileSide * 4u);
-            for (int y2 = 0; y2 < tileSide; ++y2)
-                std::memcpy(cell.data() + static_cast<size_t>(y2) * tileSide * 4u,
-                            atlas.texels.data() + (static_cast<size_t>(oy + y2) * atlas.width + ox) * 4u, static_cast<size_t>(tileSide) * 4u);
-            cell = mc2hard::halveToLevel(std::move(cell), tileSide, [](const std::vector<uint8_t>& px, uint32_t w, uint32_t h) {
-                return mc2tex::boxDownsampleRgba8(px, w, h);
-            });
-            cut.resize(static_cast<size_t>(side16) * side16, 0);
-            for (size_t i = 0; i < cut.size() && i * 4u + 3u < cell.size(); ++i) cut[i] = cell[i * 4u + 3u];
-        }
+        if (cut.empty()) cut = cutAtlasLayer(atlas, grid, tileSide, side16, layer);
         if (x < 0 || y < 0 || x >= side16 || y >= side16) return 0.0;
         return cut[static_cast<size_t>(y) * side16 + x];
     };
@@ -198,19 +222,7 @@ const mc2hard::Field& HardField() {
     // The overlay art of one tile at the drawer's UV window, bilinear.
     const auto art = [&](int row, int col, double u, double v) -> double {
         const auto found = g_ctx.art.find(static_cast<uint32_t>(row) * side + col);
-        if (found == g_ctx.art.end()) return 0.0;
-        const RenderCore::KtxImage& img = *found->second;
-        const int w = img.width, h = img.height;
-        const double px = (kArtMin + (kArtMax - kArtMin) * u) * w - 0.5, py = (kArtMin + (kArtMax - kArtMin) * v) * h - 0.5;
-        const int x0 = static_cast<int>(std::floor(px)), y0 = static_cast<int>(std::floor(py));
-        const double fx = px - x0, fy = py - y0;
-        const auto tap = [&](int x, int y) -> double {
-            x = std::clamp(x, 0, w - 1);
-            y = std::clamp(y, 0, h - 1);
-            return img.pixels[(static_cast<size_t>(y) * w + x) * 4u + 3u];
-        };
-        const double a = tap(x0, y0), b = tap(x0 + 1, y0), c = tap(x0, y0 + 1), d = tap(x0 + 1, y0 + 1);
-        return std::clamp(std::round((a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy), 0.0, 255.0);
+        return found == g_ctx.art.end() ? 0.0 : artBilinear(*found->second, u, v);
     };
 
     const auto classify = [&](uint32_t t) {
@@ -313,6 +325,7 @@ const mc2hard::Field& HardField() {
         return g_hardField;
     }
     g_valid = true;
+    if (fullNeeded) g_auditPending = true;
 
     size_t slabTiles = 0, roadTiles = 0, roadArt = 0, decal = 0, sidecar = 0, noImage = 0, kindEmpty = 0;
     for (size_t t = 0; t < tiles; ++t) {
@@ -335,6 +348,143 @@ const mc2hard::Field& HardField() {
     if (fullNeeded)
         mc2::fmt::print_out("HARD_FIELD: road_art={} decal={} sidecar={} no_image={} art_or_decal_kind0={} classify_ms={:.2f}\n", roadArt, decal, sidecar, noImage, kindEmpty, classifyMs);
     return g_hardField;
+}
+
+void AuditHardField() {
+    if (!g_auditPending || !g_valid) return;
+    if (mc2::gate::get<"MC2_HARD_FIELD_AUDIT">() <= 0) { g_auditPending = false; return; }
+    const long mapSide = Terrain::realVerticesMapSide;
+    const auto* store = gos_TerrainFieldStore();
+    // Waits for the first road bake to publish its owners, and for the words of both planes.
+    if (!Terrain::mapData || !store || mapSide <= 1 || RoadOwnerSide() != mapSide) return;
+    const size_t plane = static_cast<size_t>(mapSide) * mapSide;
+    if (store->cementWords().size() < 2 * plane) return;
+    g_auditPending = false;
+    const auto start = std::chrono::steady_clock::now();
+
+    static_assert(RoadOwnerGroundSlab == mc2hard::audit::kOwnerGroundSlab && RoadOwnerGroundRoad == mc2hard::audit::kOwnerGroundRoad &&
+                  RoadOwnerSidecar == mc2hard::audit::kOwnerSidecar && RoadOwnerOverlayPass == mc2hard::audit::kOwnerOverlayPass &&
+                  RoadOwnerUnresolved == mc2hard::audit::kOwnerUnresolved);
+    static_assert(static_cast<uint8_t>(mc2terrain::FieldKind::Soft) == mc2hard::audit::kKindSoft);
+
+    Words words;
+    words.mapSide = mapSide;
+    words.p[0] = store->cementWords().data();
+    words.p[1] = store->cementWords().data() + plane;
+    const auto& atlas = store->cementAtlas();
+    const int grid = gos_terrain_indirect_getCementAtlasGridSide();
+    const bool atlasOk = grid > 0 && atlas.width > 0 && atlas.width == atlas.height && atlas.width % grid == 0 &&
+                         atlas.texels.size() >= static_cast<size_t>(atlas.width) * atlas.width * 4u;
+    const bool transition = gos_terrain_indirect_isTransitionMaskReady();
+    const int side = static_cast<int>(mapSide - 1);
+    const int tileSide = atlasOk ? atlas.width / grid : 0;
+    const int side16 = tileSide > 0 ? mc2hard::cementLodSide(tileSide) : 1;
+    const int n = side * mc2hard::kTile;
+    const bool kindsOk = mc2terrain::fieldKinds.size() == plane;
+    const bool legacyKindsOk = !kindsOk && mc2terrain::roadTiles.size() == plane;
+
+    // The tiles' words and art read afresh; nothing of the field's own classification is used.
+    std::vector<mc2hard::audit::Tile> tiles(static_cast<size_t>(side) * side);
+    std::unordered_map<uint32_t, std::shared_ptr<const RenderCore::KtxImage>> images;
+    size_t noArt = 0, unresolved = 0, sidecars = 0;
+    for (int row = 0; row < side; ++row)
+        for (int col = 0; col < side; ++col) {
+            const uint32_t word = words.at(0, row, col);
+            const size_t i = static_cast<size_t>(row) * mapSide + col;
+            mc2hard::audit::Tile& t = tiles[static_cast<size_t>(row) * side + col];
+            t.slabSource = mc2hard::slabSource(word, transition);
+            t.maskOffTransition = (word & 0x80000000u) && (word & 0x40000000u) && !(word & 0x00800000u) && !transition;
+            t.roadOwner = RoadOwner(row, col);
+            t.kind = kindsOk ? static_cast<uint8_t>(mc2terrain::fieldKinds[i]) : legacyKindsOk ? static_cast<uint8_t>(mc2terrain::roadTiles[i]) : 0;
+            switch (t.roadOwner) {
+            case RoadOwnerGroundRoad: t.roadSource = mc2hard::RoadSource::RoadArt; break;
+            case RoadOwnerOverlayPass: t.roadSource = mc2hard::RoadSource::Decal; break;
+            case RoadOwnerSidecar: t.roadSource = mc2hard::RoadSource::Sidecar; ++sidecars; break;
+            case RoadOwnerUnresolved: ++unresolved; break;
+            default: break;
+            }
+            if (t.roadSource == mc2hard::RoadSource::Decal || t.roadSource == mc2hard::RoadSource::Sidecar) {
+                const MapData::WorldQuadTerrainCacheEntry* e = Terrain::mapData->getTerrainFaceCacheEntry(row, col);
+                std::shared_ptr<const RenderCore::KtxImage> img;
+                if (e && e->overlayHandle < static_cast<DWORD>(mc2::textures::kTextureAssetLimit)) img = mc2::textures::image(e->overlayHandle);
+                const bool ok = img && img->vkFormat == 37 && img->width > 0 && img->height > 0 &&
+                                img->pixels.size() >= static_cast<size_t>(img->width) * img->height * 4u;
+                if (ok) images[static_cast<uint32_t>(row) * side + col] = std::move(img);
+                else { t.roadSource = mc2hard::RoadSource::NoImage; ++noArt; }
+            }
+        }
+
+    std::vector<std::vector<uint8_t>> layers(atlasOk ? static_cast<size_t>(grid) * grid : 0);
+    const auto wordAt = [&](int pl, int row, int col) -> uint32_t { return words.at(pl, row, col); };
+    const auto atlas16 = [&](int layer, int x, int y) -> double {
+        if (layer < 0 || static_cast<size_t>(layer) >= layers.size()) return 0.0;
+        auto& cut = layers[layer];
+        if (cut.empty()) cut = cutAtlasLayer(atlas, grid, tileSide, side16, layer);
+        if (x < 0 || y < 0 || x >= side16 || y >= side16) return 0.0;
+        return cut[static_cast<size_t>(y) * side16 + x];
+    };
+    const auto art = [&](int row, int col, double u, double v) -> double {
+        const auto found = images.find(static_cast<uint32_t>(row) * side + col);
+        return found == images.end() ? 0.0 : artBilinear(*found->second, u, v);
+    };
+    std::vector<uint8_t> level[2] = {std::vector<uint8_t>(static_cast<size_t>(n) * n, 0), std::vector<uint8_t>(static_cast<size_t>(n) * n, 0)};
+    for (int ty = 0; ty < side; ++ty)
+        for (int tx = 0; tx < side; ++tx) {
+            const mc2hard::audit::Tile& t = tiles[static_cast<size_t>(ty) * side + tx];
+            for (int sy = 0; sy < mc2hard::kTile; ++sy)
+                for (int sx = 0; sx < mc2hard::kTile; ++sx) {
+                    const size_t at = static_cast<size_t>(ty * mc2hard::kTile + sy) * n + tx * mc2hard::kTile + sx;
+                    if (t.slabSource != mc2hard::SlabSource::None)
+                        level[0][at] = mc2hard::slabLevel(transition, ty, tx, sx, sy, side16, wordAt, atlas16);
+                    if (t.roadSource != mc2hard::RoadSource::None)
+                        level[1][at] = mc2hard::roadLevel(t.roadSource, ty, tx, sx, sy, side16, wordAt, atlas16, art);
+                }
+        }
+
+    // Today's coverage, current after the bake and any pending tile flush.
+    (void)HardSurfaceCoverage(0.0f, 0.0f);
+    std::vector<mc2hard::audit::Corner> corners;
+    if (mc2airfield::active()) {
+        mc2airfield::airfieldTable();
+        for (int y = 0; y < AW_NY; ++y)
+            for (int x = 0; x < AW_NX; ++x) {
+                const float wx = AW_X0 + x * AW_CELL, wy = AW_Y0 + y * AW_CELL;
+                float dist = 0.0f, noGrass = 0.0f;
+                if (mc2airfield::edgeAt(wx, wy, dist, noGrass)) corners.push_back({wx, wy, dist > 0.0f});
+            }
+    }
+
+    mc2hard::audit::Input in;
+    in.field = &g_hardField;
+    in.side = side;
+    in.halfMap = static_cast<float>(Terrain::halfVerticesMapSide) * Terrain::worldUnitsPerVertex;
+    in.level[0] = &level[0];
+    in.level[1] = &level[1];
+    in.tiles = &tiles;
+    const auto r = mc2hard::audit::run(in, [](float wx, float wy) { return gos_terrain_indirect_HardSurfaceCoverageReadOnly(wx, wy) > 0.5f; }, corners);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+    const auto places = [](const char* tag, const mc2hard::audit::Places& p) {
+        if (!p.count) return;
+        char line[256];
+        int len = 0;
+        for (size_t i = 0; i < std::min<size_t>(p.count, 5) && len < 200; ++i)
+            len += std::snprintf(line + len, sizeof line - len, " (%.0f, %.0f)", p.x[i], p.y[i]);
+        mc2::fmt::print_out("HARD_AUDIT {} at:{}\n", tag, line);
+    };
+    mc2::fmt::print_out("HARD_AUDIT A: valid={} tiles={} slab={} road={} union={} records={} maxNear={:.3f} farOff={} maxLevelNear={:.3f}\n",
+        r.ok ? 1 : 0, r.tiles, r.slab, r.road, r.uni, r.rec, r.maxNear, r.farOff, r.maxLevelNear);
+    mc2::fmt::print_out("HARD_AUDIT B: b1={} b2={} b3={} b4={} b5={} b6={} b7={} b0={}\n", r.b[1], r.b[2], r.b[3], r.b[4], r.b[5], r.b[6], r.b[7], r.b[0]);
+    mc2::fmt::print_out("HARD_AUDIT U: sidecar_tiles={} no_art_tiles={} unresolved_tiles={} unverified_samples={}\n", sidecars, noArt, unresolved, r.b[3] + r.b[4] + r.b[5]);
+    mc2::fmt::print_out("HARD_AUDIT C: c1={} c2={} corners={}\n", r.c1, r.c2, corners.size());
+    mc2::fmt::print_out("HARD_AUDIT D: holes={}\n", r.holes);
+    const char* const names[8] = {"b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"};
+    for (int c = 0; c < 8; ++c) places(names[c], r.bAt[c]);
+    places("c1", r.cAt[0]);
+    places("c2", r.cAt[1]);
+    places("d", r.holeAt);
+    mc2::fmt::print_out("HARD_AUDIT: ms={:.1f} verdict={}\n", ms,
+        r.ok && !r.slab && !r.road && !r.uni && !r.rec && r.maxNear <= 1.0 && !r.b[0] ? "pass" : "FAIL");
 }
 
 HardAt hardAt(float wx, float wy) {

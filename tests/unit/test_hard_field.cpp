@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "GameOS/gameos/hard_field.h"
 #include "GameOS/gameos/hard_sources.h"
+#include "GameOS/gameos/hard_audit.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -339,4 +340,65 @@ TEST_CASE("hard field: PrepareHardField runs in the one function every load path
         CHECK(read(path).find("GroundScatter::loadMission(") != std::string::npos);
     }
     CHECK(read("GameAdapters/VegetationAdapter.cpp").find("PrepareHardField();") == std::string::npos);
+}
+
+TEST_CASE("hard audit: each differing sample lands in the class that explains it, and the rest is unexplained") {
+    using namespace mc2hard::audit;
+    constexpr int side = 8, n = side * kTile;
+    std::vector<uint8_t> level[2] = {std::vector<uint8_t>(size_t(n) * n, 0), std::vector<uint8_t>(size_t(n) * n, 0)};
+    std::vector<Tile> tiles(size_t(side) * side);
+    const auto tile = [&](int tx, int ty) -> Tile& { return tiles[size_t(ty) * side + tx]; };
+    const auto fill = [&](int plane, int tx, int ty) {
+        for (int y = 0; y < kTile; ++y)
+            for (int x = 0; x < kTile; ++x) level[plane][size_t(ty * kTile + y) * n + tx * kTile + x] = 255;
+    };
+    struct Case { int tx, ty, expect; };   // one sample at the tile centre is where the coverage disagrees
+    const std::vector<Case> cases = {{1, 1, 1}, {3, 1, 2}, {5, 1, 4}, {1, 4, 7}, {5, 4, 0}};
+    tile(1, 1).slabSource = SlabSource::CookedCorner; fill(0, 1, 1);
+    tile(3, 1).maskOffTransition = true;
+    tile(5, 1).roadSource = RoadSource::NoImage; tile(5, 1).roadOwner = kOwnerOverlayPass; tile(5, 1).kind = 1; fill(1, 5, 1);
+    tile(1, 4).slabSource = SlabSource::OwnAlpha; fill(0, 1, 4);
+    tile(5, 4).slabSource = SlabSource::Pure; fill(0, 5, 4);
+    const auto centre = [&](const Case& c) { return std::pair{c.tx * kTile + kTile / 2, c.ty * kTile + kTile / 2}; };
+    const auto [holeX, holeY] = centre(cases[3]);
+    level[0][size_t(holeY) * n + holeX] = 127;   // a contour within one sample
+
+    const Field f = build(side, [&](int plane, int x, int y) { return level[plane][size_t(y) * n + x]; }, [&](int plane, int tx, int ty) {
+        const Tile& t = tile(tx, ty);
+        TileInfo ti;
+        if (plane == 0) { ti.source = uint8_t(t.slabSource); ti.owner = t.slabSource != SlabSource::None; }
+        else {
+            ti.source = uint8_t(t.roadSource);
+            ti.kind = t.roadSource != RoadSource::None ? t.kind : 0;
+            ti.owner = t.roadOwner == kOwnerOverlayPass ? 2 : 0;
+        }
+        return ti;
+    });
+    Input in;
+    in.field = &f; in.side = side; in.halfMap = side * kTileWu / 2;
+    in.level[0] = &level[0]; in.level[1] = &level[1]; in.tiles = &tiles;
+    const auto cpu = [&](float wx, float wy) {
+        const int x = int(std::floor((wx + in.halfMap) / kSampleWu)), y = int((in.halfMap - wy) / kSampleWu);
+        bool flipped = false;
+        for (const Case& c : cases) flipped |= centre(c) == std::pair{x, y};
+        return drawnAt(in, x, y) != flipped;
+    };
+    const Corner closed{worldX(in, holeX), worldY(in, holeY), true}, open{worldX(in, 7 * kTile + 5), worldY(in, 7 * kTile + 5), true};
+    const Result r = run(in, cpu, {closed, open});
+    CHECK(r.ok);
+    CHECK(r.slab == 0); CHECK(r.road == 0); CHECK(r.uni == 0); CHECK(r.rec == 0);
+    CHECK(r.maxNear <= 1.0);
+    for (const Case& c : cases) {
+        CAPTURE(c.expect);
+        CHECK(r.b[c.expect] == size_t(std::count_if(cases.begin(), cases.end(), [&](const Case& o) { return o.expect == c.expect; })));
+        REQUIRE(r.bAt[c.expect].count > 0);
+        CHECK(r.bAt[c.expect].x[0] == doctest::Approx(worldX(in, centre(c).first)));
+    }
+    CHECK(r.c1 == 1); CHECK(r.c2 == 1);
+    CHECK(r.holes == 1);
+
+    Field broken = f;   // a tile of slab that the field lost must show as differing signs
+    broken.records[2 * (size_t(1) * side + 1)] &= ~kIndexMask;
+    in.field = &broken;
+    CHECK(run(in, cpu, {}).slab > 0);
 }

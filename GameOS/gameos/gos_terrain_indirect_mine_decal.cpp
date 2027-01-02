@@ -758,6 +758,7 @@ void RebuildDecalStaticVBOIfDirty() {
     if (!Terrain::mapData || !Terrain::mapData->getBlocks() || !g_recipeReady) return;
     BuildDecalStaticVBO();
     HardField();   // follows the published record and words, and the tiles a mutation named
+    AuditHardField();
 }
 
 

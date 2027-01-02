@@ -26,6 +26,10 @@ extern mc2hard::Field g_hardField;
 const mc2hard::Field& HardField();
 HardAt hardAt(float wx, float wy);
 
+// Gate MC2_HARD_FIELD_AUDIT: once after each full build, when the first road bake has published, compares the field with its
+// drawn sources and with today's coverage and logs HARD_AUDIT lines. Main thread; changes nothing.
+void AuditHardField();
+
 // Called by the decal bake: the decisions of a bake that publishes nothing, and the tiles a mutation named.
 void SetHardFieldPreview(HardFieldInputs&& inputs);
 void ClearHardFieldPreview();
