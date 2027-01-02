@@ -198,12 +198,9 @@ TEST_CASE("vfs/mod index cache: the reader finds the cache of a non-ASCII mod fo
     const size_t countAt = text.find("\ncount ");
     REQUIRE(countAt != std::string::npos);
     const size_t rowsAt = text.find('\n', countAt + 1) + 1;
-    const size_t firstTab = text.find('\t', rowsAt);
-    const size_t secondTab = text.find('\t', firstTab + 1);
-    const std::string path = text.substr(firstTab + 1, secondTab - firstTab - 1);
-    const int count = std::atoi(text.c_str() + countAt + 7);
-    text.replace(countAt + 7, text.find('\n', countAt + 1) - countAt - 7, std::to_string(count + 1));
-    text += "data/art/cached_only.tga\t" + path + "\t" + id + "\n";
+    const std::string row = text.substr(rowsAt, text.find('\n', rowsAt) + 1 - rowsAt);
+    text.replace(countAt + 7, text.find('\n', countAt + 1) - countAt - 7, std::to_string(std::atoi(text.c_str() + countAt + 7) + 1));
+    text += "data/art/cached_only.tga" + row.substr(row.find('\t'));
     { std::ofstream out(cache, std::ios::binary | std::ios::trunc); out << text; }
 
     std::ifstream held(cache, std::ios::binary);   // another reader is open while the cache is loaded

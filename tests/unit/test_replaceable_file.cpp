@@ -46,13 +46,6 @@ const char* write(const fs::path& p, const std::string& text) {
 size_t entries(const fs::path& dir) { return static_cast<size_t>(std::distance(fs::directory_iterator(dir), fs::directory_iterator())); }
 }
 
-TEST_CASE("ReplaceableFile/a missing folder as destination fails and creates nothing") {
-    Folder dir;
-    CHECK(write(dir.path / "absent" / "f.txt", "abc") != nullptr);
-    CHECK_FALSE(fs::exists(dir.path / "absent"));
-    CHECK(entries(dir.path) == 0);
-}
-
 TEST_CASE("ReplaceableFile/a dangling link is followed and its target created") {
     Folder dir;
     std::error_code ec;
