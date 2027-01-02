@@ -307,7 +307,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 
 	if ( pComponent->getType() == COMPONENT_FORM_BULK )
 	{
-		if (chassis->omniMech) return NO_MORE_ARMOR;
+		if (chassis->omniMech) return OMNI_ARMOR_FIXED;
 		int pts = static_cast<int>(pComponent->getDamage());
 		if ( getArmor() + ( pts > 0 ? pts : 32 ) > getMaxArmor() )
 			return NO_MORE_ARMOR;
@@ -526,7 +526,7 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 		return std::unexpected(-1);
 	const auto* info = &found->get();
 	if (chassis->omniMech && info->component && info->component->getType() == COMPONENT_FORM_BULK)
-		return std::unexpected(NO_MORE_ARMOR);
+		return std::unexpected(OMNI_ARMOR_FIXED);
 	if (info->component->isElectronics()) layoutState.electronicsExplicit = true;
 
 	if ( info->component && info->component->getType() == COMPONENT_FORM_HEATSINK )

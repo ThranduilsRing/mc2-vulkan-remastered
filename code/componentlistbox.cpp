@@ -337,6 +337,10 @@ void	ComponentListItem::update()
 			{
 				disabledText.setText( IDS_MC_COMPONENT_TOO_MUCH_ARMOR );
 			}
+			else if ( OMNI_ARMOR_FIXED == bCanAdd )
+			{
+				disabledText.setText( "ARMOR FIXED" );
+			}
 			else
 				disabledText.setText( "" );
 
@@ -395,6 +399,10 @@ void	ComponentListItem::update()
 		else if ( NO_MORE_ARMOR == bCanAdd )
 		{
 			disabledText.setText( IDS_MC_COMPONENT_TOO_MUCH_ARMOR );
+		}
+		else if ( OMNI_ARMOR_FIXED == bCanAdd )
+		{
+			disabledText.setText( "ARMOR FIXED" );
 		}
 		else
 			disabledText.setText( "" );

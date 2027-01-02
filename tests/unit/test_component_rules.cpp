@@ -236,6 +236,8 @@ TEST_CASE("components/refusal text names the package-chassis reason") {
     CHECK(std::string_view(placementRefusal(ONLY_ONE_JUMPJET_ALLOWED)).find("already installed") != std::string_view::npos);
     CHECK(std::string_view(placementRefusal(COMPONENT_TOO_HOT)).find("cooling") != std::string_view::npos);
     CHECK(std::string_view(placementRefusal(COMPONENT_SLOT_FULL)).find("free valid slot") != std::string_view::npos);
+    CHECK(std::string_view(placementRefusal(OMNI_ARMOR_FIXED)).find("fixed") != std::string_view::npos);
+    CHECK(std::string_view(placementRefusal(OMNI_ARMOR_FIXED)) != std::string_view(placementRefusal(NO_MORE_ARMOR)));
 }
 
 // Trigger: component_rules.h pickWeaponAmmoSlot (BattleMech::resetComponents mounts weapons by lab location).

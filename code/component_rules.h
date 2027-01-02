@@ -72,6 +72,7 @@ inline const char* placementRefusal(int code) {
         case ONLY_ONE_SENSOR_ALLOWED: return "Remove the installed sensors before adding another sensor suite.";
         case ONLY_ONE_ECM_ALLOWED: return "This electronic warfare component is already installed.";
         case NO_MORE_ARMOR: return "Armor is already at the maximum.";
+        case OMNI_ARMOR_FIXED: return "OmniMech armor is fixed and cannot be changed.";
         default: return "Component cannot fit here: choose a free valid slot.";
     }
 }
