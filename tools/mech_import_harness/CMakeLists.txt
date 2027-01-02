@@ -39,6 +39,7 @@ add_subdirectory(${MC2_ROOT}/3rdparty/assimp ${CMAKE_BINARY_DIR}/out/3rdparty/as
 add_executable(mech_import_harness
     mech_import_harness.cpp
     ${MC2_ROOT}/mclib/mech_skel_import.cpp
+    ${MC2_ROOT}/3rdparty/detmath/openlibm.cpp
 )
 mc2_link_gate(mech_import_harness)
 target_include_directories(mech_import_harness PRIVATE ${MC2_ROOT}/mclib)

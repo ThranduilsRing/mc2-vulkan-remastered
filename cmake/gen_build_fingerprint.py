@@ -130,12 +130,14 @@ def sim_files(src):
 # everywhere and stay out of the list on purpose.
 LIBM = "sin cos tan asin acos atan atan2 exp exp2 log log2 log10 pow cbrt hypot sinh cosh tanh".split()
 GLM_ONLY = "slerp rotate angleAxis eulerAngles".split()
-LIBM_CALL = re.compile(r"(?<!\w)((?:%s)f?|%s)\s*\(" % ("|".join(sorted(LIBM, key=len, reverse=True)), "|".join(GLM_ONLY)))
+# After the name: explicit template arguments and a closing parenthesis are allowed, for `glm::rotate<float>(m)` and `(std::sin)(x)`.
+LIBM_CALL = re.compile(r"(?<!\w)((?:%s)f?|%s)\s*(?:<[^<>;(){}]*>)?\s*\)?\s*\(" % ("|".join(sorted(LIBM, key=len, reverse=True)), "|".join(GLM_ONLY)))
 GLM_NAMES = set(GLM_ONLY) | set("sin cos tan acos asin atan pow exp log".split())
 # A name before the call that makes it an expression rather than a declaration's return type.
 CALL_KEYWORDS = {"return", "else", "case", "throw", "co_return", "co_yield", "do", "if", "while", "and", "or", "not"}
 EXEMPT_REASONS = ("draw only: the value reaches no compared state and no order", "screen",
-                  "campaign only: no multiplayer match prices a purchase (dropweight_rules.h purchaseAvailable)")
+                  "campaign only: no multiplayer match prices a purchase (dropweight_rules.h purchaseAvailable)",
+                  "developer switch: MC2_GLTF_YAW_DEG is off for players")
 # The vendored kernels and their wrapper are where the host call is replaced.
 SCAN_SKIP = re.compile(r"^(3rdparty/|mclib/math/sim_math[.]h$)")
 
@@ -187,6 +189,8 @@ def libm_calls(text):
         name, before = m[1], clean[:m.start()].rstrip()
         if before.endswith((".", "->")):
             continue   # a member of something else
+        if ")" in m[0].replace(m[1], "", 1) and not re.sub(r"(?:\w+\s*::\s*)*$", "", before).endswith("("):
+            continue   # `void (*log)()`: a name in a declarator, not `(std::sin)(x)`
         if before.endswith("::"):
             chain = re.search(r"((?:[A-Za-z_]\w*\s*::\s*)*)$", before)[1]
             scopes = [s.strip() for s in chain.split("::") if s.strip()]
@@ -199,7 +203,12 @@ def libm_calls(text):
                 continue
         else:
             word = re.search(r"(\w+)$", before)
-            if word and word[1] not in CALL_KEYWORDS:
+            # A macro body is an expression, whatever word stands before it (`#define S sinf(x)`).
+            start = clean.rfind("\n", 0, m.start()) + 1
+            while start > 1 and clean[:start - 1].rstrip(" \t").endswith("\\"):
+                start = clean.rfind("\n", 0, start - 1) + 1
+            macro = re.match(r"\s*#\s*define\b", clean[start:])
+            if word and word[1] not in CALL_KEYWORDS and not macro:
                 continue   # `double sin(double x)`: a declaration
             if name in GLM_ONLY:
                 continue
