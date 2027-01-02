@@ -164,6 +164,7 @@ add_executable(mc2_tests
     test_commander_team.cpp # COMMANDER-TEAM: commanderPartTeam fallback (first part wins, team 0, non-home team, no parts)
     test_coop_authority.cpp
     test_unit_owner.cpp # CO-OP D01: guest commander, isPlayer and mine, owner rows of the state hash
+    test_play_on.cpp    # host plays on when the guest is gone: reason table, guest commander
     test_pilot_kill_result.cpp
     test_soft_splash.cpp
     test_salvo_roll.cpp
