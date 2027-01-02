@@ -4,6 +4,7 @@
 #include "Platform/DataPath.hpp"
 #include "Platform/Window.hpp"
 #include "Platform/Dialog.hpp"
+#include "Platform/FolderLock.hpp"
 #include "Platform/Thread.hpp"
 #include <algorithm>
 #include "gos_render.h"
@@ -721,6 +722,38 @@ static bool resumeStoppedUpdate(int argc, char** argv)
 }
 #endif
 
+// One running game per writable user folder: the folder of saves and caches, the folder MC2_SAVE_DIR names and the folder
+// --mp-user-dir names. Taken before anything there is read or written; the OS frees the locks when the process ends.
+// A folder that is missing or cannot be written is not "another game": the start goes on as it always did.
+static bool takeUserFolderLocks(int argc, char** argv) {
+    static std::vector<mc2::platform::FolderLock> held;
+    static std::vector<std::filesystem::path> heldFolders;
+    std::vector<std::filesystem::path> folders;
+    std::array<char, 1024> userDir{};
+    if (gos_GetUserDataDirectory(userDir)) folders.emplace_back(std::filesystem::u8path(userDir.data()));
+    if (const std::string saves = mc2::gate::str<"MC2_SAVE_DIR">(); !saves.empty()) folders.emplace_back(std::filesystem::u8path(saves));
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string_view(argv[i]) == "--mp-user-dir") folders.emplace_back(std::filesystem::absolute(argv[i + 1]));
+    for (const auto& folder : folders) {
+        std::error_code ec;
+        const auto canonical = std::filesystem::weakly_canonical(folder, ec);
+        const auto& key = ec ? folder : canonical;
+        if (std::ranges::find(heldFolders, key) != heldFolders.end()) continue;   // two names for one folder are one lock
+        auto lock = mc2::platform::FolderLock::take(key);
+        if (lock.status() == mc2::platform::FolderLock::Status::Busy) {
+            const char* text = "MechCommander 2 is already running with this user folder. Close the other game first.";
+            std::fprintf(stderr, "%s (%s)\n", text, key.string().c_str());
+            std::fflush(stderr);
+            mc2::platform::ShowFatalDialog(text, gos_UnattendedRunRequested());
+            return false;
+        }
+        if (lock.status() == mc2::platform::FolderLock::Status::Unavailable)
+            std::printf("[USER_LOCK] %s cannot be locked (missing or not writable); starting without it\n", key.string().c_str());
+        else { held.push_back(std::move(lock)); heldFolders.push_back(key); }
+    }
+    return true;
+}
+
 int gameos_main(int argc, char** argv)
 {
 #if defined(PLATFORM_WINDOWS) && !defined(DISABLE_GAMEOS_MAIN)
@@ -748,6 +781,7 @@ int gameos_main(int argc, char** argv)
         mc2::vfs::setDigestBuildKey(buildKey);
     }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
+    if (!takeUserFolderLocks(argc, argv)) return 4;   // before settings migration, the cache sweep and any log redirect
 #ifdef PLATFORM_WINDOWS
     initPlayerSettings();
 #endif
