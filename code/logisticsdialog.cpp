@@ -974,8 +974,11 @@ std::optional<LogisticsSaveDialog::ButtonRect> LogisticsSaveDialog::loadFileButt
 	if ( !getDefsElementScreenRect( "game.mcl_sm.button.cancel_button", cx, cy, cw, ch ) ||
 		!getDefsElementScreenRect( "game.mcl_sm.button.save_button_this_should_say_load_for_load_mission_dialog", sx, sy, sw, sh ) )
 		return std::nullopt;
-	const float gap = ch * 0.12f;
-	const ButtonRect rect{ cx + cw + gap, cy + ch * 0.1f, sx - gap - ( cx + cw + gap ), ch * 0.5f };
+	// Two equal rows inside the button strip, clear of the dialog frame above and below.
+	const float gap = ch * 0.08f;
+	const float margin = ch * 0.1f;
+	const float rowH = ( ch - 2 * margin - gap ) * 0.5f;
+	const ButtonRect rect{ cx + cw + gap, cy + margin, sx - gap - ( cx + cw + gap ), rowH };
 	if ( rect.w <= 0 )
 		return std::nullopt;
 	if ( which == 0 )
@@ -1012,6 +1015,7 @@ void LogisticsSaveDialog::clickSavesFolder()
 		mc2::platform::CreateSaveDirectory( savePath );
 	const auto absolute = std::filesystem::absolute( dir, ec );
 	mc2::platform::OpenFolder( ( ec ? dir : absolute ).wstring().c_str() );
+	mc2::fmt::print_err( "[SAVES_FOLDER v1] opened={}\n", pathUtf8( ec ? dir : absolute ) );
 }
 
 void LogisticsSaveDialog::clickExport()
@@ -1021,6 +1025,7 @@ void LogisticsSaveDialog::clickExport()
 	exportSource = savePathFor( selectedName );
 	const std::string startDir = lastLoadDir();
 	const std::string leaf = pathUtf8( std::filesystem::u8path( exportSource ).filename() );
+	mc2::fmt::print_err( "[EXPORT v1] dialog source={}\n", exportSource );
 	mc2::platform::PickSaveTarget( startDir.empty() ? nullptr : startDir.c_str(), leaf.c_str(), onExportPicked );
 }
 
@@ -1043,6 +1048,7 @@ void LogisticsSaveDialog::updateLoadFromFile()
 		const auto dest = mc2::exportTargetFor( std::filesystem::u8path( *target ) );
 		const std::string why = dest.empty() ? "A file of that name with .fit exists; pick it in the dialog to replace it"
 			: mc2::exportSaveCopy( std::filesystem::u8path( exportSource ), dest );
+		mc2::fmt::print_err( "[EXPORT v1] target={} result={}\n", *target, why.empty() ? "ok" : why );
 		loadFileNoticeOk = why.empty();
 		loadFileError = why.empty() ? "Exported to " + pathUtf8( dest ) : "Export failed: " + why;
 	}
@@ -1074,6 +1080,7 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	if ( !rect )
 		return;
 	const auto [x, y, w, h] = *rect;
+	{ static bool once = false; if ( !once ) { once = true; const auto b = *loadFileButtonRect( 1 ); const auto c = *loadFileButtonRect( 2 ); mc2::fmt::print_err( "TMPRECT win={},{} r0={},{},{},{} r1={},{},{},{} r2={},{},{},{}\n", x - w * 0.2f, y, x, y, w, h, b.x, b.y, b.w, b.h, c.x, c.y, c.w, c.h ); } }
 	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
 	ImGui::SetNextWindowPos( ImVec2( x - w * 0.2f, y ) );
 	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 4.4f ) );
@@ -1086,7 +1093,7 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	if ( const auto exportRect = loadFileButtonRect( 2 ) )
 		drawFileButton( draw, *exportRect, "EXPORT", !selectedName.empty() );
 	if ( !loadFileError.empty() )
-		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 2.35f ), loadFileNoticeOk ? IM_COL32( 120, 255, 120, 255 ) : IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
+		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 2.2f ), loadFileNoticeOk ? IM_COL32( 120, 255, 120, 255 ) : IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str(), nullptr, w * 1.3f );
 	ImGui::End();
 	ImGui::PopStyleVar();
 }
