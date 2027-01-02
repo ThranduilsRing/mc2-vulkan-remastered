@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 
 #include "../GameOS/gameos/diagnostic_trace.h"
 
@@ -22,6 +23,9 @@ bool tagOn() {
 }  // namespace
 
 void countWrite(bool absorbed, int orderCode, unsigned unitId, const void* caller) {
+	// A run that ends on its tick limit never reaches Mission::destroy: the counts of the mission still running are printed at exit.
+	static const bool exitLine = tagOn() && std::atexit(missionEnd) == 0;
+	(void)exitLine;
 	const OrderWriter w = current();
 	if (absorbed)
 		s_absorbed.fetch_add(1, std::memory_order_relaxed);
