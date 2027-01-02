@@ -16,7 +16,7 @@ std::string repoFile(const char* path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 State zoneCompany() {
-    const std::string sides = "FITini\n[System1]\nst Id = \"a\"\nl X = 0\nl Y = 0\n[System2]\nst Id = \"b\"\nl X = 1\nl Y = 0\n[System1Side1]\nst Power = \"Red\"\nl Share = 50\n[System1Side2]\nst Power = \"Blue\"\nl Share = 50\n[System2Side1]\nst Power = \"Red\"\nl Share = 50\n[System2Side2]\nst Power = \"Blue\"\nl Share = 50\n";
+    const std::string sides = "FITini\n[System1]\nst Id = \"ember_quay\"\nl X = 0\nl Y = 0\n[System2]\nst Id = \"glassmere\"\nl X = 1\nl Y = 0\n[System1Side1]\nst Power = \"Red\"\nl Share = 50\n[System1Side2]\nst Power = \"Blue\"\nl Share = 50\n[System2Side1]\nst Power = \"Red\"\nl Share = 50\n[System2Side2]\nst Power = \"Blue\"\nl Share = 50\n";
     REQUIRE(zg::setWorld(sides, repoFile("data/career/clock.fit")).empty());
     auto& w = zg::world();
     w.maps.clear(); w.lightest = 30;
