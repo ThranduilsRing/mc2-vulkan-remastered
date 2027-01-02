@@ -47,15 +47,18 @@ struct Transport {
         if (thread.joinable()) thread.join();
     }
     // Returns true when the socket is ready; error and hang-up count as ready so the next call reports them.
-    bool wait(int socket, bool writing, int milliseconds = 100) {
+    // Never waits past `deadline`, and a wakeup that lands after it does not count.
+    bool wait(int socket, bool writing, Clock::time_point deadline) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        if (left <= 0) return false;
         pollfd entry{socket, static_cast<short>(writing ? POLLOUT : POLLIN), 0};
-        return poll(&entry, 1, milliseconds) > 0;
+        return poll(&entry, 1, static_cast<int>(left < 100 ? left : 100)) > 0 && Clock::now() < deadline;
     }
-    bool transfer(int socket, char* data, size_t bytes, bool writing) {
-        const auto deadline = Clock::now() + std::chrono::seconds(2);
+    // One deadline covers a whole frame (header and body), so fragmenting it cannot stretch the limit.
+    bool transfer(int socket, char* data, size_t bytes, bool writing, Clock::time_point deadline) {
         size_t offset = 0;
         while (offset < bytes && !stop && Clock::now() < deadline) {
-            if (!wait(socket, writing)) continue;
+            if (!wait(socket, writing, deadline)) continue;
             ssize_t count = writing ? send(socket, data + offset, bytes - offset, sendFlags)
                                     : recv(socket, data + offset, bytes - offset, 0);
             if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
@@ -68,16 +71,34 @@ struct Transport {
         auto body = message.dump(-1, ' ', false, Json::error_handler_t::replace);
         if (body.empty() || body.size() > maxFrameBytes) return false;
         auto header = frameHeader(static_cast<uint32_t>(body.size()));
-        return transfer(socket, reinterpret_cast<char*>(header.data()), header.size(), true) &&
-               transfer(socket, body.data(), body.size(), true);
+        const auto deadline = Clock::now() + std::chrono::seconds(2);
+        return transfer(socket, reinterpret_cast<char*>(header.data()), header.size(), true, deadline) &&
+               transfer(socket, body.data(), body.size(), true, deadline);
+    }
+    // nlohmann::json parse, dump and destruction recurse on nesting; refuse deep input before any of them.
+    static bool shallow(const std::string& body) {
+        constexpr int maxDepth = 16;
+        int depth = 0;
+        bool quoted = false, escaped = false;
+        for (char c : body) {
+            if (quoted) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') quoted = false;
+            } else if (c == '"') quoted = true;
+            else if (c == '{' || c == '[') { if (++depth > maxDepth) return false; }
+            else if (c == '}' || c == ']') --depth;
+        }
+        return true;
     }
     bool receive(int socket, Json& message) {
         unsigned char header[4];
-        if (!transfer(socket, reinterpret_cast<char*>(header), 4, false)) return false;
+        const auto deadline = Clock::now() + std::chrono::seconds(2);
+        if (!transfer(socket, reinterpret_cast<char*>(header), 4, false, deadline)) return false;
         auto size = frameSize(header);
         if (size == 0 || size > maxFrameBytes) return false;
         std::string body(size, '\0');
-        if (!transfer(socket, body.data(), body.size(), false)) return false;
+        if (!transfer(socket, body.data(), body.size(), false, deadline) || !shallow(body)) return false;
         message = Json::parse(body, nullptr, false);
         return !message.is_discarded() && message.is_object();
     }
@@ -101,7 +122,7 @@ struct Transport {
             if (!live && errno == EINPROGRESS) {
                 const auto deadline = Clock::now() + std::chrono::seconds(2);
                 while (!stop && Clock::now() < deadline && !live) {
-                    if (!wait(socket, true)) continue;
+                    if (!wait(socket, true, deadline)) continue;
                     int error = 0;
                     socklen_t length = sizeof(error);
                     live = getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && !error;
@@ -164,6 +185,8 @@ struct Transport {
             }
             hz = 0;
             ::close(socket);
+            // A controller that is gone must not leave the battle frozen or its steps queued.
+            control().apply({CommandKind::Resume});
             std::printf("[BRIDGE v0] ev=session.degraded protocol=1\n");
         }
     }
