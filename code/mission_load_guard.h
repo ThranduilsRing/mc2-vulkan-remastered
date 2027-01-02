@@ -16,6 +16,10 @@ struct LoadFailure {
 	char reason[192];
 };
 
+// The load-progress art is drawn while progress is inside (0, 100); only Mission::start leaves that window, and an ended load never gets there.
+// 1000 is the multiplayer waiting state and stays.
+inline float progressAfterAbortedLoad(float progress) { return progress > 0.0f && progress < 100.0f ? 0.0f : progress; }
+
 // nullopt: the load finished, or the gate is off and the load ran as it always did (no try, no scope).
 template <class Load>
 std::optional<LoadFailure> guardedMissionLoad(Load&& load) {

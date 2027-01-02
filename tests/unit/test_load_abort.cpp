@@ -54,6 +54,14 @@ TEST_CASE("guardedMissionLoad: exceptions become reasons and a refusal is this t
 	CHECK(otherThreadReturned);
 }
 
+TEST_CASE("an ended load leaves the load-progress window, the match waiting state stays")
+{
+	for (const float progress : {9.0f, 10.0f, 99.0f})
+		CHECK(mc2::progressAfterAbortedLoad(progress) == 0.0f);
+	CHECK(mc2::progressAfterAbortedLoad(0.0f) == 0.0f);
+	CHECK(mc2::progressAfterAbortedLoad(1000.0f) == 1000.0f);
+}
+
 TEST_CASE("guardedMissionLoad: a retry after a partly done load starts clean")
 {
 	mc2::gate::ScopedOverride<"MC2_LOAD_ABORT"> on("1");
