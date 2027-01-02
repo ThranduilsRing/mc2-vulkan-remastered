@@ -246,7 +246,8 @@ void openRecording(const std::filesystem::path& file, bool explicitFile, std::st
         std::error_code ec;
         std::filesystem::create_directories(file, ec);
         opened = reserveBattleFile(file, session.record);
-        drop = {opened, true};
+        drop.path = opened;   // not a brace assignment: its temporary would run the destructor and delete the file
+        drop.armed = true;
         session.hashEvery = 30;   // one hash row per second of the 30 Hz step: a battle is long, the file stays small
         session.version = 4;
         session.automatic = true;
