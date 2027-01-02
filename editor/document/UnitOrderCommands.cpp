@@ -286,9 +286,13 @@ std::optional<UnitOrder> unitOrder(const MissionDocument& document, EntityId uni
 {
     const auto* entity = document.entity(unit);
     if (!entity || !entity->warrior) return std::nullopt;
-    const auto* brain = document.childSection(*entity->warrior, "Brain");
+    // Read the current bytes: the document's node numbers are not positions in its syntax lists after an edit.
+    const auto syntax = decodeFit(document.fitBytes());
+    if (!syntax) return std::nullopt;
+    const auto* warrior = root(*syntax, document.section(*entity->warrior)->name);
+    const auto* brain = warrior ? child(*syntax, *warrior, "Brain") : nullptr;
     if (!brain) return std::nullopt;
-    return readOrder(document.syntax(), *brain);
+    return readOrder(*syntax, *brain);
 }
 
 std::expected<void, LoadError> setPatrolAndOrder(CommandHistory& history, std::span<const EntityId> units,
