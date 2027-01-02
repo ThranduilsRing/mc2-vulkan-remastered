@@ -131,6 +131,14 @@ bool MissionInterfaceManager::uiCmdUnitAi(UiCmdCtx& c)
 	const std::string seedText = mc2::gate::str<"MC2_RNG_SEED">();
 	ua::s_arena.seed = seedText.empty() ? 0u : static_cast<std::uint32_t>(strtoul(seedText.c_str(), nullptr, 0));
 
+	// Stock units of the other teams would join the fight; put them to sleep before the clones exist (a later outside hit still voids the run).
+	for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
+		MoverPtr m = ObjectManager->getMover(i);
+		if (m && m->getTeamId() != Team::home->getId()) m->setAwake(false);
+	}
+	for (long i = 0; i < ObjectManager->getNumTurrets(); i++)
+		if (auto* t = ObjectManager->getTurret(i)) t->setAwake(false);
+
 	std::vector<MoverPtr> movers[2];
 	for (int side = 0; side < 2; side++) {
 		for (int i = 0; i < n; i++) {
