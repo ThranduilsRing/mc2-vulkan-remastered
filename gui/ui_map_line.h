@@ -19,6 +19,12 @@ struct Item {
 
 constexpr float kGridWidth = 800.0f, kGridHeight = 600.0f;
 
+// Why a screen lists nothing: a modal that skipped the screen's own update owns the pointer, else no button was found.
+inline std::string_view emptyReason(bool screenUpdated)
+{
+	return screenUpdated ? "no_buttons_reachable" : "modal_has_pointer";
+}
+
 inline std::string line(std::string_view screen, std::span<const Item> items, float width, float height, std::string_view reason = {})
 {
 	std::string out;

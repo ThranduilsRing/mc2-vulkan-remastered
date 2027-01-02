@@ -145,6 +145,10 @@ class LogisticsScreen : public aObject
 	// The buttons the pointer can reach now, as fractions (0..1) of the authored canvas: the defs page when it draws
 	// the screen, else the legacy buttons. Rows of list boxes are not collected.
 	void collectUiMap(std::vector<mc2::uimap::Item>& out) const;
+	// Derived screens return before LogisticsScreen::update() while a dialog or panel holds the pointer; then the
+	// screen's own buttons are not hit-tested and must not be listed.
+	void uiMapFrameBegin() { updateRanThisFrame = false; }
+	bool uiMapUpdateRan() const { return updateRanThisFrame; }
 	bool drawDefsButtonArt(const std::string& key, float x, float y, float w, float h,
 		const char* label = nullptr, int fontSize = 0, bool pressed = false);
 	// The page's twelve deployment slots (<pageKey>.image.dep_team_combo_item_1..12), page-local x,y,w,h.
@@ -251,6 +255,8 @@ class LogisticsScreen : public aObject
 
 	aAnimObject*		animObjects;
 	long				animObjectsCount;
+
+	bool				updateRanThisFrame = false;
 
 	float				fadeInTime;
 	float				fadeOutTime;

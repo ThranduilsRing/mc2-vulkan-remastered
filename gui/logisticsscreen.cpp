@@ -428,6 +428,7 @@ int LogisticsScreen::layoutKeyActivation( bool allowed )
 //-------------------------------------------------------------------------------------------------
 void LogisticsScreen::update()
 {
+	updateRanThisFrame = true;
 	for ( int i = 0; i < staticCount; i++ )
 	{
 		statics[i].update();
@@ -1270,6 +1271,8 @@ bool LogisticsScreen::drawDefsButtonArt(const std::string& key, float x, float y
 
 void LogisticsScreen::collectUiMap(std::vector<mc2::uimap::Item>& out) const
 {
+	if (!updateRanThisFrame)
+		return;
 	if (defsUiPageUsable())
 	{
 		// The same offset update() hit-tests with.

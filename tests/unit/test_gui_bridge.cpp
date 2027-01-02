@@ -91,3 +91,10 @@ TEST_CASE("ui map line: a screen with no items says why")
 {
 	CHECK(mc2::uimap::line("load", {}, 800, 600, "legacy_loading") == "[UI_MAP v1] screen=load items=0 reason=legacy_loading\n");
 }
+
+TEST_CASE("ui map line: a screen whose own update was skipped by a modal is not listed as clickable")
+{
+	CHECK(mc2::uimap::emptyReason(false) == "modal_has_pointer");
+	CHECK(mc2::uimap::emptyReason(true) == "no_buttons_reachable");
+	CHECK(mc2::uimap::line("mech_lab_loadout", {}, 800, 600, mc2::uimap::emptyReason(false)) == "[UI_MAP v1] screen=mech_lab_loadout items=0 reason=modal_has_pointer\n");
+}
