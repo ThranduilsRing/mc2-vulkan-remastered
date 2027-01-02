@@ -57,20 +57,21 @@ void printCampaignState( std::string_view when, Data& data, const Inventory& inv
 		const auto& d = mech->damage;
 		const int full = d.armorFull + d.structureFull;
 		const int lost = d.armorLost() + d.structureLost();
-		const int pct = full > 0 ? std::min( 100, lost * 100 / full ) : ( d.any() ? 100 : 0 );
-		std::string lost11;
-		for ( const int p : d.armor ) lost11 += std::format( "{},", p );
-		for ( const int p : d.structure ) lost11 += std::format( "{},", p );
-		lost11 += std::format( "{},{},{},{}", d.engine, d.wreck, d.armorFull, d.structureFull );
+		const int pct = !d.any() ? 0 : full > 0 ? std::min( 100, lost * 100 / full ) : 100;
+		const std::string damage = mc2::campaignstate::damageText( { d.armor.begin(), d.armor.end() }, { d.structure.begin(), d.structure.end() },
+			d.engine, d.wreck, d.armorFull, d.structureFull );
 		const LogisticsPilot* holder = mech->getPilot();
-		state.units.push_back( { mech->getFileName(), mech->getName(), pct, holder ? holder->getFileName() : mech->getKeptPilotKey(), std::move( lost11 ) } );
+		std::string loadout;
 		long ids[128];
 		long count = 0;
 		if ( mech->getComponentCount() <= static_cast<long>( std::size( ids ) ) )
 		{
 			mech->getComponents( count, ids );
-			for ( long i = 0; i < count; ++i ) ++installed[ids[i]];
+			std::ranges::sort( ids, ids + count );
+			for ( long i = 0; i < count; ++i ) { ++installed[ids[i]]; loadout += std::format( "{},", ids[i] ); }
 		}
+		state.units.push_back( { mech->getFileName(), mech->getName(), pct, holder ? holder->getFileName() : mech->getKeptPilotKey(), damage, loadout,
+			mech->getForceGroup() } );
 	}
 	for ( const auto& [id, n] : installed ) state.parts.emplace_back( std::to_string( id ), n );
 	// Only what the save file holds and the load restores: the rank is derived from the skills at load, and "used" and "just died" are
@@ -78,7 +79,7 @@ void printCampaignState( std::string_view when, Data& data, const Inventory& inv
 	for ( auto& pilot : pilots )
 	{
 		std::string row = std::format( "{}:{:.3f}:{:.3f}:{}:{}:{}:{}:{}:{}:", pilot.getFileName(), pilot.getGunnery(), pilot.getPiloting(), pilot.getMechKills(),
-			pilot.getVehicleKills(), pilot.getInfantryKills(), pilot.getNumberMissions(), pilot.wounds, pilot.isDead() ? 1 : 0 );
+			pilot.getVehicleKills(), pilot.getInfantryKills(), pilot.getNumberMissions(), mc2::campaignstate::storedWounds( pilot.isDead(), pilot.wounds ), pilot.isDead() ? 1 : 0 );
 		for ( int i = 0; i < MAX_MISSIONS; ++i ) row += pilot.getMissionPlayed( i ) ? '1' : '0';
 		row += ':';
 		for ( int i = 0; i < MAX_MEDAL; ++i ) row += pilot.getMedalArray()[i] ? '1' : '0';

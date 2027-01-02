@@ -10,7 +10,7 @@
 
 namespace mc2::campaignstate {
 
-struct Unit { std::string chassis, variant; int damagePct = 0; std::string pilot, damage; };   // damage: every stored loss, damagePct its rounded total
+struct Unit { std::string chassis, variant; int damagePct = 0; std::string pilot, damage, loadout; int group = 0; };   // damage: every stored loss, damagePct its rounded total
 
 struct State
 {
@@ -31,7 +31,7 @@ inline std::uint64_t fnv( std::uint64_t h, std::string_view s )
 	return h;
 }
 
-inline std::string key( const Unit& u ) { return u.chassis + '\x1e' + u.variant + '\x1e' + std::to_string( u.damagePct ) + '\x1e' + u.pilot + '\x1e' + u.damage; }
+inline std::string key( const Unit& u ) { return u.chassis + '\x1e' + u.variant + '\x1e' + std::to_string( u.damagePct ) + '\x1e' + u.pilot + '\x1e' + u.damage + '\x1e' + u.loadout + '\x1e' + std::to_string( u.group ); }
 inline std::string key( const std::string& p ) { return p; }
 inline std::string key( const std::pair<std::string, int>& p ) { return p.first + '\x1e' + std::to_string( p.second ); }
 
@@ -65,6 +65,23 @@ inline std::string value( std::string_view s )
 }
 
 } // namespace detail
+
+// What the save stores of a unit's damage: nothing for a unit with no loss, engine hit or wreck (the totals are written only with damage), so an
+// undamaged unit and a fully repaired one read alike before and after a load.
+inline std::string damageText( const std::vector<int>& armorLost, const std::vector<int>& structureLost, int engine, int wreck, int armorFull, int structureFull )
+{
+	bool any = engine || wreck;
+	for ( const int p : armorLost ) any = any || p;
+	for ( const int p : structureLost ) any = any || p;
+	if ( !any ) return {};
+	std::string out;
+	for ( const int p : armorLost ) out += std::to_string( p ) + ',';
+	for ( const int p : structureLost ) out += std::to_string( p ) + ',';
+	return out + std::to_string( engine ) + ',' + std::to_string( wreck ) + ',' + std::to_string( armorFull ) + ',' + std::to_string( structureFull );
+}
+
+// Wounds are stored for a living pilot only; a dead pilot loads back with none.
+inline int storedWounds( bool dead, int wounds ) { return dead ? 0 : wounds; }
 
 inline std::uint64_t unitsDigest( const State& s ) { return detail::listDigest( s.units ); }
 inline std::uint64_t pilotsDigest( const State& s ) { return detail::listDigest( s.pilots ); }

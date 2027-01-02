@@ -81,3 +81,30 @@ TEST_CASE("campaign state digest sees a reassigned pilot and a sub-percent loss,
 	points.resourcePoints = 0;
 	CHECK(digest(points) == digest(base));
 }
+
+TEST_CASE("campaign state reads what the save stores: no damage text without a loss, no wounds for the dead")
+{
+	const std::vector<int> armor(11, 0), structure(8, 0);
+	CHECK(damageText(armor, structure, 0, 0, 120, 80).empty());
+	std::vector<int> hit = armor;
+	hit[3] = 5;
+	CHECK(!damageText(hit, structure, 0, 0, 120, 80).empty());
+	CHECK(damageText(armor, structure, 1, 0, 120, 80) != damageText(armor, structure, 0, 1, 120, 80));
+	CHECK(storedWounds(true, 4) == 0);
+	CHECK(storedWounds(false, 4) == 4);
+}
+
+TEST_CASE("campaign state digest sees parts moved between two units and a unit moved out of the lance")
+{
+	State base = sample();
+	base.units[0].loadout = "1,2,";
+	base.units[1].loadout = "3,4,";
+	State moved = base;
+	std::swap(moved.units[0].loadout, moved.units[1].loadout);
+	CHECK(unitsDigest(moved) != unitsDigest(base));
+	CHECK(partsDigest(moved) == partsDigest(base));
+
+	State reserve = base;
+	reserve.units[0].group = 1;
+	CHECK(unitsDigest(reserve) != unitsDigest(base));
+}
