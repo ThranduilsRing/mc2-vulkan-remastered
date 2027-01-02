@@ -5,10 +5,13 @@
 #include "Platform/Process.hpp"
 #include "mc2_stop_count.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 #ifdef _WIN32
 #include <io.h>
 #define MC2T_DUP _dup
@@ -84,10 +87,16 @@ int main()
     DBG_CHECK(stopErr == "STOP: value 42 and text\n");
     DBG_CHECK(mc2::stops::count() == 1);
 
-    // STOP with two plain strings: stderr once, counted.
+    // STOP with two plain strings: stderr once, counted, and the debugger sink too unless stderr is the only sink.
+    g_captured.clear();
     mc2::stops::reset();
     const std::string stop2Err = captureStderr([] { DBG_CHECK(InternalFunctionStop("text %s\n", "x") == kDebuggerRequest); });
     DBG_CHECK(stop2Err == "STOP: text x\n");
+#ifdef LINUX_BUILD
+    DBG_CHECK(g_captured.empty());
+#else
+    DBG_CHECK(g_captured == "STOP: text x\n");
+#endif
     DBG_CHECK(mc2::stops::count() == 1);
 
     // PAUSE: same shape, its own tag, on stderr, not counted.
@@ -147,6 +156,54 @@ int main()
     InternalFunctionPause("%s", big.c_str());
     DBG_CHECK(!g_captured.empty() && g_captured.size() < 1024);
     DBG_CHECK(contains(g_captured, "PAUSE"));
+
+    // concurrent_slot_publication: writers that overlap each other and reset() never publish a mixed or stale line.
+    // Each line is one letter repeated, so a mixed record shows as two letters in one line.
+    mc2::stops::reset();
+    {
+        std::atomic<bool> go{false};
+        std::atomic<int> badLines{0};
+        std::atomic<bool> done{false};
+        std::vector<std::thread> writers;
+        for (int t = 0; t < 4; ++t)
+            writers.emplace_back([t, &go] {
+                const std::string line(100 + t * 10, static_cast<char>('a' + t));
+                while (!go.load()) {}
+                for (int i = 0; i < 20000; ++i)
+                    mc2::stops::note(line);
+            });
+        std::thread resetter([&] {
+            while (!go.load()) {}
+            for (int i = 0; i < 200; ++i)
+                mc2::stops::reset();
+        });
+        std::thread reader([&] {
+            char snap[1024];
+            while (!done.load()) {
+                const std::string text(snap, mc2::stops::last(snap));
+                size_t at = 0;
+                while (at < text.size()) {
+                    const size_t end = text.find('\n', at);
+                    if (end == std::string::npos || end == at ||
+                        text.find_first_not_of(text[at], at) < end)
+                        ++badLines;
+                    at = (end == std::string::npos ? text.size() : end + 1);
+                }
+            }
+        });
+        go = true;
+        for (auto& w : writers) w.join();
+        resetter.join();
+        done = true;
+        reader.join();
+        DBG_CHECK(badLines.load() == 0);
+    }
+    // After the writers are done, a serial run wraps the slots cleanly and the newest lines are all there.
+    mc2::stops::reset();
+    for (int i = 1; i <= 9; ++i)
+        mc2::stops::note(std::string(5, static_cast<char>('0' + i)));
+    const std::string afterWrap(kept, mc2::stops::last(kept));
+    DBG_CHECK(afterWrap == "66666\n77777\n88888\n99999\n");
 
     // ErrorHandler returns the debugger request.
     DBG_CHECK(ErrorHandler(0, "error text\n") == kDebuggerRequest);
