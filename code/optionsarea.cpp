@@ -1393,7 +1393,8 @@ void OptionsGraphics::drawPanel()
 					}
 					else if (row.ctl == gp::Ctl::Choice)
 					{
-						int idx = std::clamp(gp::rowValue(row, opts, toggles) - row.first, 0, row.count - 1);
+						const bool fogUndrawn = gp::rowFogUndrawn(row);
+						int idx = fogUndrawn ? 0 : std::clamp(gp::rowValue(row, opts, toggles) - row.first, 0, row.count - 1);
 						// UI scale: Large and Largest depend on the screen, so each entry carries the percent it gives here.
 						const bool uiScaleRow = std::string_view(row.key) == "UiScale";
 						const auto choiceText = [&](int c) {
@@ -1402,7 +1403,10 @@ void OptionsGraphics::drawPanel()
 							mc2::fmt::to_buf(buf[c], "{} - {}% here", mc2::fmt::safe(row.choices[c]), gos_GetUiScaleStepPercent(c));
 							return static_cast<const char*>(buf[c]);
 						};
-						if (comboOpen("##v", choiceText(idx)))
+						if (fogUndrawn) ImGui::BeginDisabled();
+						const bool comboIsOpen = comboOpen("##v", choiceText(idx));
+						if (fogUndrawn) ImGui::EndDisabled();
+						if (comboIsOpen)
 						{
 							for (int c = 0; c < row.count; ++c)
 								if (gp::choiceAvailable(row, row.first + c) && ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }

@@ -378,4 +378,7 @@ inline bool rowDiffers(const Row& row, const RenderOptions& r, const Toggles& t,
 // The rows that need ray queries: shown disabled on a card without them (the ray-traced ones are also forced off; full leaves need their shadows).
 inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows || row.rb == &RenderOptions::restoredLeaves; }
 
+// The valley fog row on a device whose fog pass never draws: shown as Off and not selectable; the saved value stays in options.cfg.
+inline bool rowFogUndrawn(const Row& row) { return row.ri == &RenderOptions::valleyFog && onSteamDeck(); }
+
 }  // namespace mc2::options::gfxpanel

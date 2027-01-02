@@ -887,7 +887,7 @@ void gosPostProcess::VkPostFogNativeDeleter::operator()(VkPostFogNative* s) cons
 // Render the requested fog passes in canonical order, in one native render pass.
 // ---------------------------------------------------------------------------
 void gosPostProcess::prewarmVkFog() {
-    if (mc2::options::lowCost()) return; // No two full-screen depth/noise walks on shared DDR4.
+    if (!mc2::options::fogDrawn()) return; // No two full-screen depth/noise walks on shared DDR4.
     if(width_<=0 || height_<=0 || (!edgeFogEnabled_ && !fogOobEnabled_)) return;
     if(!vkPostFogNative_) vkPostFogNative_.reset(std::make_unique<VkPostFogNative>().release());
     auto* s=vkPostFogNative_.get();
@@ -948,11 +948,11 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
     // VALLEY-FOG (ground-fog-4): banks on missions keyed with a thickness (visual_tuning valleyFogThickness), scaled by the
     // player's ValleyFog option. The pass reads the terrain's lighting set, published once the terrain drew this frame.
     const int valleyOption = std::clamp(mc2::options::current().valleyFog, 0, 2);
-    const bool legacyFog = !mc2::options::lowCost();
+    const bool legacyFog = mc2::options::fogDrawn();
     const bool valleyWanted = legacyFog && sceneHasTerrain_ && valleyFogThickness_ > 0.0f && valleyOption > 0;
     auto fog=RenderCore::vulkan::selectFogPasses(sceneHasTerrain_,legacyFog && edgeFogEnabled_,legacyFog && fogOobEnabled_,mapHalfExtent_,valleyWanted);
     const auto& env = visualTuning_environment();
-    const bool froxelWanted = sceneHasTerrain_ && env.lighting.night &&
+    const bool froxelWanted = !mc2::options::onSteamDeck() && sceneHasTerrain_ && env.lighting.night &&
         env.legacyTuning.at("nightFogDensity") > 0.0f;
     // Sky atmosphere: day LUTs (transmittance, multiple scattering, sky view, aerial perspective) replace the OOB haze band.
     const int atmosphereQuality = mc2::options::current().atmosphereQuality;

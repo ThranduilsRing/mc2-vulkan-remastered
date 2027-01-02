@@ -542,9 +542,14 @@ inline int g_appliedBaseQuality = -1;
 inline int costBaseQuality() { return g_appliedBaseQuality >= 0 ? g_appliedBaseQuality : current().baseQuality; }
 inline bool lowCost() { return costBaseQuality() < 2 || costShadowQuality() == 0; }
 // The device alone, whatever the settings: such a card never gets the full ground without a hand-set switch.
+// The Steam Deck (AMD 0x1002, device 0x163F LCD or 0x1435 OLED); the one place these numbers live.
+inline bool isSteamDeckId(unsigned vendorId, unsigned deviceId) { return vendorId == 0x1002 && (deviceId == 0x163F || deviceId == 0x1435); }
+inline bool onSteamDeck() { return isSteamDeckId(g_device.vendorId, g_device.deviceId); }
+// Whether the fog post pass draws at all: the lean presets skip it, and the Deck never pays for it (7.4 of 19.1 ms a frame on mission 3).
+inline bool fogDrawn() { return !lowCost() && !onSteamDeck(); }
 inline bool leanDevice() {
     const auto& d = g_device;
-    const bool deck = d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
+    const bool deck = isSteamDeckId(d.vendorId, d.deviceId);
     const bool intelIntegrated = d.vendorId == 0x8086 && d.type == 1;   // shares the PC's memory, so its size says nothing: HD 630 with 16 GB, 2.5 fps on the worn airfield
     return d.known && (d.apple || deck || intelIntegrated || d.type == 4 ||
         ((d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) >> 20) < 2900);

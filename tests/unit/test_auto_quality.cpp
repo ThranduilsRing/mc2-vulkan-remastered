@@ -319,3 +319,20 @@ TEST_CASE("tune look: worn is the only name, ranges, pending until the ground is
     CHECK(mo::find("worn") == nullptr);
     CHECK(mo::toJson(mo::current()) == before);   // the override is no option: the options text is unchanged
 }
+
+TEST_CASE("The fog pass is never drawn on a Steam Deck, and is on another card with the same settings") {
+    const auto before = mo::g_device;
+    for (const unsigned id : {0x163Fu, 0x1435u}) {   // LCD and OLED
+        auto d = dev("AMD Custom GPU 0405", 1, 8192, true, true);
+        d.vendorId = 0x1002; d.deviceId = id;
+        mo::setDevice(d);
+        CHECK_FALSE(mo::lowCost());
+        CHECK_FALSE(mo::fogDrawn());
+        for (const auto& row : gp::kRows) if (row.ri == &mo::RenderOptions::valleyFog) CHECK(gp::rowFogUndrawn(row));
+        d.deviceId = 0x1234;
+        mo::setDevice(d);
+        CHECK(mo::fogDrawn());
+        for (const auto& row : gp::kRows) if (row.ri == &mo::RenderOptions::valleyFog) CHECK_FALSE(gp::rowFogUndrawn(row));
+    }
+    mo::setDevice(before);
+}

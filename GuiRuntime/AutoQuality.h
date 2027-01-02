@@ -43,7 +43,7 @@ inline constexpr int kAppleTerrainLadder = 61;
 // scale with ray-traced shadows off, instead of Low (no shadows and a blurred ground). Other shared-memory cards keep dividing memory by four.
 inline constexpr float kDeckRenderScale = 0.75f;
 inline bool isSteamDeck(const DeviceInfo& d) {
-    return d.vendorId == 0x1002 && (d.deviceId == 0x163F || d.deviceId == 0x1435);
+    return isSteamDeckId(d.vendorId, d.deviceId);
 }
 
 // Intel HD 630 (vendor 0x8086, device 0x591B, the laptop's 16 GiB shared chip), mc2_01 at 1280x720: Low 120 fps (60 at 1920x1080), Medium 24,
