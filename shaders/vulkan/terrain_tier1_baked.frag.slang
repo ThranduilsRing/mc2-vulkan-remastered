@@ -490,7 +490,7 @@ float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, f
 #else
 [shader("fragment")]
 void main() {
-    if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
+    if (kTerrainCache != 2 && dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden; never into a baked tile, it outlives the view
     // 1083: only the bake (eye above the water) drops the faces it sees from below. The live mirror's eye lies under the water, and there the
     // water's smear and ripple taps reach past the shoreline: the hill's foot must answer them instead of an empty (sky) texel.
     if (kPlanarReflection != 0 && mc2ToRender(uT.cameraPosMC2.xyz).z >= uT.shorelineWaterElev) {
@@ -620,7 +620,7 @@ void main() {
             bool cementOwnAlpha = (cw & 0x00800000u) != 0u;
             if (isTransition && cementOwnAlpha) {
                 // Snow on paving: the slab's straight edge frays by about a metre (two sizes of noise move the look-up), only where snow lies: dirt tracks keep their edge.
-                const float2 fray = !mv_snowSlabOn() || dvMode() == 8 || materials.z <= 0.02 ? float2(0.0) : smoothstep(0.02, 0.14, materials.z) * (
+                const float2 fray = !mv_snowSlabOn() || (dvMode() == 8 && kTerrainCache != 2) || materials.z <= 0.02 ? float2(0.0) : smoothstep(0.02, 0.14, materials.z) * (
                     0.09 * (float2(mv_snowNoise(v_worldPos.xy / 19.0 + 91.0).x, mv_snowNoise(v_worldPos.xy / 19.0 + 37.0).x) - 0.5) +
                     0.035 * (float2(mv_snowNoise(v_worldPos.xy / 4.0 + 13.0).x, mv_snowNoise(v_worldPos.xy / 4.0 + 57.0).x) - 0.5));
                 float4 edge = concreteSample(cTileUV + fray, int2(ctX, ctY), 0, cGx, cGy);

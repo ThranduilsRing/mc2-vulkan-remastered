@@ -123,6 +123,14 @@
     },
     {
       "array": [],
+      "binding": 34,
+      "class": "textures",
+      "name": "u_hardAtlas",
+      "set": 0,
+      "type": "sampler2D"
+    },
+    {
+      "array": [],
       "binding": 0,
       "class": "acceleration_structures",
       "name": "sunPropTlas",
@@ -286,7 +294,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_23010"
+          "type": "_23019"
         }
       ],
       "name": "poolLights",
@@ -331,6 +339,25 @@
       "set": 0
     },
     {
+      "binding": 33,
+      "block_size": 0,
+      "members": [
+        {
+          "array": [
+            0
+          ],
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "row_major": false,
+          "type": "uint"
+        }
+      ],
+      "name": "uH_hardRecords",
+      "set": 0
+    },
+    {
       "binding": 1,
       "block_size": 0,
       "members": [
@@ -343,7 +370,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_17669"
+          "type": "_17678"
         }
       ],
       "name": "sunRows",
@@ -469,7 +496,7 @@
           "name": "sunMoverMaskSun",
           "offset": 44,
           "row_major": false,
-          "type": "_17439"
+          "type": "_17448"
         },
         {
           "array": [],
@@ -478,7 +505,7 @@
           "name": "sunMoverMask",
           "offset": 60,
           "row_major": false,
-          "type": "_17441"
+          "type": "_17450"
         },
         {
           "array": [
@@ -1625,7 +1652,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_2509"
+          "type": "_2517"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1642,7 +1669,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_943"
+          "type": "_951"
         },
         {
           "array": [],
@@ -1678,7 +1705,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_946"
+          "type": "_954"
         },
         {
           "array": [],

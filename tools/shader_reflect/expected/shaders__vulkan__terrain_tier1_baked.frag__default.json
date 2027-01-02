@@ -238,7 +238,7 @@
           "name": "__member0",
           "offset": 0,
           "row_major": false,
-          "type": "_29227"
+          "type": "_29243"
         }
       ],
       "name": "poolLights",
@@ -1412,7 +1412,7 @@
           "name": "coverage",
           "offset": 144,
           "row_major": false,
-          "type": "_3485"
+          "type": "_3498"
         }
       ],
       "name": "MoverShadowFrame_std140",
@@ -1429,7 +1429,7 @@
           "name": "shDiffuse",
           "offset": 0,
           "row_major": false,
-          "type": "_1683"
+          "type": "_1693"
         },
         {
           "array": [],
@@ -1465,7 +1465,7 @@
           "name": "sunAuthFromLive",
           "offset": 192,
           "row_major": false,
-          "type": "_1686"
+          "type": "_1696"
         },
         {
           "array": [],
@@ -1581,7 +1581,7 @@
           "name": "level",
           "offset": 0,
           "row_major": false,
-          "type": "_1686"
+          "type": "_1696"
         },
         {
           "array": [],
@@ -1590,7 +1590,7 @@
           "name": "rect",
           "offset": 48,
           "row_major": false,
-          "type": "_1686"
+          "type": "_1696"
         }
       ],
       "name": "TerrainCacheInfo_std140",

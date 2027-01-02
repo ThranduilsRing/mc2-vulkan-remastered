@@ -4,6 +4,9 @@
 #include "doctest.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "../../RenderCore/EngineView.h"
@@ -102,5 +105,19 @@ TEST_CASE("scene debug view: settings file round trip and hide-key lists") {
     loadSceneDebugSettings(kFile);
     CHECK(static_cast<int>(sceneDebugView().mode) == static_cast<int>(ViewMode::Visual));
     resetState();
+}
+
+TEST_CASE("scene debug view: hard mismatch never reaches the cache bake") {
+    // Baked tiles outlive the view and it is not in the cache keys, so the bake pass must ignore it.
+    std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "shaders/vulkan/terrain_tier1_baked.frag.slang");
+    REQUIRE(input.good());
+    std::ostringstream text; text << input.rdbuf();
+    const auto src = text.str();
+    const auto fray = src.find("dvMode() == 8");
+    REQUIRE(fray != std::string::npos);
+    CHECK(src.substr(fray, 40).find("kTerrainCache != 2") != std::string::npos);
+    const auto hide = src.find("dvHidden(DV_TERRAIN)");
+    REQUIRE(hide != std::string::npos);
+    CHECK(src.substr(hide - 30, 30).find("kTerrainCache != 2") != std::string::npos);
 }
 }   // TEST_SUITE(SceneDebugView)
