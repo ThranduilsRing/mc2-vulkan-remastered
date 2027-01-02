@@ -148,6 +148,14 @@ struct Hit {
     float3x4 o2w;
 };
 
+// A mech's BLAS has one geometry per draw run and no material rows: its instance must not index the rows (vk_rt_scene.h kMechIdFirst..kMechIdLast).
+static const uint kNoRow = 0xFFFFFFFFu;
+uint hitRow(uint customIndex, uint contribution, uint geometry)
+{
+    uint id = customIndex & 0xFFFFFFu;
+    return (id >= 0x10000u && id <= 0x3FFFFu) ? kNoRow : contribution + geometry;
+}
+
 // The static snapshot (binding 0) and the movers' frame TLAS (binding 15, params[2].z = 1 when it holds movers) are two ray queries: the nearer hit wins.
 Hit traceIn(RaytracingAccelerationStructure as, float3 o, float3 d, float tMin, float tMax)
 {
@@ -162,7 +170,7 @@ Hit traceIn(RaytracingAccelerationStructure as, float3 o, float3 d, float tMin, 
     rq.TraceRayInline(as, RAY_FLAG_NONE, 0xFF, ray);
     while (rq.Proceed()) {
         if (rq.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
-        uint row = rq.CandidateInstanceContributionToHitGroupIndex() + rq.CandidateGeometryIndex();
+        uint row = hitRow(rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex());
         bool keep = row >= nRows || (rows[row].flags & kMatCutout) == 0u ||
                     alphaKeeps(rows[row], rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics());
         if (keep) rq.CommitNonOpaqueTriangleHit();
@@ -171,7 +179,7 @@ Hit traceIn(RaytracingAccelerationStructure as, float3 o, float3 d, float tMin, 
     if (rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT) {
         h.hit = true;
         h.t = rq.CommittedRayT();
-        h.row = rq.CommittedInstanceContributionToHitGroupIndex() + rq.CommittedGeometryIndex();
+        h.row = hitRow(rq.CommittedInstanceID(), rq.CommittedInstanceContributionToHitGroupIndex(), rq.CommittedGeometryIndex());
         h.prim = rq.CommittedPrimitiveIndex();
         h.bary = rq.CommittedTriangleBarycentrics();
         h.o2w = rq.CommittedObjectToWorld3x4();
@@ -202,7 +210,7 @@ bool occludedIn(RaytracingAccelerationStructure as, float3 o, float3 d)
     rq.TraceRayInline(as, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFF, ray);
     while (rq.Proceed()) {
         if (rq.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
-        uint row = rq.CandidateInstanceContributionToHitGroupIndex() + rq.CandidateGeometryIndex();
+        uint row = hitRow(rq.CandidateInstanceID(), rq.CandidateInstanceContributionToHitGroupIndex(), rq.CandidateGeometryIndex());
         bool keep = row >= nRows || (rows[row].flags & kMatCutout) == 0u ||
                     alphaKeeps(rows[row], rq.CandidatePrimitiveIndex(), rq.CandidateTriangleBarycentrics());
         if (keep) rq.CommitNonOpaqueTriangleHit();
