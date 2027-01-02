@@ -7,6 +7,7 @@
 #include "mission_systems.h"
 #include "save_staged.h"
 #include "save_result.h"
+#include "load_undo.h"
 #include <chrono>
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
@@ -162,15 +163,23 @@ static long createSaveFit( FitIniFile& file, const char* name )
 
 SaveResult Mission::save (mc2::czstring saveFileName)
 {
+	return saveWritten(saveFileName, true);
+}
+
+// interactive = false writes the file and nothing else: the mouse, the progress timer, the sound and the chat belong to the caller
+// (a quick load writes its undo file inside its own loading state).
+SaveResult Mission::saveWritten (mc2::czstring saveFileName, bool interactive)
+{
 	if (mc2::net::active()) return SaveResult::notInNetGame;
 	// The sound stays as it was; the sentence tells the player why, the log keeps it.
-	auto announceSaveFailure = [this](SaveResult result) {
-		soundSystem->playDigitalSample(INVALID_GUI);
+	auto announceSaveFailure = [this, interactive](SaveResult result) {
+		if (interactive)
+			soundSystem->playDigitalSample(INVALID_GUI);
 		const std::string text(saveFailureText(result));
 		if (text.empty())
 			return;
 		MC2_LOG(Io, Warn, "save: {}", text);
-		if (missionInterface)
+		if (interactive && missionInterface)
 			missionInterface->getControlGui()->setChatText("", text.c_str(), 0, 0xffffffff);
 	};
 	if (!*saveFileName) {
@@ -197,19 +206,18 @@ SaveResult Mission::save (mc2::czstring saveFileName)
 		return SaveResult::noRoom;
 	}
 
-	userInput->mouseOff();
-
 	DWORD oldXLoc = LoadScreen::xProgressLoc;
 	DWORD oldYLoc = LoadScreen::yProgressLoc;
-
-	LoadScreen::xProgressLoc = 0;
-	LoadScreen::yProgressLoc = 0;
-
 	bool turnOffAsyncMouse = mc2UseAsyncMouse;
-	if ( !mc2UseAsyncMouse )
-		MouseTimerInit();
-	mc2UseAsyncMouse = true;			
-	AsynFunc = ProgressTimer;
+	if (interactive) {
+		userInput->mouseOff();
+		LoadScreen::xProgressLoc = 0;
+		LoadScreen::yProgressLoc = 0;
+		if ( !mc2UseAsyncMouse )
+			MouseTimerInit();
+		mc2UseAsyncMouse = true;
+		AsynFunc = ProgressTimer;
+	}
 
 	const std::string campaignName = LogisticsData::instance->getCampaignName();
 	const char *cmpName = campaignName.c_str();
@@ -482,22 +490,24 @@ SaveResult Mission::save (mc2::czstring saveFileName)
 			sizeError ? -1LL : static_cast<long long>(bytes), std::filesystem::path( saveFileName ).filename().string());
 	}
 
-	while (mc2IsInMouseTimer)
-		;
+	if (interactive) {
+		while (mc2IsInMouseTimer)
+			;
 
-	mc2IsInDisplayBackBuffer = true;
+		mc2IsInDisplayBackBuffer = true;
 
-	AsynFunc = nullptr;
-	mc2UseAsyncMouse = turnOffAsyncMouse;
-	if ( !mc2UseAsyncMouse)
-		MouseTimerKill();
+		AsynFunc = nullptr;
+		mc2UseAsyncMouse = turnOffAsyncMouse;
+		if ( !mc2UseAsyncMouse)
+			MouseTimerKill();
 
-	mc2IsInDisplayBackBuffer = false;
+		mc2IsInDisplayBackBuffer = false;
 
-	LoadScreen::xProgressLoc = oldXLoc;
-	LoadScreen::yProgressLoc = oldYLoc;
+		LoadScreen::xProgressLoc = oldXLoc;
+		LoadScreen::yProgressLoc = oldYLoc;
 
-	userInput->mouseOn();
+		userInput->mouseOn();
+	}
 	return outcome;
 }
 
@@ -1271,9 +1281,17 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 // In-mission save restore. Each phase is a member helper declared in mission.h, run in the original order, so the
 // packets are read from the save file in the order Mission::save wrote them; the shared locals live in
 // MissionLoadFrame.
+// The undo file a failed way back left behind; the next load removes it (a file of another process is never touched).
+static std::string s_retainedUndo;
+
 void Mission::load (mc2::czstring loadFileName)
 {
 	if (mc2::net::active()) return;
+	if (!s_retainedUndo.empty()) {
+		std::error_code ec;
+		std::filesystem::remove(s_retainedUndo, ec);
+		s_retainedUndo.clear();
+	}
 	const graphics::HangLoadScope openLoad;	// a quick load holds the frame counter still on purpose
 	// A quick load opens the same load-pump scope a mission load has: without it loading_work() runs inline and the window thread
 	// pumps nothing through the terrain material load, so the gap crosses the SLOW_LOAD limit (splat-load-stall-1).
@@ -1292,11 +1310,38 @@ void Mission::load (mc2::czstring loadFileName)
 	f.loadFileName = loadFileName;
 	loadPrologue(f);
 
+	// The mission as it stands, written before anything of it is touched: a load refused after the teardown goes back to this file.
+	struct UndoFile {
+		MissionLoadFrame frame;
+		std::string path;
+		bool keep = false;   // a file a failed way back could not use stays, so the mission in it is not lost with it
+		void release() {
+			frame.loadFile.close();
+			removeSaveScratchFile(frame.scriptScratch);
+			if (path.empty())
+				return;
+			if (keep) {
+				s_retainedUndo = path;
+				MC2_LOG(Io, Warn, "load: the mission before the load stays saved in {}", path);
+			} else {
+				std::error_code ec;
+				std::filesystem::remove(path, ec);
+			}
+			path.clear();
+		}
+		~UndoFile() { release(); }
+	} undo;
+	bool undoReady = false;
+	bool undoRefused = false;
+	const auto originalRules = mc2::rules::current();
+
 	auto showIncompatibleSave = [&] {
-		if (f.openFailed || f.incompatibleSave) {
+		if (f.openFailed || f.incompatibleSave || undoRefused) {
 			char message[256]{};
 			if (f.openFailed)
 				mc2::fmt::to_buf(message, "The quicksave could not be read.");
+			else if (undoRefused)
+				mc2::fmt::to_buf(message, "Quick Load could not first keep your mission safe. Nothing was loaded; the current mission goes on.");
 			else if (s_stagingIoFailed)
 				mc2::fmt::to_buf(message, "Quick Load could not write its temporary file. The save is fine; the current mission goes on.");
 			else if (f.campaignRefused && !missingPackName().empty())
@@ -1312,22 +1357,62 @@ void Mission::load (mc2::czstring loadFileName)
 				missionInterface->getControlGui()->setChatText("", message, 0, 0xffffffff);
 		}
 	};
+	extern bool g_resaveAfterQuickload;
 	if (openSaveFile(f)) {
-		extern bool g_resaveAfterQuickload;
 		g_resaveAfterQuickload = false;
 		loadRestoreInput(f);
 		showIncompatibleSave();
 		return;
 	}
 
+	// The undo file: the running mission in the temp folder (the save folder when that fails), under a name only this load owns.
+	auto writeUndo = [&]() -> bool {
+		std::random_device entropy;
+		char name[160];
+		(*std::format_to_n(name, sizeof(name) - 1, "mc2undo-{:d}-{:d}-{:08x}{:08x}.undo.ims", mc2::fmt::as_i32(mc2::platform::ProcessId()),
+			mc2::fmt::as_i32(mc2::time::ticks32()), static_cast<unsigned>(entropy()), static_cast<unsigned>(entropy())).out = '\0');
+		std::error_code ec;
+		std::string folders[2] = {std::filesystem::temp_directory_path(ec).string(), savePath};
+		if (ec)
+			folders[0].clear();
+		for (auto& folder : folders) {
+			if (folder.empty())
+				continue;
+			if (folder.back() != '/' && folder.back() != '\')
+				folder += static_cast<char>(std::filesystem::path::preferred_separator);
+			undo.path = folder + name;
+			if (saveWritten(undo.path.c_str(), false) == SaveResult::written)
+				return true;
+			std::filesystem::remove(undo.path, ec);
+			undo.path.clear();
+		}
+		return false;
+	};
+
 	// The environment recompiles its saved source names before loadLogistics publishes all rules.
 	// Select the saved library now, after validation, while the simulation is stopped.
 	// Every packet read after teardown is staged first: a short read or a scratch write on a full disk refuses the load and the
-	// running mission stays.
+	// running mission stays. So is the way back: the undo file is written, opened and staged like the save before the teardown.
 	const bool tornDown = mc2::stageBeforeTeardown(
-		[&] { return stageLoadPackets(f); },
 		[&] {
-			auto savedRules = mc2::rules::current();
+			if (!stageLoadPackets(f))
+				return false;
+			const bool stagingIo = s_stagingIoFailed;
+			undoReady = writeUndo();
+			if (undoReady) {
+				undo.frame.loadFileName = undo.path.c_str();
+				undoReady = !openSaveFile(undo.frame) && stageLoadPackets(undo.frame);
+			}
+			s_stagingIoFailed = stagingIo;
+			if (!undoReady) {
+				MC2_LOG(Io, Warn, "load: the running mission could not be kept safe first; the load is refused and the mission stays");
+				undoRefused = true;
+				undo.release();
+			}
+			return undoReady;
+		},
+		[&] {
+			auto savedRules = originalRules;
 			savedRules.ai = f.savedAi;
 			mc2::rules::publish(savedRules);
 			loadDestroyAndRestore();
@@ -1335,57 +1420,73 @@ void Mission::load (mc2::czstring loadFileName)
 		[&] {
 			removeSaveScratchFile(f.scriptScratch);
 			f.incompatibleSave = true;
-			extern bool g_resaveAfterQuickload;
 			g_resaveAfterQuickload = false;
 			loadRestoreInput(f);
 			showIncompatibleSave();
 		});
 	if (!tornDown)
 		return;
-	struct ScriptScratch {
-		const FullPathFileName& name;
-		~ScriptScratch() { removeSaveScratchFile(name); }   // whichever way the load ends
-	} scriptScratch{f.scriptScratch};
-	loadResetSimState(f);
-	loadGameSystemRanges(f);
-	loadGameSystemGeneral(f);
-	loadGameSystemHazards(f);
-	loadMissionSettings(f);
-	loadAblAndManagers(f);
-	loadTerrain(f);
-	loadMovement(f);
-	loadMissionScript(f);
-	if (f.incompatibleSave) {
-		extern bool g_resaveAfterQuickload;
-		g_resaveAfterQuickload = false;
-		loadRestoreInput(f);
-		showIncompatibleSave();
-		endMission(MissionEnd::LoadRefused);
-		logistics->start(log_SPLASH);
-		logistics->getMissionBegin()->beginSplash();
-		return;
+	// The phases after the teardown; false when the save was refused part way, leaving a half-built mission.
+	auto buildMission = [&](MissionLoadFrame& frame) {
+		struct ScriptScratch {
+			const FullPathFileName& name;
+			~ScriptScratch() { removeSaveScratchFile(name); }   // whichever way the load ends
+		} scriptScratch{frame.scriptScratch};
+		loadResetSimState(frame);
+		loadGameSystemRanges(frame);
+		loadGameSystemGeneral(frame);
+		loadGameSystemHazards(frame);
+		loadMissionSettings(frame);
+		loadAblAndManagers(frame);
+		loadTerrain(frame);
+		loadMovement(frame);
+		loadMissionScript(frame);
+		if (frame.incompatibleSave)
+			return false;
+		loadWarriorsAndPartsHeader(frame);
+		loadParts(frame);
+		loadTeamsAndObjects(frame);
+		loadObjectivesCommanders(frame);
+		loadWeatherCamera(frame);
+		loadInterface(frame);
+		loadLogistics(frame);
+		if (frame.incompatibleSave)
+			return false;
+		loadActivateAndFinalize();
+		return true;
+	};
+	bool completed = buildMission(f);
+	bool recovered = false;
+	if (!completed && afterTeardownRefusal(undoReady, f.loadingUndo) == AfterRefusal::reloadUndo) {
+		// The half-built mission goes down exactly as the splash path would take it down; the mission before the load comes up in
+		// its place with the campaign and the rules it had.
+		MC2_LOG(Io, Warn, "load: the save was refused after the mission was taken down; going back to the mission before the load");
+		auto savedRules = originalRules;
+		savedRules.ai = undo.frame.savedAi;
+		mc2::rules::publish(savedRules);
+		loadDestroyAndRestore();
+		undo.frame.loadingUndo = true;
+		recovered = buildMission(undo.frame);
+		if (recovered)
+			MC2_LOG(Io, Info, "load: back at the mission before the load");
+		else
+			MC2_LOG(Io, Error, "load: going back to the mission before the load failed; the splash screen follows");
 	}
-	loadWarriorsAndPartsHeader(f);
-	loadParts(f);
-	loadTeamsAndObjects(f);
-	loadObjectivesCommanders(f);
-	loadWeatherCamera(f);
-	loadInterface(f);
-	loadLogistics(f);
-	if (f.incompatibleSave) {
-		extern bool g_resaveAfterQuickload;
-		g_resaveAfterQuickload = false;
-		loadRestoreInput(f);
-		showIncompatibleSave();
-		endMission(MissionEnd::LoadRefused);
-		logistics->start(log_SPLASH);
-		logistics->getMissionBegin()->beginSplash();
-		return;
-	}
-	loadActivateAndFinalize();
+	g_resaveAfterQuickload = false;
 	loadRestoreInput(f);
-	autosave::resetMission(this, scenarioTime);
+	if (completed || recovered) {
+		if (recovered) {
+			const char* sentence = "Quick Load failed: the save is damaged or does not fit this version. Your mission continues from the moment before the load.";
+			MC2_LOG(Io, Warn, "save rejected: {}", sentence);
+			if (missionInterface)
+				missionInterface->getControlGui()->setChatText("", sentence, 0, 0xffffffff);
+		}
+		autosave::resetMission(this, scenarioTime);
+		return;
+	}
+	undo.keep = undoReady;   // the way back failed too: the file it used is not thrown away
+	showIncompatibleSave();
+	endMission(MissionEnd::LoadRefused);
+	logistics->start(log_SPLASH);
+	logistics->getMissionBegin()->beginSplash();
 }
-
-//----------------------------------------------------------------------------------------------------
-

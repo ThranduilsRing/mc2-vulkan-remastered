@@ -1568,6 +1568,13 @@ flags:
     owner: gameos
     doc: ""
     verified: true
+  - name: MC2_LOAD_UNDO_TEST
+    kind: Bool
+    default: false
+    rule: Std
+    owner: code
+    doc: "Test-only: the first quick load is refused once after the running mission was taken down, to prove the way back to the mission before the load."
+    verified: true
   - name: MC2_LOG
     kind: String
     default: ""

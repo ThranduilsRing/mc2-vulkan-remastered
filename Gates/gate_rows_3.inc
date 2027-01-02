@@ -22,6 +22,7 @@ P("MC2_SHADOW_MOVER_SAMPLES", Int, 32, "post", "", "Spatial mover-shadow filter 
 L(Presence, "MC2_SHOT_RESULTS", Bool, false, "code", "", "", verified),
 G("MC2_SHOT_SCREEN", String, "", "code", "", "Proof tool: screenshot a front-end screen (<id>[@N]: campaign_missions, logistics, mechbay, ...) after N settled frames, then exit.", passthrough | verified),
 G("MC2_LOAD_ABORT", Bool, false, "code", "", "A solo mission load that cannot finish (file missing, out of memory) returns to the menu with the reason; off keeps today's behaviour.", verified),
+G("MC2_LOAD_UNDO_TEST", Bool, false, "code", "", "Test-only: the first quick load is refused once after the running mission was taken down, to prove the way back to the mission before the load.", verified),
 G("MC2_SIM_FAULT_INJECT", Int, 0, "code", "", "Test-only crash-bundle fault injection: 1 worker throw, 2 worker invalid-parameter, 3 hard overlap violation; 0 = off.", clampRange(0, 3) | passthrough | registry(Trace, "MC2_SIM_FAULT_INJECT", -1, false) | verified),
 // ── SIM-IDENTITY-HASH-1 ────────────────────────────────────────────────
 // Per-sim-frame world-state hash (mover positions / orientations / gesture

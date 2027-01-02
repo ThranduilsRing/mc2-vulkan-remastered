@@ -17,6 +17,7 @@ struct MissionLoadFrame {
 	bool incompatibleSave = false;
 	bool openFailed = false;
 	bool campaignRefused = false;   // incompatibleSave because the saved campaign file is gone or broken
+	bool loadingUndo = false;   // this frame loads the undo file: it writes no second one and the test fault does not fire
 	bool otherMissionRefused = false;   // incompatibleSave because the save is from another mission or mod than the running one
 	PacketFile loadFile;
 	long result;

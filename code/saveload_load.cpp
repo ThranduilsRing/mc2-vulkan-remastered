@@ -1,3 +1,4 @@
+#include "../Gates/own/MC2_LOAD_UNDO_TEST.h"
 #include "Gates/gate.h"
 #include "saved_objects_check.h"
 #include "veg_dumps.h"
@@ -249,6 +250,15 @@ void Mission::loadMissionScript(MissionLoadFrame& f) {
 		
 	ablFile.close();
 	removeSaveScratchFile(dmpName);
+	{
+		// Test fault: one refusal of the first load that can go back, after the script was read, to prove the way back.
+		static bool faultSpent = false;
+		if (!f.loadingUndo && !faultSpent && mc2::gate::get<"MC2_LOAD_UNDO_TEST">()) {
+			faultSpent = true;
+			MC2_LOG(Io, Warn, "load: test fault, the save is refused after the script was read");
+			f.incompatibleSave = true;
+		}
+	}
 	if (f.incompatibleSave) return;
 
 #ifdef USE_ABL_LOAD
