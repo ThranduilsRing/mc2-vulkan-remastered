@@ -300,6 +300,7 @@ void ResetDecalStaticVBO() {
     if (!g_roadOwner.empty()) ++g_roadOwnerVersion;
     g_roadOwner.clear();
     g_roadOwnerSide = 0;
+    ClearHardFieldPreview();
     InvalidateHardSurfaceField();
     g_decalVertCount = 0;
     g_decalVBODirty  = true;

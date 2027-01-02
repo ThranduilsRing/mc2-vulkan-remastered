@@ -28,6 +28,7 @@ HardAt hardAt(float wx, float wy);
 
 // Called by the decal bake: the decisions of a bake that publishes nothing, and the tiles a mutation named.
 void SetHardFieldPreview(HardFieldInputs&& inputs);
+void ClearHardFieldPreview();
 void HardFieldMarkTile(uint32_t tile);
 void HardFieldMarkAll();
 long RoadOwnerSide();   // mapSide of the published road owner record, 0 when none

@@ -66,7 +66,6 @@ extern float gos_terrain_indirect_HardSurfaceCoverage(float wx, float wy);
 extern std::array<uint8_t, 32> gos_terrain_indirect_HardSurfaceContentDigest();
 extern float gos_terrain_indirect_HardSurfaceCoverageReadOnly(float wx, float wy);
 extern void  gos_terrain_indirect_HardSurfaceStats(int* alpha, int* pure, int* noImage);
-extern void  gos_terrain_indirect_PrepareHardField();
 
 namespace {
 using mc2::vegetation::hashf;
@@ -205,8 +204,6 @@ std::optional<mc2::plants::Override> readPlantsFile() {
 void GameAdapters::Vegetation::missionLoaded(Terrain* terrain, MissionMap* gameMap)
 {
     if (!terrain) return;
-    // The hard-ground field is built from the terrain alone, so it does not wait for the plants to be switched on.
-    gos_terrain_indirect_PrepareHardField();
     // Painted plant amounts (data/missions/<stem>.plants). The editor holds its unsaved copy; a game load reads the file each time.
     if (!mc2::plants::heldByEditor()) mc2::plants::active() = readPlantsFile();
     const mc2::plants::Override* const plants = mc2::plants::active() ? &*mc2::plants::active() : nullptr;

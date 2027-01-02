@@ -46,6 +46,8 @@ struct Key {
 };
 Key g_key;
 bool g_keyValid = false;
+std::vector<uint64_t> g_tileHash;   // per tile: owner, both words, kind, as of the last build
+uint64_t g_edgeHash = 0;            // the words of the last vertex row and column
 
 struct Context {
     long mapSide = 0;
@@ -78,6 +80,7 @@ uint8_t hexDigit(unsigned v) { return static_cast<uint8_t>(v < 10 ? '0' + v : 'a
 }  // namespace
 
 void SetHardFieldPreview(HardFieldInputs&& inputs) { g_preview = std::move(inputs); }
+void ClearHardFieldPreview() { g_preview = HardFieldInputs{}; }
 void HardFieldMarkAll() { g_all = true; g_pending.clear(); }
 void HardFieldMarkTile(uint32_t tile) { if (!g_all) g_pending.push_back(tile); }
 
@@ -143,9 +146,20 @@ const mc2hard::Field& HardField() {
     key.content = content;
     if (g_keyValid && key == g_key) return g_hardField;
 
+    // A partial rebuild is sound only when every changed tile lies in a window a mutation named.
+    std::vector<uint64_t> tileHash(tiles);
+    uint64_t edgeHash = 0xcbf29ce484222325ull;
+    for (long r = 0; r < mapSide; ++r)
+        for (long c = 0; c < mapSide; ++c) {
+            uint64_t h = mix(mix(0xcbf29ce484222325ull, words.at(0, r, c)), words.at(1, r, c));
+            if (r < side && c < side) tileHash[static_cast<size_t>(r) * side + c] = mix(mix(h, ownerAt(r, c)), kindOf(r, c));
+            else edgeHash = mix(edgeHash, h);
+        }
+
     const auto start = std::chrono::steady_clock::now();
     const bool fullNeeded = !g_keyValid || !g_valid || !key.stable(g_key) || g_all || g_pending.empty() ||
-                            g_pending.size() > kMaxNamedTiles || g_ctx.side != side || g_ctx.mapSide != mapSide;
+                            g_pending.size() > kMaxNamedTiles || g_ctx.side != side || g_ctx.mapSide != mapSide ||
+                            g_tileHash.size() != tiles || g_edgeHash != edgeHash;
 
     const int tileSide = atlasOk ? atlas.width / grid : 0;
     const int side16 = tileSide > 0 ? mc2hard::cementLodSide(tileSide) : 1;
@@ -273,12 +287,22 @@ const mc2hard::Field& HardField() {
         }
         std::sort(affected.begin(), affected.end());
         affected.erase(std::unique(affected.begin(), affected.end()), affected.end());
+        size_t changedOutside = 0;
+        for (size_t t = 0; t < tiles; ++t)
+            if (tileHash[t] != g_tileHash[t] && !std::binary_search(affected.begin(), affected.end(), static_cast<uint32_t>(t))) ++changedOutside;
+        if (changedOutside) {
+            HardFieldMarkAll();
+            g_keyValid = false;
+            return HardField();
+        }
         for (const uint32_t t : affected) classify(t);
         mc2hard::rebuildTiles(g_hardField, g_pending, level, info);
         rebuilt = affected.size();
     }
     g_pending.clear();
     g_all = false;
+    g_tileHash = std::move(tileHash);
+    g_edgeHash = edgeHash;
     g_key = key;
     g_keyValid = true;
 
