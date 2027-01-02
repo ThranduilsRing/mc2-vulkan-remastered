@@ -14,6 +14,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -325,7 +326,25 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         if (id.empty() || id[0] == '.' || (!onlyPack.empty() && id != onlyPack)) continue;
         std::ifstream manifest(dir / "mod.json");
         const bool manifestExists = manifest.is_open();
-        const auto json = manifestExists ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json::object();
+        // The parser keeps only the last of a repeated key, so the title entries are seen here, as they are read.
+        struct TitleEntry { std::string stem, title; bool text = true; };
+        std::vector<TitleEntry> titleEntries;
+        std::string topKey;
+        const auto seeTitles = [&](int depth, nlohmann::json::parse_event_t event, nlohmann::json& parsed) {
+            using Event = nlohmann::json::parse_event_t;
+            if (event == Event::key && depth == 1) {
+                topKey = parsed.get<std::string>();
+                if (topKey == "mission_titles") titleEntries.clear();
+            } else if (topKey == "mission_titles" && depth == 2) {
+                if (event == Event::key) titleEntries.push_back({parsed.get<std::string>(), {}, true});
+                else if (!titleEntries.empty() && (event == Event::value || event == Event::object_start || event == Event::array_start)) {
+                    titleEntries.back().text = event == Event::value && parsed.is_string();
+                    if (titleEntries.back().text) titleEntries.back().title = parsed.get<std::string>();
+                }
+            }
+            return true;
+        };
+        const auto json = manifestExists ? nlohmann::json::parse(manifest, seeTitles, false) : nlohmann::json::object();
         ModCampaigns mod;
         mod.id = id;
         mod.manifest = manifestExists;
@@ -354,30 +373,30 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             ec.clear();
             // Read from the manifest already parsed: no mission file or pak is opened for a title.
             if (json.is_object() && json.contains("mission_titles") && json["mission_titles"].is_object()
-                && json["mission_titles"].size() <= 512) {
+                && titleEntries.size() <= 512
+                && std::all_of(titleEntries.begin(), titleEntries.end(), [](const TitleEntry& e) { return e.text; })) {
                 const auto fold = [](std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a'); return s; };
                 std::map<std::string, std::pair<std::string, int>> byFolded;   // folded stem -> title, times named
-                bool allText = true;
-                for (const auto& [stem, title] : json["mission_titles"].items()) {
-                    allText &= title.is_string();
-                    if (!title.is_string()) break;
-                    auto& slot = byFolded[fold(stem)];
-                    slot.first = title.get<std::string>();
+                for (const auto& entry : titleEntries) {
+                    auto& slot = byFolded[fold(entry.stem)];
+                    slot.first = entry.title;
                     ++slot.second;
                 }
-                if (allText)
-                    for (const auto& stem : mod.missions) {
-                        const auto found = byFolded.find(fold(stem));
-                        if (found == byFolded.end() || found->second.second != 1) continue;
-                        const auto& title = found->second.first;
-                        size_t length = 0;
-                        bool clean = true;
-                        for (const unsigned char c : title) {
-                            clean &= c >= 0x20 && c != 0x7f;
-                            length += (c & 0xC0) != 0x80;   // UTF-8 characters, not bytes
-                        }
-                        if (clean && length >= 1 && length <= 64) mod.missionTitles[stem] = title;
+                for (const auto& stem : mod.missions) {
+                    const auto found = byFolded.find(fold(stem));
+                    if (found == byFolded.end() || found->second.second != 1) continue;
+                    const auto& title = found->second.first;
+                    size_t length = 0;
+                    bool clean = true;
+                    for (size_t i = 0; i < title.size(); ++i) {
+                        const auto c = static_cast<unsigned char>(title[i]);
+                        clean &= c >= 0x20 && c != 0x7f;
+                        // U+0080..U+009F is C2 80..C2 9F in UTF-8
+                        clean &= !(c == 0xC2 && i + 1 < title.size() && static_cast<unsigned char>(title[i + 1]) >= 0x80 && static_cast<unsigned char>(title[i + 1]) <= 0x9F);
+                        length += (c & 0xC0) != 0x80;   // UTF-8 characters, not bytes
                     }
+                    if (clean && length >= 1 && length <= 64) mod.missionTitles[stem] = title;
+                }
             }
         }
         const auto text = [&](std::string_view key) { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : std::string(); };
@@ -506,22 +525,38 @@ inline constexpr std::string_view kMissionKeyPrefix = "mission:";
 inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaigns>& mods,
                                                    const std::function<bool(std::string_view)>& hidden = {}) {
     std::vector<MenuCampaign> result;
+    struct Titled { size_t row; std::string title, stem, id; };
+    std::vector<Titled> titled;
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || !mod.problem.empty() || !mod.unavailable.empty() || (hidden && hidden(mod.id))) continue;
-        // Every label this mod would show by itself; a title equal to another one gets its stem added so no two lines match.
-        std::map<std::string, int> labels;
         for (const auto& mission : mod.missions) {
             const auto title = mod.missionTitles.find(mission);
-            ++labels[title == mod.missionTitles.end() ? mission : title->second];
-        }
-        for (const auto& mission : mod.missions) {
-            const auto title = mod.missionTitles.find(mission);
-            std::string label = mission;
-            if (title != mod.missionTitles.end())
-                label = labels[title->second] > 1 ? title->second + " [" + mission + "]" : title->second;
-            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), label + " [" + mod.id + "]",
+            if (title != mod.missionTitles.end()) titled.push_back({result.size(), title->second, mission, mod.id});
+            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission),
+                              (title == mod.missionTitles.end() ? mission : title->second) + " [" + mod.id + "]",
                               mod.group.empty() || mod.group == mod.name ? mod.name : mod.group + ": " + mod.name});   // one Solo Missions entry per campaign (owner 12-03)
         }
+    }
+    // Every line of a group must differ. File-name lines stay as they are; a title that is not unique gets its stem added, and
+    // a line that still meets a taken one falls back to the file name, then to a number.
+    std::map<std::pair<std::string, std::string>, int> shown;
+    std::set<std::pair<std::string, std::string>> taken;
+    for (const auto& row : result) ++shown[{row.group, row.text}];
+    std::set<size_t> titledRows;
+    for (const auto& item : titled) titledRows.insert(item.row);
+    for (size_t i = 0; i < result.size(); ++i)
+        if (!titledRows.contains(i)) taken.insert({result[i].group, result[i].text});
+    for (const auto& item : titled) {
+        auto& row = result[item.row];
+        const auto plain = row.text;
+        const std::string candidates[] = {plain, item.title + " [" + item.stem + "] [" + item.id + "]", item.stem + " [" + item.id + "]"};
+        std::string chosen;
+        for (size_t i = 0; i < 3 && chosen.empty(); ++i)
+            if ((i > 0 || shown[{row.group, plain}] == 1) && !taken.contains({row.group, candidates[i]})) chosen = candidates[i];
+        for (int n = 2; chosen.empty(); ++n)
+            if (!taken.contains({row.group, candidates[1] + " (" + std::to_string(n) + ")"})) chosen = candidates[1] + " (" + std::to_string(n) + ")";
+        row.text = chosen;
+        taken.insert({row.group, chosen});
     }
     return result;
 }

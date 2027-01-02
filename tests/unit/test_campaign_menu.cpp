@@ -4,6 +4,7 @@
 #include "../../GuiRuntime/ModsModel.h"
 #include "../../mclib/campaign_mod_catalogue.h"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -571,12 +572,18 @@ TEST_CASE("campaign menu/second campaign (2281): nothing of an accepted or cance
 
 TEST_CASE("campaign menu/mission titles from mod.json") {
     using namespace PlayerFrontEnd;
-    const fs::path root = fs::temp_directory_path() / "mc2_mission_title_fixture" / "mods";
-    const auto texts = [&](const std::string& titles) {
-        fs::remove_all(root.parent_path());
+    // A directory this run creates itself (create_directory fails on an existing one), so cleanup never touches anyone else's files.
+    fs::path owned;
+    for (auto tick = std::chrono::steady_clock::now().time_since_epoch().count();; ++tick) {
+        owned = fs::temp_directory_path() / ("mc2_mission_title_" + std::to_string(tick));
+        if (fs::create_directory(owned)) break;
+    }
+    const fs::path root = owned / "mods";
+    const auto texts = [&](const std::string& titles, const std::vector<std::string>& stems = {"a01", "a02"}) {
+        fs::remove_all(root);
         put(root / "mod" / "mod.json", "{\"id\":\"mod\",\"type\":\"campaign\"" + (titles.empty() ? std::string() : ",\"mission_titles\":" + titles) + "}");
         put(root / "mod" / "data" / "campaign" / "Main.fit", "[Campaign]\nst CampaignName = \"M\"\n");
-        for (const char* stem : {"a01", "a02"}) put(root / "mod" / "data" / "missions" / (std::string(stem) + ".fit"), "[MissionSettings]\n");
+        for (const auto& stem : stems) put(root / "mod" / "data" / "missions" / (stem + ".fit"), "[MissionSettings]\n");
         return modMissionEntries(scanModCampaigns(root, true));
     };
     const auto plain = texts("");
@@ -603,5 +610,31 @@ TEST_CASE("campaign menu/mission titles from mod.json") {
     CHECK(rows[1].text == "Same [a02] [mod]");
     rows = texts("{\"a01\":\"a02\"}");   // equals another mission's file-name label
     CHECK(rows[0].text != rows[1].text);
-    fs::remove_all(root.parent_path());
+    // C1 controls, escaped or literal, and a repeated key the parser would collapse
+    CHECK(texts("{\"a01\":\"First\\u0085Field\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"First\xC2\x9F" "Field\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"Fir\xC3\xA9 Field\"}")[0].text == "Fir\xC3\xA9 Field [mod]");
+    CHECK(texts("{\"a01\":7,\"a01\":\"First Field\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"T\",\"a01\":\"U\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"T\",\"\\u0061" "01\":\"U\"}")[0].text == plain[0].text);
+    CHECK(texts("{\"a01\":\"T\",\"a02\":{\"x\":1}}")[0].text == plain[0].text);
+    // a stem-added line must not equal another line either
+    rows = texts("{\"a01\":\"Same\",\"a02\":\"Same\",\"a03\":\"Same [a01]\"}", {"a01", "a02", "a03"});
+    for (size_t i = 0; i < rows.size(); ++i)
+        for (size_t j = i + 1; j < rows.size(); ++j) CHECK(rows[i].text != rows[j].text);
+    rows = texts("{\"a01\":\"Same\",\"a02\":\"Same\"}", {"a01", "a02", "Same [a01]"});
+    for (size_t i = 0; i < rows.size(); ++i)
+        for (size_t j = i + 1; j < rows.size(); ++j) CHECK(rows[i].text != rows[j].text);
+    // two packs of one group whose ids and titles glue to the same text
+    fs::remove_all(root);
+    for (const char* id : {"a [b", "b"}) {
+        put(root / id / "mod.json", std::string("{\"id\":\"") + id + "\",\"type\":\"campaign\",\"campaign_group\":\"G\",\"mission_titles\":{\"m\":\""
+                                        + (std::string(id) == "b" ? "X [a" : "X") + "\"}}");
+        put(root / id / "data" / "campaign" / "Main.fit", "[Campaign]\nst CampaignName = \"M\"\n");
+        put(root / id / "data" / "missions" / "m.fit", "[MissionSettings]\n");
+    }
+    rows = modMissionEntries(scanModCampaigns(root, true));
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].text != rows[1].text);
+    fs::remove_all(owned);
 }
