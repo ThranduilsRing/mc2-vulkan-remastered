@@ -136,13 +136,13 @@ Imported missions: UNTESTED. The install holds no mission from an import tool ex
 
 Valid: 0 of 24 stock, 0 of 0 imported. Repeatable (pass A, no sound wait; windowless repeats itself, not yet shown equal to the windowed game): 20 of 24 stock. A mission is `headless-valid` only with a matched windowed comparison and reviewed media dependencies: mc2_17 passed B but calls movie mode and `playvideo` (media dependency unknown), mc2_01 and mc2_03 wait for sound. mc2_10 has the windowed proof at the top of this document from another commit; it is not re-measured here and it calls movie mode.
 
-Seconds (900 steps, windowless, starts a and b of each run, n = 4 starts per mission, the order asked 3; VSync does not apply; same machine):
+Seconds (900 steps, windowless, starts a and b of each run, n = 3 starts per mission (the first three of the four a and b starts that the runs gave; the fourth is dropped, not selected by value); VSync does not apply; same machine):
 
 | mission | load s per start | median load s | run s per start | median run s |
 |---|---|---|---|---|
-| mc2_01 | 10.9 / 8.0 / 7.8 / 8.5 | 8.2 | 0.8 / 1.2 / 0.9 / 1.0 | 0.93 |
-| mc2_10 | 11.6 / 12.8 / 10.7 / 14.3 | 12.2 | 3.6 / 4.2 / 3.2 / 3.3 | 3.50 |
-| mc2_24 | 13.6 / 11.2 / 12.2 / 10.9 | 11.7 | 5.3 / 6.0 / 5.5 / 4.9 | 5.38 |
+| mc2_01 | 10.9 / 8.0 / 7.8 | 8.0 | 0.8 / 1.2 / 0.9 | 0.9 |
+| mc2_10 | 11.6 / 12.8 / 10.7 | 11.6 | 3.6 / 4.2 / 3.2 | 3.6 |
+| mc2_24 | 13.6 / 11.2 / 12.2 | 12.2 | 5.3 / 6.0 / 5.5 | 5.5 |
 
 Load seconds differ by up to 6 times between the two starts of one mission in pass A; the cause was not examined.
 
