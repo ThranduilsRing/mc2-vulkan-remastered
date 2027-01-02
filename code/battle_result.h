@@ -20,6 +20,11 @@ struct Side {
     float strengthLeft;
 };
 
+// Armor left as a fraction; a unit with no armor to lose counts whole.
+inline float armorFraction(float cur, float max) {
+    return max > 0.0f ? std::clamp(cur / max, 0.0f, 1.0f) : 1.0f;
+}
+
 // A unit that is gone, disabled or destroyed is lost; only units left add strength.
 inline std::vector<Side> sides(std::span<const UnitState> units) {
     std::vector<Side> rows;

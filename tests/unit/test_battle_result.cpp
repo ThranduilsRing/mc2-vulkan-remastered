@@ -62,6 +62,12 @@ TEST_CASE("Battle result: many sides with the longest numbers are not cut") {
     CHECK(text.find(std::to_string(std::numeric_limits<int>::max() - (many - 1)) + ":") != std::string::npos);
 }
 
+TEST_CASE("Battle result: armor fraction holds at zero maximum and above it") {
+    CHECK(armorFraction(0.0f, 0.0f) == doctest::Approx(1.0f));
+    CHECK(armorFraction(5.0f, 10.0f) == doctest::Approx(0.5f));
+    CHECK(armorFraction(12.0f, 10.0f) == doctest::Approx(1.0f));
+}
+
 TEST_CASE("Battle result: no units give an empty side list") {
     const auto rows = sides({});
     CHECK(rows.empty());

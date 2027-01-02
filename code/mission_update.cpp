@@ -539,8 +539,14 @@ void Mission::printBattleResult(double time, int result) {
 			MoverPtr unit = team->getMover(i);
 			if (!unit)
 				continue;
+			// getTotalEffectiveness() raises the stored weapon maximum, which is saved state: read the armor instead.
+			float cur = 0, max = 0;
+			for (int loc = 0; loc < unit->numArmorLocations; ++loc) {
+				cur += unit->armor[loc].curArmor;
+				max += unit->armor[loc].maxArmor;
+			}
 			units.push_back({static_cast<int>(t), static_cast<int>(unit->getCommanderId()), unit->getExists() != 0,
-				unit->isDisabled() != 0, unit->isDestroyed() != 0, unit->getTotalEffectiveness()});
+				unit->isDisabled() != 0, unit->isDestroyed() != 0, mc2::battle_result::armorFraction(cur, max)});
 		}
 	}
 	const auto rows = mc2::battle_result::sides(units);
@@ -596,7 +602,6 @@ void Mission::updateTermination() {
 							scenarioResult = mis_PLAYER_LOST_BIG;
 					}
 				}
-				printBattleResult(scenarioTime, static_cast<int>(scenarioResult));
 
 			}
 			else if (!MPlayer) {
@@ -1697,6 +1702,9 @@ long Mission::update (void)
 			observation->finalResult, scenarioResult));
 		observation->finalResult = static_cast<int>(scenarioResult);
 	}
+	// Every way a mission resolves (countdown, soak, cheat, abort) leaves through here, so the record is taken once, here.
+	if (scenarioResult != mis_PLAYING)
+		printBattleResult(scenarioTime, static_cast<int>(scenarioResult));
 	// The step that ended the match starts the agreed end (see the top of this function): the result is not returned before it.
 	if (active && mc2::net::active() && scenarioResult != mis_PLAYING && !mc2::net::pumpMissionEnd())
 		return mis_PLAYING;
