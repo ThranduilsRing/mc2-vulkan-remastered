@@ -46,14 +46,39 @@ inline bool bayOffered( float refitPoints, bool anySelectedNeedsRefit )
 	return refitPoints > 0.0f && anySelectedNeedsRefit;
 }
 
-// Objective lines wait for a free voice (and replace an older waiting one); every other Betty line is dropped.
+// Objective lines wait for a free voice (and replace an older waiting one). The repair-complete line waits too, but never
+// takes the place of a waiting objective line; every other Betty line is dropped.
 enum class BettyLine { Play, Wait, Drop };
 
-inline BettyLine bettyLine( bool isObjectiveLine, bool voicesFree )
+inline BettyLine bettyLine( bool isObjectiveLine, bool isRepairComplete, bool voicesFree, bool objectiveWaiting )
 {
 	if ( voicesFree )
 		return BettyLine::Play;
-	return isObjectiveLine ? BettyLine::Wait : BettyLine::Drop;
+	if ( isObjectiveLine )
+		return BettyLine::Wait;
+	if ( isRepairComplete && !objectiveWaiting )
+		return BettyLine::Wait;
+	return BettyLine::Drop;
+}
+
+// The accept click sounds only for an order that was issued; a refusal has already played its own refusal sound.
+inline bool acceptClickPlays( bool orderIssued )
+{
+	return orderIssued;
+}
+
+enum class PurchaseSound { Select, Refused };
+
+// Select for a mech that was bought; a refusal gets the refusal sound instead.
+inline PurchaseSound purchaseSound( bool bought )
+{
+	return bought ? PurchaseSound::Select : PurchaseSound::Refused;
+}
+
+// A salvage click on a target that cannot be salvaged is refused with a sound, only when the player gave the order.
+inline bool salvageRefusalPlays( bool canSalvage, bool playerOrder )
+{
+	return !canSalvage && playerOrder;
 }
 
 }

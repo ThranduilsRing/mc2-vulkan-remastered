@@ -817,7 +817,7 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 	if (queued || !useSound)
 		return(-1);
 	const bool objectiveLine = bettySampleId == BETTY_OBJECTIVE_COMPLETE || bettySampleId == BETTY_CANNOT_COMP_OBJ;
-	const mc2::feedback::BettyLine line = mc2::feedback::bettyLine(objectiveLine, bettyVoicesFree());
+	const mc2::feedback::BettyLine line = mc2::feedback::bettyLine(objectiveLine, bettySampleId == BETTY_REPAIR_COMPLETE, bettyVoicesFree(), pendingBettyId >= 0);
 	if (line == mc2::feedback::BettyLine::Play)
 	{
 		if (objectiveLine)

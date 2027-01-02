@@ -148,8 +148,25 @@ TEST_CASE("order feedback/rules: radio limits, repair and bay offers, Betty line
     CHECK(bayOffered(1.0f, true));
     CHECK_FALSE(bayOffered(0.0f, true));
     CHECK_FALSE(bayOffered(1.0f, false));
-    CHECK(bettyLine(false, true) == BettyLine::Play);
-    CHECK(bettyLine(true, true) == BettyLine::Play);
-    CHECK(bettyLine(true, false) == BettyLine::Wait);
-    CHECK(bettyLine(false, false) == BettyLine::Drop);
+    // objective, repair complete, voices free, objective waiting
+    CHECK(bettyLine(false, false, true, false) == BettyLine::Play);
+    CHECK(bettyLine(true, false, true, false) == BettyLine::Play);
+    CHECK(bettyLine(true, false, false, false) == BettyLine::Wait);
+    CHECK(bettyLine(true, false, false, true) == BettyLine::Wait);   // a newer objective line replaces an older one
+    CHECK(bettyLine(false, false, false, false) == BettyLine::Drop);
+    CHECK(bettyLine(false, true, true, true) == BettyLine::Play);
+    CHECK(bettyLine(false, true, false, false) == BettyLine::Wait);
+    CHECK(bettyLine(false, true, false, true) == BettyLine::Drop);   // a waiting objective line stays
+}
+
+TEST_CASE("order feedback/rules: accept click, purchase sound, salvage refusal") {
+    using namespace mc2::feedback;
+    CHECK(acceptClickPlays(true));
+    CHECK_FALSE(acceptClickPlays(false));
+    CHECK(purchaseSound(true) == PurchaseSound::Select);
+    CHECK(purchaseSound(false) == PurchaseSound::Refused);
+    CHECK(salvageRefusalPlays(false, true));
+    CHECK_FALSE(salvageRefusalPlays(false, false));
+    CHECK_FALSE(salvageRefusalPlays(true, true));
+    CHECK_FALSE(salvageRefusalPlays(true, false));
 }
