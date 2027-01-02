@@ -17,7 +17,7 @@ std::array<std::atomic<unsigned>, kWriters> s_counts{};
 std::atomic<unsigned> s_absorbed{0};
 
 bool tagOn() {
-	static const bool on = mc2_diag::tagEnabled("ORDER_DESK");
+	static const bool on = mc2_diag::tagRequested("ORDER_DESK");   // the env, not the open trace file: a headless run has none
 	return on;
 }
 }  // namespace
