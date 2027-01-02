@@ -136,6 +136,7 @@ static void showDropRefusal(std::string_view reason)
 {
 	dropRefusal = reason;
 	dropRefusalTime = 3.5f;
+	MC2_LOG(Ui, Info, "mechlab: refused: {}", reason);
 }
 static void showComponentRefusal(const LogisticsVariant* variant, const LogisticsComponent* component, int why)
 {
