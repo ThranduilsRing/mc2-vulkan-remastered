@@ -2381,7 +2381,7 @@ flags:
     default: 0
     rule: Std
     owner: code
-    doc: "Sim step (the number the replay writes in its H rows) at which the game prints one `[SIMID part]` row per value the five compared hashes folded, and at no other step; 0 = off."
+    doc: "Sim step (the replay H-row number) at which one `[SIMID part]` row per value the five compared hashes folded is printed, at no other step; 0 = off."
     smoke_passthrough: true
     verified: true
   - name: MC2_SIM_IDENTITY_TRACE
