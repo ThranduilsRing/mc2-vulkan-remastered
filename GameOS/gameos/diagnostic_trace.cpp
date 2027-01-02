@@ -59,6 +59,7 @@ const std::unordered_set<std::string>& knownTags() {
         "MECH_PREWARM", // [MECH_PREWARM v1]: movers prewarmed at load and the one-shot guard trip line (objmgr_io.cpp, gos_mech_batcher_flush.cpp). Opt-in.
         "MP_WATCH_HOOK", // [MP_WATCH_HOOK v1]: the test-only MC2_MP_WATCH_HOOK step, its orders, acted receipt and echo (mission_update_test.cpp). Opt-in.
         "WATCHID_FREE", // [WATCHID_FREE v1]: how many watch numbers stay free after load, and the object cap (mission_init.cpp). Opt-in; always printed in a net match.
+        "COOP_GROUPS", // [COOP_GROUPS v1]: one row per group of a co-op seat after the load: commander, group, point and members' part ids (mission_init_load.cpp). Opt-in.
         "GRAVEYARD", // [GRAVEYARD v1]: graveyard drain/command counter every 10th non-empty drain (tick_commit.cpp). Opt-in; the video_decode graveyard row sets it.
         "HITCHSLOW", // [HITCH v2] frames over 15 ms only (gos_smoke.cpp), no sampler thread. Opt-in.
         "FULLSCREEN_MODE",   // [FULLSCREEN_MODE v1] every fullscreen entry, boot and options apply: asked size, real state, drawable (gos_render.cpp). Opt-in.
