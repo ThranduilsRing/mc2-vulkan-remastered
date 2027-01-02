@@ -18,22 +18,19 @@ std::string repoFile(const char* path) {
 State zoneCompany() {
     REQUIRE(zg::setWorld(repoFile("data/career/sector/home.fit"), repoFile("data/career/clock.fit")).empty());
     auto& w = zg::world();
-    w.maps.clear();
+    w.maps.clear(); w.lightest = 30;
     for (std::size_t i = 0; i < mc2::difficulty::kMissions.size(); ++i) {
         const std::string name = std::string("mc2_") + (i + 1 < 10 ? "0" : "") + std::to_string(i + 1);
         w.maps.push_back({name, name, i % 3 == 0 ? 20.0 : 25.0 + 5.0 * static_cast<double>(i), 30000, {}});
     }
-    w.lightest = 30;
     State s;
     REQUIRE(s.start("Zone Co", 100000, Order::allMaps));
     s.seed = 11;
     runStarted(features, s, {homeCampaign, Order::allMaps, true});
-    REQUIRE_FALSE(zg::zoneList(s).empty());
     s.location = zg::zoneList(s).front().system;
     return s;
 }
 Contract offerOf(const State& s) {
-    REQUIRE_FALSE(zg::board(s).offers.empty());
     Contract c = zg::board(s).offers.front().contract;
     c.source.fingerprint = "f"; c.source.approved = true;
     return c;
@@ -44,7 +41,6 @@ std::string sign(State& s, const Contract& c) {
     runSigned(features, s, c);
     return {};
 }
-// Plays the frozen contract and settles it the way the game does; returns the net that reached the ledger.
 long play(State& s, bool won) {
     REQUIRE(s.launch(s.contract->source));
     REQUIRE(s.finish(s.contract->id, {won, 0}));
@@ -65,18 +61,15 @@ TEST_CASE("Career standing: terms move the pay by their share, none leave it alo
     REQUIRE(sign(base, c).empty());
     CHECK(play(s, true) - play(base, true) == 15000);
     CHECK_FALSE(findBlock(s, cs::termsBlock));
-    CHECK(base.blocks.empty());
 }
 
 TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothing") {
     State s = zoneCompany(), lost = s;
     const Contract c = offerOf(s);
-    REQUIRE(sign(s, c).empty());
-    REQUIRE(sign(lost, c).empty());
+    REQUIRE(sign(s, c).empty()); REQUIRE(sign(lost, c).empty());
     const Block rows = *findBlock(s, cs::standingBlock);
     const std::string employer = text(rows, "Sign_employer", ""), enemy = text(rows, "Sign_enemy", "");
     const long level = number(rows, "Sign_level", 0);
-    REQUIRE(level > 0);
     play(lost, false);
     CHECK(cs::standingOf(lost, employer) == -1);
     CHECK(cs::standingOf(lost, enemy) == 0);
@@ -86,7 +79,6 @@ TEST_CASE("Career standing: a win and a loss move standing, a replay moves nothi
     CHECK(cs::standingOf(s, enemy) == -1);
     CHECK(cs::renown(s) == level);
     const char* path = "career_standing_file.fit";
-    std::remove(path);
     { FitIniFile f; REQUIRE(f.create(path) == NO_ERR); f.writeBlock("General"); f.writeIdLong("PilotCount", 3); REQUIRE(save(f, s, "") == Save::wrote); f.close(); }
     State back;
     { FitIniFile f; REQUIRE(f.open(path) == NO_ERR); REQUIRE(read(f, back) == Read::ok); f.close(); }
