@@ -1,0 +1,421 @@
+FITini
+// Unit AI tables: every number of the TechBrain unit AI's judgement (code/techbrain_tables.h), written out with its built-in value.
+// Decisions only, never a unit's stats. A key left out keeps the built-in value; a mod replaces whole blocks; an unknown block or key,
+// a value out of range or a block twice rejects the whole file. The stock and Magic Enhanced AI rules never read this file.
+
+
+[Sense]
+// a larger number counts more distant teammates as the lance (leader election, morale)
+f Cluster = 600
+// a larger number weighs more enemy contacts per decision (at most 8)
+l Candidates = 8
+// a larger number keeps a recent attacker in view longer (seconds)
+f AttackerMemory = 5
+// a larger number counts more enemies as near, which lowers morale sooner
+f NearRadius = 800
+// a larger number keeps a teammate's target note valid longer (seconds)
+f NoteAge = 3
+// a larger number sends a support unit back to its post from farther away
+f SupportAlarm = 900
+
+[Judge]
+// a larger number makes a steady unit shaken sooner
+f SteadyToShaken = 0.55
+// a larger number makes a shaken unit retreat sooner
+f ShakenToRetreat = 0.35
+// a larger number makes a shaken unit recover later
+f ShakenToSteady = 0.65
+// a larger number makes a retreating unit rout sooner
+f RetreatToRout = 0.15
+// a larger number makes a retreating unit rally later
+f RetreatToShaken = 0.5
+// a larger number makes a routed unit rally later
+f RoutToRetreat = 0.25
+// a larger number hurts morale more when the lance leader dies
+f LeaderLoss = 0.25
+// a larger number hurts morale more per teammate lost
+f MateLoss = 0.08
+// a larger number lowers the morale ceiling more per enemy outnumbering
+f OddsPerHead = 0.1
+// a larger number allows a larger drop from the odds
+f OddsMax = 0.3
+// a larger number raises the morale ceiling of a badly damaged unit
+f CeilingBase = 0.25
+// a larger number ties the morale ceiling more to the unit's condition
+f CeilingSlope = 0.75
+// a larger number lets pilot courage move the morale ceiling more
+f CourageStep = 0.02
+// a larger number makes an average pilot count as less courageous
+l CourageMid = 5
+// a larger number drops morale faster toward a lowered ceiling (per second)
+f Fall = 0.5
+// a larger number recovers morale faster (per second)
+f Recovery = 0.03
+// a larger number lets courageous pilots recover faster
+f RecoveryPerCourage = 0.1
+// a larger number lets pilot skill count more in choosing the lance leader
+f LeaderPerSkill = 25
+// a larger number makes a support unit near a threat less afraid
+f SupportFleeMorale = 0.3
+// a larger number raises a support unit's morale when no threat is near
+f SupportCalmMorale = 1.0
+
+[Choose]
+// a larger number lets Weakest and Focus pick a farther enemy
+f WindowWide = 1.5
+// a larger number lets Threat pick a farther enemy
+f WindowThreat = 2.0
+// a larger number needs a clearly weaker enemy before Weakest switches
+f WeakerBy = 0.05
+// a larger number makes Threat care less about an enemy's damage
+f ThreatHealthBase = 1.5
+// a larger number widens the target window for enemies at point blank
+f DistanceFloor = 1.0
+
+[Level.0]
+// a larger number makes the unit slower to first act on a contact (seconds)
+f ReactionSec = 1.5
+// nearest, weakest, focus or threat: how the unit picks among enemies
+st Target = "nearest"
+// a larger number shares targets with teammates from farther away; 0 decides alone
+f CoordRadius = 0.0
+// a larger number makes the unit decide less often in combat (seconds)
+f ThinkSec = 1.0
+// a larger number keeps a tactic longer before drawing again (seconds)
+f TacticRerollSec = 12.0
+// a larger number multiplies every morale loss, so the unit breaks sooner
+f MoraleScale = 1.0
+// a larger number lets a subordinate adopt its leader's target from farther away
+f CommandRadius = 300.0
+// a larger number draws None more often
+f Tactic.None = 0
+// a larger number draws FlankLeft more often
+f Tactic.FlankLeft = 0
+// a larger number draws FlankRight more often
+f Tactic.FlankRight = 0
+// a larger number draws FlankRear more often
+f Tactic.FlankRear = 0
+// a larger number draws StopAndFire more often
+f Tactic.StopAndFire = 1.0
+// a larger number draws Turret more often
+f Tactic.Turret = 0
+// a larger number draws Joust more often
+f Tactic.Joust = 0
+// a larger number draws IndirectFire more often
+f Tactic.IndirectFire = 0
+// a larger number draws HullDown more often
+f Tactic.HullDown = 0
+// a larger number draws FightingWithdraw more often
+f Tactic.FightingWithdraw = 0
+// a larger number draws Pursue more often
+f Tactic.Pursue = 0
+// a larger number draws HitAndRun more often
+f Tactic.HitAndRun = 0
+
+[Level.1]
+// a larger number makes the unit slower to first act on a contact (seconds)
+f ReactionSec = 1.0
+// nearest, weakest, focus or threat: how the unit picks among enemies
+st Target = "weakest"
+// a larger number shares targets with teammates from farther away; 0 decides alone
+f CoordRadius = 300.0
+// a larger number makes the unit decide less often in combat (seconds)
+f ThinkSec = 0.75
+// a larger number keeps a tactic longer before drawing again (seconds)
+f TacticRerollSec = 10.0
+// a larger number multiplies every morale loss, so the unit breaks sooner
+f MoraleScale = 0.85
+// a larger number lets a subordinate adopt its leader's target from farther away
+f CommandRadius = 400.0
+// a larger number draws None more often
+f Tactic.None = 0
+// a larger number draws FlankLeft more often
+f Tactic.FlankLeft = 0.1
+// a larger number draws FlankRight more often
+f Tactic.FlankRight = 0.1
+// a larger number draws FlankRear more often
+f Tactic.FlankRear = 0
+// a larger number draws StopAndFire more often
+f Tactic.StopAndFire = 0.5
+// a larger number draws Turret more often
+f Tactic.Turret = 0
+// a larger number draws Joust more often
+f Tactic.Joust = 0.2
+// a larger number draws IndirectFire more often
+f Tactic.IndirectFire = 0
+// a larger number draws HullDown more often
+f Tactic.HullDown = 0.1
+// a larger number draws FightingWithdraw more often
+f Tactic.FightingWithdraw = 0
+// a larger number draws Pursue more often
+f Tactic.Pursue = 0
+// a larger number draws HitAndRun more often
+f Tactic.HitAndRun = 0
+
+[Level.2]
+// a larger number makes the unit slower to first act on a contact (seconds)
+f ReactionSec = 0.5
+// nearest, weakest, focus or threat: how the unit picks among enemies
+st Target = "focus"
+// a larger number shares targets with teammates from farther away; 0 decides alone
+f CoordRadius = 500.0
+// a larger number makes the unit decide less often in combat (seconds)
+f ThinkSec = 0.5
+// a larger number keeps a tactic longer before drawing again (seconds)
+f TacticRerollSec = 8.0
+// a larger number multiplies every morale loss, so the unit breaks sooner
+f MoraleScale = 0.7
+// a larger number lets a subordinate adopt its leader's target from farther away
+f CommandRadius = 500.0
+// a larger number draws None more often
+f Tactic.None = 0
+// a larger number draws FlankLeft more often
+f Tactic.FlankLeft = 0.2
+// a larger number draws FlankRight more often
+f Tactic.FlankRight = 0.2
+// a larger number draws FlankRear more often
+f Tactic.FlankRear = 0.1
+// a larger number draws StopAndFire more often
+f Tactic.StopAndFire = 0.25
+// a larger number draws Turret more often
+f Tactic.Turret = 0
+// a larger number draws Joust more often
+f Tactic.Joust = 0.15
+// a larger number draws IndirectFire more often
+f Tactic.IndirectFire = 0
+// a larger number draws HullDown more often
+f Tactic.HullDown = 0
+// a larger number draws FightingWithdraw more often
+f Tactic.FightingWithdraw = 0
+// a larger number draws Pursue more often
+f Tactic.Pursue = 0
+// a larger number draws HitAndRun more often
+f Tactic.HitAndRun = 0.1
+
+[Level.3]
+// a larger number makes the unit slower to first act on a contact (seconds)
+f ReactionSec = 0.2
+// nearest, weakest, focus or threat: how the unit picks among enemies
+st Target = "threat"
+// a larger number shares targets with teammates from farther away; 0 decides alone
+f CoordRadius = 700.0
+// a larger number makes the unit decide less often in combat (seconds)
+f ThinkSec = 0.35
+// a larger number keeps a tactic longer before drawing again (seconds)
+f TacticRerollSec = 6.0
+// a larger number multiplies every morale loss, so the unit breaks sooner
+f MoraleScale = 0.55
+// a larger number lets a subordinate adopt its leader's target from farther away
+f CommandRadius = 600.0
+// a larger number draws None more often
+f Tactic.None = 0
+// a larger number draws FlankLeft more often
+f Tactic.FlankLeft = 0.15
+// a larger number draws FlankRight more often
+f Tactic.FlankRight = 0.15
+// a larger number draws FlankRear more often
+f Tactic.FlankRear = 0.2
+// a larger number draws StopAndFire more often
+f Tactic.StopAndFire = 0.1
+// a larger number draws Turret more often
+f Tactic.Turret = 0
+// a larger number draws Joust more often
+f Tactic.Joust = 0.1
+// a larger number draws IndirectFire more often
+f Tactic.IndirectFire = 0
+// a larger number draws HullDown more often
+f Tactic.HullDown = 0
+// a larger number draws FightingWithdraw more often
+f Tactic.FightingWithdraw = 0
+// a larger number draws Pursue more often
+f Tactic.Pursue = 0.1
+// a larger number draws HitAndRun more often
+f Tactic.HitAndRun = 0.2
+
+[Kind.Mech]
+// TRUE engages; FALSE never attacks and withdraws from a threat
+b Attacks = TRUE
+// TRUE keeps morale from taking the unit past Shaken
+b HoldsGround = FALSE
+// a larger number multiplies the level's reaction time
+f ReactionScale = 1.0
+// a larger number multiplies the level's coordination radius
+f CoordScale = 1.0
+// a larger number multiplies the level's weight of None
+f Mask.None = 1
+// a larger number multiplies the level's weight of FlankLeft
+f Mask.FlankLeft = 1
+// a larger number multiplies the level's weight of FlankRight
+f Mask.FlankRight = 1
+// a larger number multiplies the level's weight of FlankRear
+f Mask.FlankRear = 1
+// a larger number multiplies the level's weight of StopAndFire
+f Mask.StopAndFire = 1
+// a larger number multiplies the level's weight of Turret
+f Mask.Turret = 1
+// a larger number multiplies the level's weight of Joust
+f Mask.Joust = 1
+// a larger number multiplies the level's weight of IndirectFire
+f Mask.IndirectFire = 1
+// a larger number multiplies the level's weight of HullDown
+f Mask.HullDown = 1
+// a larger number multiplies the level's weight of FightingWithdraw
+f Mask.FightingWithdraw = 1
+// a larger number multiplies the level's weight of Pursue
+f Mask.Pursue = 1
+// a larger number multiplies the level's weight of HitAndRun
+f Mask.HitAndRun = 1
+
+[Kind.Vehicle]
+// TRUE engages; FALSE never attacks and withdraws from a threat
+b Attacks = TRUE
+// TRUE keeps morale from taking the unit past Shaken
+b HoldsGround = FALSE
+// a larger number multiplies the level's reaction time
+f ReactionScale = 1.0
+// a larger number multiplies the level's coordination radius
+f CoordScale = 1.0
+// a larger number multiplies the level's weight of None
+f Mask.None = 1
+// a larger number multiplies the level's weight of FlankLeft
+f Mask.FlankLeft = 1
+// a larger number multiplies the level's weight of FlankRight
+f Mask.FlankRight = 1
+// a larger number multiplies the level's weight of FlankRear
+f Mask.FlankRear = 1
+// a larger number multiplies the level's weight of StopAndFire
+f Mask.StopAndFire = 1
+// a larger number multiplies the level's weight of Turret
+f Mask.Turret = 1
+// a larger number multiplies the level's weight of Joust
+f Mask.Joust = 0
+// a larger number multiplies the level's weight of IndirectFire
+f Mask.IndirectFire = 0
+// a larger number multiplies the level's weight of HullDown
+f Mask.HullDown = 0
+// a larger number multiplies the level's weight of FightingWithdraw
+f Mask.FightingWithdraw = 1
+// a larger number multiplies the level's weight of Pursue
+f Mask.Pursue = 1
+// a larger number multiplies the level's weight of HitAndRun
+f Mask.HitAndRun = 1
+
+[Kind.Infantry]
+// TRUE engages; FALSE never attacks and withdraws from a threat
+b Attacks = TRUE
+// TRUE keeps morale from taking the unit past Shaken
+b HoldsGround = TRUE
+// a larger number multiplies the level's reaction time
+f ReactionScale = 0.7
+// a larger number multiplies the level's coordination radius
+f CoordScale = 0.6
+// a larger number multiplies the level's weight of None
+f Mask.None = 1
+// a larger number multiplies the level's weight of FlankLeft
+f Mask.FlankLeft = 1
+// a larger number multiplies the level's weight of FlankRight
+f Mask.FlankRight = 1
+// a larger number multiplies the level's weight of FlankRear
+f Mask.FlankRear = 0.5
+// a larger number multiplies the level's weight of StopAndFire
+f Mask.StopAndFire = 1
+// a larger number multiplies the level's weight of Turret
+f Mask.Turret = 1
+// a larger number multiplies the level's weight of Joust
+f Mask.Joust = 0
+// a larger number multiplies the level's weight of IndirectFire
+f Mask.IndirectFire = 0
+// a larger number multiplies the level's weight of HullDown
+f Mask.HullDown = 2
+// a larger number multiplies the level's weight of FightingWithdraw
+f Mask.FightingWithdraw = 0
+// a larger number multiplies the level's weight of Pursue
+f Mask.Pursue = 0
+// a larger number multiplies the level's weight of HitAndRun
+f Mask.HitAndRun = 0
+
+[Kind.Air]
+// TRUE engages; FALSE never attacks and withdraws from a threat
+b Attacks = TRUE
+// TRUE keeps morale from taking the unit past Shaken
+b HoldsGround = FALSE
+// a larger number multiplies the level's reaction time
+f ReactionScale = 0.5
+// a larger number multiplies the level's coordination radius
+f CoordScale = 1.5
+// a larger number multiplies the level's weight of None
+f Mask.None = 1
+// a larger number multiplies the level's weight of FlankLeft
+f Mask.FlankLeft = 1
+// a larger number multiplies the level's weight of FlankRight
+f Mask.FlankRight = 1
+// a larger number multiplies the level's weight of FlankRear
+f Mask.FlankRear = 1
+// a larger number multiplies the level's weight of StopAndFire
+f Mask.StopAndFire = 0.25
+// a larger number multiplies the level's weight of Turret
+f Mask.Turret = 0
+// a larger number multiplies the level's weight of Joust
+f Mask.Joust = 0
+// a larger number multiplies the level's weight of IndirectFire
+f Mask.IndirectFire = 0
+// a larger number multiplies the level's weight of HullDown
+f Mask.HullDown = 0
+// a larger number multiplies the level's weight of FightingWithdraw
+f Mask.FightingWithdraw = 1
+// a larger number multiplies the level's weight of Pursue
+f Mask.Pursue = 1
+// a larger number multiplies the level's weight of HitAndRun
+f Mask.HitAndRun = 2
+
+[Kind.Support]
+// TRUE engages; FALSE never attacks and withdraws from a threat
+b Attacks = FALSE
+// TRUE keeps morale from taking the unit past Shaken
+b HoldsGround = FALSE
+// a larger number multiplies the level's reaction time
+f ReactionScale = 0.5
+// a larger number multiplies the level's coordination radius
+f CoordScale = 0.0
+// a larger number multiplies the level's weight of None
+f Mask.None = 0
+// a larger number multiplies the level's weight of FlankLeft
+f Mask.FlankLeft = 0
+// a larger number multiplies the level's weight of FlankRight
+f Mask.FlankRight = 0
+// a larger number multiplies the level's weight of FlankRear
+f Mask.FlankRear = 0
+// a larger number multiplies the level's weight of StopAndFire
+f Mask.StopAndFire = 0
+// a larger number multiplies the level's weight of Turret
+f Mask.Turret = 0
+// a larger number multiplies the level's weight of Joust
+f Mask.Joust = 0
+// a larger number multiplies the level's weight of IndirectFire
+f Mask.IndirectFire = 0
+// a larger number multiplies the level's weight of HullDown
+f Mask.HullDown = 0
+// a larger number multiplies the level's weight of FightingWithdraw
+f Mask.FightingWithdraw = 0
+// a larger number multiplies the level's weight of Pursue
+f Mask.Pursue = 0
+// a larger number multiplies the level's weight of HitAndRun
+f Mask.HitAndRun = 0
+
+[Act]
+// a larger number runs a retreating unit farther from the threat
+f RoutDistance = 500
+// a larger number repeats a retreat order less often (seconds)
+f ReorderSec = 4
+// a larger number asks again later while the unit waits to react (seconds)
+f ReactPollSec = 0.25
+// a larger number treats enemies as combat from farther away
+f CombatRange = 500
+// a larger number treats enemies as alert from farther away
+f AlertRange = 1200
+// a larger number makes the unit decide less often when an enemy is alert
+f AlertFactor = 2
+// a larger number makes the unit decide less often when no enemy is near
+f IdleFactor = 5
+
+FITend
