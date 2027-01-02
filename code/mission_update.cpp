@@ -1581,7 +1581,11 @@ long Mission::update (void)
 		long earlyResult = 0;
 		if (mc2::net::active())
 		{
-			mc2::net::setEndMission([this](mc2::net::Outcome outcome) { forceTerminate(static_cast<unsigned long>(outcome)); });
+			mc2::net::setEndMission([this](mc2::net::Outcome outcome) {
+				// The fixture's hold keeps the mission's own end rule off; its scripted end row is the run's end and must still count down.
+				if (mc2::net::coopFixture()) neverEndingStory = false;
+				forceTerminate(static_cast<unsigned long>(outcome));
+			});
 			// The match has its result: wait for the other game to finish the same last step (or 5 s, or a lost link) before it is
 			// returned. No step runs; the frame part does, and "Waiting for other player" is drawn. The result is kept as it was.
 			if (scenarioResult != mis_PLAYING)
