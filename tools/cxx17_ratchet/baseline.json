@@ -1650,6 +1650,14 @@
   "code/gameobj.h": {
    "LG05": 1
   },
+  "code/gameobj_fire.cpp": {},
+  "code/gameobj_hit.cpp": {},
+  "code/gameobj_internal.h": {},
+  "code/gameobj_save.cpp": {},
+  "code/gameobj_shots.cpp": {
+   "LG05": 1
+  },
+  "code/gameobj_space.cpp": {},
   "code/gameplay_pick.cpp": {},
   "code/gameplay_pick.h": {},
   "code/gamerulesdialog.cpp": {
@@ -2382,14 +2390,21 @@
   "code/tick_commit.h": {},
   "code/trigger.cpp": {},
   "code/trigger.h": {},
-  "code/turret.cpp": {
-   "LG03": 1,
+  "code/turret.cpp": {},
+  "code/turret_damage.cpp": {},
+  "code/turret_internal.h": {},
+  "code/turret_save.cpp": {},
+  "code/turret_type.cpp": {
+   "LG03": 1
+  },
+  "code/turret_update.cpp": {
    "LG17": 1
   },
   "code/turret.h": {
    "LG17": 1
   },
   "code/turret_value_codec.h": {},
+  "code/turret_weapons.cpp": {},
   "code/ui_profile.h": {},
   "code/ui_profile_registry.cpp": {
    "LG06": 2
