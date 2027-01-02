@@ -28,7 +28,13 @@ def normal_image(src, size=2048):
     return Image.fromarray(np.uint8(np.clip((xyz * .5 + .5) * 255 + .5, 0, 255))).convert("RGBA")
 
 
-def cook(ktx, albedo, normal, deploy, scratch, recipe=None, orm=None, normal_ready=False):
+def _as_is(path, size):
+    """True for a PNG that already holds the pixels to cook: RGBA at the final size."""
+    with Image.open(path) as src:
+        return (src.format, src.mode, src.size) == ("PNG", "RGBA", size)
+
+
+def cook(ktx,albedo, normal, deploy, scratch, recipe=None, orm=None, normal_ready=False):
     recipe = load_recipe() if recipe is None else recipe
     deploy, scratch = Path(deploy), Path(scratch)
     scratch.mkdir(parents=True, exist_ok=True)
@@ -36,10 +42,14 @@ def cook(ktx, albedo, normal, deploy, scratch, recipe=None, orm=None, normal_rea
               "nrm": Image.open(normal).convert("RGBA") if normal_ready else normal_image(normal)}
     if orm:    # linear R=AO, G=roughness, B=metal from bake_material.py; no resize filtering of data beyond the bake's own
         images["orm"] = Image.open(orm).convert("RGBA").resize((2048, 2048), Image.Resampling.BOX)
+    sources = {"alb": albedo, "nrm": normal if normal_ready else None, "orm": orm}
     for tag, img in images.items():
         stem = f"{recipe['mc2']['stem']}_{tag}"
         png, cooked = scratch / f"{stem}.png", scratch / f"{stem}.ktx2"
-        img.save(png)
+        if sources[tag] and _as_is(sources[tag], img.size):
+            png = Path(sources[tag])
+        else:
+            img.save(png)
         if not cook_one_png(str(ktx), str(png), str(cooked), str(scratch / f"{stem}.uastc.ktx2")):
             raise RuntimeError(f"BC7 cook failed: {stem}")
         for dest in (deploy, deploy / "128"):

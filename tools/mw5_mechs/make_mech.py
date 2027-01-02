@@ -17,6 +17,7 @@ MW5_MATERIAL_DEFAULTS (json of the shared painted-metal material's default param
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -228,19 +229,19 @@ def bake(recipe, work):
     if PAINT == "camo":
         params["paint"] = dict(CAMO_PAINT)
     params["scalars"]["DirtStrength"] = recipe.get("dirt_strength", DIRT_STRENGTH)
-    wear[..., 0] = np.maximum(wear[..., 0], bake_extras.edge_wear(glb))   # paint chips on convex edges
+    body = bake_extras.body_triangles(glb)
+    *fields, edges = bake_extras.rasterize(body, values=bake_extras.curvature(body))
+    wear[..., 0] = np.maximum(wear[..., 0], bake_extras.edge_wear(edges, fields[2]))   # paint chips on convex edges
     detail = None
     if "castmetal_nrm" in files and "microvariaton_nrm" in files:
         detail = tuple(bake_material.load(files[k], channels="RGB") for k in ("castmetal_nrm", "microvariaton_nrm"))
-    alb, orm, nrm = bake_material.bake(bake_material.load(leaf("mask")), metal_id, wear,
-                                       bake_material.load(leaf("normal"), channels="RGB"), params, detail)
+    mask = bake_material.load(leaf("mask"))
+    bare = bake_extras.coverage(bake_extras.body_triangles(glb, weapons=True)) & (mask[..., :3].sum(-1) < .15)
+    alb, orm, nrm = bake_material.bake(mask, metal_id, wear, bake_material.load(leaf("normal"), channels="RGB"), params, detail)
+    del mask, metal_id, wear, detail, edges   # about 250 MB the weathering does not need
     out = work / "bake"
     out.mkdir(exist_ok=True)
-    body = bake_extras.body_triangles(glb)
-    fields = bake_extras.rasterize(body)
     a, o = bake_extras.weather(fields, np.asarray(alb), np.asarray(orm), leaf("rust"), leaf("macro"))
-    w_pos, _, w_cov, _ = bake_extras.rasterize(bake_extras.body_triangles(glb, weapons=True))
-    bare = w_cov & (bake_material.load(leaf("mask"))[..., :3].sum(-1) < .15)
     macro = bake_material.load(leaf("macro"), channels="L")[..., 0]
     paint = np.clip((np.asarray(params["paint"]["PaintColorPrimary"], float) + np.asarray(params["paint"]["PaintColorSecondary"], float)) / 2 * np.asarray(params["paint"].get("PaintColorMultiplier", [1, 1, 1]), float), 0, 1)
     shade = (PAINTED_ISLAND_GAIN * (0.7 + 0.6 * macro))[..., None]
@@ -249,10 +250,9 @@ def bake(recipe, work):
     if "decals" in ex["textures"]:
         a, o = bake_extras.decals(fields, a, o, leaf("decals"),
                                   scale_decals(bake_extras.DECALS, np.concatenate([p for p, _, _, _ in body])))
-    Image.fromarray(a).save(out / "alb.png")
-    Image.fromarray(o).save(out / "orm.png")
-    nrm.save(out / "nrm.png")
-    add_cockpit.stamp(out, recipe)
+    for tag, image in (("alb", a), ("orm", o), ("nrm", np.array(nrm))):
+        add_cockpit.stamp_image(image, tag, recipe)
+        Image.fromarray(image).save(out / f"{tag}.png")
 
 
 def pack(recipe, work, install, mod_id):
@@ -265,7 +265,7 @@ def pack(recipe, work, install, mod_id):
     recipe_path.write_text(json.dumps(recipe))
     tgl = Path(install) / "mods" / (mod_id or recipe["mod"]["id"]) / "data" / "tgl"
     tgl.mkdir(parents=True, exist_ok=True)
-    Image.open(work / "bake/alb.png").save(tgl / f"{stem}_alb.png")
+    shutil.copyfile(work / "bake/alb.png", tgl / f"{stem}_alb.png")
     sys.argv = ["build_pack", "--install", str(install), "--recipe", str(recipe_path), "--glb", str(work / "final.glb"),
                 "--textures", str(cooked), "--loadout", str(work / "loadout.json"), "--mod-id", mod_id or recipe["mod"]["id"]]
     build_pack.main()   # leaves the corrected GLB (forward axis, shutdown clips) in the pack: it is the published one

@@ -158,19 +158,24 @@ def srgb_to_byte(c):
     return np.uint8(np.clip(np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055) * 255 + 0.5, 0, 255))
 
 
-def stamp(directory, recipe=None):
-    """Fill the glass atlas tile in the baked alb / nrm / orm PNGs (in place)."""
-    recipe = load_recipe() if recipe is None else recipe
+def stamp_image(a, tag, recipe):
+    """Fill the glass atlas tile in one baked RGBA uint8 array (tag alb / nrm / orm), in place."""
     glass = recipe["cockpit"]["glass"]
     x, y, size = glass["tile"]
     values = {"alb": srgb_to_byte(glass["albedo_linear"]), "nrm": np.uint8([128, 128, 255]),
               "orm": np.uint8([255, round(glass["roughness"] * 255), round(glass["metallic"] * 255)])}
-    for tag, rgb in values.items():
+    a[y:y + size, x:x + size, :3] = values[tag]
+    a[y:y + size, x:x + size, 3] = 255
+
+
+def stamp(directory, recipe=None):
+    """Fill the glass atlas tile in the baked alb / nrm / orm PNGs (in place)."""
+    recipe = load_recipe() if recipe is None else recipe
+    for tag in ("alb", "nrm", "orm"):
         path = Path(directory) / f"{tag}.png"
         img = Image.open(path)
         a = np.array(img.convert("RGBA"))
-        a[y:y + size, x:x + size, :3] = rgb
-        a[y:y + size, x:x + size, 3] = 255
+        stamp_image(a, tag, recipe)
         Image.fromarray(a).convert(img.mode if img.mode in ("RGB", "RGBA") else "RGBA").save(path)
 
 

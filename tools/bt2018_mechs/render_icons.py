@@ -531,7 +531,7 @@ def build_icons(glb: Path, stem: str, out_art: Path, bay_size=(128, 128), hud_on
     save_tga(bay, p)
     written[p.name] = bay
     # Logistics resolves individual icons by CSV stem, independently of the legacy sheet index.
-    small = render(parts, 25, 30, rear=False, mode="hud")
+    small = written[f"{stem}_hud_25x30.tga"][:30].copy() if not _is_tgl(parts) else render(parts, 25, 30, rear=False, mode="hud")
     for green, value in ((229, 255), (150, 160), (83, 96), (80, 32)):
         mask = (small[:, :, 1] == green) & (small[:, :, 3] != 0)
         small[mask, :3] = value
