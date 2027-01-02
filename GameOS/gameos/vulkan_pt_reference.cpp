@@ -63,7 +63,8 @@ static_assert(sizeof(Push) == 32);
 
 constexpr uint32_t kMinEdge = 64, kStartEdge = 64;
 constexpr double kGrowBelowMs = 3.0, kShrinkAboveMs = 8.0, kStopMs = 20.0, kHardMs = 50.0;
-constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
+constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;
+constexpr uint32_t kMaxBatch = 32;   // tiles differ in cost by several times: the toy scene reached 49 ms with a whole frame in one submit   // submits per frame stop once this much wall time is spent
 constexpr bool kFlipY = false;                               // row 0 is the bottom row like the scene image, so the clip y needs no flip
 constexpr uint32_t kRgba16F = 97;                            // VK_FORMAT_R16G16B16A16_SFLOAT
 
@@ -317,7 +318,7 @@ bool runBatch(VulkanContext& ctx, State& s, const rt::scene::PtScene& ps) {
         if (s.batch > 1) s.batch = std::max(1u, s.batch / 2);
         else if (s.edge > kMinEdge) s.pendingEdge = kMinEdge;
     } else if (ms < kGrowBelowMs && s.batch < tiles) {
-        s.batch = std::min(tiles, s.batch * 2);
+        s.batch = std::min({tiles, kMaxBatch, s.batch * 2});
     }
     s.cursor += n;
     if (s.cursor >= tiles) {
