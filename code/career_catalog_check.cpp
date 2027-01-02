@@ -46,7 +46,7 @@ std::optional<std::string> readScript(std::string_view name) {
     const std::string file(brain ? name.substr(brains.size()) : name);
     FullPathFileName path;
     path.init(brain ? warriorPath : missionPath, file.c_str(), "");
-    return readGame(path);
+    return readGame(path.fullName);
 }
 
 // The object packets of the base game: the class and the tonnage of a part's object number. A number past the packets is a chassis the
