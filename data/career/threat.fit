@@ -1,0 +1,48 @@
+FITini
+
+// Threat level of a star system: the mean of the two primary combatants' figures, in battle value per mission. First guesses, to be tuned.
+// Steps: the name of a level from its From value up. Percent values are whole numbers.
+
+[Steps]
+l Count = 6
+l Step1From = 0
+st Step1Name = "QUIET"
+l Step2From = 6000
+st Step2Name = "SKIRMISH"
+l Step3From = 12000
+st Step3Name = "CONTESTED"
+l Step4From = 25000
+st Step4Name = "HEAVY"
+l Step5From = 45000
+st Step5Name = "FRONT LINE"
+l Step6From = 65000
+st Step6Name = "ALL-OUT"
+
+[Scatter]
+l LowPercent = 60
+l MidPercent = 100
+l HighPercent = 150
+
+[Pay]
+l TenthsPerPoint = 35           // 3.5 C-bills per BV point
+l BonusMinPercent = 80
+l BonusMaxPercent = 160
+
+[Exhaustion]
+l LossSharePercent = 50         // of the BV a side lost in a mission
+l Missions = 6                  // the loss is carried over this many missions
+
+[Reinforcements]
+l BelowPercent = 60             // of the other side's figure
+l AddPercent = 25               // of the power's strength
+l DelayMinDays = 20
+l DelayMaxDays = 40
+
+[Front]
+l OverPercent = 180
+l Months = 2                    // monthly settlements running
+l CommitmentPercent = 20        // the commitment left once the front has moved away
+
+[Time]
+l GrowthPermillePerYear = 10
+l DriftPermillePerDay = 20
