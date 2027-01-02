@@ -360,8 +360,7 @@ static void start_main_stall_watchdog()
 {
     // Verdict thread: prints nothing and takes no output lock, so a blocked diagnostic write cannot hold back a dump.
     std::thread([] {
-        mc2::hung::HangClock hang{0, SDL_GetTicks()};
-        mc2::hung::LoadHold loadHold;
+        mc2::hung::MainWatch watch{{0, SDL_GetTicks()}, {}};
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
             // After the loop the exit timer owns the verdict; nothing here may take a lock a stalled exit holds.
@@ -370,9 +369,8 @@ static void start_main_stall_watchdog()
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
             const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
             const bool debugger = mc2::platform::DebuggerAttached();
-            if (hang.pausedAt(SDL_GetTicks(), debugger)) loadHold.restart(SDL_GetTicks());
-            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
-            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), hang.step(SDL_GetTicks(), frame, loadMs, debugger)))
+            const std::uint32_t scope = g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u;
+            if (mc2::hung::ExitTimer::ordinaryVerdict(g_exitDisarmed.load(std::memory_order_acquire), watch.tick(SDL_GetTicks(), frame, scope, s_lastLoadPumpMs.load(std::memory_order_relaxed), debugger)))
                 crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
         }
     }).detach();

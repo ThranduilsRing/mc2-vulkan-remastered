@@ -77,6 +77,17 @@ struct LoadHold {
     }
 };
 
+// One tick of the verdict thread. The pause check, the load restart, the load stamp and the step share ONE `now`: a suspend between
+// separate clock reads would restart the frame clock but leave the open load expired.
+struct MainWatch {
+    HangClock hang;
+    LoadHold load;
+    bool tick(std::uint64_t now, std::uint32_t frame, std::uint32_t scope, std::uint64_t lastPumpMs, bool debugger) {
+        if (hang.pausedAt(now, debugger)) load.restart(now);
+        return hang.step(now, frame, load.stamp(now, scope, lastPumpMs), debugger);
+    }
+};
+
 // The program exit: the frame counter stands still for good once the loop is over, and the teardown, the static destructors and the
 // driver unload after main returns may take more than kFrameMs. The ordinary watchdog gives no verdict once disarmed; a separate timer
 // dumps after kMs if the process still lives, so a real hang in the exit is still reported.

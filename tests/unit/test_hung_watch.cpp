@@ -179,15 +179,11 @@ TEST_CASE("hang dump: frame progress seen during a pause rearms the next hang") 
 }
 
 TEST_CASE("hang dump: an open load gets a fresh allowance after a pause") {
-    mc2::hung::LoadHold hold;
-    mc2::hung::HangClock c{0, 0};
-    c.step(0, 7, 0);
+    mc2::hung::MainWatch w{{0, 0}, {}};   // the watchdog thread's own tick: one clock read for the pause, the load and the frame
+    w.tick(0, 7, 1, 0, false);
     std::uint64_t now = 500;
-    for (; now <= 50000; now += 500) CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));   // 50 s into an inline build
-    now += 30 * 60 * 1000;   // suspended inside it
-    if (c.pausedAt(now, false)) hold.restart(now);
-    CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));
-    for (now += 500; now <= 50000 + 30 * 60 * 1000 + 55000; now += 500) CHECK_FALSE(c.step(now, 7, hold.stamp(now, 1, 0)));
+    for (; now <= 50000; now += 500) CHECK_FALSE(w.tick(now, 7, 1, 0, false));   // 50 s into an inline build
+    for (now += 30 * 60 * 1000; now <= 50000 + 30 * 60 * 1000 + 55000; now += 500) CHECK_FALSE(w.tick(now, 7, 1, 0, false));   // suspended inside it
 }
 
 TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger detach") {

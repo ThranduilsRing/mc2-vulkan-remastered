@@ -85,8 +85,7 @@ bool waitPumping(std::unique_lock<std::mutex>& lock, std::condition_variable& cv
         // The limit counts from the last look that saw the mark (as the frame watchdog's load hold does), and one mark run ends after kCapMs.
         if (loading()) {
             if (!marked) { marked = true; markedSince = now; }
-            if (now - markedSince >= mc2::hung::LoadHold::kCapMs) return false;
-            anchor = now;
+            if (now - markedSince < mc2::hung::LoadHold::kCapMs) anchor = now;   // past the cap the ordinary limit decides, never sooner than `limit`
         } else {
             marked = false;
         }
