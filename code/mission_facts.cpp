@@ -169,7 +169,7 @@ bool closeEnough(float a, float b) {
     const double diff = std::fabs(static_cast<double>(a) - b);
     const double bigger = std::max(std::fabs(static_cast<double>(a)), std::fabs(static_cast<double>(b)));
     const double proportion = bigger != 0.0 ? diff / bigger : 0.0;
-    return std::pow(10.0, -FLT_DIG) * 10.0 > proportion;
+    return 1e-5 > proportion;   // 10 ^ -FLT_DIG * 10, written out: no pow in code that decides a unit's verdict
 }
 
 std::string section(std::string_view prefix, int a, std::string_view middle = {}, int b = -1, std::string_view tail = {}, int c = -1) {
