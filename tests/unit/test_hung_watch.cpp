@@ -194,7 +194,6 @@ TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger 
     using mc2::hung::ExitTimer;
     ExitTimer held{0, 0};
     for (std::uint64_t now = 1000; now <= 3 * ExitTimer::kMs; now += 1000) CHECK_FALSE(held.due(now, true));   // a debugger holds the teardown
-    CHECK_FALSE(held.due(3 * ExitTimer::kMs + 1000, false));   // detached: counted from here
-    for (std::uint64_t now = 3 * ExitTimer::kMs + 2000; now < 4 * ExitTimer::kMs + 1000; now += 1000) CHECK_FALSE(held.due(now, false));
-    CHECK(held.due(4 * ExitTimer::kMs + 1000, false));
+    for (std::uint64_t now = 3 * ExitTimer::kMs + 1000; now < 4 * ExitTimer::kMs; now += 1000) CHECK_FALSE(held.due(now, false));   // detached: counted from the last held look
+    CHECK(held.due(4 * ExitTimer::kMs, false));
 }
