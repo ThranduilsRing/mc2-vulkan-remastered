@@ -20,6 +20,7 @@
 #include <iterator>
 #include <utility>
 #include "sim_trace.h"
+#include "net/runtime.h"
 
 // ABL-VM-FACTS-1: TU-local definitions for the abl_trace externs.
 namespace mc2_abl_trace {
@@ -275,6 +276,9 @@ long MechWarrior::runBrain (void) {
 		ablFire.record(ablStmts, NumStateTransitions);
 		// Well, we'll just set it every frame so it doesn't screw up :)
 		setUseGoalPlan(!MPlayer && !underPlayerCommand());
+		// The two-seat fixture shows each unit's choice at the start: the guest's pilots must not plan goals (a row only for fixture roster units).
+		if (GetMissionTurn() < 3)
+			mc2::net::combatEvent("pilot", getVehicle()->getWatchID(false), useGoalPlan ? 1 : 0, 0);
 
 		if (useGoalPlan) {
 			if (objective_script_bridge::missionIsScriptHeld())   // MC1 port missions only; a stock brain keeps the goal plan
