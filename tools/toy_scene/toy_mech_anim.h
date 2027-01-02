@@ -14,10 +14,12 @@ struct Options {
     bool time40 = false;         // --mech-time40: the drawn pose work of 40 mechs per picture, no window, one table
     bool poison = false;         // --mech-replay-poison: the draw disturbs a simulation joint on purpose, the replay must then fail
     std::string packs;           // --packs: the folder of mech packs the check reads
+    bool look = false;           // --mech-look-sheet: every row of the animation at the game's normal camera, one PNG per row
+    std::string mechs, base;     // --mechs a,b,stock:c (default: the first stock mech and the first two packs), --base OTHERDIR: a sheet of the same command, drawn on the left
     int shard = 0, shards = 0;   // --shard K/N: a worker of the check (the command starts them itself)
-    bool active() const { return !gait.empty() || !table.empty() || strip || film || check || noWindow(); }
+    bool active() const { return !gait.empty() || !table.empty() || strip || film || check || look || noWindow(); }
     bool noWindow() const { return check || !replay.empty() || time40; }
-    bool recording() const { return strip || film; }
+    bool recording() const { return strip || film || look; }
 };
 
 bool configure(Options&, std::string& ppm);

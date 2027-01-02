@@ -177,3 +177,40 @@ TEST_CASE("toy scene screenshot proves only the run that reached its capture fra
     CHECK_FALSE(toy_scene::screenshotProvesThisRun(true, true, false)); // old.ppm exists, run ended before --capture-at
     CHECK_FALSE(toy_scene::screenshotProvesThisRun(true, false, true));
 }
+
+#include "../../tools/toy_scene/mech_look_sheet.h"
+
+TEST_CASE("mech look sheet: pixels, table, layout, camera, output folder") {
+    // 0.5 m at 12 pixels per metre
+    CHECK(mc2look::pixelsOf(0.5f, 12.f) == doctest::Approx(6.f));
+    // a cell that is not driven: the table says no and leaves the numbers empty, not 0
+    mc2look::Cell off;
+    off.mech = "zeus"; off.row = "fire"; off.note = "no clip";
+    off.slideMetres = 0.0;   // a stray number must not reach the line of a cell that was not driven
+    const std::string line = mc2look::tableLine(off);
+    CHECK(line == "zeus\tfire\tno\t\t\t\t\tno clip");
+    mc2look::Cell on = off;
+    on.driven = true; on.slideMetres = 0.0; on.slidePixels = 0.0;
+    CHECK(mc2look::tableLine(on).find("\t0.000\t0.0\t") != std::string::npos);   // a measured 0 stays a 0
+    // eight 64 x 64 pictures with a base strip: one 1024 x 64 image, the base on the left
+    std::vector<mc2look::Image> mine(8, mc2look::Image(64, 64, 200)), base(8, mc2look::Image(64, 64, 10));
+    const auto strip = mc2look::layoutStrip(mine, base, 64, 64);
+    CHECK(strip.w == 1024);
+    CHECK(strip.h == 64);
+    CHECK(strip.rgb[(32 * 1024 + 10) * 3] == 10);
+    CHECK(strip.rgb[(32 * 1024 + 1000) * 3] == 200);
+    // a point 5 m above the view's centre against one 5 m below: the screen height is the scale of an upright metre times 10
+    const float wu = 4.20297144f;
+    for (const auto& view : {mc2look::normalView(), mc2look::lowView()}) {
+        const auto top = mc2look::project(view, 0, 0, 5 * wu), bottom = mc2look::project(view, 0, 0, -5 * wu);
+        CHECK(std::abs((bottom.y - top.y) - 10 * mc2look::pixelsPerMetre(view, wu)) < 1.0f);
+    }
+    // an existing output folder is refused and nothing is written into it
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "mc2_look_sheet_test";
+    fs::remove_all(dir);
+    CHECK(mc2look::reserveOutput(dir));
+    CHECK_FALSE(mc2look::reserveOutput(dir));
+    CHECK(fs::is_empty(dir));
+    fs::remove_all(dir);
+}

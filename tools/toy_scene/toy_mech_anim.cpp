@@ -1,5 +1,6 @@
 #include "toy_mech_anim.h"
 #include "mech_check_measure.h"
+#include "mech_look_sheet.h"
 #ifdef ENABLE_ASSIMP_IMPORTER
 // Linked in place of mclib's importer object for this executable only.
 #include "mclib/assimp_importer.cpp"
@@ -28,6 +29,15 @@ extern float worldUnitsPerMeter;
 
 namespace toy_anim {
 namespace fs = std::filesystem;
+namespace look {   // the look sheet (end of this file)
+bool configure(Options&, std::string& ppm);
+int start(const Options&);
+int count();
+bool pose(int index, toy_scene::OrbitCamera&);
+bool submit();
+bool store(int index, const std::string& ppm, Encoder encode);
+void stop();
+}
 namespace {
 constexpr const char* names[] = {"walk", "run", "reverse", "turn", "stand"};
 constexpr int gestures[] = {GestureWalk, GestureRun, GestureReverse, GestureStand, GestureStand};
@@ -995,6 +1005,7 @@ int time40Run(const Options& o) {
 }
 
 bool configure(Options& o, std::string& ppm) {
+    if (o.look) return look::configure(o, ppm);
     if (o.noWindow()) {
         std::error_code ec;
         if ((o.check || o.time40) && o.packs.empty()) return fail("--packs is needed");
@@ -1026,6 +1037,7 @@ bool configure(Options& o, std::string& ppm) {
 
 int start(const Options& o, std::string mech) {
     opt = o;
+    if (o.look) return look::start(o);
     static mc2::gate::ScopedOverride<"MC2_MECH_IMPORT_GPU"> gpu("1");
     fs::path path(mech);
     if (o.table.empty() && (path.has_parent_path() || path.extension() == ".glb")) {
@@ -1086,7 +1098,7 @@ int start(const Options& o, std::string mech) {
     return 0;
 }
 
-int count() { return opt.strip ? 2 * opt.strip : frames * (opt.film ? 2 : 1); }
+int count() { if (opt.look) return look::count(); return opt.strip ? 2 * opt.strip : frames * (opt.film ? 2 : 1); }
 
 void grid(std::vector<uint8_t>& pixels, int& side) {
     side = 1024;
@@ -1121,6 +1133,7 @@ void key(uint32_t code) {
 }
 
 bool pose(int index, toy_scene::OrbitCamera& camera, float aspect) {
+    if (opt.look) return look::pose(index, camera);
     if (!player) return false;
     auto& p = *player;
     const bool raw = opt.strip ? index >= opt.strip : opt.play == "authored";
@@ -1153,6 +1166,7 @@ bool pose(int index, toy_scene::OrbitCamera& camera, float aspect) {
 }
 
 bool submit() {
+    if (opt.look) return look::submit();
     GpuMechSubmitDesc d{};
     d.mechShape = player->shape.get();
     d.mechType = player->stock.get();
@@ -1181,6 +1195,7 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
     auto save = [&]() -> bool {
         if (index < 0) return true;
         if (!fresh) return fail("capture: no new dump arrived");
+        if (opt.look) return look::store(index, ppm, encode);
         if (opt.film) {
             char suffix[24];
             std::snprintf(suffix, sizeof(suffix), "-%04d.png", index);
@@ -1217,7 +1232,397 @@ bool capture(int index, const std::string& ppm, Encoder encode) {
     return (saved && !ec) || fail("capture failed");
 }
 
-void stop() { player.reset(); }
+void stop() { look::stop(); player.reset(); }
+
+// ---- the look sheet: every row of the animation at the game's normal camera ----------------------------------------------------
+// The frames of one run are the pictures of every driven cell, in the order mech, row, camera, picture; the toy's frame loop draws
+// each through the game's mech draw path and capture() cuts the tile around the mech out of the 4K dump. The table is measured
+// before the first frame, from the same drive.
+namespace look {
+namespace mcl = mc2look;
+constexpr float kMetre = check::kMetre;
+
+struct LookRow {
+    check::Row row;
+    float drawFrom, drawTo;   // the eight pictures are spread over this part of the row
+    bool stockDrives;         // a stock shape has a loop for it (walk, run)
+    const char* stockGait;
+    const char* notDriven;    // set: no driver at all, whatever the mech
+};
+
+std::vector<LookRow> lookRows(float w, float r) {
+    using check::Seg;
+    const auto S = [](int gesture, float seconds, float speed = 0, int dir = 0, float turn = 0) { return Seg{gesture, speed, dir, turn, seconds}; };
+    std::vector<LookRow> v;
+    v.push_back({{"walk", {S(GestureStand, 1), S(GestureWalk, 5, w, 1)}, -1, 3, 6}, 3.f, 4.6f, true, "walk", nullptr});
+    v.push_back({{"run", {S(GestureStand, 1), S(GestureRun, 5, r, 1)}, -1, 3, 6}, 3.f, 4.6f, true, "run", nullptr});
+    v.push_back({{"turn90", {S(GestureStand, 1), S(GestureStand, 3, 0, 0, 30), S(GestureStand, 1)}, -1, 0.5f, 4.5f}, 0.8f, 4.2f, false, nullptr, nullptr});
+    v.push_back({{"startstop", {S(GestureStand, 1), S(GestureWalk, 3, w, 1), S(GestureStand, 2)}, -1, 0.5f, 6}, 0.8f, 5.6f, false, nullptr, nullptr});
+    v.push_back({{"hit", {S(GestureStand, 3)}, 0.6f, 0, 3}, 0.4f, 2.2f, false, nullptr, nullptr});
+    v.push_back({{"fall", {S(GestureStand, 1), S(GestureFallBackward, 2), S(GestureFallenBackward, 1), S(GestureGetUp, 3)}, -1, 0.5f, 7}, 0.8f, 6.8f, false, nullptr, nullptr});
+    v.push_back({{"fire", {S(GestureStand, 3)}, -1, 0, 3}, 0, 3, false, nullptr, "no firing clip is driven by the toy"});
+    return v;
+}
+
+// One more observer over the check's: the joints, for the jump between two pictures.
+struct LPic { float t, z, heading; check::Frame frame; std::vector<glm::vec3> joints; };
+std::vector<glm::vec3> gJoints;
+void observer(void* context, const mc2mechanim::DrawnPose& d) {
+    check::observer(context, d);
+    gJoints.resize(size_t(d.jointCount));
+    for (int i = 0; i < d.jointCount; ++i) gJoints[size_t(i)] = glm::vec3(d.joints[16 * i + 3], d.joints[16 * i + 7], d.joints[16 * i + 11]) * d.scale;
+}
+
+// Drives the row as runRow does, up to the first picture at or after stopAt (< 0: the whole row); the shape is left in that pose.
+bool drive(Player& p, const check::Row& row, float stopAt, std::vector<LPic>& pics, std::string& error) {
+    auto& e = *p.entry;
+    e.actors.clear();
+    e.drift.clear();
+    p.sim = {};
+    p.prev = {};
+    check::watch = {};
+    float z = 0, heading = 0, total = 0;
+    for (const auto& s : row.segs) total += s.seconds;
+    const int ticks = static_cast<int>(std::ceil(total / tick));
+    mc2mechanim::VisualGround flat{[](void*, const float*) { return 0.f; }, nullptr};
+    for (int i = 0; i < ticks; ++i) {
+        const float t = i * tick;
+        float at = 0;
+        const check::Seg* seg = &row.segs.back();
+        for (const auto& s : row.segs) { if (t < at + s.seconds) { seg = &s; break; } at += s.seconds; }
+        const float lastZ = z, lastHeading = heading;
+        z += seg->dir * seg->speed * tick;
+        heading += seg->turn * tick;
+        mc2mechanim::MechMotion motion;
+        motion.gestureId = row.hitAt >= 0 && t >= row.hitAt && t < row.hitAt + 0.6f ? mc2clip::kGestureHitFront : seg->gesture;
+        motion.gestureSpeed = seg->speed;
+        motion.py = -z;
+        motion.legHeadingDeg = heading;
+        p.prev = p.sim;
+        mc2mechanim::TickImportedMechs(tick, ++p.stamp, motion, &p, p.model.get(), true, &p.sim);
+        for (const float alpha : {0.5f, 1.0f}) {
+            auto draw = p.sim;
+            mc2::sim::presentImportedAnimation(p.prev, draw, alpha);
+            check::watch.got = false;
+            mc2mechanim::CopyImportedActorPose(&p, p.shape.get(), draw, 0, &flat);
+            if (!check::watch.got) { error = "no drawn pose"; return false; }
+            const float when = (i + alpha) * tick;
+            pics.push_back({when, std::lerp(lastZ, z, alpha), std::lerp(lastHeading, heading, alpha), check::watch.frame, gJoints});
+            if (stopAt >= 0 && when >= stopAt) return true;
+        }
+    }
+    return true;
+}
+
+// A body-frame point as the game's world axes: the body's travel comes out as -z, as the toy's viewer places it.
+glm::vec3 worldOf(const glm::vec3& bodyPoint, const LPic& pic, bool withTravel) {
+    const glm::vec3 v = mc2ground::yawBody({bodyPoint.x, 0, bodyPoint.z}, pic.heading);
+    return {v.x, -(v.z + (withTravel ? pic.z : 0.f)), bodyPoint.y};
+}
+
+struct Mech {
+    std::string label;      // mech column name: "stock:atlas" or "pack/stem"
+    fs::path file;
+    bool stockMech = false;
+    std::unique_ptr<Player> p;
+    std::vector<LookRow> rows;
+    std::vector<mcl::Cell> cells;
+};
+struct Job { int mech, row, cam, k; float t; };
+
+std::vector<Mech> mechs;
+std::vector<Job> jobs;
+mcl::View views[2] = {mcl::normalView(), mcl::lowView()};
+fs::path outDir, baseDir;
+int shown = -1;   // the mech of the last pose
+std::vector<mcl::Image> tiles;   // one per job, cut out of the dump
+
+std::string safe(std::string s) { for (auto& c : s) if (c == ':' || c == '/' || c == '\\') c = '_'; return s; }
+
+bool configure(Options& o, std::string& ppm) {
+    if (o.packs.empty()) return fail("--packs is needed");
+    if (!mcl::reserveOutput(o.out)) return fail("--out must be a new folder");
+    ppm = (fs::path(o.out) / "dump.ppm").string();
+    return true;
+}
+
+std::vector<std::string> split(const std::string& s) {
+    std::vector<std::string> out;
+    std::stringstream ss(s);
+    for (std::string c; std::getline(ss, c, ',');) if (!c.empty()) out.push_back(c);
+    return out;
+}
+
+// The stock mechs of the host list, as --mech-anim reads it (data/tgl, two feet).
+std::vector<fs::path> stockMechs() {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it("data/tgl", ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() != ".ini") continue;
+        FitIniFile fit;
+        long feet = 0;
+        if (fit.open(it->path().generic_string().c_str()) != NO_ERR) continue;
+        if (fit.seekBlock("Nodes") == NO_ERR && fit.readIdLong("NumFeet", feet) == NO_ERR && feet == 2) out.push_back(it->path());
+        fit.close();
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// Every cell's numbers, from the drive of its row.
+void measure(Mech& m, const LookRow& lr, mcl::Cell& c) {
+    const float wu = kMetre;
+    const float ppmV = mcl::pixelsPerMetre(views[0], wu);
+    c.heightPixels = mcl::pixelsOf(m.p->height / wu, ppmV);
+    if (m.stockMech) { c.note = "stock shape: no drawn-pose observer, slide and jump not measured"; return; }
+    std::vector<LPic> pics;
+    std::string error;
+    if (!drive(*m.p, lr.row, -1, pics, error)) { c.note = error; return; }
+    const float dt = tick / 2, flat = check::kLimits.flatCm * 0.01f * kMetre;
+    size_t k0 = pics.size(), k1 = 0;
+    for (size_t k = 0; k < pics.size(); ++k)
+        if (pics[k].t >= lr.row.from && pics[k].t <= lr.row.to) { k0 = std::min(k0, k); k1 = k; }
+    if (k0 >= k1) { c.note = "no pictures in the window"; return; }
+    const float mid = pics[(k0 + k1) / 2].z, targetHeight = 0.5f * m.p->height;
+    const float across = mcl::pixelsPerMetreAcross(views[0], wu), back = kMetre / across;   // pixels back to the check's length unit
+    const auto worldAt = [&](const LPic& pic, int side, size_t i) {
+        const auto& s = pic.frame.sole[side];
+        const glm::vec3 v = worldOf({s[3 * i], s[3 * i + 1], s[3 * i + 2]}, pic, true);
+        return mc2check::P2{v.x, v.y};
+    };
+    const auto pixelAt = [&](const LPic& pic, int side, size_t i) {
+        const auto& s = pic.frame.sole[side];
+        const glm::vec3 v = worldOf({s[3 * i], s[3 * i + 1], s[3 * i + 2]}, pic, true);
+        const auto px = mcl::project(views[0], v.x, v.y + mid, v.z - targetHeight);
+        return mc2check::P2{px.x * back, px.y * back};
+    };
+    const auto metres = mc2check::trackContacts(pics, k0, k1, dt, flat, check::kNear, kMetre, false, worldAt);
+    const auto pixels = mc2check::trackContacts(pics, k0, k1, dt, flat, check::kNear, kMetre, false, pixelAt);
+    const double slide = std::max(metres.slipFlat, metres.slipPush), slidePx = std::max(pixels.slipFlat, pixels.slipPush);
+    if (slide >= 0 && slidePx >= 0) { c.slideMetres = slide / kMetre; c.slidePixels = slidePx / back; }
+    else c.note = metres.errors.empty() ? "no sole in contact" : metres.errors.front();
+    // The largest move of any joint between two pictures, in the body's frame (its travel left out), seen from the normal camera.
+    double jump = 0;
+    for (size_t k = k0 + 1; k <= k1; ++k) {
+        const auto& a = pics[k - 1].joints;
+        const auto& b = pics[k].joints;
+        if (a.size() != b.size()) continue;
+        for (size_t j = 0; j < a.size(); ++j) {
+            const auto pa = worldOf(a[j], pics[k - 1], false), pb = worldOf(b[j], pics[k], false);
+            const auto qa = mcl::project(views[0], pa.x, pa.y, pa.z - targetHeight), qb = mcl::project(views[0], pb.x, pb.y, pb.z - targetHeight);
+            jump = std::max<double>(jump, std::hypot(qb.x - qa.x, qb.y - qa.y));
+        }
+    }
+    c.jumpPixels = jump;
+    if (!std::isfinite(jump) || !std::isfinite(slidePx)) { c.slideMetres.reset(); c.slidePixels.reset(); c.jumpPixels.reset(); c.note = "invalid number"; }
+}
+
+int start(const Options& o) {
+    static mc2::gate::ScopedOverride<"MC2_MECH_IMPORT_GPU"> gpu("1");
+    outDir = o.out;
+    baseDir = o.base;
+    bool readable = false;
+    const auto packs = check::packsIn(o.packs, readable);
+    const auto stock = stockMechs();
+    std::vector<std::string> wanted = split(o.mechs);
+    if (wanted.empty()) {
+        if (!stock.empty()) wanted.push_back("stock:" + stock.front().stem().string());
+        for (size_t i = 0; i < packs.size() && i < 2; ++i) wanted.push_back(packs[i].parent_path().filename().string() + "_" + packs[i].stem().string());
+    }
+    for (const auto& name : wanted) {
+        Mech m;
+        m.label = name;
+        if (name.rfind("stock:", 0) == 0) {
+            m.stockMech = true;
+            for (const auto& f : stock) if (f.stem().string() == name.substr(6)) m.file = f;
+        } else {
+            for (const auto& f : packs)
+                if (!SDL_strcasecmp(f.stem().string().c_str(), name.c_str()) || !SDL_strcasecmp((f.parent_path().filename().string() + "_" + f.stem().string()).c_str(), name.c_str())) { m.file = f; break; }
+        }
+        if (m.file.empty()) { std::fprintf(stderr, "mech look sheet: unknown mech %s\n", name.c_str()); return 1; }
+        mechs.push_back(std::move(m));
+    }
+    if (mechs.empty()) { fail("no mech to draw"); return 1; }
+    mc2mechanim::SetPoseObserver(observer, nullptr);
+    files.clear();
+    for (auto& m : mechs) files.push_back(m.file);
+    for (size_t i = 0; i < mechs.size(); ++i) {
+        auto& m = mechs[i];
+        current = i;
+        m.p = std::make_unique<Player>();
+        const bool loaded = m.p->load(m.file, true);
+        float w = 0, r = 0;
+        if (loaded) { w = std::abs(m.p->declared[GestureWalk]) * worldUnitsPerMeter; r = std::abs(m.p->declared[GestureRun]) * worldUnitsPerMeter; }
+        m.rows = lookRows(w, r);
+        for (const auto& lr : m.rows) {
+            mcl::Cell c;
+            c.mech = m.label;
+            c.row = lr.row.name;
+            c.driven = loaded && !lr.notDriven && (m.stockMech ? lr.stockDrives : m.p->entry && w > 0 && r > 0);
+            if (!loaded) c.note = "pack or stock shape did not load";
+            else if (lr.notDriven) c.note = lr.notDriven;
+            else if (!c.driven) c.note = m.stockMech ? "a stock shape has no loop for this row" : "no imported rig or no EndVel";
+            if (c.driven) measure(m, lr, c);
+            m.cells.push_back(c);
+        }
+    }
+    for (size_t i = 0; i < mechs.size(); ++i)
+        for (size_t r = 0; r < mechs[i].rows.size(); ++r) {
+            if (!mechs[i].cells[r].driven) continue;
+            const auto& lr = mechs[i].rows[r];
+            for (int cam = 0; cam < 2; ++cam)
+                for (int k = 0; k < mcl::kPictures; ++k)
+                    jobs.push_back({int(i), int(r), cam, k, lr.drawFrom + (lr.drawTo - lr.drawFrom) * float(k) / float(mcl::kPictures)});
+        }
+    tiles.assign(jobs.size(), {});
+    std::printf("mech look sheet: pixels per metre at the mech (an upright metre / a metre across the view): normal camera %.2f / %.2f, 12 degrees %.2f / %.2f; %zu pictures\n",
+        mcl::pixelsPerMetre(views[0], kMetre), mcl::pixelsPerMetreAcross(views[0], kMetre), mcl::pixelsPerMetre(views[1], kMetre), mcl::pixelsPerMetreAcross(views[1], kMetre), jobs.size());
+    return jobs.empty() ? 1 : 0;
+}
+
+int count() { return int(jobs.size()); }
+
+bool pose(int index, toy_scene::OrbitCamera& camera) {
+    if (jobs.empty()) return false;
+    const auto& job = jobs[size_t(std::clamp(index, 0, int(jobs.size()) - 1))];
+    auto& m = mechs[size_t(job.mech)];
+    auto& p = *m.p;
+    const auto& lr = m.rows[size_t(job.row)];
+    float travelZ = 0, heading = 0;
+    current = size_t(job.mech);
+    if (m.stockMech) {
+        const int want = std::string(lr.stockGait) == "run" ? 1 : 0;
+        if (shown != job.mech || gait != want || !p.cycle) { gait = want; requested = 0; if (!p.reset()) return false; }
+        const float t = p.cycle * float(job.k) / mcl::kPictures;
+        if (!p.sample(t, false)) return false;
+        travelZ = t * p.speed;
+    } else {
+        std::vector<LPic> pics;
+        std::string error;
+        if (!drive(p, lr.row, job.t, pics, error) || pics.empty()) return fail(error.c_str());
+        travelZ = pics.back().z;
+        heading = pics.back().heading;
+    }
+    shown = job.mech;
+    glm::vec3 pos(0, 0, -travelZ);
+    auto rot = glm::angleAxis(glm::radians(heading), glm::vec3(0, 1, 0));
+    p.shape->TransformMultiShape_HierarchyOnly(&pos, &rot);
+    const auto& v = views[job.cam];
+    camera.yaw = v.yawRad;
+    camera.elevation = v.pitchDeg;
+    camera.distance = v.distanceWu;
+    camera.target = {0, -travelZ, 0.5f * p.height};
+    return true;
+}
+
+bool submit() {
+    if (shown < 0) shown = 0;
+    auto& p = *mechs[size_t(shown)].p;
+    GpuMechSubmitDesc d{};
+    d.mechShape = p.shape.get();
+    d.mechType = p.stock.get();
+    d.slot0TexHandle = p.texture;
+    return GpuMechBatcher::instance().submitActor(d);
+}
+
+// ---- the files: tiles of a cell in one raw file, so a later run can put them on the left ------------------------------------------
+bool readTiles(const fs::path& file, std::vector<mcl::Image>& out) {
+    std::ifstream in(file, std::ios::binary);
+    char magic[4]{};
+    int32_t size = 0, n = 0;
+    if (!in.read(magic, 4) || std::string(magic, 4) != "MLT1" || !in.read(reinterpret_cast<char*>(&size), 4) || !in.read(reinterpret_cast<char*>(&n), 4) || size != mcl::kTile || n <= 0 || n > 64) return false;
+    out.assign(size_t(n), mcl::Image(size, size));
+    for (auto& t : out) if (!in.read(reinterpret_cast<char*>(t.rgb.data()), std::streamsize(t.rgb.size()))) return false;
+    return true;
+}
+bool writeTiles(const fs::path& file, const std::vector<mcl::Image>& list) {
+    std::ofstream out(file, std::ios::binary | std::ios::noreplace);
+    const int32_t size = mcl::kTile, n = int32_t(list.size());
+    out.write("MLT1", 4);
+    out.write(reinterpret_cast<const char*>(&size), 4);
+    out.write(reinterpret_cast<const char*>(&n), 4);
+    for (const auto& t : list) out.write(reinterpret_cast<const char*>(t.rgb.data()), std::streamsize(t.rgb.size()));
+    return bool(out);
+}
+
+bool compose(const std::string& ppm, Encoder encode) {
+    std::error_code ec;
+    fs::create_directories(outDir / "tiles", ec);
+    std::ofstream table(outDir / "mech-look.tsv", std::ios::out | std::ios::noreplace);
+    if (!table) return fail("cannot create the table");
+    table << mcl::tableHeader() << '\n';
+    int notDriven = 0;
+    // The tiles of each driven cell, in job order: camera 0 then camera 1, eight each.
+    std::map<std::pair<int, int>, std::vector<mcl::Image>> own;
+    for (size_t j = 0; j < jobs.size(); ++j) own[{jobs[j].mech, jobs[j].row}].push_back(tiles[j]);
+    for (const auto& [key, list] : own) {
+        if (!writeTiles(outDir / "tiles" / (safe(mechs[size_t(key.first)].label) + "__" + mechs[size_t(key.first)].rows[size_t(key.second)].row.name + ".tiles"), list)) return fail("cannot write the tiles");
+    }
+    const size_t rowCount = mechs.front().rows.size();
+    bool ok = true;
+    for (size_t r = 0; r < rowCount; ++r) {
+        std::vector<mcl::Image> columns;
+        for (size_t i = 0; i < mechs.size(); ++i) {
+            const auto& c = mechs[i].cells[r];
+            table << mcl::tableLine(c) << '\n';
+            const int n = mcl::kPictures;
+            std::vector<mcl::Image> base;
+            if (!baseDir.empty()) readTiles(baseDir / "tiles" / (safe(mechs[i].label) + "__" + mechs[i].rows[r].row.name + ".tiles"), base);
+            const int width = (base.empty() ? 1 : 2) * n * mcl::kTile;
+            if (!c.driven) { ++notDriven; columns.push_back(mcl::notDrivenCell(width, 2 * mcl::kTile)); continue; }
+            const auto& list = own[{int(i), int(r)}];
+            if (int(list.size()) != 2 * n) { ok = false; columns.push_back(mcl::notDrivenCell(width, 2 * mcl::kTile)); continue; }
+            mcl::Image strips[2];
+            for (int cam = 0; cam < 2; ++cam) {
+                std::vector<mcl::Image> mine(list.begin() + cam * n, list.begin() + (cam + 1) * n), theirs;
+                if (int(base.size()) == 2 * n) theirs.assign(base.begin() + cam * n, base.begin() + (cam + 1) * n);
+                strips[cam] = mcl::layoutStrip(mine, theirs, mcl::kTile, mcl::kTile);
+            }
+            columns.push_back(mcl::stackV(strips[0], strips[1]));
+        }
+        const mcl::Image sheet = mcl::joinH(columns);
+        // The encoder reads the dump's layout: bottom row first.
+        {
+            std::ofstream out(ppm, std::ios::binary);
+            out << "P6\n" << sheet.w << ' ' << sheet.h << "\n255\n";
+            for (int y = sheet.h - 1; y >= 0; --y) out.write(reinterpret_cast<const char*>(sheet.rgb.data() + size_t(y) * size_t(sheet.w) * 3), std::streamsize(size_t(sheet.w) * 3));
+            if (!out) return fail("cannot write the sheet");
+        }
+        const fs::path png = outDir / ("look-" + std::to_string(r + 1) + "-" + mechs.front().rows[r].row.name + ".png");
+        if (!encode(ppm, png.string())) ok = false;
+    }
+    std::ofstream columnsFile(outDir / "columns.txt", std::ios::out | std::ios::noreplace);
+    for (const auto& m : mechs) columnsFile << m.label << '\n';
+    std::printf("mech look sheet: %zu cells, %d not driven, %zu pictures -> %s\n", mechs.size() * rowCount, notDriven, jobs.size(), outDir.generic_string().c_str());
+    return ok;
+}
+
+bool store(int index, const std::string& ppm, Encoder encode) {
+    if (index >= int(jobs.size())) return true;
+    std::ifstream in(ppm, std::ios::binary);
+    std::string magic;
+    int w, h, maxval;
+    if (!(in >> magic >> w >> h >> maxval) || magic != "P6" || maxval != 255 || w < mcl::kTile || h < mcl::kTile || w > 16384 || h > 16384) return fail("look sheet: bad dump header");
+    in.get();
+    std::vector<uint8_t> raw(size_t(w) * size_t(h) * 3);
+    if (!in.read(reinterpret_cast<char*>(raw.data()), std::streamsize(raw.size()))) return fail("look sheet: short dump");
+    in.close();
+    mcl::Image t(mcl::kTile, mcl::kTile);
+    const int x0 = w / 2 - mcl::kTile / 2, y0 = h / 2 - mcl::kTile / 2;   // the target is the centre of the view
+    for (int y = 0; y < mcl::kTile; ++y) {
+        const int srcRow = h - 1 - (y0 + y);   // the dump is bottom-up
+        std::copy_n(raw.begin() + (size_t(srcRow) * size_t(w) + size_t(x0)) * 3, size_t(mcl::kTile) * 3, t.rgb.begin() + size_t(y) * size_t(mcl::kTile) * 3);
+    }
+    tiles[size_t(index)] = std::move(t);
+    return index + 1 < int(jobs.size()) || compose(ppm, encode);
+}
+
+void stop() {
+    mc2mechanim::SetPoseObserver(nullptr, nullptr);
+    mechs.clear();
+    jobs.clear();
+}
+}  // namespace look
 } // namespace toy_anim
 #else
 namespace toy_anim {

@@ -799,6 +799,9 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech-replay-poison") o.anim.poison = true;
         else if (a == "--mech-time40") o.anim.time40 = true;
         else if (a == "--packs") { if (!value(o.anim.packs)) return false; }
+        else if (a == "--mech-look-sheet") o.anim.look = true;
+        else if (a == "--mechs") { if (!value(o.anim.mechs)) return false; }
+        else if (a == "--base") { if (!value(o.anim.base)) return false; }
         else if (a == "--shard") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%d/%d", &o.anim.shard, &o.anim.shards) != 2 || o.anim.shards < 1 || o.anim.shards > 64 || o.anim.shard < 0 || o.anim.shard >= o.anim.shards) return false; }
         else if (a == "--out") { if (!value(o.anim.out)) return false; }
         else if (a == "--show") o.anim.show = true;
@@ -874,6 +877,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         if (!o.screenshot.empty() || o.sequence || o.weaponView ||
             o.deformOn || !o.fx.empty() || !toy_anim::configure(o.anim, o.screenshot)) return false;
         o.headless = !o.anim.show || !o.anim.table.empty();
+        if (o.anim.look) { gW = 3840; gH = 2160; gHfov = 40.f; o.headless = true; }   // the game's stock view of a mission, drawn at 4K
         o.ui = false;
         o.bare = true;
         o.forest = 0;
@@ -1012,7 +1016,7 @@ int main(int argc, char** argv) {
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--mech-pack DIR --mech-anim walk|run|reverse|turn|stand --mech-speed own|WU/s --mech-follow 0|1] "
             "[--mech-play game|authored --mech-strip N | --mech-film | --mech-table DIR] [--out DIR] [--show] "
-            "[--mech-check-all --packs DIR --out NEWDIR] [--mech-replay PACK.glb [--mech-replay-poison] --out NEWDIR] [--mech-time40 --packs DIR --out NEWDIR] "
+            "[--mech-check-all --packs DIR --out NEWDIR] [--mech-look-sheet --packs DIR --out NEWDIR [--mechs a,b,stock:c] [--base OTHERDIR]] [--mech-replay PACK.glb [--mech-replay-poison] --out NEWDIR] [--mech-time40 --packs DIR --out NEWDIR] "
             "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
