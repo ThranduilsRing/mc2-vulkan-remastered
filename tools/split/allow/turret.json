@@ -1,0 +1,7 @@
+{
+ "base": "421d874efd",
+ "src": "code/turret.cpp",
+ "stem": "turret",
+ "scripts": [],
+ "_note": "A move only: no static became external, no statement changed. Readers of the moved source (tests/unit/CMakeLists.txt, test_combat_retirement_seam.cpp, test_pilot_targeting.cpp, test_salvo_roll.cpp) now read code/turret_weapons.cpp and code/turret_damage.cpp."
+}

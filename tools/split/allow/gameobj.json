@@ -1,0 +1,8 @@
+{
+ "base": "421d874efd",
+ "src": "code/gameobj.cpp",
+ "stem": "gameobj",
+ "scripts": [],
+ "_beginChunkReport_reason": "beginChunkReport lost static: the fire chunk and hit chunk debug writers are in two pieces and both start their report with it; it stays defined in gameobj.cpp next to ChunkDebugMsg, which is defined once there and declared extern in gameobj_internal.h.",
+ "_note": "Everything else is a verbatim move. The destroy implementation and its MC2_DESTROY_TRACE gate stay in gameobj.cpp (scripts/check-destroy-invariant.sh exempts that file only). ObjectType stays in objtype.cpp."
+}

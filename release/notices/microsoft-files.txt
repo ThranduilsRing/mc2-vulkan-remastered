@@ -105,6 +105,12 @@ code/gamecam.cpp
 code/gamecam.h
 code/gameobj.cpp
 code/gameobj.h
+code/gameobj_fire.cpp
+code/gameobj_hit.cpp
+code/gameobj_internal.h
+code/gameobj_save.cpp
+code/gameobj_shots.cpp
+code/gameobj_space.cpp
 code/gamerulesdialog.cpp
 code/gamerulesdialog.h
 code/gamesound.cpp
@@ -330,6 +336,12 @@ code/trigger.h
 code/trigger_area.h
 code/turret.cpp
 code/turret.h
+code/turret_damage.cpp
+code/turret_internal.h
+code/turret_save.cpp
+code/turret_type.cpp
+code/turret_update.cpp
+code/turret_weapons.cpp
 code/unitdesg.h
 code/version.h
 code/warrior.cpp

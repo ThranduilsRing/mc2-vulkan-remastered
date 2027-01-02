@@ -508,6 +508,11 @@ set(SOURCES
     # references g_isFrameJobsWorker, so the defining TU must live in mclib to
     # resolve EditRel/data_tools. Listing it here too would double-define it.
     code/gameobj.cpp
+    "code/gameobj_fire.cpp"
+    "code/gameobj_hit.cpp"
+    "code/gameobj_save.cpp"
+    "code/gameobj_shots.cpp"
+    "code/gameobj_space.cpp"
     code/gate.cpp
     "code/ground_contact_blob.cpp"
     code/group.cpp
@@ -567,6 +572,11 @@ set(SOURCES
     code/terrobj.cpp
     "code/terrobj_position.cpp"
     code/turret.cpp
+    "code/turret_damage.cpp"
+    "code/turret_save.cpp"
+    "code/turret_type.cpp"
+    "code/turret_update.cpp"
+    "code/turret_weapons.cpp"
     "code/brain_special_dispatch.cpp"
     "code/brain_special_fsm_scan.cpp"
     "code/brain_special_vars.cpp"

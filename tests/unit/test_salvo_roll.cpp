@@ -150,7 +150,7 @@ TEST_CASE("salvo roll/all-miss salvo: every one of 20 missiles goes to a ground 
 
 TEST_CASE("salvo roll/mech, vehicle and turret miss paths never connect a missile shot to the target")
 {
-    for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp"}) {
+    for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret_weapons.cpp"}) {
         const std::string text = readRepoFile(file);
         REQUIRE_FALSE(text.empty());
         CHECK(text.find("connect(this,target,&curShotInfo") == std::string::npos);   // the all-LOS-blocked missile path

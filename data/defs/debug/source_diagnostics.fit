@@ -87,8 +87,8 @@ String {
     activeOccurrenceCount = 3
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 355
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 107
 }
 
 String {
@@ -101,8 +101,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 427
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 38
 }
 
 String {
@@ -157,8 +157,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 568
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 179
 }
 
 String {
@@ -2565,8 +2565,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1368
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 323
 }
 
 String {
@@ -5001,8 +5001,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1219
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 19
 }
 
 String {
@@ -5463,8 +5463,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1500
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 455
 }
 
 String {
@@ -5715,8 +5715,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1859
+    firstSourceFile = "code/gameobj_space.cpp"
+    firstLine = 196
 }
 
 String {
@@ -6051,8 +6051,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1677
+    firstSourceFile = "code/gameobj_space.cpp"
+    firstLine = 26
 }
 
 String {
@@ -6653,8 +6653,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1485
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 285
 }
 
 String {
@@ -6667,8 +6667,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1544
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 344
 }
 
 String {
@@ -6681,8 +6681,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1520
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 320
 }
 
 String {
@@ -6695,8 +6695,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1871
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 671
 }
 
 String {
@@ -6709,8 +6709,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1200
+    firstSourceFile = "code/turret_update.cpp"
+    firstLine = 761
 }
 
 String {
@@ -6723,8 +6723,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1184
+    firstSourceFile = "code/turret_update.cpp"
+    firstLine = 745
 }
 
 String {
@@ -6737,8 +6737,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1109
+    firstSourceFile = "code/turret_update.cpp"
+    firstLine = 670
 }
 
 String {
@@ -6751,8 +6751,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1121
+    firstSourceFile = "code/turret_update.cpp"
+    firstLine = 682
 }
 
 String {
@@ -6850,7 +6850,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 592
+    firstLine = 130
 }
 
 String {
@@ -6906,7 +6906,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 590
+    firstLine = 128
 }
 
 String {
@@ -7115,8 +7115,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 642
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 234
 }
 
 String {
@@ -7129,8 +7129,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 641
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 233
 }
 
 String {
@@ -7143,8 +7143,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 639
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 231
 }
 
 String {
@@ -7157,8 +7157,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 640
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 232
 }
 
 String {
@@ -7171,8 +7171,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 663
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 255
 }
 
 String {
@@ -7185,8 +7185,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 813
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 405
 }
 
 String {
@@ -7199,8 +7199,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 807
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 399
 }
 
 String {
@@ -7213,8 +7213,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 819
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 411
 }
 
 String {
@@ -7227,8 +7227,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 795
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 387
 }
 
 String {
@@ -7241,8 +7241,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 801
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 393
 }
 
 String {
@@ -7255,8 +7255,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 944
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 536
 }
 
 String {
@@ -7269,8 +7269,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 938
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 530
 }
 
 String {
@@ -7283,8 +7283,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 950
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 542
 }
 
 String {
@@ -7297,8 +7297,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 898
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 490
 }
 
 String {
@@ -7311,8 +7311,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 926
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 518
 }
 
 String {
@@ -7325,8 +7325,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 932
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 524
 }
 
 String {
@@ -7339,8 +7339,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 976
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 568
 }
 
 String {
@@ -7353,8 +7353,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 990
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 582
 }
 
 String {
@@ -7367,8 +7367,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 983
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 575
 }
 
 String {
@@ -7381,8 +7381,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 966
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 558
 }
 
 String {
@@ -7395,8 +7395,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1319
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 274
 }
 
 String {
@@ -7409,8 +7409,8 @@ String {
     activeOccurrenceCount = 5
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1287
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 242
 }
 
 String {
@@ -7423,8 +7423,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1286
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 241
 }
 
 String {
@@ -7437,8 +7437,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1225
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 180
 }
 
 String {
@@ -7451,8 +7451,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1227
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 182
 }
 
 String {
@@ -7465,8 +7465,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1221
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 176
 }
 
 String {
@@ -7479,8 +7479,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1400
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 355
 }
 
 String {
@@ -7493,8 +7493,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1388
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 343
 }
 
 String {
@@ -7507,8 +7507,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1404
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 359
 }
 
 String {
@@ -7521,8 +7521,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1432
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 387
 }
 
 String {
@@ -7535,8 +7535,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1396
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 351
 }
 
 String {
@@ -7549,8 +7549,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 276
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 28
 }
 
 String {
@@ -8445,8 +8445,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 542
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 153
 }
 
 String {
@@ -10083,8 +10083,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1520
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 475
 }
 
 String {
@@ -10266,7 +10266,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/turret.cpp"
-    firstLine = 2210
+    firstLine = 318
 }
 
 String {
@@ -10279,8 +10279,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1274
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 74
 }
 
 String {
@@ -10293,8 +10293,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1293
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 93
 }
 
 String {
@@ -10307,8 +10307,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 1339
+    firstSourceFile = "code/turret_weapons.cpp"
+    firstLine = 139
 }
 
 String {
@@ -13094,8 +13094,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 343
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 95
 }
 
 String {
@@ -13108,8 +13108,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 554
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 165
 }
 
 String {
@@ -13122,8 +13122,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 352
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 104
 }
 
 String {
@@ -13136,8 +13136,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 347
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 99
 }
 
 String {
@@ -14522,8 +14522,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1112
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 67
 }
 
 String {
@@ -16566,8 +16566,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1115
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 70
 }
 
 String {
@@ -16622,8 +16622,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 422
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 33
 }
 
 String {
@@ -20444,8 +20444,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 413
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 24
 }
 
 String {
@@ -21984,8 +21984,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1947
+    firstSourceFile = "code/gameobj_space.cpp"
+    firstLine = 284
 }
 
 String {
@@ -22363,7 +22363,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 2144
+    firstLine = 370
 }
 
 String {
@@ -23790,8 +23790,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 410
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 21
 }
 
 String {
@@ -23818,8 +23818,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 419
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 30
 }
 
 String {
@@ -30413,8 +30413,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 552
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 163
 }
 
 String {
@@ -31085,8 +31085,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 416
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 27
 }
 
 String {
@@ -31113,8 +31113,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 544
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 155
 }
 
 String {
@@ -31141,8 +31141,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 2239
+    firstSourceFile = "code/gameobj_save.cpp"
+    firstLine = 48
 }
 
 String {
@@ -32877,8 +32877,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1124
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 79
 }
 
 String {
@@ -34263,8 +34263,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 2265
+    firstSourceFile = "code/gameobj_save.cpp"
+    firstLine = 74
 }
 
 String {
@@ -34627,8 +34627,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 401
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 12
 }
 
 String {
@@ -34641,8 +34641,8 @@ String {
     activeOccurrenceCount = 4
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 398
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 9
 }
 
 String {
@@ -35229,8 +35229,8 @@ String {
     activeOccurrenceCount = 6
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 376
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 128
 }
 
 String {
@@ -35244,7 +35244,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 389
+    firstLine = 118
 }
 
 String {
@@ -35285,8 +35285,8 @@ String {
     activeOccurrenceCount = 6
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 380
+    firstSourceFile = "code/gameobj_shots.cpp"
+    firstLine = 132
 }
 
 String {
@@ -35299,8 +35299,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1153
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 108
 }
 
 String {
@@ -35313,8 +35313,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1096
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 51
 }
 
 String {
@@ -35328,7 +35328,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 385
+    firstLine = 114
 }
 
 String {
@@ -35355,8 +35355,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 2282
+    firstSourceFile = "code/turret_save.cpp"
+    firstLine = 46
 }
 
 String {
@@ -35383,8 +35383,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 404
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 15
 }
 
 String {
@@ -35412,7 +35412,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 395
+    firstLine = 124
 }
 
 String {
@@ -35440,7 +35440,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 392
+    firstLine = 121
 }
 
 String {
@@ -35537,8 +35537,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/turret.cpp"
-    firstLine = 2279
+    firstSourceFile = "code/turret_save.cpp"
+    firstLine = 43
 }
 
 String {
@@ -39038,7 +39038,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1547
+    firstLine = 151
 }
 
 String {
@@ -39051,8 +39051,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1534
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 489
 }
 
 String {
@@ -39065,8 +39065,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1504
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 459
 }
 
 String {
@@ -39079,8 +39079,8 @@ String {
     activeOccurrenceCount = 2
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 407
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 18
 }
 
 String {
@@ -39136,7 +39136,7 @@ String {
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
     firstSourceFile = "code/gameobj.cpp"
-    firstLine = 591
+    firstLine = 129
 }
 
 String {
@@ -39149,8 +39149,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 499
+    firstSourceFile = "code/gameobj_fire.cpp"
+    firstLine = 110
 }
 
 String {
@@ -39177,8 +39177,8 @@ String {
     activeOccurrenceCount = 1
     sourceAreas = "main_game_code"
     categories = "debug_log_candidate"
-    firstSourceFile = "code/gameobj.cpp"
-    firstLine = 1186
+    firstSourceFile = "code/gameobj_hit.cpp"
+    firstLine = 141
 }
 
 String {

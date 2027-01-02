@@ -53,6 +53,7 @@ code/contact.cpp
 code/editor_panels/terrain.cpp
 code/game_editor.cpp
 code/gameobj.cpp
+code/gameobj_internal.h
 code/mechcmd2.cpp
 code/missile_model_core.h
 code/mover_value_codec.h

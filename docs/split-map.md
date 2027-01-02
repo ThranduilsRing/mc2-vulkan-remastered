@@ -183,6 +183,18 @@ Split commit: `217255c68`.
 | `controlgui_vehicle.cpp` | ControlGui: the vehicle tab: update, render, click handling and the vehicle command state. |
 | `controlgui_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
+## `code/gameobj.cpp`
+
+| Piece | What it holds |
+|---|---|
+| `gameobj.cpp` | keeps the object base class lifecycle, the destroy instrumentation, the chunk report buffer and the class name table |
+| `gameobj_fire.cpp` | GameObject: the weapon fire chunk -- its debug and log writers, target builders, pack, unpack and equality. |
+| `gameobj_hit.cpp` | GameObject: the weapon hit chunk -- its debug writer, target builders, pack, unpack, equality and validation. |
+| `gameobj_save.cpp` | GameObject: CopyTo, Save and Load. |
+| `gameobj_shots.cpp` | GameObject: WeaponShotInfo init and setters and the DamageTaken assist applied to an incoming hit. |
+| `gameobj_space.cpp` | GameObject: block and vertex lookup, facing, relative position, set position, distances and the line of sight tests. |
+| `gameobj_internal.h` | shared include bundle, extern globals and declarations of the pieces |
+
 ## `code/group.cpp`
 
 Split commit: `f0d37de6c`.
@@ -349,6 +361,18 @@ Split commit: `be79c6ead`.
 | `team.cpp` | keeps team setup, the roster and contact queries, target orders, the seen-radius marking and save / load |
 | `team_los.cpp` | Team: teamLineOfSight and the Team::lineOfSight overloads (the cell-walk and the world-position entry). |
 | `team_internal.h` | shared include bundle, extern globals and declarations of the pieces |
+
+## `code/turret.cpp`
+
+| Piece | What it holds |
+|---|---|
+| `turret.cpp` | keeps the file-level turret state, construction, team queries, the render view, the lifecycle and the presentation lighting |
+| `turret_damage.cpp` | Turret: damage, destruction and collision handling -- setDamage, handleWeaponHit, lightOnFire and the type's collision and destruction hooks. |
+| `turret_save.cpp` | Turret: Save, Load and CopyTo. |
+| `turret_type.cpp` | Turret: TurretType creation, destroy and data-file load. |
+| `turret_update.cpp` | Turret: the per-frame update and animation, relative facing, weapon readiness and attack chance, the weapon fire chunk queue and the hot-spot positions. |
+| `turret_weapons.cpp` | Turret: fireWeapon, handleWeaponFire and the combat-log debug printers. |
+| `turret_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
 ## `code/weaponbolt.cpp`
 

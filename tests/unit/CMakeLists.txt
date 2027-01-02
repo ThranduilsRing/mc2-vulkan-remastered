@@ -1092,7 +1092,7 @@ endif()
 # Characterize the production query arithmetic without pulling renderer/sim
 # services into the unit binary. These are verbatim source slices, regenerated
 # on source changes; no second implementation or production query refactor.
-file(READ "${MC2_WORKTREE_ROOT}/code/turret.cpp" turret_source)
+file(READ "${MC2_WORKTREE_ROOT}/code/turret_weapons.cpp" turret_source)
 # Protect all eight hit/miss sites, including the NO_ERR-returning replay path.
 string(REPLACE ";" "@SC@" turret_source "${turret_source}")
 string(REGEX MATCHALL "if \\(!weaponFX\\)[ \t\r\n]*(\\{[^}]*\\}|return(\\(NO_ERR\\))?@SC@)" turret_fx_guards "${turret_source}")
@@ -1108,7 +1108,7 @@ foreach(guard IN LISTS turret_fx_guards)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/turret_fx_guard.inc" CONTENT "${turret_fx_guard}")
 set_source_files_properties(test_weapon_events.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/turret.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/turret_weapons.cpp")
 function(mc2_height_slice output source begin end)
     file(READ "${MC2_WORKTREE_ROOT}/${source}" text)
     string(FIND "${text}" "${begin}" first)

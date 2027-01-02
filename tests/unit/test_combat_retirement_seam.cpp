@@ -882,7 +882,7 @@ TEST_CASE("DamageTaken assist/stock 100 leaves every hit bit-identical") {
 }
 
 TEST_CASE("DamageTaken assist/every damage-taking hit handler and every bolt area blast is wired") {
-    for (const char* file : {"code/mech_damage.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp", "code/bldng.cpp", "code/gate.cpp"}) {
+    for (const char* file : {"code/mech_damage.cpp", "code/gvehicl_weapons.cpp", "code/turret_damage.cpp", "code/bldng.cpp", "code/gate.cpp"}) {
         CAPTURE(file);
         const auto source = assistSource(file);
         const auto handler = source.find("::handleWeaponHit(WeaponShotInfoPtrshotInfo,booladdMultiplayChunk){");
@@ -963,7 +963,7 @@ TEST_CASE("DamageTaken assist/a waiting blast keeps its attacker through a save"
 // Without a projectile a rack does hits / rack of its damage, from vehicle, turret and mech (a blast waiting in a save keeps its attacker: above).
 TEST_CASE("DamageTaken assist/no-projectile rack damage is the hits' share for vehicle, turret and mech") {
     for (const char* file : {"code/gvehicl_weapons.cpp", "code/mech_weapons.cpp"}) CHECK(assistSource(file).find("if(!weaponFX){//Noprojectiletocarrythesalvo:thetargettakesthedamageofthemissilesthathit.curShotInfo.damage=dmgDone;") != std::string::npos);
-    CHECK(assistSource("code/turret.cpp").find("if(salvo)curShotInfo.damage=curShotInfo.damage*static_cast<float>(salvo->hits)/static_cast<float>(salvo->rack);if(target&&") != std::string::npos);
+    CHECK(assistSource("code/turret_weapons.cpp").find("if(salvo)curShotInfo.damage=curShotInfo.damage*static_cast<float>(salvo->hits)/static_cast<float>(salvo->rack);if(target&&") != std::string::npos);
 }
 TEST_CASE("CombatRetirementProduction/rejected explosion types leave the carnage pool untouched") {
     World world;

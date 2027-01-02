@@ -2929,7 +2929,7 @@
    "delete": 0,
    "delete_array": 0,
    "files": {
-    "code/turret.cpp": {
+    "code/turret_type.cpp": {
      "new": 1
     }
    },

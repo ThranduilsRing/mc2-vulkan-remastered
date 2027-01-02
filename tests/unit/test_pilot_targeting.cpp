@@ -344,7 +344,7 @@ TEST_CASE("pilot targeting/firing at a removed target makes no pilot call") {
 }
 TEST_CASE("pilot targeting/every fire path and the pilot-mode lock go through the guards") {
 	const auto read = [](const char* rel) { std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + rel, std::ios::binary); std::ostringstream t; t << in.rdbuf(); return t.str(); };
-	for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret.cpp"}) {
+	for (const char* file : {"code/mech_weapons.cpp", "code/gvehicl_weapons.cpp", "code/turret_weapons.cpp"}) {
 		const std::string text = read(file);
 		REQUIRE_FALSE(text.empty());
 		for (size_t at = text.find("targetPilot->"); at != std::string::npos; at = text.find("targetPilot->", at + 1)) {

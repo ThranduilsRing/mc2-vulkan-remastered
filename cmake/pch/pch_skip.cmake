@@ -33,7 +33,8 @@ set(MC2_PCH_SKIP_mclib
 set(MC2_PCH_SKIP_mc2
     "Platform/mc2video.cpp" "code/ablmc2_objects.cpp" "code/artlry.cpp"
     "code/bldng.cpp" "code/carnage.cpp" "code/fitblockwriter.cpp"
-    "code/gameobj.cpp" "code/group_goals.cpp" "code/gvehicl.cpp"
+    "code/gameobj.cpp" "code/gameobj_fire.cpp" "code/gameobj_hit.cpp" "code/gameobj_save.cpp" "code/gameobj_shots.cpp"
+    "code/gameobj_space.cpp" "code/group_goals.cpp" "code/gvehicl.cpp"
     "code/gvehicl_control.cpp" "code/gvehicl_update.cpp" "code/logisticsdialog.cpp"
     "code/logisticsmechdisplay.cpp" "code/mech_type.cpp" "code/mech_update.cpp"
     "code/mechbayscreen_mechs.cpp" "code/mechlabscreen.cpp" "code/mechlopedia.cpp"
@@ -46,7 +47,8 @@ set(MC2_PCH_SKIP_mc2
     "code/objmgr_io.cpp" "code/objmgr_mission_objects.cpp" "code/objmgr_update.cpp"
     "code/optionsarea.cpp"
     "code/pilotreadyscreen.cpp" "code/team.cpp" "code/team_los.cpp"
-    "code/turret.cpp" "code/ui_profile_registry.cpp" "code/unitprofile_fit.cpp"
+    "code/turret.cpp" "code/turret_damage.cpp" "code/turret_save.cpp" "code/turret_type.cpp" "code/turret_update.cpp"
+    "code/turret_weapons.cpp" "code/ui_profile_registry.cpp" "code/unitprofile_fit.cpp"
     "code/warrior.cpp" "code/warrior_draw.cpp" "code/warrior_target.cpp"
     "code/weaponbolt_render.cpp" "code/weaponbolt_update.cpp"
 )
