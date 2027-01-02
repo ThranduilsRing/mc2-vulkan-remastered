@@ -341,7 +341,7 @@ class GameObject {
 	
 		float						tonnage;			//How hefty am I?
 		float			   			rotation;			//everything's base facing
-		AppearancePtr				appearance;			//view of appearanceOwner (B7o.3): written only by adoptAppearance/releaseAppearance
+		AppearancePtr				appearance{};			//view of appearanceOwner (B7o.3): written only by adoptAppearance/releaseAppearance
 		std::unique_ptr<Appearance>	appearanceOwner;	//the owner; frees a replaced or leftover appearance
 		GameObjectWatchID			collisionFreeFromWID;	//Index into GameObject Table
 		float						collisionFreeTime;
@@ -351,7 +351,7 @@ class GameObject {
 		float						explDamage;			//How much damage does it do?
 		short						maxCV;
 		short						curCV;
-		short						threatRating;
+		short						threatRating{};
 		float						lastFrameTime;		//Time elapsed since last frame was drawn.  (Replaces HEAT.  No net gain in size!)
 		unsigned char				blipFrame;
 		unsigned char				numAttackers;
