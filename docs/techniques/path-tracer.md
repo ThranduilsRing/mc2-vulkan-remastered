@@ -64,7 +64,7 @@ samples must sit closer to the reference than 256, and 256 closer than 64.
 
 ## Throughput and the 5 ms table
 
-RX 7900 XTX, `pt shot 256` at 1280x720, 3 repeats per scene (n = 3), ray counts from the `[PT v1] ... shot` log line divided by `gather_ms`.
+RX 7900 XTX, `pt shot 256` at 1280x720, 3 repeats per scene (n = 3), ray counts from the `[PT v1] ... shot` log line divided by `gather_ms`. These numbers were taken before the movers TLAS was bound and before the 32-tile cap; the mover query adds one more traversal per ray where movers exist, so read them as an upper bound (NOT RE-MEASURED).
 
 | Scene (pose) | Mray/s all | camera | bounce | sun | normal (differential) |
 |---|---|---|---|---|---|
