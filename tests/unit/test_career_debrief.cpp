@@ -85,7 +85,7 @@ TEST_CASE("Career debrief: the hooks sit where the campaign ends a mission, and 
     REQUIRE(trial != std::string::npos);
     REQUIRE(pay != std::string::npos);
     CHECK(trial < pay);                                                 // a refused settle moves no money
-    CHECK(adapter.find("career.settle( id, getCBills() )") != std::string::npos);
+    CHECK(adapter.find("career = std::move( trial )", pay) != std::string::npos);   // the settled copy is taken over only after the ledger moved
     const std::string preview = readSource("/code/career_preview.h");
     CHECK(preview.find("state.settle(") == std::string::npos);          // the window settles through the ledger, never the bare state
     CHECK(preview.find("settleCareer()") != std::string::npos);

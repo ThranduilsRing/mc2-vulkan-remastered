@@ -1245,7 +1245,7 @@ mc2_height_slice(terrain_skirt_edges GameOS/gameos/vulkan_terrain_island_island.
     "    // Mirrors GL's buildEdge lambda (" "    if (skirtVerts.empty() || skirtIdx.empty()) return nullptr;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_skirt_edges.inc" CONTENT "${terrain_skirt_edges}")
 mc2_height_slice(control_gui_region code/controlgui.cpp
-    "bool ControlGui::inRegion(" "void ControlGui::addMover")
+    "bool ControlGui::inRegion(" "// One choice of bar membership")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/control_gui_region.inc" CONTENT "${control_gui_region}")
 mc2_height_slice(imported_node mclib/assimp_importer.cpp "bool mc2mechanim::GetImportedNodeWorld(" "\nnamespace {\n// Advance")
 mc2_height_slice(imported_matrix mclib/assimp_importer.cpp "inline aiMatrix4x4 rowMajorToAi(" "inline void aiToRowMajor(")

@@ -249,7 +249,7 @@ TEST_CASE("game rules: options.cfg keys round trip garbage and out-of-range valu
     bool sawKey = false;
     for (const auto& v : snapshot) sawKey |= v.key == "GameRulesHeat" && v.text == "2" && v.type == 'l';
     CHECK(sawKey);
-    CHECK(snapshot.size() == base + kRuleCount - 1 + kRangeSlots + 1);   // all but PilotOnly, which is chosen per campaign
+    CHECK(snapshot.size() == base + kRuleCount - 2 + kRangeSlots + 1);   // all but PilotOnly and MechQuirks, which are chosen per campaign
     const std::string text = rewritePreferences("", {}, snapshot);
     GameRules reloaded;
     loadCfgText(reloaded, text);
@@ -993,7 +993,7 @@ TEST_CASE("game rules: the page gives every rule one row, the AI level its own r
         CHECK(shown.insert(rule).second);                // no rule twice
         CHECK(rowOfRule(rule) == row);
     }
-    CHECK(shown.size() == kRuleCount - 1);               // every other rule is on the page
+    CHECK(shown.size() == kRuleCount - 2);               // MechQuirks has no row either; every other rule is on the page
     CHECK(ruleOfRow(kDifficultySlot) == kRuleCount);
     CHECK(ruleOfRow(kAmmoSlot) == kRuleCount);
     CHECK(kAmmoSlot == kRowCount - 1);
