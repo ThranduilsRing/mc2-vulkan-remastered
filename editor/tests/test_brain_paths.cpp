@@ -322,6 +322,9 @@ TEST_CASE("F16b/patrol sentry and guard are read by the game's parser and undo b
     CHECK(orderOf(doc, *id) == order);
     REQUIRE(history.undo()); CHECK(doc.fitBytes() == original); CHECK(!unitOrder(doc, *id).has_value());
     REQUIRE(history.redo());
+    // Clearing takes the block this command made with it.
+    REQUIRE(setUnitOrder(history, *id, {})); CHECK(doc.fitBytes() == original);
+    REQUIRE(history.undo());
 
     UnitOrder sentry; sentry.kind = UnitOrder::Kind::sentry;
     REQUIRE(setUnitOrder(history, *id, sentry));
@@ -337,8 +340,10 @@ TEST_CASE("F16b/patrol sentry and guard are read by the game's parser and undo b
     CHECK(orderOf(doc, *id) == guard);
     REQUIRE(history.undo()); CHECK(doc.fitBytes() == sentryFit);
     REQUIRE(history.redo());
-    // Clearing takes the block this command made with it.
-    REQUIRE(setUnitOrder(history, *id, {})); CHECK(doc.fitBytes() == original);
+    // A radius stands in the block on its own account: clearing the order leaves it.
+    REQUIRE(setUnitOrder(history, *id, {}));
+    brain = readBrain(doc.fitBytes());
+    CHECK(std::string(brain.primary.type).empty()); CHECK(brain.engageRadius == doctest::Approx(250));
     REQUIRE(history.undo()); CHECK(orderOf(doc, *id) == guard);
 }
 
