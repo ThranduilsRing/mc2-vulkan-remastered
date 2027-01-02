@@ -61,3 +61,26 @@ and mover normals. Vulkan gives no per-submit deadline guarantee; `ms_max` is th
 Defined as the linear RMSE of a picture against a higher-sample picture of the same view. The hash has no seed switch, so the higher-sample picture shares its
 first samples with the shorter ones; the RMSE therefore understates the error of a fully independent reference (an independent seed is not built). 1024
 samples must sit closer to the reference than 256, and 256 closer than 64.
+
+## Throughput and the 5 ms table
+
+RX 7900 XTX, `pt shot 256` at 1280x720, 3 repeats per scene (n = 3), ray counts from the `[PT v1] ... shot` log line divided by `gather_ms`.
+
+| Scene (pose) | Mray/s all | camera | bounce | sun | normal (differential) |
+|---|---|---|---|---|---|
+| mc2_03 (lowobl) | 1567 (1546 to 1580) | 369 | 300 | 300 | 599 |
+| toy forest (vegetation) | 659 (626 to 676) | 170 | 161 | 161 | 168 |
+
+Rays per pixel that fit in 5 ms (all ray kinds, extrapolated from the rate above to the resolution; MEASURED rate, n = 3; the rate was not measured at
+these sizes and a wider frame changes the cache behaviour):
+
+| Resolution | mc2_03 | toy forest |
+|---|---|---|
+| 4096x2160 | 0.89 | 0.37 |
+| 2048x1080 | 3.54 | 1.49 |
+| 1024x540 | 14.17 | 5.96 |
+
+One sample is about 1 camera, 0.8 bounce and 0.8 sun ray plus the normal rays at mc2_03, so 5 ms buys well under one sample per pixel at 4096x2160: this
+is a reference tool, not a real-time mode. The mc2_03 scene leaves out its procedural-canopy trees, so its rate is that of a lighter scene than the game's.
+Longest submit seen: 28 ms (mc2_03, 64 samples, first shot after load), 49 ms (toy, one of three 256 repeats, a desktop stall; no device loss); typical
+3 to 11 ms.
