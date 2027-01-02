@@ -40,6 +40,7 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:
 REPO = Path(__file__).resolve().parents[2]
 MOD_SCHEMA = "mc2-mod/1"
 CAPABILITIES = ["imported_mechs", "package_chassis", "equipment_add"]
+STAGE_MARKER = ".mc2-import-stage.json"   # in every staging folder of ours: the pack's name and the process that builds it
 
 
 def sha256(path: Path) -> str:
@@ -109,10 +110,63 @@ def package_ktx2(pkg):
 
 
 def recover_dir(out: Path):
-    """A process killed between `out -> .bak` and `new -> out` leaves only the .bak: it is the last good pack, put it back."""
+    """A process killed between `out -> .bak` and `new -> out` leaves only the .bak: it is the last good pack, put it back.
+    One killed right after the swap leaves the stage's marker in the pack: take it out."""
     bak = out.parent / f".{out.name}.bak"
     if bak.is_dir() and not out.exists():
         bak.rename(out)
+    if out.is_dir():
+        (out / STAGE_MARKER).unlink(missing_ok=True)
+
+
+def process_alive(pid: int):
+    """False only when there is surely no such process (os.kill would end it on Windows)."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            pass
+        return True
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
+    if not handle:
+        return ctypes.get_last_error() != 87   # ERROR_INVALID_PARAMETER: no process has this number
+    try:
+        return kernel.WaitForSingleObject(handle, 0) != 0   # 0: it has ended
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def new_stage(out: Path):
+    """A fresh staging folder beside `out` with our marker in it; a folder that is already there is left alone."""
+    n = 1
+    while True:
+        stage = out.parent / (f".{out.name}.new-{os.getpid()}" + (f"-{n}" if n > 1 else ""))
+        try:
+            stage.mkdir(parents=True)
+            break
+        except FileExistsError:
+            n += 1
+    (stage / STAGE_MARKER).write_text(json.dumps({"pack": out.name, "pid": os.getpid()}), encoding="utf-8")
+    return stage
+
+
+def remove_dead_stages(out: Path):
+    """Remove the staging folders of killed runs: only those with our marker for this pack and a process that is gone."""
+    for stage in out.parent.glob(f".{out.name}.new*"):
+        try:
+            mark = json.loads((stage / STAGE_MARKER).read_text(encoding="utf-8"))
+            dead = mark["pack"] == out.name and type(mark["pid"]) is int and 0 < mark["pid"] < 2**31 and not process_alive(mark["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue   # not surely ours
+        if dead:
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 def swap_dir(new: Path, out: Path):
@@ -132,6 +186,7 @@ def swap_dir(new: Path, out: Path):
         if had_old:
             bak.rename(out)
         raise
+    (out / STAGE_MARKER).unlink(missing_ok=True)
     if had_old:
         shutil.rmtree(bak, ignore_errors=True)
 
@@ -140,7 +195,7 @@ def swap_dir(new: Path, out: Path):
 def target_lock(out: Path, wait=0, pause=None):
     """One importer at a time may recover, stage and swap `out`: the lock dies with its process, so a killed run leaves none behind.
     A second importer waits up to `wait` seconds (one line says so; `pause(seconds)` waits a little and is true when the run is being
-    stopped), then it is refused with a message; stages of killed runs (.<name>.new-*) are removed once the lock is held."""
+    stopped), then it is refused with a message; stages of killed runs are removed once the lock is held."""
     out.parent.mkdir(parents=True, exist_ok=True)
     handle = open(out.parent / f".{out.name}.lock", "a+b")
     try:
@@ -164,8 +219,7 @@ def target_lock(out: Path, wait=0, pause=None):
                     said = True
                 if time.monotonic() >= end or pause(.5):
                     raise RuntimeError(f"another import is replacing {out.name}; wait for it to finish, then import again") from None
-        for stale in out.parent.glob(f".{out.name}.new-*"):
-            shutil.rmtree(stale, ignore_errors=True)
+        remove_dead_stages(out)
         yield
     finally:
         handle.close()
@@ -178,9 +232,7 @@ def build(args, out: Path):
         recover_dir(out)
         if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
             sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
-        stage = out.parent / f".{out.name}.new"
-        if stage.exists():
-            shutil.rmtree(stage)
+        stage = new_stage(out)
         try:
             report = _build_into(args, stage)
         except BaseException:           # includes the sys.exit() validation failures
@@ -204,7 +256,6 @@ def _build_into(args, out: Path):
     conv = Path(args.conversions)
     tex_src = Path(args.texture_source) if args.texture_source else install / "data" / "tgl"
     missing_ktx2 = []
-    out.mkdir(parents=True)
 
     profiles, recipes_loaded = [], []
     for recipe in recipes:
@@ -390,7 +441,9 @@ def main():
     if args.check:
         with tempfile.TemporaryDirectory() as td:
             fresh = build(args, Path(td) / args.mod_id)
-            diffs = diff_trees(out, Path(td) / args.mod_id)
+            with target_lock(out):   # a killed run may have left the installed pack as .bak
+                recover_dir(out)
+                diffs = diff_trees(out, Path(td) / args.mod_id)
             print("reproducible" if not diffs else "DIFFERS from the existing build")
             for d in diffs[:20]:
                 print(f"  {d}")
