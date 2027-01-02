@@ -63,7 +63,7 @@ static_assert(sizeof(Push) == 32);
 constexpr uint32_t kMinEdge = 64, kStartEdge = 128;
 constexpr double kGrowBelowMs = 8.0, kShrinkAboveMs = 16.0, kStopMs = 20.0, kHardMs = 50.0;
 constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
-constexpr bool kFlipY = false;                               // the unprojected ray already runs in image row order with the terrain MVP as delivered
+constexpr bool kFlipY = false;                               // row 0 is the bottom row like the scene image, so the clip y needs no flip
 constexpr uint32_t kRgba16F = 97;                            // VK_FORMAT_R16G16B16A16_SFLOAT
 
 struct Counters { uint32_t camera, bounce, sun, normal; };
@@ -337,7 +337,7 @@ bool writePfm(const std::string& path, const std::vector<float>& rgba, uint32_t 
     std::fprintf(f, "PF\n%u %u\n-1.0\n", w, h);
     std::vector<float> row(static_cast<size_t>(w) * 3);
     const float inv = 1.0f / static_cast<float>(std::max(1u, samples));
-    for (uint32_t y = h; y-- > 0;) {   // PFM rows run bottom to top
+    for (uint32_t y = 0; y < h; ++y) {   // row 0 is the bottom row (clip y = -1, as in the scene image), and PFM rows run bottom to top
         for (uint32_t x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) row[x * 3 + c] = rgba[(static_cast<size_t>(y) * w + x) * 4 + c] * inv;
         std::fwrite(row.data(), sizeof(float), row.size(), f);

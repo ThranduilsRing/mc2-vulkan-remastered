@@ -38,6 +38,9 @@ that the reference does not bind, so they are absent (neither seen nor casting s
 - The sky is one constant colour, not the game's sky picture and not a sky model; it lights the scene only through the bounce rays.
 - No emitters (lamps, muzzle flashes, fires), no water, no effects, no particles, no decals, no fog, no transmission through leaves (a leaf is matte and
   opaque where the alpha test keeps it).
+- Trees with a procedural canopy (the tree-only instances of a mission such as mc2_03): their leaves are analytic candidates of the sun-shadow tree query, which
+  this picture does not run, so those trees are not in it at all (trunk and leaves). Props whose leaves are alpha-cut triangles (fences, shrubs, the toy forest)
+  are in.
 - Foliage is the static snapshot: no sway, and only the geometry the ray scene holds.
 - None of the raster's material model (specular, normal maps, roughness, AO, shadow maps): a hit is a matte surface with a geometric normal.
 - A sample of the prop texture is taken at mip 0 without footprint filtering; the accumulation over sub-pixel jitter is the filter.
