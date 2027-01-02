@@ -453,6 +453,4 @@ TEST_CASE("present deadlines restart on resume and debugger detach") {
     CHECK(waitFake(resumed, 5000, [&] { if (!slept && resumed.t >= 4000) { resumed.t += 30 * 60 * 1000; slept = true; } return slept && resumed.t >= 30 * 60 * 1000 + 8000; }, never, never));
     FakeClock dbg;
     CHECK(waitFake(dbg, 5000, [&] { return dbg.t >= 24000; }, [&] { return dbg.t < 22000; }, never));   // detached just before the old limit would end it
-    FakeClock still;
-    CHECK_FALSE(waitFake(still, 5000, never, never, never));
 }

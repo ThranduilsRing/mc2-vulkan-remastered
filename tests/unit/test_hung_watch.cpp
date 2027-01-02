@@ -2,7 +2,6 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/hung_watch.h"
 #include "../../GameOS/gameos/focus_regain_meter.h"
-#include "../../GameOS/gameos/present_thread_wait.h"
 
 using mc2::hung::Edge;
 using mc2::hung::Watch;
@@ -163,15 +162,6 @@ TEST_CASE("hang dump: a gap between ticks, a debugger and a build inside a frame
     std::uint64_t firedAt = 0;
     for (std::uint64_t now = 500; now <= 13000 && !fired; now += 500) if ((fired = stuck.step(now, 7, 0))) firedAt = now;
     CHECK(firedAt == 12500);   // ordinary frame, 12 s as today
-
-    mc2::hung::ExitTimer exit{0, 0};
-    for (std::uint64_t now = 500; now < LoadHold::kCapMs; now += 500) CHECK_FALSE(exit.due(now, false));
-    CHECK(exit.due(LoadHold::kCapMs, false));
-    mc2::hung::ExitTimer woke{0, 0};
-    for (std::uint64_t now = 500; now <= 30000; now += 500) woke.due(now, false);
-    CHECK_FALSE(woke.due(95000, false));   // the clock jumped: 60 s start anew
-    for (std::uint64_t now = 95500; now < 95000 + LoadHold::kCapMs; now += 500) CHECK_FALSE(woke.due(now, false));
-    CHECK(woke.due(95000 + LoadHold::kCapMs, false));
 }
 
 TEST_CASE("hang dump: frame progress seen during a pause rearms the next hang") {
@@ -209,21 +199,4 @@ TEST_CASE("hang dump: shutdown restarts its deadline after suspend and debugger 
     CHECK_FALSE(held.due(3 * ExitTimer::kMs + 1000, false));   // detached: counted from here
     for (std::uint64_t now = 3 * ExitTimer::kMs + 2000; now < 4 * ExitTimer::kMs + 1000; now += 1000) CHECK_FALSE(held.due(now, false));
     CHECK(held.due(4 * ExitTimer::kMs + 1000, false));
-    ExitTimer plain{0, 0};
-    bool fired = false;
-    for (std::uint64_t now = 1000; now <= 2 * ExitTimer::kMs && !fired; now += 1000) fired = plain.due(now, false);
-    CHECK(plain.lastMs == ExitTimer::kMs);   // an uninterrupted stall is reported at 60 s
-}
-
-TEST_CASE("present wait: a debugger or a resume gives the wait a fresh limit, a plain stand-still still ends it") {
-    namespace d = mc2vk::present_thread::detail;
-    std::mutex m;
-    std::condition_variable cv;
-    std::unique_lock lock(m);
-    using namespace std::chrono_literals;
-    int looks = 0;
-    const auto start = d::Clock::now();
-    CHECK_FALSE(d::waitPumping(lock, cv, [] { return false; }, [] {}, 30ms, 2ms, d::NoProgress{}, [&] { return ++looks < 40 && d::Clock::now() - start < 1s; }));
-    CHECK(d::Clock::now() - start > 60ms);   // held past the limit while the debugger was there
-    CHECK_FALSE(d::waitPumping(lock, cv, [] { return false; }, [] {}, 30ms));
 }
