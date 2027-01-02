@@ -2202,7 +2202,11 @@ void drawHud(GameTacMap* radarSource) {
 		if (s_pilotHint || s_noMechBanner) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
-			const char* msg = s_noMechBanner ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+			namespace gpad = gos::gamepad;
+			const int takeSrc = gpad::g_bindings.src[static_cast<size_t>(gpad::kTakeMech)];
+			const bool takeUsable = takeSrc >= 0 && takeSrc < gpad::kSourceCount && gpad::takeMechTacticalEligible(gpad::g_bindings, takeSrc);   // a trigger or a tactical button cannot take a mech from this view
+			char hintBuf[96];
+			const char* msg = mc2::pilot::pilotHintText(s_noMechBanner, gpad::state().connected, takeUsable ? gpad::sourceLabel(takeSrc) : nullptr, hintBuf);
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
 			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
 			ImDrawList* nd = ImGui::GetForegroundDrawList();

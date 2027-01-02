@@ -13,6 +13,8 @@
 #include "doctest.h"
 #include <iterator>
 #include <limits>
+#include <string>
+#include <cstring>
 
 using namespace mc2::pilot;
 static constexpr float kDt = 1.0f / 30.0f;
@@ -990,4 +992,17 @@ TEST_CASE("a held mech is steered only while a pilot view shows; the tactical st
 		for (bool pilotView : {false, true})
 			CHECK(pilotDrives(held, pilotView) == (held && pilotView));
 	CHECK_FALSE(pilotDrives(true, false));   // F7 tactical step: orders and return fire
+}
+
+TEST_CASE("pilot hint: keyboard and no-mech text stay, a pad names its button or the Controls page") {
+	char b[96];
+	CHECK(std::string(pilotHintText(false, false, "Back", b)) == "Pilot mode on: select a mech and press F8");
+	CHECK(std::string(pilotHintText(true, true, "Back", b)) == "No mech to pilot");
+	CHECK(std::string(pilotHintText(false, true, "Back", b)) == "Pilot mode on: select a mech and press Back (or F8)");
+	CHECK(std::string(pilotHintText(false, true, nullptr, b)).find("Options > Controls") != std::string::npos);
+	CHECK(std::string(pilotHintText(false, true, "", b)).find("Options > Controls") != std::string::npos);
+	const std::string longName(24, 'W');
+	const char* r = pilotHintText(false, true, longName.c_str(), b);
+	CHECK(std::strlen(r) < sizeof b);
+	CHECK(std::string(r).find(longName) != std::string::npos);
 }

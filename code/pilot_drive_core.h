@@ -11,6 +11,7 @@
 #include <limits>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 namespace mc2::pilot {
 
@@ -370,6 +371,16 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 		}
 	}
 	return false;
+}
+
+// The banner over the tactical view while pilot mode waits for a mech. `takeLabel` is the pad's name for the take-mech button, null or empty when
+// the action has no usable button. The text is built in the caller's buffer, so no frame shares storage with another.
+inline const char* pilotHintText(bool noMech, bool padPresent, const char* takeLabel, char (&buf)[96]) {
+	if (noMech) return "No mech to pilot";
+	if (!padPresent) return "Pilot mode on: select a mech and press F8";
+	if (takeLabel && takeLabel[0]) std::snprintf(buf, sizeof buf, "Pilot mode on: select a mech and press %s (or F8)", takeLabel);
+	else std::snprintf(buf, sizeof buf, "Pilot mode on: select a mech, then set Pilot: take / release mech under Options > Controls (or press F8)");
+	return buf;
 }
 
 }  // namespace mc2::pilot
