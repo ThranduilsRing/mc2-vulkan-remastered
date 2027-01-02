@@ -521,6 +521,7 @@ inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaign
                 label = labels[title->second] > 1 ? title->second + " [" + mission + "]" : title->second;
             result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), label + " [" + mod.id + "]",
                               mod.group.empty() || mod.group == mod.name ? mod.name : mod.group + ": " + mod.name});   // one Solo Missions entry per campaign (owner 12-03)
+        }
     }
     return result;
 }
