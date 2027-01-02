@@ -171,7 +171,6 @@ void SoundSystem::reloadForModLayers ()
 	init("sound");
 	scriptMusic.stop();		// a script (and a save) must not see the outgoing bank's tune number
 	bankReloads++;
-	MC2_LOG(Audio, Info, "sound bank read again for the mod layers: {} sound bites", numSoundBites);
 }
 
 //---------------------------------------------------------------------------
@@ -182,6 +181,7 @@ long SoundSystem::init (mc2::czstring soundFileName)
 	{
 		bankSources = currentBankSources();
 		readBank(soundFileName);
+		MC2_LOG(Audio, Info, "sound bank read from [{}] {}: {} sound bites", bankSources[1].archive, bankSources[1].member, numSoundBites);
 		for (int i=0;i<MAX_DIGITAL_SAMPLES+4;i++)
 		{
 			gosAudio_AllocateChannelSliders(i,gosAudio_Volume | gosAudio_Panning);
