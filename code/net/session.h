@@ -239,6 +239,7 @@ public:
         std::vector<std::string> home;   // "ip:port" of this socket on the PC's own networks: a partner behind the same router needs them
         std::string reason;
         int stunAnswers = 0;             // of the two STUN servers
+        bool lookingUp = false;          // the first probe has not finished: a slow name lookup is not a missing answer
     };
     // Asks the STUN servers ("host:port" or "ip:port"; none given = the two built in) and, when asked, the router for a port.
     void natStart(std::vector<std::string> stunServers = {}, bool routerPort = true);

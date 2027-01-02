@@ -91,7 +91,8 @@ std::string stunLogLine(const Session::NatReport& report, std::uint32_t waitedMs
     // The label follows the answers received, not the probe's own text: the wait here ends before the probe has written its reason.
     const char* reason = report.stunAnswers == 0 ? "no_reply" : report.stunAnswers == 1 ? "one_reply" : report.reason.empty() ? "none" : "other";
     return "lobby: stun waited " + std::to_string(waitedMs) + " ms, answers " + std::to_string(report.stunAnswers) + ", mapping changed " +
-           (report.stunAnswers < 2 ? "unknown" : report.symmetric ? "yes" : "no") + ", router port " + router + ", reason " + reason;
+           (report.stunAnswers < 2 ? "unknown" : report.symmetric ? "yes" : "no") + ", router port " + router + ", reason " + reason +
+           ", lookup " + (report.lookingUp ? "yes" : "no");
 }
 
 std::string relayLogLine(bool offered, bool unavailable, const Session::MeetingReport& report) {
@@ -465,7 +466,9 @@ void InternetMatch::step(std::uint32_t nowMs) {
     case Phase::Finding: {
         const auto report = nat_.natReport();
         const bool routerSettled = report.router != PortBackend::State::Pending;
-        if (!((report.stunDone && routerSettled) || nowMs - began_ >= publicPortWaitMs)) break;
+        // With no port yet, the first probe may still be looking up names or waiting for its first answer: it ends by itself.
+        const bool cutoff = nowMs - began_ >= publicPortWaitMs && !(report.lookingUp && chosenPort(report) <= 0);
+        if (!((report.stunDone && routerSettled) || cutoff)) break;
         publicEndpoint_ = parseEndpoint(report.publicEndpoint);
         const int port = chosenPort(report);
         std::fprintf(stderr, "%s\n", stunLogLine(report, nowMs - began_).c_str());

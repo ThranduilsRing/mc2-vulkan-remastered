@@ -284,3 +284,41 @@ TEST_CASE("net nat a real pair on loopback meets, connects with ENet and keeps 9
     CHECK(host.error().empty()); CHECK(guest.error().empty());
     enet_socket_destroy(foreign);
 }
+TEST_CASE("net nat STUN: the three seconds count from the first server address, the name lookup has its own six") {
+    const auto server = ep("192.0.2.1:3478");
+    StunProbe late({}, {}, 0, 5, true);
+    std::vector<Datagram> out;
+    late.step(3500, out);
+    CHECK(out.empty());
+    CHECK(late.lookingUp());
+    late.setServer(0, server, 3500);
+    late.step(3600, out);
+    REQUIRE(out.size() == 1);
+    std::vector<std::uint8_t> reply{0x01, 0x01, 0x00, 0x0C, 0x21, 0x12, 0xA4, 0x42};
+    reply.insert(reply.end(), out[0].bytes.begin() + 8, out[0].bytes.begin() + 20);
+    for (auto b : std::initializer_list<unsigned>{0x00, 0x20, 0x00, 0x08, 0, 1, 0x21 ^ 0x0F, 0x12 ^ 0xA0, 0x21 ^ 203, 0x12 ^ 0, 0xA4 ^ 113, 0x42 ^ 9})
+        reply.push_back(static_cast<std::uint8_t>(b));
+    CHECK(late.onPacket(server, reply));
+    CHECK(late.publicEndpoint());
+    late.setServer(1, ep("192.0.2.2:19302"), 3900);   // a second address does not restart the clock
+    late.step(6499, out);
+    CHECK(late.state() == StunProbe::State::Asking);
+    late.step(6500, out);
+    CHECK(late.state() == StunProbe::State::Done);
+
+    StunProbe none({}, {}, 0, 5, true);
+    none.step(5999, out);
+    CHECK(none.state() == StunProbe::State::Asking);
+    none.step(6000, out);
+    CHECK(none.state() == StunProbe::State::Failed);
+    CHECK(none.reason() == "The STUN server names could not be looked up.");
+    StunProbe edge({}, {}, 0, 5, true);
+    edge.setServer(0, server, StunProbe::lookupLimitMs);   // the address arrives at the deadline
+    CHECK(edge.state() == StunProbe::State::Failed);
+
+    StunProbe fast(server, ep("192.0.2.2:19302"), 0, 5, true);   // numeric servers: the old three seconds
+    fast.step(2999, out);
+    CHECK(fast.state() == StunProbe::State::Asking);
+    fast.step(3000, out);
+    CHECK(fast.state() == StunProbe::State::Failed);
+}

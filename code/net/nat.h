@@ -38,14 +38,18 @@ std::optional<Endpoint> stunParse(std::span<const std::uint8_t> packet, const St
 // destination ("symmetric"), and a partner cannot guess it.
 class StunProbe {
 public:
-    static constexpr std::uint32_t retryMs = 250, limitMs = 3000;
+    static constexpr std::uint32_t retryMs = 250, limitMs = 3000, lookupLimitMs = 6000;
     enum class State { Asking, Done, Failed };
-    StunProbe(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed);
+    // awaitLookup: the servers are still being looked up, so the address of the first one starts the limitMs clock (and the lookup
+    // has lookupLimitMs of its own). A refresh probe never waits for a lookup.
+    StunProbe(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed, bool awaitLookup = false);
     void step(std::uint32_t nowMs, std::vector<Datagram>& out);
     // True when the datagram was an answer to one of the two questions (and so is not for ENet).
     bool onPacket(Endpoint from, std::span<const std::uint8_t> packet);
     State state() const { return state_; }
-    void setServer(std::size_t i, Endpoint server) { server_[i] = server; sent_ = false; }
+    void setServer(std::size_t i, Endpoint server, std::uint32_t nowMs);
+    // The initial probe has not finished: names may still be looked up, or the first question is out.
+    bool lookingUp() const { return awaitLookup_ && state_ == State::Asking; }
     Endpoint server(std::size_t i) const { return server_[i]; }
     // The first available answer, also while the other server is pending.
     std::optional<Endpoint> publicEndpoint() const { return mapped_[0] ? mapped_[0] : mapped_[1]; }
@@ -58,8 +62,8 @@ private:
     Endpoint server_[2];
     StunTransaction transaction_[2]{};
     std::optional<Endpoint> mapped_[2];
-    std::uint32_t begin_, lastSent_;
-    bool sent_ = false;
+    std::uint32_t begin_, lastSent_, created_;
+    bool sent_ = false, awaitLookup_ = false;
     State state_ = State::Asking;
     std::string reason_;
 };
@@ -104,8 +108,8 @@ public:
     // A meeting that may also go through the relay replaces the plain one while it is set (the caller makes it with startRoute).
     std::shared_ptr<RelayPath> route;
     void startRoute(std::shared_ptr<RelayPath> path);
-    void startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed);
-    void setStunServer(std::size_t i, Endpoint server) { if (stun_) stun_->setServer(i, server); }
+    void startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed, bool awaitLookup = false);
+    void setStunServer(std::size_t i, Endpoint server, std::uint32_t nowMs) { if (stun_) stun_->setServer(i, server, nowMs); }
     void startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs);
     void cancel();
     // A finished question is asked again this often while no meeting runs: it keeps the router's idle port open and shows a changed one.

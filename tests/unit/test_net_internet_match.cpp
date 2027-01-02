@@ -162,7 +162,7 @@ TEST_CASE("internet match: a late DNS answer can be probed alone and cancel drop
     const auto peer = *parseEndpoint("203.0.113.9:4000");
     nat.startStun({}, {}, 0, 1);
     CHECK(nat.step(0).empty());
-    nat.setStunServer(1, peer);
+    nat.setStunServer(1, peer, 0);
     auto packets = nat.step(300);
     REQUIRE(packets.size() == 1);
     CHECK(packets.front().to == peer);
@@ -872,17 +872,17 @@ TEST_CASE("internet match: it never sits still and never shows a dead code (prop
 TEST_CASE("internet match: the log lines say what was tried and never hold an address, a name or a token") {
     Session::NatReport found;
     found.publicEndpoint = "203.0.113.9:4000"; found.symmetric = true; found.stunAnswers = 2; found.router = PortBackend::State::Open;
-    CHECK(stunLogLine(found, 120) == "lobby: stun waited 120 ms, answers 2, mapping changed yes, router port open, reason none");
+    CHECK(stunLogLine(found, 120) == "lobby: stun waited 120 ms, answers 2, mapping changed yes, router port open, reason none, lookup no");
     Session::NatReport none;
     none.reason = "No STUN server answered."; none.router = PortBackend::State::Pending;
-    CHECK(stunLogLine(none, 3000) == "lobby: stun waited 3000 ms, answers 0, mapping changed unknown, router port pending, reason no_reply");
+    CHECK(stunLogLine(none, 3000) == "lobby: stun waited 3000 ms, answers 0, mapping changed unknown, router port pending, reason no_reply, lookup no");
     Session::MeetingReport reached, probing;
     reached.state = Meeting::State::Reached; probing.state = Meeting::State::Probing;
     CHECK(relayLogLine(false, false, reached) == "lobby: relay offered no, available no, credentials no, offer no, way direct");
     Session::NatReport asking, one;   // the wait ended before the probe wrote a reason
     one.stunAnswers = 1;
-    CHECK(stunLogLine(asking, 3000).ends_with("mapping changed unknown, router port none, reason no_reply"));
-    CHECK(stunLogLine(one, 3000).ends_with("reason one_reply"));
+    CHECK(stunLogLine(asking, 3000).ends_with("mapping changed unknown, router port none, reason no_reply, lookup no"));
+    CHECK(stunLogLine(one, 3000).ends_with("reason one_reply, lookup no"));
     found.symmetric = false;
     CHECK(stunLogLine(found, 1).find("mapping changed no") != std::string::npos);
     Session::MeetingReport relayed = probing;
@@ -892,4 +892,25 @@ TEST_CASE("internet match: the log lines say what was tried and never hold an ad
     CHECK(relayLogLine(true, false, probing) == "lobby: relay offered yes, available unknown, credentials no, offer no, way none");
     CHECK(relayRefusalLine("sign_in_refused", 2500) == "lobby: relay ended after 2500 ms, reason sign_in_refused");
     CHECK(relayRefusalLine("203.0.113.9:3478 turn.example.org bob\ntoken=abc", 7) == "lobby: relay ended after 7 ms, reason other");
+}
+TEST_CASE("internet match: a name lookup that is still running is waited for, and a finished probe without an answer fails at 3 s") {
+    Rig r;
+    r.nat.report = {};
+    r.nat.report.lookingUp = true;
+    r.match.startHost(setup(), r.now);
+    r.step();
+    r.now += InternetMatch::publicPortWaitMs;
+    r.step();
+    CHECK(r.match.phase() == InternetMatch::Phase::Finding);
+    r.nat.report.publicEndpoint = "203.0.113.5:40000";   // the first reply, the probe is still counted as pending
+    r.nat.report.stunDone = true;
+    r.step();
+    CHECK(r.service.hosts.size() == 1);
+    Rig q;
+    q.nat.report = {};
+    q.match.startHost(setup(), q.now);
+    q.step();
+    q.now += InternetMatch::publicPortWaitMs;
+    q.step();
+    CHECK(q.match.phase() == InternetMatch::Phase::Failed);
 }

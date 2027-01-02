@@ -77,14 +77,33 @@ std::optional<Endpoint> stunParse(std::span<const std::uint8_t> packet, const St
     return plain;
 }
 
-StunProbe::StunProbe(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed)
-    : server_{first, second}, begin_(nowMs), lastSent_(nowMs) {
+StunProbe::StunProbe(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed, bool awaitLookup)
+    : server_{first, second}, begin_(nowMs), lastSent_(nowMs), created_(nowMs), awaitLookup_(awaitLookup) {
     std::mt19937_64 random(seed);
     for (auto& id : transaction_)
         for (auto& byte : id) byte = static_cast<std::uint8_t>(random());
 }
+void StunProbe::setServer(std::size_t i, Endpoint server, std::uint32_t nowMs) {
+    const bool first = awaitLookup_ && state_ == State::Asking && !server_[0].port && !server_[1].port && server.port;
+    server_[i] = server;
+    sent_ = false;
+    if (!first) return;
+    if (nowMs - created_ >= lookupLimitMs) {
+        state_ = State::Failed;
+        reason_ = "The STUN server names could not be looked up.";
+    } else {
+        begin_ = nowMs;   // the three seconds count from the first address, a second one cannot restart them
+    }
+}
 void StunProbe::step(std::uint32_t nowMs, std::vector<Datagram>& out) {
     if (state_ != State::Asking) return;
+    if (awaitLookup_ && !server_[0].port && !server_[1].port) {
+        if (nowMs - created_ >= lookupLimitMs) {
+            state_ = State::Failed;
+            reason_ = "The STUN server names could not be looked up.";
+        }
+        return;
+    }
     const std::uint32_t age = nowMs - begin_;
     if (age >= limitMs) {
         state_ = publicEndpoint() ? State::Done : State::Failed;
@@ -162,7 +181,7 @@ bool Meeting::onPacket(Endpoint from, std::span<const std::uint8_t> packet, std:
 }
 void Meeting::cancel() { if (state_ == State::Probing) state_ = State::Cancelled; }
 
-void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed) { stun_.emplace(first, second, nowMs, seed); stunAskedAt_ = nowMs; }
+void NatAgent::startStun(Endpoint first, Endpoint second, std::uint32_t nowMs, std::uint64_t seed, bool awaitLookup) { stun_.emplace(first, second, nowMs, seed, awaitLookup); stunAskedAt_ = nowMs; }
 void NatAgent::startMeeting(std::uint64_t number, std::vector<Endpoint> partner, std::uint32_t nowMs) {
     route.reset();
     meeting_.emplace(number, std::move(partner), nowMs, localSymmetric());

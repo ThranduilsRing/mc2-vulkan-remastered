@@ -1399,7 +1399,7 @@ void Session::Impl::natPump() {
         auto shared = resolving;
         std::lock_guard lock(shared->mutex);
         for (std::size_t i = 0; i < 2; ++i)
-            if (shared->found[i].port) nat.setStunServer(i, std::exchange(shared->found[i], Endpoint{}));
+            if (shared->found[i].port) nat.setStunServer(i, std::exchange(shared->found[i], Endpoint{}), enet_time_get());
         if (shared->done == 2) resolving.reset();
     }
     if (nat.route && turnServer.port) nat.route->server(turnServer);
@@ -1447,7 +1447,7 @@ void Session::natStart(std::vector<std::string> stunServers, bool routerPort) {
     if (!impl_->host || impl_->resolving || impl_->nat.stun()) return;
     if (stunServers.size() != 2) stunServers = {"stun.cloudflare.com:3478", "stun.l.google.com:19302"};
     auto shared = std::make_shared<Impl::Resolving>();
-    impl_->nat.startStun({}, {}, enet_time_get(), std::random_device{}());
+    impl_->nat.startStun({}, {}, enet_time_get(), std::random_device{}(), true);
     // Names are looked up off the worker: a DNS answer can take seconds. The thread owns its state and may outlive the session.
     for (std::size_t i = 0; i < 2; ++i) {
         std::thread([shared, server = stunServers[i], i] {
@@ -1486,6 +1486,7 @@ Session::NatReport Session::natReport() const {
         report.symmetric = stun->symmetric();
         report.reason = stun->reason();
         report.stunAnswers = stun->answers();
+        report.lookingUp = stun->lookingUp();
     }
     return report;
 }
