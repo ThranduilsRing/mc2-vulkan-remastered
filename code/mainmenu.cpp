@@ -66,6 +66,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include <set>
 #include <optional>
 #include "Gates/own/MC2_MP_CODE_FILE.h"
+#include "Gates/own/MC2_BOOT_CAREER_CONTRACTS.h"
 extern CPrefs prefs;
 extern bool justStartMission;
 #include "screen_settle_capture.h"
@@ -280,6 +281,10 @@ void dropUninstalledRuleMods(mc2::rules::GameRules& rules) {
 // Starts a company on the layers its order needs, with the add-ons of the rules. ALL MAPS belongs to no mod, so no campaign mod stays mounted.
 // The other orders play the campaign the player started or loaded in this session; without one, the session's own campaign (a Solo Missions pack
 // mounted since the start does not stay). The window and the boot hook both start here. "" = started, else why not.
+// What the boot-load hook hands the boot-career hook: 0 = no load asked for, 1 = a career company between missions was loaded, 2 = the load
+// or the company was refused. With a load asked for, the career hook never starts a fresh company over it.
+static int s_bootCareerHandoff = 0;
+
 std::string startCareerCompany(const std::string& company, mc2::career::Order order, mc2::rules::GameRules rules, Mechlopedia*& mechlopedia) {
     rules.pilotOnly = false;   // a campaign's choice, not remembered for a career
     dropUninstalledRuleMods(rules);
@@ -1129,11 +1134,19 @@ void MainMenu::update()
 			if ( bootLoaded && mc2::rules_switch::state().repairLoad )
 				LogisticsData::instance->noteRulesSwitch();
 			mc2::rules_switch::state().repairLoad = false;
+			const bool carryOn = !mc2::gate::str<"MC2_BOOT_CAREER">().empty();   // the career hook goes on with this company
 			if ( bootLoaded )
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
-				if ( mc2::career::loadReachesHub() && openCareerHub() )
+				if ( carryOn )
+				{
+					const auto phase = LogisticsData::instance->career.phase;
+					const bool between = LogisticsData::instance->career.active() && ( phase == mc2::career::Phase::board || phase == mc2::career::Phase::ready ||
+						phase == mc2::career::Phase::debrief || phase == mc2::career::Phase::settled );
+					s_bootCareerHandoff = between ? 1 : 2;   // no hub window: the hook settles and launches by itself
+				}
+				else if ( mc2::career::loadReachesHub() && openCareerHub() )
 				{
 					setDrawBackground( true );   // a career between missions returns to the hub window (see loadReachesHub)
 				}
@@ -1141,7 +1154,10 @@ void MainMenu::update()
 					status = missionEntryStatus();
 			}
 			else
+			{
+				if ( carryOn ) s_bootCareerHandoff = 2;
 				mc2::fmt::print_err( "boot-load-save: FAILED to load {}\n", name );
+			}
 			return;
 		}
 	}
@@ -1196,15 +1212,30 @@ void MainMenu::update()
 			std::string why;
 			const std::string named = mc2::gate::str<"MC2_BOOT_CAREER_ORDER">();
 			const bool packs = named == "packs";	// ALL MAPS, taking the contracts on the maps of installed packs first
+			bool settleNow = s_bootCareerFired;
+			bool frozen = false;   // a loaded company whose offer is already signed: launch it, take no other
 			if ( !s_bootCareerFired )
 			{
 				s_bootCareerFired = true;
 				// MC2_BOOT_CAREER_ORDER=random (GAMEPLAY-18.12): the company takes random contracts of the campaign. =allmaps, =packs: the maps
 				// of ALL MAPS. Anything else: the campaign in its own order. The layers are mounted as the career window does.
 				const auto order = packs ? mc2::career::Order::allMaps : named == "random" ? mc2::career::Order::random : named == "allmaps" ? mc2::career::Order::allMaps : mc2::career::Order::campaign;
-				why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
+				if ( s_bootCareerHandoff == 1 && data.career.active() )
+				{
+					// A loaded company goes on from its phase; a fresh company is never started over its save.
+					const auto phase = data.career.phase;
+					mc2::fmt::print_err( "boot-career: continued {} phase={}\n", data.career.saveName, static_cast<int>( phase ) );
+					settleNow = phase == mc2::career::Phase::debrief;
+					frozen = phase == mc2::career::Phase::ready;
+				}
+				else if ( !mc2::gate::str<"MC2_BOOT_LOAD_SAVE">().empty() )
+					why = "the company save was not loaded as a company between contracts";
+				else
+					why = startCareerCompany( bootCareer, order, prefs.gameRules, mechlopedia );
 			}
-			else if ( why = data.settleCareer(); why.empty() && ++s_bootCareerSettled >= 2 )
+			if ( settleNow && why.empty() )
+				why = data.settleCareer();
+			if ( settleNow && why.empty() && ++s_bootCareerSettled >= mc2::gate::get<"MC2_BOOT_CAREER_CONTRACTS">() )
 			{
 				mc2::fmt::print_err( "boot-career: done contracts={} cbills={}\n", s_bootCareerSettled, data.getCBills() );
 				if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() )
@@ -1213,11 +1244,14 @@ void MainMenu::update()
 			}
 			if ( why.empty() )
 			{
-				data.careerBoardEntry();   // the window's board entry: a depleted random roster is refilled before the offers are read
-				if ( packs ) (void)mc2::career::packMaps( true );
-				const auto offers = data.careerOffers();
-				const auto fromPack = std::find_if( offers.begin(), offers.end(), [&]( const auto& offer ) { return packs && !offer.source.mod.empty(); } );
-				why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( fromPack != offers.end() ? *fromPack : offers.front() );
+				if ( !frozen )
+				{
+					data.careerBoardEntry();   // the window's board entry: a depleted random roster is refilled before the offers are read
+					if ( packs ) (void)mc2::career::packMaps( true );
+					const auto offers = data.careerOffers();
+					const auto fromPack = std::find_if( offers.begin(), offers.end(), [&]( const auto& offer ) { return packs && !offer.source.mod.empty(); } );
+					why = offers.empty() ? std::string( "no contract is offered" ) : data.acceptCareerContract( fromPack != offers.end() ? *fromPack : offers.front() );
+				}
 				if ( why.empty() && mc2::career::needsTrip( data.career ) )
 				{
 					const std::string mission = data.career.contract->source.mod + "/" + data.career.contract->source.mission;

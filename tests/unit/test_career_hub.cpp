@@ -83,7 +83,23 @@ TEST_CASE("Career hub (astra r3 HIGH): a loaded career between missions returns 
     CHECK(menu.substr(load, 80).find("&& openCareerHub()") != std::string::npos);   // the dialog is built and opened before the window counts as open (pinned by the find above too)
     const auto boot = menu.find("boot-load-save: loaded {}");
     REQUIRE(boot != std::string::npos);
-    CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 200);        // the boot-load hook routes the same way
+    CHECK(menu.find("mc2::career::loadReachesHub()", boot) - boot < 900);        // the boot-load hook routes the same way, after the career hook's handoff
+    CHECK(menu.find("s_bootCareerHandoff = between ? 1 : 2;", boot) - boot < 700);   // with the career hook set a loaded company goes to it, not to the hub window
+}
+
+TEST_CASE("Career boot hook (2647): the length is a gate, and a loaded company is never started again") {
+    const std::string menu = readSource("/code/mainmenu.cpp");
+    const auto hook = menu.find("static int s_bootCareerSettled");
+    REQUIRE(hook != std::string::npos);
+    const std::string body = menu.substr(hook, menu.find("boot-career: FAILED", hook) - hook);
+    CHECK(body.find("MC2_BOOT_CAREER_CONTRACTS") != std::string::npos);
+    CHECK(body.find(">= 2") == std::string::npos);                                // the bare 2
+    const auto start = body.find("startCareerCompany( bootCareer");
+    REQUIRE(start != std::string::npos);
+    const auto kept = body.find("career.active()");
+    REQUIRE(kept != std::string::npos);
+    CHECK(kept < start);                                                          // the check of a loaded company comes first
+    CHECK(body.substr(kept, start - kept).find("else") != std::string::npos);    // and the start is its else
 }
 
 TEST_CASE("Career hub (astra r2 MED): a loaded active career keeps its window when the preview preference is off") {

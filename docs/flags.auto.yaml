@@ -148,6 +148,15 @@ flags:
     doc: "Test hook (GAMEPLAY-18.5): the main menu starts a career for this company, with or without a mod, and launches its first contract."
     smoke_passthrough: true
     verified: true
+  - name: MC2_BOOT_CAREER_CONTRACTS
+    kind: Int
+    default: 2
+    rule: Prefix
+    owner: code
+    doc: "Test hook: how many contracts the MC2_BOOT_CAREER company settles before the hook prints done (1 to 99)."
+    range: {lo: 1, hi: 99, style: clamp}
+    smoke_passthrough: true
+    verified: true
   - name: MC2_BOOT_CAREER_ORDER
     kind: String
     default: ""

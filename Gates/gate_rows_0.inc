@@ -27,6 +27,7 @@ L(Lead0Kill, "MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Bool, true, "props", "", "", 
 G("MC2_BOOKMARK_SAVE_DIR", String, "", "code", "", "Directory the Save Camera Bookmark button writes into; empty = ./saved_bookmarks.", passthrough | verified),
 G("MC2_BOOT_CAREER", String, "", "code", "", "Test hook (GAMEPLAY-18.5): the main menu starts a career for this company, with or without a mod, and launches its first contract.", passthrough | verified),
 G("MC2_BOOT_CAREER_ORDER", String, "", "code", "", "Test hook (GAMEPLAY-18.12): random = the MC2_BOOT_CAREER company takes random contracts; allmaps = any map; packs = maps of installed packs first.", passthrough | verified),
+P("MC2_BOOT_CAREER_CONTRACTS", Int, 2, "code", "", "Test hook: how many contracts the MC2_BOOT_CAREER company settles before the hook prints done (1 to 99).", passthrough | clampRange(1, 99) | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO
 P("MC2_BOOT_INFO", Int, 0, "code", "", "INFO-CAPTURE fixture: =N force-selects the first home mover into the in-mission Info window and switches the command bar to the INFO tab ONCE at frame >= N...", registry(Trace, "MC2_TRACE_BOOT_INFO", -1, false) | verified),
 // history: docs/gate-history.md#MC2_BOOT_INFO_SCROLL
