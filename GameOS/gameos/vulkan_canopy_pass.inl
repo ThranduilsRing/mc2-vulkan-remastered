@@ -360,16 +360,17 @@ static std::unique_ptr<CanopyPass> makeCanopy(ColorPropIsland* s,const Mc2Shadow
         const auto vertexOf=[&](uint32_t type) {
             return reinterpret_cast<const float*>(static_cast<const uint8_t*>(vb)+40ull*feed.packets[types[type].firstPacket].baseVertex);
         };
-        std::vector<size_t> vertexCounts;
-        std::vector<uint64_t> models;
-        for (uint32_t type : wood) {
-            const auto& geo=pass->types[type];
-            const uint32_t* index=words.data()+geo.first;
-            const size_t vertices=*std::max_element(index,index+geo.count)+size_t{1};
-            vertexCounts.push_back(vertices);
-            models.push_back(mc2::content::fastHash({reinterpret_cast<const uint8_t*>(index),4ull*geo.count},
-                mc2::content::fastHash({reinterpret_cast<const uint8_t*>(vertexOf(type)),40*vertices})));
-        }
+        std::vector<size_t> vertexCounts(wood.size());
+        std::vector<uint64_t> models(wood.size());
+        mc2::jobs::parallel_for(mc2::jobs::Domain::Render,int(wood.size()),1,1000000,[&](int from,int to) {
+            for (int j=from;j<to;++j) {
+                const auto& geo=pass->types[wood[j]];
+                const uint32_t* index=words.data()+geo.first;
+                vertexCounts[j]=*std::max_element(index,index+geo.count)+size_t{1};
+                models[j]=mc2::content::fastHash({reinterpret_cast<const uint8_t*>(index),4ull*geo.count},
+                    mc2::content::fastHash({reinterpret_cast<const uint8_t*>(vertexOf(wood[j])),40*vertexCounts[j]}));
+            }
+        });
         const uint64_t key=mc2::canopy::woodCacheKey(models);
         const mc2cache::CacheKind woodKind{"wood-",".cwd",8,64ull<<20};
         std::vector<mc2::canopy::WoodLists> made;
