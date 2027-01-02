@@ -527,7 +527,7 @@ void Appearance::drawBarsFrom (const OverlayRecord& o)
 	float			trueWidth = WIDTH * eye->getScaleFactor() * 2 * barScale;
 	float			trueHeight = HEIGHT * eye->getScaleFactor() * barScale;
 	float			topY = o.upperLeft.y - offset - trueHeight;
-	float			leftX = floor((o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2);
+	float			leftX = (o.upperLeft.x + o.lowerRight.x)/2.f - trueWidth / 2;   // unrounded like the brackets: a floor jumps the bar a pixel against them
 	
 	DWORD					color;
 	
