@@ -541,6 +541,7 @@ TEST_CASE("mission runner: the second round of its review") {
             {"mc2_01_techscript_runner_helper_specials.fit", "hp_entry_body"},   // the helper first in the file is only called by a handler
             {"mc2_01_techscript_runner_norun_specials.fit", "nr_alias_body"},    // a Trigger without run makes no handler of an alias-only Special
             {"mc2_01_techscript_runner_case_specials.fit", "cs_entry_body"},     // helpers called by another case of the key, and by an alias
+            {"mc2_01_techscript_runner_callalias_specials.fit", "ca_entry_body"},   // the call is spelled by an alias of TechSpecial.Call
             {"mc2_01_techscript_runner_shadow_specials.fit", "sh_main_body"},    // the alias of the entry is called, but an exact key wins
             {"mc2_01_techscript_runner_inherit_specials.fit", "ih_entry_body"},  // the handler inherits the call of its parent
             {"global_handler/mc2_01_specials.fit", "gh_entry_body"}};            // the handler calls a global Special that calls the helper

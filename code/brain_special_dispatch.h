@@ -162,6 +162,8 @@ struct BrainSpecialBody {
     std::vector<BrainSpecialLine> where;
     // Parallel to verbs (saves hold these indices), never changed after the load: every copy of the body shares it.
     std::shared_ptr<const std::vector<BrainLine>> lines;
+    // The Specials this body calls (TechSpecial.Call keys), read from each line after alias resolution, when the body is compiled.
+    std::vector<std::string>   called;
     bool                       flowBody = false;   // a line that is no plain order: the body runs again at every brain step
     bool                       loaded = false;
     // TechScript bridge (order 1986): one bit per line (kBridgeLines) for the DO lines that ran, so a bridge line runs once

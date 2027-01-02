@@ -948,6 +948,7 @@ static bool compileBrainBody(BrainSpecialBody& body, std::string_view special) {
     BrainReader read;
     size_t at = 0;
     body.flowBody = false;
+    body.called.clear();
 
     // First what each line is: a LET names its variable for the whole body.
     for (; at < lines->size() && read.error.empty(); ++at) {
@@ -957,6 +958,7 @@ static bool compileBrainBody(BrainSpecialBody& body, std::string_view special) {
         char buf[256];
         l.name = resolveVerbAliasToken(verb.substr(0, cut).c_str(), buf) + verb.substr(cut);
         const std::string& s = l.name;
+        if (char callee[128]; parseCallVerbKey(s.c_str(), callee)) body.called.emplace_back(callee);
         size_t& p = rest[at];
         p = std::min(s.find_first_of(" \t;"), s.size());
         const std::string word = s.substr(0, p);
@@ -2782,11 +2784,7 @@ static std::vector<char> eventOwnedEntries(const SpecialIndex& index) {
     while (!todo.empty()) {
         const SpecialIndexEntry& from = index[todo.back()];
         todo.pop_back();
-        for (const std::string& verb : from.body.verbs) {
-            const char* v = verb.c_str();
-            while (*v == ' ' || *v == '\t') ++v;
-            char callee[128];
-            if (!parseCallVerbKey(v, callee)) continue;
+        for (const std::string& callee : from.body.called) {
             if (const SpecialIndexEntry* target = specialIndexFind(index, callee)) {
                 const size_t at = static_cast<size_t>(target - index.data());
                 if (!owned[at]) { owned[at] = 1; todo.push_back(at); }

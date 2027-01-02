@@ -1,0 +1,37 @@
+FITini
+
+; Mission runner fixture (strict): the handler calls its helper through an alias of TechSpecial.Call, so the helper first in the file is the handler's, not a unit's.
+
+Aliases {
+    Invoke = TechSpecial.Call
+}
+
+TechSpecial {
+    key = "ca.helper"
+    Body {
+        DO Var.Set "ca_helper_body" 1 scope=Mission
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ca.on_hit"
+    Body {
+        DO Invoke "ca.helper"
+        STOP
+    }
+}
+
+TechSpecial {
+    key = "ca.entry"
+    Body {
+        DO Var.Set "ca_entry_body" 1 scope=Mission
+        STOP
+    }
+}
+
+Trigger {
+    event = "OnUnitDamaged"
+    run = "ca.on_hit"
+    unit = "Warrior4"
+}
