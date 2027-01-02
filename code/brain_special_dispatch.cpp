@@ -2775,8 +2775,9 @@ static std::string parseQuotedField(mc2::czstring p) {
 
 static int chooseUnitEntry(const SpecialIndex& index, size_t own, const std::vector<char>& owned);
 
-static bool declaresEntry(const SpecialIndexEntry& e) {
-    return e.key.find("scenario_main") != std::string::npos || e.type == "MissionSpecial";
+// 2 a key with "scenario_main", 1 type "MissionSpecial", else 0: the rank by which the units pick their body.
+static int entryRank(const SpecialIndexEntry& e) {
+    return e.key.find("scenario_main") != std::string::npos ? 2 : e.type == "MissionSpecial" ? 1 : 0;
 }
 
 // The Specials of a strict file that the mission runner owns: its roots (eventRoot) and every Special they reach through TechSpecial.Call or
@@ -2807,14 +2808,15 @@ static std::vector<char> walkEventOwned(const SpecialIndex& index, int keep) {
 static std::vector<char> eventOwnedEntries(const SpecialIndex& index, size_t own) {
     std::vector<char> owned = walkEventOwned(index, -1);
     const int left = chooseUnitEntry(index, own, owned);
-    if (left >= 0 && declaresEntry(index[static_cast<size_t>(left)])) return owned;
+    if (left >= 0 && entryRank(index[static_cast<size_t>(left)]) > 0) return owned;
     std::vector<char> rootsOnly(index.size(), 0), nonRoots(index.size(), 0);
     for (size_t i = 0; i < index.size(); ++i) { rootsOnly[i] = index[i].eventRoot; nonRoots[i] = !index[i].eventRoot; }
-    // The file declares its entry in a root already: what that root reaches is the runner's, whatever its key says.
-    const int rootEntry = chooseUnitEntry(index, own, nonRoots);
-    if (rootEntry >= 0 && declaresEntry(index[static_cast<size_t>(rootEntry)])) return owned;
     const int declared = chooseUnitEntry(index, own, rootsOnly);
-    return declared >= 0 && declaresEntry(index[static_cast<size_t>(declared)]) ? walkEventOwned(index, declared) : owned;
+    if (declared < 0 || entryRank(index[static_cast<size_t>(declared)]) == 0) return owned;
+    // A root of the same or a higher rank is the file's declared entry already: what it reaches is the runner's, whatever its key says.
+    const int rootEntry = chooseUnitEntry(index, own, nonRoots);
+    if (rootEntry >= 0 && entryRank(index[static_cast<size_t>(rootEntry)]) >= entryRank(index[static_cast<size_t>(declared)])) return owned;
+    return walkEventOwned(index, declared);
 }
 
 // The unit's own body is the first of the highest rank among the first `own` entries (the mission's, not the global library's): a key with
@@ -2824,7 +2826,7 @@ static int chooseUnitEntry(const SpecialIndex& index, size_t own, const std::vec
     int chosen = -1, chosenRank = -1;
     for (size_t i = 0; i < own && i < index.size(); ++i) {
         if (i < owned.size() && owned[i]) continue;
-        const int rank = index[i].key.find("scenario_main") != std::string::npos ? 2 : index[i].type == "MissionSpecial" ? 1 : 0;
+        const int rank = entryRank(index[i]);
         if (rank > chosenRank) { chosen = static_cast<int>(i); chosenRank = rank; }
     }
     return chosen;
