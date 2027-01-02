@@ -5,6 +5,7 @@
 #include "vk_device_profile.h"
 
 #include "vk_caps_json.h"
+#include "Platform/NativeFile.hpp"
 
 #include <volk.h>
 
@@ -12,6 +13,8 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <span>
+#include <string>
 
 namespace mc2vk::profile {
 
@@ -463,10 +466,8 @@ bool writeCapsReport(VkPhysicalDevice pd, uint32_t instanceApi, std::string_view
     std::error_code ec;
     const std::filesystem::path p(path);
     if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path(), ec);
-    std::ofstream out(p, std::ios::binary | std::ios::trunc);
-    if (!out) return false;
-    out << j.text() << '\n';
-    return static_cast<bool>(out);
+    const std::string text = std::string(j.text()) + '\n';
+    return mc2::platform::WriteStagedFile(p, std::span(reinterpret_cast<const unsigned char*>(text.data()), text.size())) == nullptr;
 }
 
 }  // namespace mc2vk::profile

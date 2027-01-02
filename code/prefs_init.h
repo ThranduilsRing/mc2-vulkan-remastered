@@ -10,7 +10,9 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <span>
 #include <system_error>
+#include "Platform/NativeFile.hpp"
 
 namespace mc2::prefs {
 
@@ -36,7 +38,8 @@ inline void forceNonWeaponEffectsOn(const std::filesystem::path& cfg)
 	if (eq == std::string::npos || eq > eol) return;
 	size_t end = eol == std::string::npos ? text.size() : eol;
 	text.replace(eq + 1, end - eq - 1, " TRUE");
-	std::ofstream(cfg, std::ios::binary | std::ios::trunc) << text;
+	// Replaced whole: a kill or a full disk leaves the old options file, never half of the new one.
+	mc2::platform::WriteStagedFile(cfg, std::span(reinterpret_cast<const unsigned char*>(text.data()), text.size()));
 }
 
 // Returns true when options.cfg was created by this call.

@@ -4,6 +4,8 @@
 #include "imgui.h"
 #include "gameos.hpp"
 #include "Platform/Process.hpp"
+#include "Platform/NativeFile.hpp"
+#include <span>
 #include "Platform/ContractProcess.hpp"
 #include "net/user_paths.h"
 #include "../GuiRuntime/PlayerSettings.h"
@@ -126,7 +128,10 @@ void readLastState() {
                 fs::remove_all(p, rc);
                 if (rc || fs::exists(fs::symlink_status(p, rc))) complete = false;
             }
-            if (!complete) std::ofstream(root / "noticed.txt", std::ios::binary | std::ios::trunc) << MC2_RELEASE_VERSION << "\n";
+            if (!complete) {
+                const std::string record = std::string(MC2_RELEASE_VERSION) + "\n";
+                mc2::platform::WriteStagedFile(root / "noticed.txt", std::span(reinterpret_cast<const unsigned char*>(record.data()), record.size()));
+            }
             cleaning = false;
         }).detach();
         if (noticed) return;   // a retry of a cleanup whose notice was already shown

@@ -331,17 +331,15 @@ static void WriteModIndexCache(
     const ModCacheSignature& sig,
     const std::vector<std::pair<std::string,ModFileEntry>>& entries
 ) {
-    FILE* f = fopen(cachePath, "wb");
-    if (!f) return;
     char sigLine[80];
     formatModCacheSigLine(sig, sigLine, sizeof(sigLine));
-    mc2::fmt::print(f, "{}\n", mc2::fmt::safe(kCacheHeader));
-    mc2::fmt::print(f, "modid {}\n", modId);
-    mc2::fmt::print(f, "{}\n", mc2::fmt::safe(sigLine));
-    mc2::fmt::print(f, "count {:d}\n", mc2::fmt::as_size(entries.size()));
+    std::string text;
+    text.append(kCacheHeader).append("\nmodid ").append(modId).append("\n").append(sigLine)
+        .append("\ncount ").append(std::to_string(entries.size())).append("\n");
     for (auto& [key, entry] : entries)
-        mc2::fmt::print(f, "{}\t{}\t{}\n", key.c_str(), entry.path.c_str(), entry.modId.c_str());
-    fclose(f);
+        text.append(key.c_str()).append("\t").append(entry.path.c_str()).append("\t").append(entry.modId.c_str()).append("\n");
+    // Installs sharing this mod root each stage their own scratch file; the last replace wins whole, so a reader never sees half a cache.
+    mc2::platform::WriteStagedFile(std::filesystem::u8path(cachePath), std::span(reinterpret_cast<const unsigned char*>(text.data()), text.size()));
 }
 
 // Load cache into idx (first-wins, same as IndexModData).
