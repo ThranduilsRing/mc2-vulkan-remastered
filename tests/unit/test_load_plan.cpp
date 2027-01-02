@@ -80,3 +80,28 @@ TEST_CASE("load plan: reset after a failed load starts again at 0; presented val
     b.begin(1000);
     CHECK(b.fraction(1000) == 0);
 }
+
+TEST_CASE("bar samples use their own windowed present result and completion time") {
+    Bar b; b.begin(0);
+    FrameBars f;
+    // Frame A is parked, frame B fails its present, frame C is offscreen (never settles), frame D shows; A's late success lands after B.
+    f.tagNext(0.1); const double a = f.takeNext();
+    f.tagNext(0.2); const double bTag = f.takeNext();
+    f.settleBarSample(bTag, false, 40);
+    f.settleBarSample(a, true, 90);
+    f.tagNext(0.3); const double d = f.takeNext();
+    CHECK(f.takeNext() == -1);
+    f.settleBarSample(d, true, 120);
+    f.settleBarSample(-1, true, 130);
+    f.drainInto(b);
+    const BarStats s = b.finish(120);
+    CHECK(s.presents == 2);
+    CHECK(s.largestJumpPct == doctest::Approx(20.0));
+    CHECK(s.longestStillMs == 90);
+    // A late final success still counts once it is drained, and not twice.
+    f.settleBarSample(0.5, true, 200);
+    f.drainInto(b); f.drainInto(b);
+    CHECK(b.finish(200).presents == 3);
+    f.tagNext(0.9); f.reset();
+    CHECK(f.takeNext() == -1);
+}

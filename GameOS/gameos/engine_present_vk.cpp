@@ -2679,7 +2679,8 @@ void EnginePresentVk::shutdownImguiVulkanRenderer() {
 bool EnginePresentVk::presentFrame(uint32_t drawableW, uint32_t drawableH,
                                      bool verifyReadback) {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "presentFrame");
-    if (impl_) impl_->frameFinished = false;
+    const double barTag = present_thread::frameBarTag();   // taken for every frame, so a declined one cannot leave its tag for the next
+    if (impl_) { impl_->frameFinished = false; impl_->frameBarTag = barTag; }
     const bool ok = presentFrameBody(drawableW, drawableH, verifyReadback);
     if (!ok) present_thread::reportFailure(health_.fallback_reason);   // worker only: main tears down and re-inits at the next frame top
     // Declined frames still retire their allocations and release the producer.
@@ -2739,6 +2740,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
                 plog("[PRESENT_WAIT] present still parked in the driver; dropped_frames=%llu", static_cast<unsigned long long>(dropped));
         }, [&] {
             const int late = s.wsiResult->exchange(VK_SUCCESS);
+            present_thread::settleFrameBar(std::exchange(s.parkedBarTag, -1.0), late == VK_SUCCESS || late == VK_SUBOPTIMAL_KHR);
             if (late != VK_SUCCESS) { s.lastWsiResult = static_cast<VkResult>(late); noteWsiResult(s.lastWsiResult, "late present"); }
         })) return true;
 
@@ -3264,8 +3266,11 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
           if (state == present_thread::detail::BoundedCall::Result::Done) {
               s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
               noteWsiResult(s.lastWsiResult, "present");
-              if (s.lastWsiResult == VK_SUCCESS || s.lastWsiResult == VK_SUBOPTIMAL_KHR) present_thread::notePresented();
+              const bool shown = s.lastWsiResult == VK_SUCCESS || s.lastWsiResult == VK_SUBOPTIMAL_KHR;
+              if (shown) present_thread::notePresented();
+              present_thread::settleFrameBar(s.frameBarTag, shown);
           } else {
+              s.parkedBarTag = s.frameBarTag;
               plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
           }
       } }

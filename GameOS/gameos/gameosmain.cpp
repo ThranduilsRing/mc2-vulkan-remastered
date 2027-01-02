@@ -440,15 +440,9 @@ static void startupSplashDraw()
     GuiRuntime::DrawUiText(0.0f, h * 0.5f + 20.0f, w, 28.0f, label.c_str(), 0xFF7A7A7A, 20, 2, "agency");
 }
 
-// The present path notes a frame as shown some time after the draw returns (its worker finishes the acquire and queue present), so a
-// bar sample waits here until the next loading frame or the end of the load and counts only if the success note moved meanwhile.
-static struct { bool valid = false; std::uint64_t noteBefore = 0, ms = 0; double fraction = -1; } s_barSample;
-static void settleBarSample()
-{
-    if (s_barSample.valid && mc2vk::present_thread::presentedCount() != s_barSample.noteBefore)
-        mc2::load::g_bar.presented(s_barSample.fraction, s_barSample.ms);
-    s_barSample.valid = false;
-}
+// A drawn bar is tagged onto its own frame; the present path settles that frame from its own windowed present result and completion time
+// (load_plan.h FrameBars). Main only collects what has settled so far.
+static void collectBarSamples() { mc2::load::g_frames.drainInto(mc2::load::g_bar); }
 
 void graphics::redraw_loading_screen()
 {
@@ -479,9 +473,8 @@ void graphics::redraw_loading_screen()
     gos_SetRenderState(gos_State_IsHUD, 1);
     const bool resumeUiFrame = GuiRuntime::FrameActive();
     if (!resumeUiFrame) GuiRuntime::NewFrame();
-    settleBarSample();
+    collectBarSamples();
     mc2::load::g_bar.undrawn();
-    const uint64_t presentedBefore = mc2vk::present_thread::presentedCount();
     g_loadingDraw();
     gos_SetRenderState(gos_State_IsHUD, 0);
     gos_RendererEndFrame();
@@ -491,11 +484,12 @@ void graphics::redraw_loading_screen()
     GuiRuntime::Render();
     // The present owns a frame boundary; retain the ordinary host clocks and handle retirement.
     gos::host::advanceFrameCounter();
+    // A frame that does not reach the display (minimized window, out-of-date or timed-out acquire, parked driver, deferred init) never settles its tag.
+    mc2::load::g_frames.tagNext(mc2::load::g_bar.pending());
     gos::host::presentOrSwap(g_loadingWindow, g_mc2RenderFrame);
+    mc2::load::g_frames.takeNext();   // a present that never reached the present path leaves no tag for a later frame
     graphics::note_loading_present();
     mc2vk::present_thread::waitSealed();
-    // A frame that did not reach the display (minimized window, out-of-date or timed-out acquire, parked driver, deferred init) showed no bar.
-    if (mc2::load::g_bar.pending() >= 0) s_barSample = {true, presentedBefore, SDL_GetTicks(), mc2::load::g_bar.pending()};
     gos::host::retirePresentHandles(g_mc2RenderFrame);
     if (resumeUiFrame) GuiRuntime::NewFrame();
     drawing = false;
@@ -537,7 +531,7 @@ namespace {
 static void mission_phase_unload()
 {
     mc2::load::g_bar.reset();
-    s_barSample.valid = false;
+    mc2::load::g_frames.reset();
     mc2::warmup::reset();
     if (auto* ctx = mc2vk::engineVulkanContextIfValid()) ctx->releaseSpareHostBlock();
 }
@@ -615,7 +609,8 @@ extern "C" void mission_phase_report()
     mc2::platform::LogMissIndexSummary();
     graphics::main_phase("mission_load_end_events");
     graphics::end_loading_events();
-    settleBarSample();
+    mc2vk::present_thread::waitIdle();   // the last frame's own present result is in before the report
+    collectBarSamples();
     if (mc2::load::g_bar.active()) {
         const mc2::load::BarStats bar = mc2::load::g_bar.finish(SDL_GetTicks());
         mc2::fmt::print_out("[LOAD_BAR v1] longest_still_ms={} largest_jump_pct={:.1f} unknown_marks={} presents={}\n",

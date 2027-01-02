@@ -82,6 +82,10 @@ void notePresented();
 uint64_t lastPresentedMs();
 // How many frames reached the display; unlike the time stamp, two in one millisecond count twice.
 uint64_t presentedCount();
+// Loading bar: the bar tagged for the frame being presented (worker: its packet's, inline: the one main tagged), and the settle of that
+// frame's own windowed present result at its completion time. Offscreen, dropped and failed frames never settle.
+double frameBarTag();
+void settleFrameBar(double tag, bool shown);
 // The flag of the present call's BoundedCall: true while vkQueuePresentKHR outlived its bound and is still parked on its own thread.
 void setPresentParkedFlag(std::shared_ptr<std::atomic<bool>> flag);
 // Present worker: one step of a swapchain rebuild finished (idle, swapchain, images). Main's 30 s hang limit counts from the last step.

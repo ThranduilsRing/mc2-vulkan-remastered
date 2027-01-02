@@ -1,6 +1,7 @@
 #include "Platform/Clock.hpp"
 #include "Platform/Thread.hpp"
 #include "present_thread.h"
+#include "load_plan.h"
 #include "gos_render.h"
 #include "present_thread_wait.h"
 #include "engine_present_vk.h"
@@ -30,6 +31,7 @@ struct Packet {
     uint32_t width, height, renderFrame, fireFrame;
     bool verify;
     int fps;
+    double barTag;
     std::vector<ResidentTextureRef> retiredTextures;
     std::vector<uint32_t> retiredHudTextures;
 };
@@ -37,6 +39,7 @@ std::mutex mutex;
 std::condition_variable changed;
 std::thread worker;
 thread_local bool isWorker = false;
+thread_local double workerBarTag = -1;
 std::atomic<std::thread::id> mainThread{};
 bool running = false, quitting = false, pending = false, busy = false, sealed = true, ready = false;
 bool rollback = false;
@@ -124,6 +127,7 @@ void run() {
             reportFailure("Vulkan device lost");
             seal();
         } else {
+            workerBarTag = next.barTag;
             present.setCaptureFrame(next.renderFrame, next.fireFrame);
             if (!present.presentFrame(discard ? 0 : next.width, discard ? 0 : next.height, !discard && next.verify)) {
                 std::fprintf(stderr, "[PRESENT_THREAD] present failed: %s\n", present.health().fallback_reason.c_str());
@@ -147,6 +151,8 @@ void pumpWindowMessages() {
                           graphics::note_window_pumped);
 }
 
+double frameBarTag() { return isWorker ? std::exchange(workerBarTag, -1.0) : mc2::load::g_frames.takeNext(); }
+void settleFrameBar(double tag, bool shown) { mc2::load::g_frames.settleBarSample(tag, shown, SDL_GetTicks()); }
 namespace { std::atomic<uint64_t> s_lastPresentedMs{0}, s_presentedCount{0}; }
 void notePresented() { const uint64_t now = SDL_GetTicks(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); s_presentedCount.fetch_add(1, std::memory_order_relaxed); }
 uint64_t presentedCount() { return s_presentedCount.load(std::memory_order_relaxed); }
@@ -200,7 +206,7 @@ void enqueue(uint32_t width, uint32_t height, bool verify, uint32_t renderFrame,
     if (auto* ctx = engineVulkanContextIfValid()) ctx->resolveRecorded();
     std::lock_guard lock(mutex);
     assert(detail::canEnqueue(pending, sealed));
-    packet = {width, height, renderFrame, fireFrame, verify, paceFps, std::move(retiredTextures), std::move(retiredHudTextures)};
+    packet = {width, height, renderFrame, fireFrame, verify, paceFps, mc2::load::g_frames.takeNext(), std::move(retiredTextures), std::move(retiredHudTextures)};
     sealed = false;
     pending = true;
     mc2::overlap::setRenderWorkerOwns(true);

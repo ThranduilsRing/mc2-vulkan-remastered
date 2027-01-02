@@ -10,7 +10,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string_view>
+#include <vector>
 
 namespace mc2::load {
 
@@ -97,5 +99,33 @@ private:
 };
 
 inline Bar g_bar;
+
+// A drawn bar rides with the frame that carries it: main tags the next present, the present path settles that frame from its own windowed
+// present result and completion time, main drains the settled frames into the Bar. A frame that is dropped, declined, offscreen or never
+// returns settles nothing, so no later frame can be credited for it. Thread-safe: the present worker settles while main drains.
+class FrameBars {
+public:
+    void tagNext(double fraction) { std::lock_guard g(m_); next_ = fraction; }
+    double takeNext() { std::lock_guard g(m_); const double f = next_; next_ = -1; return f; }
+    // shown = this frame's window queue present returned success (not offscreen, not parked, not failed).
+    void settleBarSample(double tag, bool shown, std::uint64_t nowMs) {
+        if (tag < 0 || !shown) return;
+        std::lock_guard g(m_);
+        shown_.push_back({tag, nowMs});
+    }
+    void drainInto(Bar& bar) {
+        std::vector<Shown> take;
+        { std::lock_guard g(m_); take.swap(shown_); }
+        for (const Shown& s : take) bar.presented(s.fraction, s.ms);
+    }
+    void reset() { std::lock_guard g(m_); next_ = -1; shown_.clear(); }
+private:
+    struct Shown { double fraction; std::uint64_t ms; };
+    std::mutex m_;
+    double next_ = -1;
+    std::vector<Shown> shown_;
+};
+
+inline FrameBars g_frames;
 
 }  // namespace mc2::load

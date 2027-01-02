@@ -90,6 +90,10 @@ struct EnginePresentVk::Impl {
     bool frameFinished = false;
     uint32_t captureFrame = 0, captureFireFrame = 0;
     VkResult lastWsiResult = VK_SUCCESS;
+    // The loading bar the parked queue present carries (-1: none); settled by its own late result, never by a later frame's.
+    double parkedBarTag = -1;
+    // The bar tagged for the frame being presented now, taken once at the frame's start.
+    double frameBarTag = -1;
     // vkQueuePresentKHR runs on its own bounded thread: a driver that parks the call (occluded/ghosted/transitioning window) drops frames
     // instead of parking the present worker and main. wsiResult carries the result of a call that returned after its bound.
     present_thread::detail::BoundedCall wsiPresent{&wsiThreadInit};
