@@ -53,7 +53,11 @@ struct RealNow {
         return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count());
 #else
         timespec ts{};
-        clock_gettime(CLOCK_BOOTTIME, &ts);
+#ifdef __linux__
+        clock_gettime(CLOCK_BOOTTIME, &ts);   // steady_clock stops in suspend here; macOS' CLOCK_MONOTONIC keeps counting
+#else
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
         return static_cast<uint64_t>(ts.tv_sec) * 1000u + static_cast<uint64_t>(ts.tv_nsec) / 1000000u;
 #endif
     }
