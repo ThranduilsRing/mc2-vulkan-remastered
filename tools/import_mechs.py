@@ -42,7 +42,6 @@ GAME_NAMES = {"bt": "BattleTech", "mw5": "MechWarrior 5", "clans": "MW5 Clans"}
 # Folders a launcher or a player puts games in, looked for (one level deep) on every drive.
 COMMON_FOLDERS = ("Games", "Epic Games", "GOG Games", "SteamLibrary/steamapps/common", "Program Files/Epic Games",
                   "Program Files (x86)/GOG Galaxy/Games", "Program Files (x86)/Steam/steamapps/common")
-PERSONAL_USE = "Personal use, do not share."
 # The DLCs as the shop writes them; the pak holds each as /Game/DLC<n>. Whether a player owns one is not in any file: the importer only
 # sees whether its files are there.
 MW5_DLC_NAMES = {1: "Heroes of the Inner Sphere", 2: "Legend of the Kestrel Lancers", 3: "Call to Arms", 4: "Rise of Rasalhague",
@@ -467,18 +466,13 @@ def base_install(install, stage):
         link_or_copy(install / "paks/stock.mc2pak", stage / "paks/stock.mc2pak")
 
 
-def mark_personal_use(mod_json):
-    """Every pack built from a player's own game says so in its name, its description and the own_files mark (the game never sends it on)."""
+def mark_own_files(mod_json):
+    """Every pack built from a player's own game carries the own_files mark: the game never sends it on."""
     mod = json.loads(mod_json.read_text(encoding="utf-8"))
-    before = json.dumps(mod)
-    name, description = mod.get("name", mod.get("id", "")), mod.get("description", "")
-    if "own_files" not in mod.setdefault("capabilities", []):
-        mod["capabilities"].append("own_files")
-    if "personal use" not in name.lower():
-        mod["name"] = f"{name} (personal use)".strip()
-    if "do not share" not in description.lower():
-        mod["description"] = f"{description} {PERSONAL_USE}".strip()
-    if json.dumps(mod) != before:
+    name = mod.get("name", "").replace(" (personal use)", "")
+    if "own_files" not in mod.setdefault("capabilities", []) or name != mod.get("name", ""):
+        mod["name"] = name
+        mod["capabilities"] = sorted({*mod["capabilities"], "own_files"})
         mod_json.write_text(json.dumps(mod, indent=2) + "\n", encoding="utf-8")
 
 
@@ -513,7 +507,7 @@ def validate(pack, dump=None, log=None, only=None):
     if not list(pack.rglob("*.glb")) or not (pack / "mod.json").is_file():
         raise RuntimeError("builder produced no complete mod")
     if only is None or "mod.json" in only:
-        mark_personal_use(pack / "mod.json")
+        mark_own_files(pack / "mod.json")
     if broken:
         raise RuntimeError(f"pack GLB check: {broken}")
     packages = [rel.rsplit("/", 1)[-1] for rel in sorted(only or ()) if rel.endswith(".package.json")]
@@ -866,7 +860,7 @@ def mercs(game, install, work, env, recipes, report, paint="camo", cockpits_only
                 note = "unchanged, kept; " + note
             failed = cockpits_only and no_cockpit   # nothing else was done in this run: say so in the exit code
             note += parts_left_out(dest)   # empty in a cockpits-only run: no body is built there
-            rows[number] = ("mw5", name, "FAIL" if failed else "PASS", note if cockpit_alone else f"{note}; log: {dest / 'build.log'}")
+            rows[number] = ("mw5", name, "FAIL" if failed else "PASS", note)
         except Exception as exc:
             rows[number] = ("mw5", name, "FAIL", str(exc))
         finally:
@@ -1189,10 +1183,10 @@ def main(argv=None):
     print("RESULT  GAME           MECH           DETAIL")
     for kind, name, result, detail in report:
         print(f"{result:<6}  {GAME_NAMES[kind]:<13}  {name:<13}  {detail}", flush=True)
-    if any(r[2] == "PASS" for r in report):
-        print("Turn the packs on in the game: New Campaign > Game Rules > MODS. They are for your own use: do not share them.")
     if "mw5" in games and not only:
         print("MechWarrior 5 chassis in your game that this kit has no recipe for yet: " + ", ".join(MW5_NO_RECIPE), flush=True)
+    if any(r[2] == "PASS" for r in report):
+        print("Turn the packs on in the game: New Campaign > Game Rules > MODS.", flush=True)
     for folder, names in SET_ASIDE.items():   # the last line: import_game.py hands it on
         print(f"SET ASIDE This import replaced files that were changed or not from it: the old ones ({len(names)} files) are in {folder}", flush=True)
     return int(any(r[2] == "FAIL" for r in report) or not any(r[2] in ("PASS", LEFT) for r in report))   # only left-out mechs missing is good
