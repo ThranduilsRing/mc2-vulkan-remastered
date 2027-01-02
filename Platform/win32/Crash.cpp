@@ -3,6 +3,7 @@
 #include "steady_ticks.h"
 #include <algorithm>
 #include "mc2_czstring.h"
+#include "mc2_stop_count.h"
 #include "vk_render_infra.h"
 // gos_crashbundle.cpp
 // See gos_crashbundle.h. Implementation notes:
@@ -377,6 +378,18 @@ static void note_wine_version()
 // ---------------------------------------------------------------------------
 static char g_fatalReason[512];   // set by crashbundle_fatal before the synthetic exception runs the pipeline
 
+// "Stops before this: <n>" and the kept lines, or nothing when no STOP fired. Stack buffer only: it runs inside the crash filter.
+static void format_stops(char* out, size_t cap)
+{
+    out[0] = 0;
+    const unsigned n = mc2::stops::count();
+    if (n == 0) return;
+    char kept[mc2::stops::kKept * (mc2::stops::kLineMax + 1) + 1];
+    const size_t bytes = mc2::stops::last(kept);
+    size_t pos = 0;
+    sbuff(out, cap, &pos, "Stops before this: %u\n%.*s", n, static_cast<int>(bytes), kept);
+}
+
 static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
 {
     size_t pos = 0;
@@ -409,6 +422,9 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     if (g_systemText[0]) sbuff(out, cap, &pos, "System:\n%s", g_systemText);
     if (g_vkStateText[0]) sbuff(out, cap, &pos, "Last Vulkan state:\n%s", g_vkStateText);
     if (g_fatalReason[0]) sbuff(out, cap, &pos, "Reason: %s\n", g_fatalReason);
+    char stopsText[mc2::stops::kKept * (mc2::stops::kLineMax + 1) + 64];
+    format_stops(stopsText, sizeof stopsText);
+    if (stopsText[0]) sbuff(out, cap, &pos, "%s", stopsText);
     sbuff(out, cap, &pos, "\nStack:\n");
 
     HANDLE proc = GetCurrentProcess();
@@ -1004,11 +1020,13 @@ static void hang_dump_body(std::string_view why)
         mc2::fmt::to_buf(phaseText, "Load step: {} for {} s, main phase: {}", phaseName, seconds, mainName);
     else
         mc2::fmt::to_buf(phaseText, "Load step: {}, main phase: {} for {} s", phaseName, mainName, seconds);
-    char reason[3072];
+    char reason[4096];
+    char stopsText[mc2::stops::kKept * (mc2::stops::kLineMax + 1) + 64];
+    format_stops(stopsText, sizeof stopsText);
     const int bytes = mc2::fmt::to_buf(reason,
-        "Reason: main-thread hang watchdog: {}\n{}\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}",
+        "Reason: main-thread hang watchdog: {}\n{}\nFingerprint: {}\n{}Last Vulkan state:\n{}\nSystem:\n{}",
         why, mc2::fmt::safe(phaseText),
-        mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
+        mc2::fmt::safe(MC2_BUILD_FP_LITERAL), mc2::fmt::safe(stopsText), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
     const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();
@@ -1040,9 +1058,11 @@ extern "C" void crashbundle_device_lost(void)
 {
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0) return;
     build_crash_folder();
-    char reason[3072];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\nLast Vulkan state:\n{}\nSystem:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
-                                       mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
+    char reason[4096];
+    char stopsText[mc2::stops::kKept * (mc2::stops::kLineMax + 1) + 64];
+    format_stops(stopsText, sizeof stopsText);
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\n{}Last Vulkan state:\n{}\nSystem:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
+                                       mc2::fmt::safe(stopsText), mc2::fmt::safe(g_vkStateText), mc2::fmt::safe(g_systemText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     session_close(false);
     write_ring_snapshot();

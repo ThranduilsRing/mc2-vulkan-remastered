@@ -88,7 +88,7 @@ static inline uint64_t rdtsc()
 #define gosREPORT(x,Message)	((void)0)
 #endif
 //
-// STOP(x) and PAUSE(x): in every build we ship they write one line (Windows: to the debugger only, not to the log file) and RETURN. The code after them runs.
+// STOP(x) and PAUSE(x): in every build we ship they write one line (to stderr, the log; on Windows also to the debugger), STOP also counts it (mc2_stop_count.h), and both RETURN. The code after them runs.
 // gosASSERT, gosREPORT and SPEW are compiled to nothing outside a Debug build; so is the C assert() (RelWithDebInfo defines NDEBUG).
 // New code: MC2_VERIFY (mc2_verify.h) for a broken rule, mc2::content::error (mclib/content_error.h) for a bad data file, and return the failure to the caller.
 //

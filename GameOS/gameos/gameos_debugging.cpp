@@ -2,6 +2,7 @@
 #include "gameos.hpp"
 #include "mc2fmt.h"
 #include "mc2_debug_out.h"
+#include "mc2_stop_count.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -28,8 +29,9 @@ void emitText(mc2::czstring text)
 #endif
 }
 
-// Writes "<tag>: <formatted message>" as one line, cut to fit kLineCapacity.
-void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args)
+// Writes "<tag>: <formatted message>" as one line, cut to fit kLineCapacity. STOP and PAUSE lines also go to stderr
+// (the log) on every system; the debugger sink stays on Windows. A counted line is also kept by mc2::stops.
+void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args, bool toLog = false, bool counted = false)
 {
     if (!format || !*format)
         return;
@@ -38,7 +40,17 @@ void emitTagged(mc2::czstring tag, mc2::czstring format, std::va_list args)
     mc2::fmt::to_buf(line, "{}: ", mc2::fmt::safe(tag));
     const size_t used = std::strlen(line);
     std::vsnprintf(line + used, kLineCapacity - used, format, args);
-    emitText(line);
+    if (toLog) {
+        std::fputs(line, stderr);
+        std::fputc('\n', stderr);
+#ifndef LINUX_BUILD
+        emitText(line);
+#endif
+    } else {
+        emitText(line);
+    }
+    if (counted)
+        mc2::stops::note(line);
 }
 
 // STOP_LINE_BEGIN
@@ -67,7 +79,7 @@ auto __cdecl InternalFunctionStop(const char* fmt, ...) -> int
 {
     std::va_list args;
     va_start(args, fmt);
-    emitTagged("STOP", fmt, args);
+    emitTagged("STOP", fmt, args, true, true);
     va_end(args);
     return kBreakIntoDebugger;
 }
@@ -81,6 +93,7 @@ int __cdecl InternalFunctionStop(mc2::czstring Message, mc2::czstring value)
 #ifndef LINUX_BUILD
         emitText(line);
 #endif
+        mc2::stops::note(line);
     }
     return kBreakIntoDebugger;
 }
@@ -89,7 +102,7 @@ auto __cdecl InternalFunctionPause(const char* fmt, ...) -> int
 {
     std::va_list args;
     va_start(args, fmt);
-    emitTagged("PAUSE", fmt, args);
+    emitTagged("PAUSE", fmt, args, true);
     va_end(args);
     return kBreakIntoDebugger;
 }

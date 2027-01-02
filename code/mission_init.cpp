@@ -1,4 +1,5 @@
 #include "brain_execution_policy.h"
+#include "mc2_stop_count.h"
 #include "game_rules.h"
 #include "content_error.h"
 #include "content_limit.h"
@@ -1113,6 +1114,7 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	ZoneScopedN("Mission::init"); MC2_LOAD_SCOPE("Mission::init");
 	mc2airfield::setMission(missionName);   // MC2_AIRFIELD_WORN: drawing only
 	MissionInitFrame f;
+	mc2::stops::reset();
 	mc2::content::resetMission();
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)
 	if (loadType == MISSION_LOAD_SP_QUICKSTART &&
@@ -1196,4 +1198,9 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	{ ZoneScopedN("init.initFinalizeGeometry"); MC2_LOAD_SCOPE("init.initFinalizeGeometry"); initFinalizeGeometry(); }
 	graphics::pump_loading_events();
 	mc2::content::reportMission(missionName);
+	if (const unsigned stopCount = mc2::stops::count(); stopCount > 0) {
+		char kept[mc2::stops::kKept * (mc2::stops::kLineMax + 1) + 1];
+		const std::size_t keptBytes = mc2::stops::last(kept);
+		mc2::fmt::print_err("[STOPS] mission={} count={}\n{}", mc2::fmt::safe(missionName), stopCount, std::string_view(kept, keptBytes));
+	}
 }
