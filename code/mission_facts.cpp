@@ -263,7 +263,11 @@ std::set<std::pair<int, int>> groupAsks(std::string_view source) {
         if (!std::isalpha(static_cast<unsigned char>(text[i])) && text[i] != '_') { ++i; continue; }
         const auto start = i;
         while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) ++i;
-        const auto word = std::string_view(text).substr(start, i - start);   // the whole identifier: savedPlayerLance0 is not PlayerLance0
+        // The whole identifier, underscores left out (the ABL headers write PLAYER_LANCE0): savedPlayerLance0 is not PlayerLance0.
+        std::string stripped;
+        for (std::size_t k = start; k < i; ++k)
+            if (text[k] != '_') stripped += text[k];
+        const std::string_view word = stripped;
         for (const auto& [name, commander] : names) {
             const std::size_t length = std::strlen(name);
             if (!word.starts_with(name) || word.find_first_not_of("0123456789", length) != std::string_view::npos) continue;
