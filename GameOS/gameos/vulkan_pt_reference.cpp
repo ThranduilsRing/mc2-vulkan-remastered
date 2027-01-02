@@ -31,7 +31,6 @@
 
 extern void gos_GetTerrainCameraPos(float* x, float* y, float* z);
 extern const float* gos_GetTerrainMVPMat4();
-extern void __stdcall gos_GetViewport(float* mulX, float* mulY, float* addX, float* addY);
 
 namespace mc2vk::pt {
 namespace {
@@ -140,7 +139,7 @@ bool invert(const double m[16], double out[16]) {
 
 // The camera from the terrain MVP (axisSwap * worldToClip, column-major): the eye is the point whose clip x, y and w all vanish. The matrix may take MC2 world
 // or Stuff space; the terrain camera position (Stuff) tells which, and a Stuff matrix is composed with the world -> Stuff swap so the rays live in TLAS space.
-bool buildCamera(float params[28], bool& stuffSpace, uint32_t width, uint32_t height, float vp[4]) {
+bool buildCamera(float params[28], bool& stuffSpace) {
     const float* mv = gos_GetTerrainMVPMat4();
     if (!mv) return false;
     double m[16];
@@ -185,22 +184,8 @@ bool buildCamera(float params[28], bool& stuffSpace, uint32_t width, uint32_t he
         rt::scene::stuffToWorld(e, ew);
         for (int i = 0; i < 3; ++i) eye[i] = ew[i];
     }
-    // The game draws the world into a viewport rectangle of the image (gos_GetViewport: size and offset in pixels); its clip space spans that rectangle, the
-    // rays are cast over the whole image. Image ndc = a * viewport ndc + b per axis, applied to rows 0 and 1 (clip x and y) of the column-major matrix; the
-    // flip turns the GL clip y (up) into the image row order (down).
-    gos_GetViewport(&vp[0], &vp[1], &vp[2], &vp[3]);
-    if (!(vp[0] > 0.0f) || !(vp[1] > 0.0f)) {
-        vp[0] = static_cast<float>(width);
-        vp[1] = static_cast<float>(height);
-        vp[2] = vp[3] = 0.0f;
-    }
-    const double ax = width / static_cast<double>(vp[0]), bx = (width - 2.0 * vp[2] - vp[0]) / vp[0];
-    const double ay = (kFlipY ? -1.0 : 1.0) * height / static_cast<double>(vp[1]), by = (height - 2.0 * vp[3] - vp[1]) / vp[1];
-    for (int c = 0; c < 4; ++c) {
-        const double r0 = mw[c * 4 + 0], r1 = mw[c * 4 + 1], r3 = mw[c * 4 + 3];
-        mw[c * 4 + 0] = ax * r0 + bx * r3;
-        mw[c * 4 + 1] = ay * r1 + by * r3;
-    }
+    if (kFlipY)   // the GL clip y points up, the image rows run down; clip y is row 1 of the column-major matrix
+        for (int c = 0; c < 4; ++c) mw[c * 4 + 1] = -mw[c * 4 + 1];
     double inv[16];
     if (!invert(mw, inv)) return false;
     std::memset(params, 0, 28 * sizeof(float));
@@ -476,8 +461,7 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
     }
     float params[28];
     bool stuffSpace = false;
-    float vp[4];
-    if (!buildCamera(params, stuffSpace, width, height, vp)) return false;
+    if (!buildCamera(params, stuffSpace)) return false;
     params[8] = static_cast<float>(width);
     params[9] = static_cast<float>(height);
     const bool sceneChanged = ps.generation != s.sceneGen;
@@ -512,8 +496,8 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
         s.msMax = s.gatherMs = 0.0;
         std::memset(s.rays, 0, sizeof(s.rays));
         s.submits = 0;
-        MC2_EVENT(Vk, "PT", 1, "gather restart size={}x{} eye=({:.1f},{:.1f},{:.1f}) sun={} matrix_space={} viewport=({:.0f},{:.0f},{:.0f},{:.0f})", width, height, params[0], params[1], params[2],
-                  params[7] > 0.5f ? "up" : "below_horizon", stuffSpace ? "stuff" : "world", vp[0], vp[1], vp[2], vp[3]);
+        MC2_EVENT(Vk, "PT", 1, "gather restart size={}x{} eye=({:.1f},{:.1f},{:.1f}) sun={} matrix_space={}", width, height, params[0], params[1], params[2],
+                  params[7] > 0.5f ? "up" : "below_horizon", stuffSpace ? "stuff" : "world");
     }
 
     const auto t0 = std::chrono::steady_clock::now();
