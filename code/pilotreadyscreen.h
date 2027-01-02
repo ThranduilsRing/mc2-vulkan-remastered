@@ -42,6 +42,7 @@ public:
 	void setMech( LogisticsMech* pMech );
 	void addSelectedPilot();
 	bool pointerOnHirePanel( float logicalX, float logicalY ) const;   // a point in the 800x600 canvas lies on the open HIRE PILOTS panel
+	bool uiMapPointTaken( float x, float y ) const override { return pointerOnHirePanel( x, y ); }
 
 
 private:

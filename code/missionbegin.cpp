@@ -897,7 +897,7 @@ static void printUiMap( const char* name, LogisticsScreen* screen )
 		return;
 	if ( !screen )
 	{
-		// Left the screens (splash, main menu, multiplayer): the block is printed again on return.
+		// Left the screens (main menu, multiplayer): the block is printed again on return.
 		s_lastName.clear();
 		return;
 	}
@@ -1989,7 +1989,11 @@ const char* MissionBegin::update()
 {
 	updateDumpFrontEndState();
 
-	if (updateSplash()) return pendingPreVideo.empty() ? nullptr : pendingPreVideo.c_str();
+	if (updateSplash())
+	{
+		printUiMap( nullptr, nullptr );   // the main menu is not a front-end screen: coming back prints the block again
+		return pendingPreVideo.empty() ? nullptr : pendingPreVideo.c_str();
+	}
 	ensureScreens();
 
 	leftAnim.update();

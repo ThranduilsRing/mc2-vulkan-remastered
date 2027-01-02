@@ -75,6 +75,8 @@ TEST_CASE("edit text input focus: a focused field destroyed releases its hold")
 }
 
 #include "ui_map_line.h"
+#include "../../code/pilot_drag_rule.h"
+#include <vector>
 
 TEST_CASE("ui map line: a pixel rectangle prints its centre on the 800x600 script grid")
 {
@@ -92,9 +94,23 @@ TEST_CASE("ui map line: a screen with no items says why")
 	CHECK(mc2::uimap::line("load", {}, 800, 600, "legacy_loading") == "[UI_MAP v1] screen=load items=0 reason=legacy_loading\n");
 }
 
-TEST_CASE("ui map line: a screen whose own update was skipped by a modal is not listed as clickable")
+TEST_CASE("ui map: a button whose centre lies on the open hire panel is not listed as clickable")
 {
-	CHECK(mc2::uimap::emptyReason(false) == "modal_has_pointer");
+	// Canvas rectangles: REMOVE PILOT under the panel, ADD PILOT above it, MAIN MENU beside it.
+	const auto item = [](long id, float x, float y, float w, float h) { return mc2::uimap::Item{"button", id, x / 800.f, y / 600.f, w / 800.f, h / 600.f, true, true, {}}; };
+	const auto panelTakes = [](bool open) { return [open](float x, float y) { return mc2::onOpenPanel(open, x, y, 154.f, 88.f, 492.f, 230.f); }; };
+	std::vector<mc2::uimap::Item> items{item(1, 356, 104, 176, 42), item(2, 356, 58, 176, 42), item(3, 678, 60, 100, 20)};
+	auto open = items;
+	mc2::uimap::dropTaken(open, panelTakes(true));
+	REQUIRE(open.size() == 2);
+	CHECK(open[0].id == 2);
+	CHECK(open[1].id == 3);
+	mc2::uimap::dropTaken(items, panelTakes(false));
+	CHECK(items.size() == 3);
+}
+
+TEST_CASE("ui map line: a screen whose own update was skipped is not listed as clickable")
+{
+	CHECK(mc2::uimap::emptyReason(false) == "screen_update_skipped");
 	CHECK(mc2::uimap::emptyReason(true) == "no_buttons_reachable");
-	CHECK(mc2::uimap::line("mech_lab_loadout", {}, 800, 600, mc2::uimap::emptyReason(false)) == "[UI_MAP v1] screen=mech_lab_loadout items=0 reason=modal_has_pointer\n");
 }

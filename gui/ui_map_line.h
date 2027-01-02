@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace mc2::uimap {
 
@@ -19,10 +20,18 @@ struct Item {
 
 constexpr float kGridWidth = 800.0f, kGridHeight = 600.0f;
 
-// Why a screen lists nothing: a modal that skipped the screen's own update owns the pointer, else no button was found.
+// Why a screen lists nothing: its own update did not run this frame (a dialog or panel holds the pointer, or a one-frame
+// early return), else no button was found.
 inline std::string_view emptyReason(bool screenUpdated)
 {
-	return screenUpdated ? "no_buttons_reachable" : "modal_has_pointer";
+	return screenUpdated ? "no_buttons_reachable" : "screen_update_skipped";
+}
+
+// Drops every item whose centre a panel over the screen takes the click from. `taken` gets the centre on the 800x600 grid.
+template <class Taken>
+void dropTaken(std::vector<Item>& items, Taken taken)
+{
+	std::erase_if(items, [&](const Item& item) { return taken((item.x + item.w * 0.5f) * kGridWidth, (item.y + item.h * 0.5f) * kGridHeight); });
 }
 
 inline std::string line(std::string_view screen, std::span<const Item> items, float width, float height, std::string_view reason = {})

@@ -1273,6 +1273,14 @@ void LogisticsScreen::collectUiMap(std::vector<mc2::uimap::Item>& out) const
 {
 	if (!updateRanThisFrame)
 		return;
+	std::vector<mc2::uimap::Item> mine;
+	collectUiMapItems(mine);
+	mc2::uimap::dropTaken(mine, [this](float x, float y) { return uiMapPointTaken(x, y); });
+	out.insert(out.end(), mine.begin(), mine.end());
+}
+
+void LogisticsScreen::collectUiMapItems(std::vector<mc2::uimap::Item>& out) const
+{
 	if (defsUiPageUsable())
 	{
 		// The same offset update() hit-tests with.
