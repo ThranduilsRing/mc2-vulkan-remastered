@@ -663,6 +663,7 @@ set(SOURCES
     "code/missiongui_uicmd_fixture.cpp"
     "code/missiongui_uicmd_verbs.cpp"
     "code/missiongui_uicmd_probe.cpp"
+    "code/missiongui_uicmd_ai.cpp"
     "code/agent_observation.cpp"
     "code/tacticaloverview_state.cpp"
     "code/tacticaloverview.cpp"

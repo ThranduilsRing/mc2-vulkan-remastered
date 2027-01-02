@@ -415,6 +415,7 @@ public:
 		bool uiCmdReadback(UiCmdCtx& c);
 		bool uiCmdProbe(UiCmdCtx& c);
 		bool uiCmdFixture(UiCmdCtx& c);
+		bool uiCmdUnitAi(UiCmdCtx& c);   // ai_fight (code/missiongui_uicmd_ai.cpp)
 		bool uiCmdVerbs(UiCmdCtx& c);   // destroy-building, kill-generator, select-object, walk-unit-offscreen (code/missiongui_uicmd_verbs.cpp)
 		void commandVerbsTick();         // per-frame upkeep of select-object pins and walk-unit-offscreen legs
 

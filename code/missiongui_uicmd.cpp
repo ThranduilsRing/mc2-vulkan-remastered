@@ -275,7 +275,7 @@ void MissionInterfaceManager::processUiCommandChannel()
 			mc2::replay::failRecording(line);
 			mc2::fmt::print(stderr, "UI command refused: {} ({})\n", line, c.note);
 		} else {
-			(void)(uiCmdBasic(c) || uiCmdWorld(c) || uiCmdReadback(c) || uiCmdProbe(c) || uiCmdFixture(c));
+			(void)(uiCmdBasic(c) || uiCmdWorld(c) || uiCmdReadback(c) || uiCmdProbe(c) || uiCmdUnitAi(c) || uiCmdFixture(c));
 		}
 		const char* result = c.result;
 		const std::string& note = c.note;

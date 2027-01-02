@@ -1,4 +1,5 @@
 #include "tick_commit.h"
+#include "unit_ai_fight.h"
 #include "vk_scene_renderer.h"
 #include "sim_tick_cost.h"
 #include <algorithm>
@@ -1420,6 +1421,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	// Queue completion belongs to the tick, including its fixed frame length.
 	orderTickCompletion.reset();
 	if (runSim) updateMissionTest(true);
+	if (runSim && mc2::unit_ai_fight::armed) mc2::unit_ai_fight::stepEnd();
 	frameLen();
 	if (runSim) mc2::diagnostic::simPhaseTickEnd();
 

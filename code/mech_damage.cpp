@@ -8,6 +8,7 @@
 #include "pilot_drive.h"
 #include "Gates/render_options.h"
 #include "../GameOS/gameos/gos_gamepad.h"
+#include "unit_ai_fight.h"
 
 
 bool BattleMech::hitInventoryItem (long itemIndex, bool setupOnly) {
@@ -552,6 +553,9 @@ long BattleMech::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultiplayC
 		mc2::fmt::to_buf(_cbf, "{{\"ev\":\"hit\",\"a_wid\":{:d},\"a_team\":{:d},\"t_wid\":{:d},\"t_team\":{:d},\"dmg\":{:.1f},\"loc\":{:d}}}", mc2::fmt::as_u32(static_cast<unsigned>(shotInfo->attackerWID)), mc2::fmt::as_i32(_cbAtk ? _cbAtk->getTeamId() : -1L), mc2::fmt::as_u32(getWatchID(false)), mc2::fmt::as_i32(getTeamId()), static_cast<double>(shotInfo->damage), mc2::fmt::as_i32(static_cast<int>(shotInfo->hitLocation)));
 		mc2_diag::writeEvent("COMBAT", 1, 0, _cbf);
 	}
+
+	if (mc2::unit_ai_fight::armed)
+		mc2::unit_ai_fight::onHit(shotInfo->attackerWID, getWatchID(false), shotInfo->damage, static_cast<long>(shotInfo->hitLocation));
 
 	if ((getTeam() && Team::noPain[getTeamId()]) || localInvulnerable)
 		return(NO_ERR);
