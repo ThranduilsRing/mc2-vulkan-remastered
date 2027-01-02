@@ -177,7 +177,7 @@
     },
     "LOADOUT_MIGRATE": {
       "status": "keep",
-      "reason": "code/logisticsdata_save.cpp: printed only when a loaded save's loadout changed because the chassis layout moved on (moved/dropped components, C-bill refund, replaced variant); a current-layout save prints none. It is the receipt for refunded C-bills, so it must not hide behind MC2_DIAG_VERBOSE; tools/campaign_save_roundtrip.py proofs read it."
+      "reason": "code/logisticsdata_load.cpp: printed only when a loaded save's loadout changed because the chassis layout moved on (moved/dropped components, C-bill refund, replaced variant); a current-layout save prints none. It is the receipt for refunded C-bills, so it must not hide behind MC2_DIAG_VERBOSE; tools/campaign_save_roundtrip.py proofs read it."
     },
     "LOAD_PHASES": {
       "status": "keep",

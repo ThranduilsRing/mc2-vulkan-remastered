@@ -694,6 +694,8 @@ set(SOURCES
     "code/logisticsdata_init.cpp"
     "code/logisticsdata_inventory.cpp"
     "code/logisticsdata_save.cpp"
+    "code/logisticsdata_load.cpp"
+    "code/logisticsdata_mission_end.cpp"
     "code/career_content.cpp"
     "code/career_catalog.cpp"
     "code/career_trip.cpp"

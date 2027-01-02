@@ -240,8 +240,10 @@ Split commit: `009e31493`.
 | `logisticsdata_economy.cpp` | LogisticsData: the campaign economy of the Magic builds (MCO fees and pilot hiring, MC2X/MCO RP <-> C-Bills). |
 | `logisticsdata_init.cpp` | LogisticsData: the front-end data load (components, pilots, variants, vehicles), the smart-load gate and the mission availability queries. |
 | `logisticsdata_inventory.cpp` | LogisticsData: components, mech purchase and sale, force groups, inventory lists and the vehicle pilot (with the infinite-money cheat gate). |
+| `logisticsdata_load.cpp` | LogisticsData: reading and checking a campaign save -- validate, load, the saved variants and their preflight, and the owned mechs. |
+| `logisticsdata_mission_end.cpp` | LogisticsData: the end of a mission -- script money, settling a finished mission (payout, pilots, mechs, vehicles) and the skip after a loss. |
 | `logisticsdata_modify.cpp` | LogisticsData: current-mission accessors, mech modification accept / cancel, and the encrypt / decrypt helpers. |
-| `logisticsdata_save.cpp` | LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups. |
+| `logisticsdata_save.cpp` | LogisticsData: removeMechsInForceGroup, pilot ranking, the campaign save writer, the roster reset and the mech / pilot / variant lookups. |
 | `logisticsdata_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
 ## `code/logisticsmissioninfo.cpp`
@@ -299,7 +301,8 @@ Split commit: `e8aaccaa1`.
 | `mission_init_parts.cpp` | Mission Part initialization shared by the engine and offline fixtures. |
 | `mission_movers.cpp` | Mission: createPartObject, addMover, removeMover, tradeMover, drop zones and gate queries. |
 | `mission_parts_archive.cpp` | Part archives stage validated records before publishing mission state. |
-| `mission_update.cpp` | Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit. |
+| `mission_systems.cpp` | (no description comment) |
+| `mission_update.cpp` | (no description comment) |
 | `mission_update_audit.cpp` | Mission: the runtime-bridge mover.state emitter and the mover-registry coherence audit that Mission::update calls once per frame. Declared in mission_internal.h. |
 | `mission_update_test.cpp` | This section also builds by itself in tests/unit/test_mission_planner.cpp. |
 | `mission_internal.h` | shared include bundle, extern globals and declarations of the pieces |
@@ -319,6 +322,7 @@ Split commit: `1af09dd12`.
 | `missiongui_style.cpp` | MissionInterfaceManager: the VTOL, old-style and area-of-effect control styles, waypoint paths and the click-driven update overload. |
 | `missiongui_support.cpp` | MissionInterfaceManager: air strikes, reinforcements, VTOL calls, salvage, repair, pause API, nav markers and sensor strikes. |
 | `missiongui_uicmd.cpp` | MissionInterfaceManager: UI-command channel: file polling, verb dispatch and the ack epilogue. |
+| `missiongui_uicmd_ai.cpp` | MissionInterfaceManager: the unit AI arena (verb `ai_fight`). Needs MC2_TEST_SPAWN=1 on top of MC2_UI_COMMAND_FILE, single player only. |
 | `missiongui_uicmd_fixture.cpp` | MissionInterfaceManager: test-only fixtures and determinism verbs (spawn, teleport, freeze_movers, set_light, animate). |
 | `missiongui_uicmd_probe.cpp` | MissionInterfaceManager: RENDERER-INPUT-READBACK-1 verbs (light_row, draw_path, shadow_feed, ground, pixel). |
 | `missiongui_uicmd_verbs.cpp` | MissionInterfaceManager: scenario verbs for play-condition proofs (destroy-building, kill-generator, select-object, walk-unit-offscreen). |

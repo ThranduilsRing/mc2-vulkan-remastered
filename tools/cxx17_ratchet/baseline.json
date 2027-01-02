@@ -1808,11 +1808,15 @@
   "code/logisticsdata_inventory.cpp": {
    "LG05": 1
   },
+  "code/logisticsdata_load.cpp": {
+   "LG08": 1
+  },
+  "code/logisticsdata_mission_end.cpp": {},
   "code/logisticsdata_modify.cpp": {
    "LG05": 1
   },
   "code/logisticsdata_save.cpp": {
-   "LG05": 5
+   "LG05": 6
   },
   "code/logisticsdialog.cpp": {
    "LG06": 1,

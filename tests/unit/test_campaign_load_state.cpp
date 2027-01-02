@@ -416,9 +416,10 @@ TEST_CASE("campaign skip (1755): a quicksave and reload keeps the mission's bonu
 TEST_CASE("campaign script variables (1755): all sixteen are written, and restored only at the end of a load that took (source pin)") {
     const std::string src = readSource("code/logisticsdata_save.cpp");
     const std::string saveFn = between(src, "LogisticsData::save(FitIniFile&file,boolafterMission)", "LogisticsData::resetCampaignRoster");
+    const std::string loadSrc = readSource("code/logisticsdata_load.cpp");
     CHECK(saveFn.find("saveCampaignGlobalVars(vars)") != std::string::npos);
     CHECK(saveFn.find("writeCampaignVars(file,vars)") != std::string::npos);   // the block itself round-trips in test_save_staged
-    const std::string loadFn = between(src, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
+    const std::string loadFn = between(loadSrc, "LogisticsData::load(FitIniFile&file)", "LogisticsData::loadVariant");
     const auto read = loadFn.find("readCampaignVars(file,vars)");
     REQUIRE(read != std::string::npos);
     CHECK(loadFn.find("restoreCampaignGlobalVars(vars)", read) != std::string::npos);
@@ -432,7 +433,7 @@ TEST_CASE("quickload (1755): saved variants are read against the live catalogue 
     REQUIRE(probe != std::string::npos);
     CHECK(stage.find("returnfalse;", probe) != std::string::npos);   // v1 and v2 both stage here; a refusal keeps the running mission
     CHECK(stage.find("f.logisticsText=", probe) != std::string::npos);   // the text is handed on only after the probe passed
-    const std::string probeFn = between(readSource("code/logisticsdata_save.cpp"), "LogisticsData::probeSavedVariants(", "LogisticsData::preflightModCampaignSave(FitIniFile&file){");
+    const std::string probeFn = between(readSource("code/logisticsdata_load.cpp"), "LogisticsData::probeSavedVariants(", "LogisticsData::preflightModCampaignSave(FitIniFile&file){");
     CHECK(probeFn.find("scratchVariants") != std::string::npos);   // throwaway destinations: the live catalogue is not touched
     CHECK(probeFn.find("reloadForModLayers") == std::string::npos);
 }
@@ -479,7 +480,7 @@ TEST_CASE("campaign skip (1196): the keys are optional, a count out of range is 
 // LogisticsData and Logistics need the game (source pins): Go on pays nothing through setMissionCompleted, and the question comes before the
 // autosave that MissionResults::end() writes.
 TEST_CASE("campaign skip (1196): Go on never calls setMissionCompleted, and the question stands before the autosave") {
-    const std::string data = readSource("code/logisticsdata_save.cpp");
+    const std::string data = readSource("code/logisticsdata_mission_end.cpp");
     const std::string skip = between(data, "boolLogisticsData::skipLostMission()", "returntrue;");
     CHECK(skip.find("missionInfo->skipMission()") != std::string::npos);
     CHECK(skip.find("setMissionCompleted(") == std::string::npos);   // that one pays the objectives and settles the pilots and mechs
@@ -586,7 +587,7 @@ TEST_CASE("1960: a mission part is found by its CSVFile name before its number")
 }
 
 TEST_CASE("1960: a surviving mech goes back by the exact variant of the deployed snapshot, the name lookup is the fallback") {
-    const std::string src = readSource("code/logisticsdata_save.cpp");
+    const std::string src = readSource("code/logisticsdata_mission_end.cpp");
     const std::string body = between(src, "constchar*pilotKey=", "if(pVariant){addMechToInventory");
     const auto snapshot = body.find("deployedMechSnapshot"), byName = body.find("getVariant(vname)");
     REQUIRE(snapshot != std::string::npos);
@@ -706,7 +707,7 @@ TEST_CASE("imported campaigns (2239): KeepLastUnit and ArchiveWhenFinished are r
     CHECK(keyed.linear().archiveWhenFinished);
     // the rule sits in sellMech itself (both screens), the archive key beside the mod id, and repair all prices first
     CHECK(between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::sellMech(", "Newestfirst").find("keepsLastUnit()&&instance->getInventory().size()<=1") != std::string::npos);   // the units the player sees, not hidden foot infantry
-    CHECK(readSource("code/logisticsdata_save.cpp").find("probe.linear().archiveWhenFinished||") != std::string::npos);
+    CHECK(readSource("code/logisticsdata_load.cpp").find("probe.linear().archiveWhenFinished||") != std::string::npos);
     // the purchase screen's cancel sells every loose unit and restores them: it must not meet the rule (else a copy is added for free)
     CHECK(between(readSource("code/mechpurchasescreen.cpp"), "MechPurchaseScreen::end()", "prevInventoryElem.getColors").find("sellMech((*iter),false)") != std::string::npos);
     const std::string all = between(readSource("code/logisticsdata_inventory.cpp"), "LogisticsData::repairAll()", "LogisticsData::sellMech(");

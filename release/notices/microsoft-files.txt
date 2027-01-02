@@ -154,6 +154,8 @@ code/logisticsdata_availability.cpp
 code/logisticsdata_init.cpp
 code/logisticsdata_internal.h
 code/logisticsdata_inventory.cpp
+code/logisticsdata_load.cpp
+code/logisticsdata_mission_end.cpp
 code/logisticsdata_modify.cpp
 code/logisticsdata_save.cpp
 code/logisticsdialog.cpp

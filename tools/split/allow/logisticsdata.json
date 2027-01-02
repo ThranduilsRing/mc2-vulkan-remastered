@@ -8,5 +8,6 @@
   "tools/mc2_modlint/modlint_variant_csv.h"
  ],
  "_scripts_reason": "Reviewed: checklib.py, test_csvfile.cpp and modlint_variant_csv.h cite logisticsdata.cpp in comments only; tools/gate_codemod.py (lane 1 gate tooling) lists the file and is not edited here.",
- "split_commit": "009e31493"
+ "split_commit": "009e31493",
+ "_note_2604": "logisticsdata_save.cpp was cut again into logisticsdata_load.cpp (reading and checking a save) and logisticsdata_mission_end.cpp (settling a mission). Whole top-level units moved verbatim; the only linkage change is printCampaignState (unnamed-namespace template, used by save and load), which moved into logisticsdata_internal.h still in an unnamed namespace, so each piece holds its own inline copy. Readers of the moved source (tests/unit/CMakeLists.txt slices, test_campaign_load_state.cpp, test_match_end.cpp and the other source readers) read the piece that now owns the text."
 }

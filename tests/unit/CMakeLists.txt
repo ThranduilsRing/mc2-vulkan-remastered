@@ -1661,7 +1661,7 @@ target_sources(mc2_tests PRIVATE test_techbrain_tables.cpp)
 # test's doubles supply only the logistics inventory.
 mc2_height_slice(weapon_supply code/logisticsdata_modify.cpp
     "namespace {\nstd::map<long, long> weaponCounts(" "\n\n\nconst std::string& LogisticsData::getCurrentMission()")
-mc2_height_slice(vehicle_salvage code/logisticsdata_save.cpp
+mc2_height_slice(vehicle_salvage code/logisticsdata_mission_end.cpp
     "\tmissionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance"
     "\n\t// Recover surviving pilots and their vehicles for the next mission.")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/weapon_supply.inc" CONTENT "${weapon_supply}")
@@ -1673,11 +1673,11 @@ mc2_height_slice(foot_hidden code/logisticsdata_inventory.cpp
     "bool LogisticsData::footHidden( const LogisticsVariant* pVar ) const" "\nint LogisticsData::getPurchasableMechs(")
 mc2_height_slice(foot_campaign_sells code/logisticsdata_inventory.cpp "bool LogisticsData::campaignSells(" "\nbool LogisticsData::footHidden(")
 mc2_height_slice(foot_inventory_view code/logisticsdata_inventory.cpp "\tsnapshot.reserve( inventory.size() );" "\treturn snapshot;")
-mc2_height_slice(foot_load_mech code/logisticsdata_save.cpp "\t\tinventory.push_back( std::move(mech) );" "\t\tif ( pilotKey )")
-mc2_height_slice(foot_pilot_loop code/logisticsdata_save.cpp "\t\t\telse for ( auto pIter = pilots.begin()" "\n\t\t}\n\n\t\t// it could have had no pilot")
-mc2_height_slice(foot_load_report code/logisticsdata_save.cpp
+mc2_height_slice(foot_load_mech code/logisticsdata_load.cpp "\t\tinventory.push_back( std::move(mech) );" "\t\tif ( pilotKey )")
+mc2_height_slice(foot_pilot_loop code/logisticsdata_load.cpp "\t\t\telse for ( auto pIter = pilots.begin()" "\n\t\t}\n\n\t\t// it could have had no pilot")
+mc2_height_slice(foot_load_report code/logisticsdata_load.cpp
     "\tif ( const auto hidden = std::ranges::count_if( inventory" "\tif ( mc2::inventory_restore::needsNotice( restoreReport ) )")
-mc2_height_slice(foot_migration code/logisticsdata_save.cpp
+mc2_height_slice(foot_migration code/logisticsdata_load.cpp
     "\t// A save from before the stockpile held its salvaged vehicles in the inventory" "\n\t// A migrated variant that dropped components")
 mc2_height_slice(foot_add_inventory code/logisticsdata_inventory.cpp
     "\t\tpMech->setColors( baseColor, highlight1, highlight2 );\n\t\t// Foot infantry the campaign does not sell" "\t}\n\telse\n\t{\n\t\tgosASSERT(!\"couldn't add the mech")
@@ -1696,24 +1696,24 @@ target_sources(mc2_tests PRIVATE test_vehicle_marks_seam.cpp)
 # Refused campaign loads: compile the actual load/preflight/save decisions against
 # a catalog and campaign double. Keep the harness usable with origin/main sources
 # too: the new name/snapshot helpers are absent there, so their slices are empty.
-mc2_height_slice(refused_load code/logisticsdata_save.cpp
+mc2_height_slice(refused_load code/logisticsdata_load.cpp
     "\tif (auto validated = validateCampaignSave(file); !validated)\n\t\treturn validated;\n\n\t// A save keeps the chassis it owns (a compat-kit mech"
     "\n\tmc2::rules::publish(mc2::rules::readFit(file,")
-mc2_height_slice(refused_preflight code/logisticsdata_save.cpp
+mc2_height_slice(refused_preflight code/logisticsdata_load.cpp
     "std::expected<void, long> LogisticsData::preflightModCampaignSave(" "std::expected<void, long> LogisticsData::readSavedVariant(\n")
-mc2_height_slice(refused_reader code/logisticsdata_save.cpp
+mc2_height_slice(refused_reader code/logisticsdata_load.cpp
     "static bool variantCountInRange(" "std::expected<void, long> LogisticsData::probeSavedVariants(")
 mc2_height_slice(refused_save code/logisticsdata_save.cpp
     "\t// A roster the loader refuses (a count past the cap)" "\tfile.writeBlock( \"Version\" );")
 mc2_height_slice(refused_rules code/mechbayscreen_update.cpp
     "\t\t\t\t\tbool written =" "\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\treturn;")
-mc2_height_slice(refused_validate code/logisticsdata_save.cpp
+mc2_height_slice(refused_validate code/logisticsdata_load.cpp
     "\t// An oversized roster count is refused here, before any caller" "std::expected<void, long> LogisticsData::load( FitIniFile& file )")
-file(READ "${MC2_WORKTREE_ROOT}/code/logisticsdata_save.cpp" refused_source)
+file(READ "${MC2_WORKTREE_ROOT}/code/logisticsdata_load.cpp" refused_source)
 set(refused_names "")
 if(refused_source MATCHES "static std::expected<std::vector<std::string>, long> savedChassisNames")
-    mc2_height_slice(refused_names code/logisticsdata_save.cpp
-        "static std::expected<std::vector<std::string>, long> savedChassisNames(" "long\tLogisticsData::save(")
+    mc2_height_slice(refused_names code/logisticsdata_load.cpp
+        "static std::expected<std::vector<std::string>, long> savedChassisNames(" "static bool savedPurchaseAll(")
 endif()
 file(READ "${MC2_WORKTREE_ROOT}/code/package_chassis_registry.cpp" refused_registry_source)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/package_chassis_registry.cpp")

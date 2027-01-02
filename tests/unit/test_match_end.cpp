@@ -76,7 +76,7 @@ TEST_CASE("match end: the game calls the holds (source pins: frame gate, paid on
     const std::string frame = readSource("code/mechcmd2_frame.cpp");
     CHECK(has(frame, "options.runMission&&mc2::net::missionUpdates(s_keptForResult,mission->isActive())"));
     CHECK(has(frame, "elses_keptForResult=true;"));
-    CHECK(has(readSource("code/logisticsdata_save.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return;"));
+    CHECK(has(readSource("code/logisticsdata_mission_end.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return;"));
     CHECK(has(readSource("code/campaign_extra.cpp"), "if(!mc2::net::completionPays(missionInfo->campaignOver()))return0;"));
     // The page closed without closeCampaign (Load, New campaign): the kept mission goes down before end() and the next mission.
     CHECK(has(readSource("code/logistics.cpp"), "if(!MPlayer&&mission&&mission->isActive())mission->destroy();missionResults->end();"));
