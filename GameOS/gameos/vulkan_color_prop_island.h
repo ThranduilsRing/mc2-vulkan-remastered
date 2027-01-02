@@ -35,6 +35,8 @@ uint64_t mc2_color_prop_island_alpha_content_hash();
 int mc2_color_prop_island_get_alpha_arrays(void** views, uint32_t* generation);
 // The alpha-OFF group's size-bucket views (same contract, kMaxBuckets entries), or 0 while the island has none.
 int mc2_color_prop_island_get_albedo_off_arrays(void** views, uint32_t* generation);
+// The island's PropMaterialGpu table as a VkBuffer handle (read-only use, within the frame), or 0 before the table is uploaded.
+int mc2_color_prop_island_get_material_table(uint64_t* buffer, uint32_t* generation);
 
 // Per-frame entry. Renders the visible static-prop color instances in-place into the
 // shared scene GBuffer. Pulls its geometry/instance feed from the batcher.

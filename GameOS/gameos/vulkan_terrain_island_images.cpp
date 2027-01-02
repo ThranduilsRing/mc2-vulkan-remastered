@@ -1759,3 +1759,14 @@ void refresh_biased_samplers(TerrainIsland* s) {
 // Called from mclib/terrain.cpp: after the dense recipe build (every cook input is final) and from Terrain::destroy (a load given up).
 extern "C" void mc2_vk_terrain_colormap_early_start() { vk_terrain_detail::start_early_colormap(); }
 extern "C" void mc2_vk_terrain_colormap_early_abandon() { vk_terrain_detail::early_colormap_slot().abandon(); }
+
+// The colour map the terrain shader samples, for a read-only binding by the ray scene (same mapping: uv = (x - left, top - y) * oneOverWorldUnits). The view
+// belongs to the island's resident texture and is read within the frame; 0 until the mission's colour map is live.
+extern "C" int mc2_vk_terrain_get_colormap(void** view, float* params3, uint64_t* version) {
+    const auto* s = vk_terrain_detail::parkedIsland();
+    if (!view || !params3 || !version || !s || !s->colormapReady || !s->colormapTexture.view()) return 0;
+    *view = reinterpret_cast<void*>(s->colormapTexture.view());
+    for (int k = 0; k < 3; ++k) params3[k] = s->colormapCookParams[k];
+    *version = s->colormapVersionImported;
+    return 1;
+}

@@ -58,6 +58,9 @@
 #include "vk_render_infra.h"   // headroom() for the prop build back-off
 #include "vk_rt_selftest.h"
 #include "vulkan_color_prop_island.h"
+
+// vulkan_terrain_island_images.cpp: the terrain colour map view and its (left, top, one over span), or 0 until it is live.
+extern "C" int mc2_vk_terrain_get_colormap(void** view, float* params3, uint64_t* version);
 #include "vulkan_context.h"
 #include "vulkan_mover_shadow.h"
 #include "vulkan_shadow_island_live.h"
@@ -822,8 +825,19 @@ struct ProbeHit {
     uint32_t prim, custom, row;
     int32_t layer, packet, flags;
 };
+constexpr size_t kProbeFloats = 24;   // per ray: rt_scene_probe.comp.slang results, 6 vec4
+// The surface record of a hit (rt_hit_surface.slang HitSurface).
+struct ProbeSurface {
+    uint32_t kind;
+    float pos[3], shade[3], face[3], color[3], alpha, rough, metal;
+};
+ProbeSurface surfAt(const std::vector<float>& out, size_t i) {
+    const float* o = &out[i * kProbeFloats];
+    return {static_cast<uint32_t>(o[11]), {o[8], o[9], o[10]}, {o[12], o[13], o[14]}, {o[20], o[21], o[22]}, {o[16], o[17], o[18]}, o[15], o[19], o[23]};
+}
+float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 ProbeHit hitAt(const std::vector<float>& out, size_t i) {
-    const float* o = &out[i * 8];
+    const float* o = &out[i * kProbeFloats];
     return {o[0] != 0.0f, o[1], static_cast<uint32_t>(o[2]), static_cast<uint32_t>(o[3]), static_cast<uint32_t>(o[4]), static_cast<int32_t>(o[5]),
             static_cast<int32_t>(o[6]), static_cast<int32_t>(o[7])};
 }
@@ -848,12 +862,17 @@ void probeMaterials(VulkanContext& ctx, State& s) {
     uint32_t gen = 0;
     const bool off = mc2_color_prop_island_get_albedo_off_arrays(offViews, &gen) != 0;
     const bool on = mc2_color_prop_island_get_alpha_arrays(onViews, &gen) != 0;
+    void* groundView = nullptr;
+    float groundMap[3]{};
+    uint64_t groundVersion = 0, propTable = 0;
+    const bool ground = mc2_vk_terrain_get_colormap(&groundView, groundMap, &groundVersion) != 0;
+    const bool table = mc2_color_prop_island_get_material_table(&propTable, &gen) != 0;
     const uint32_t rowCount = static_cast<uint32_t>(1 + s.propRows.size() + s.terrainBlas.size());
-    if ((needOff && !off) || (needOn && !on) || (!off && !on)) {
+    if ((needOff && !off) || (needOn && !on) || (!off && !on) || !ground || !table) {
         if (++s.matProbeWait < kMatProbeWaitCalls) return;
         s.matProbed = true;
-        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "material result=FAIL reason=albedo_arrays off={} on={} need_off={} need_on={} rows={}", off ? 1 : 0, on ? 1 : 0,
-                  needOff ? 1 : 0, needOn ? 1 : 0, rowCount);
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "material result=FAIL reason=albedo_arrays off={} on={} need_off={} need_on={} ground_color={} prop_table={} rows={}", off ? 1 : 0, on ? 1 : 0,
+                  needOff ? 1 : 0, needOn ? 1 : 0, ground ? 1 : 0, table ? 1 : 0, rowCount);
         return;
     }
     s.matProbed = true;
@@ -865,6 +884,7 @@ void probeMaterials(VulkanContext& ctx, State& s) {
     std::vector<float> rays;
     std::vector<Expect> propX, vegX, terrX;
     std::vector<size_t> vegGridFirst, vegGridCount;
+    std::vector<std::array<float, 3>> propFace;   // the CPU face normal of each prop target
     auto expectOf = [&](uint32_t id, const Target& tg) {
         const MaterialRow& r = s.propRows[tg.row];
         return Expect{id, kPropRowBase + tg.row, tg.prim, r.packet, r.albedoLayer};
@@ -895,6 +915,7 @@ void probeMaterials(VulkanContext& ctx, State& s) {
         if (!pickTarget(i, ty, 0, w, tg)) return;
         pushTriRay(rays, w, 1.0f / 3.0f, 1.0f / 3.0f);
         propX.push_back(expectOf(id, tg));
+        propFace.push_back({w.n[0], w.n[1], w.n[2]});
         propInst.push_back(i);
     };
     for (size_t i = 0; i < s.instances.size() && propX.size() < 8; i += step) tryProp(i);
@@ -943,13 +964,16 @@ void probeMaterials(VulkanContext& ctx, State& s) {
         terrX.push_back({kTerrainObjectId, terrainBase + p.tile, 0, p.tile, -1});
     }
     const size_t n = rays.size() / 8;
-    std::vector<float> outA(n * 8, 0.0f), outO(n * 8, 0.0f);
+    std::vector<float> outA(n * kProbeFloats, 0.0f), outO(n * kProbeFloats, 0.0f);
     SceneProbeInputs in;
     in.tlas = s.tlas.get();
     in.materials = s.materials.get();
     in.uvIndex = s.uvIndex.get();
     in.vbo = s.propVbo;
     in.stride = s.propStride;
+    in.propMaterials = reinterpret_cast<VkBuffer>(propTable);
+    in.groundColor = reinterpret_cast<VkImageView>(groundView);
+    std::copy(groundMap, groundMap + 3, in.groundMap);
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
         in.alphaOff[b] = off ? reinterpret_cast<VkImageView>(offViews[b]) : VK_NULL_HANDLE;
         in.alphaOn[b] = on ? reinterpret_cast<VkImageView>(onViews[b]) : VK_NULL_HANDLE;
@@ -1012,10 +1036,38 @@ void probeMaterials(VulkanContext& ctx, State& s) {
         else report("terrain", i, a, e);
         opaqueDiffs += sameHit(a, o) ? 0u : 1u;
     }
-    const bool pass = !propX.empty() && propOk == propX.size() && !vegX.empty() && vegOk == vegX.size() && !terrX.empty() && terrOk == terrX.size() &&
+    // The surface record (rt_hit_surface.slang): props carry a unit shading normal on the face side and a colour and material values inside their ranges; the
+    // face normal matches the CPU triangle; ground hits report the ground kind and a finite colour. The texture itself has no CPU copy to compare with.
+    uint32_t surfOk = 0, surfBad = 0, normalBad = 0, faceBad = 0, groundOk = 0;
+    float groundMean[3]{};
+    auto colorOk = [](const ProbeSurface& f) {
+        for (float c : f.color) if (!(c >= 0.0f && c <= 1.0f)) return false;
+        return f.alpha >= 0.0f && f.alpha <= 1.0f && f.rough >= 0.0f && f.rough <= 1.0f && f.metal >= 0.0f && f.metal <= 1.0f;
+    };
+    for (size_t k = 0; k < propX.size(); ++k) {
+        const ProbeHit a = hitAt(outA, k);
+        const ProbeSurface f = surfAt(outA, k);
+        if (!a.hit) continue;
+        const bool unit = std::abs(std::sqrt(dot3(f.shade, f.shade)) - 1.0f) < 1e-3f;
+        const bool side = dot3(f.shade, f.face) > 0.0f;
+        const bool face = a.prim != propX[k].prim || dot3(f.face, propFace[k].data()) > 0.99f;
+        normalBad += (unit && side) ? 0u : 1u;
+        faceBad += face ? 0u : 1u;
+        const bool ok = (f.kind == 2u || f.kind == 3u) && unit && side && face && colorOk(f);
+        ++(ok ? surfOk : surfBad);
+    }
+    for (size_t k = 0; k < terrX.size(); ++k) {
+        const ProbeSurface f = surfAt(outA, terrFirst + k);
+        const bool ok = hitAt(outA, terrFirst + k).hit && f.kind == 1u && colorOk(f) && f.alpha > 0.0f;
+        groundOk += ok ? 1u : 0u;
+        for (int c = 0; c < 3; ++c) groundMean[c] += f.color[c] / static_cast<float>(std::max<size_t>(1, terrX.size()));
+    }
+    const bool surfacePass = !propX.empty() && surfBad == 0 && surfOk > 0 && groundOk == terrX.size();
+    const bool pass = surfacePass && !propX.empty() && propOk == propX.size() && !vegX.empty() && vegOk == vegX.size() && !terrX.empty() && terrOk == terrX.size() &&
                       holes > 0 && falseHoles == 0 && opaqueDiffs == 0;
-    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "material result={} props={}/{} vegetation={}/{} terrain={}/{} holes={} false_holes={} opaque_diffs={} prim_info={} rows={} rays={}",
-              pass ? "PASS" : "FAIL", propOk, propX.size(), vegOk, vegX.size(), terrOk, terrX.size(), holes, falseHoles, opaqueDiffs, primDiffs, rowCount, n);
+    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "material result={} props={}/{} vegetation={}/{} terrain={}/{} holes={} false_holes={} opaque_diffs={} prim_info={} rows={} rays={} surface_props={}/{} normal_bad={} face_bad={} surface_ground={}/{} ground_mean={:.3f},{:.3f},{:.3f} surface_movers=not_done",
+              pass ? "PASS" : "FAIL", propOk, propX.size(), vegOk, vegX.size(), terrOk, terrX.size(), holes, falseHoles, opaqueDiffs, primDiffs, rowCount, n,
+              surfOk, surfOk + surfBad, normalBad, faceBad, groundOk, terrX.size(), groundMean[0], groundMean[1], groundMean[2]);
 }
 
 // A mover leaves: its BLAS retires frame-fenced (the TLAS of an in-flight frame may still reference it) and its slot becomes reusable.

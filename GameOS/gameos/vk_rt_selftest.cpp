@@ -8,6 +8,7 @@
 #include "vk_rt_selftest.h"
 
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <format>
 #include <optional>
@@ -139,11 +140,11 @@ bool traceRays(const VulkanContext& ctx, VkAccelerationStructureKHR tlas, std::s
 bool traceSceneRays(const VulkanContext& ctx, const SceneProbeInputs& in, std::span<const float> rays, std::span<float> out, bool forceOpaque) {
     const size_t count = rays.size() / 8;
     const VkImageView off = in.alphaOff[0] ? in.alphaOff[0] : in.alphaOn[0], on = in.alphaOn[0] ? in.alphaOn[0] : in.alphaOff[0];   // a missing array: bind the other
-    if (!ctx.rt().rayQuery || in.tlas == VK_NULL_HANDLE || !in.materials || !in.uvIndex || in.vbo == 0 || !off || count == 0 || out.size() < count * 8)
+    if (!ctx.rt().rayQuery || in.tlas == VK_NULL_HANDLE || !in.materials || !in.uvIndex || in.vbo == 0 || !off || count == 0 || out.size() < count * 24 || !in.propMaterials || !in.groundColor)
         return false;
     const VkDevice dev = ctx.device();
     Bench b(ctx);
-    if (!b.init(rays, "rt_scene_probe.comp.spv", kSceneProbeBindings, kSceneProbePushBytes, 2)) return false;
+    if (!b.init(rays, "rt_scene_probe.comp.spv", kSceneProbeBindings, kSceneProbePushBytes, 6)) return false;
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -157,11 +158,15 @@ bool traceSceneRays(const VulkanContext& ctx, const SceneProbeInputs& in, std::s
     b.set.writeBuffer(dev, 3, in.materials);
     b.set.writeBuffer(dev, 4, in.uvIndex);
     b.set.writeImage(dev, 5, samp.get(), off);
+    b.set.writeBuffer(dev, 13, in.propMaterials);
+    b.set.writeImage(dev, 14, samp.get(), in.groundColor);
     for (uint32_t k = 1; k < mc2::prop_buckets::kMaxBuckets; ++k)   // PROP-ARRAY-BUCKETS: bindings 10..12, alpha-OFF size buckets 1..3
         b.set.writeImage(dev, 9 + k, samp.get(), in.alphaOff[k] ? in.alphaOff[k] : off);
     for (uint32_t k = 0; k < mc2::prop_buckets::kMaxBuckets; ++k)   // PROP-ARRAY-BUCKETS: bindings 6..9, one per alpha-ON size bucket
         b.set.writeImage(dev, 6 + k, samp.get(), in.alphaOn[k] ? in.alphaOn[k] : on);
-    const uint32_t push[4] = {static_cast<uint32_t>(in.vbo), static_cast<uint32_t>(in.vbo >> 32), in.stride, forceOpaque ? 1u : 0u};
+    const float gm[3] = {in.groundMap[0], in.groundMap[1], in.groundMap[2]};
+    uint32_t push[8] = {static_cast<uint32_t>(in.vbo), static_cast<uint32_t>(in.vbo >> 32), in.stride, forceOpaque ? 1u : 0u, 0, 0, 0, 1u};
+    std::memcpy(&push[4], gm, sizeof(gm));
     const bool ok = submitOneShot(ctx, [&](VkCommandBuffer cmd) {
         recordBarrier(ctx, cmd, Phase::Tlas, Phase::Consumer);
         mc2vk::infra::bind(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, b.pipe.get());
@@ -179,7 +184,7 @@ bool traceSceneRays(const VulkanContext& ctx, const SceneProbeInputs& in, std::s
         dep.pMemoryBarriers = &mb;
         ctx.cmdPipelineBarrier2(cmd, dep);
     }, "rt scene material probe");
-    return ok && b.results.read(out.data(), count * 32);
+    return ok && b.results.read(out.data(), count * 96);
 }
 
 bool runSelfTest(const VulkanContext& ctx) {

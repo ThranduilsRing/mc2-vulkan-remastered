@@ -1914,6 +1914,16 @@ extern "C" int mc2_color_prop_island_get_albedo_off_arrays(void** views, uint32_
     return 1;
 }
 
+// The raster's PropMaterialGpu table (PropMaterialGpu.h, 64-byte rows, indexed by packetMaterialIds) for a read-only binding. The buffer retires through the
+// context's frame fence when the next map replaces it, so a caller reads it within the frame it asked in. 0 until the table is uploaded.
+extern "C" int mc2_color_prop_island_get_material_table(uint64_t* buffer, uint32_t* generation) {
+    const ColorPropIsland* s = parkedIsland();
+    if (!buffer || !generation || !s || !s->materialBuf) return 0;
+    *buffer = reinterpret_cast<uint64_t>(s->materialBuf.get());
+    *generation = s->mapGeneration;
+    return 1;
+}
+
 extern "C" int mc2_vk_color_prop_island_enabled() {
     return 1;
 }

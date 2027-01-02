@@ -157,12 +157,14 @@ TEST_CASE("rt layout: the ray-query binding table is valid and starts with the T
 
 TEST_CASE("rt layout: the scene material probe table matches rt_scene_probe.comp.slang") {
     CHECK(bindingsAreValid(kSceneProbeBindings.data(), static_cast<uint32_t>(kSceneProbeBindings.size())));
-    REQUIRE(kSceneProbeBindings.size() == 13);   // 6..9 alpha-ON, 5 + 10..12 alpha-OFF size buckets (PROP-ARRAY-BUCKETS)
+    REQUIRE(kSceneProbeBindings.size() == 15);   // 6..9 alpha-ON, 5 + 10..12 alpha-OFF size buckets (PROP-ARRAY-BUCKETS), 13 prop materials, 14 ground colour
     CHECK(kSceneProbeBindings[0].kind == BindingKind::AccelerationStructure);
     for (uint32_t b = 1; b <= 4; ++b) CHECK(kSceneProbeBindings[b].kind == BindingKind::StorageBuffer);
     for (uint32_t b = 5; b <= 12; ++b) CHECK(kSceneProbeBindings[b].kind == BindingKind::SampledImage);
+    CHECK(kSceneProbeBindings[13].kind == BindingKind::StorageBuffer);
+    CHECK(kSceneProbeBindings[14].kind == BindingKind::SampledImage);
     for (uint32_t b = 0; b < kSceneProbeBindings.size(); ++b) CHECK(kSceneProbeBindings[b].binding == b);
-    CHECK(kSceneProbePushBytes == 16);   // uvec2 vbo, uint stride, uint mode
+    CHECK(kSceneProbePushBytes == 32);   // uvec2 vbo, uint stride, uint mode, vec3 ground map, uint ground resident
 }
 
 TEST_CASE("rt layout: shader binding table regions honour handle and base alignment") {
