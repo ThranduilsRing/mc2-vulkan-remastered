@@ -1,4 +1,5 @@
 #include "gos_gamepad.h"
+#include "Platform/Dialog.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -85,6 +86,7 @@ bool init() {
     if (s_inited) return true;
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return false;
     s_inited = true;
+    mc2::platform::g_windowsOpened.fetch_add(1);   // Windows: SDL opens a message-only helper window here; the [HEADLESS v1] windows count must see it
     int n = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&n)) {
         for (int i = 0; i < n; ++i) openPad(ids[i]);

@@ -1,4 +1,5 @@
 #include "gos_joystick.h"
+#include "Platform/Dialog.hpp"
 
 #include <SDL3/SDL.h>
 #include <cstdio>
@@ -100,6 +101,7 @@ void setEnabled(bool on) {
     s_on = on;
     if (on) {
         if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK)) { s_on = false; return; }
+        mc2::platform::g_windowsOpened.fetch_add(1);   // Windows: SDL opens a message-only helper window here; the [HEADLESS v1] windows count must see it
         int n = 0;
         if (SDL_JoystickID* ids = SDL_GetJoysticks(&n)) { for (int i = 0; i < n; ++i) openDev(ids[i]); SDL_free(ids); }
     } else {
