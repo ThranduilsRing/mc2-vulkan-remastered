@@ -719,13 +719,12 @@ void __stdcall DoGameLogic()
 						logistics->start(log_RESULTS);		//Should be log_RESULTS!!!!!!
 					const bool wasAborted = aborted;
 					aborted = false;
+					clearMissionDebugObjects();   // a kept mission is not ended here, but the play that set the debug pointers is over
 					if ( mc2::net::destroyAfterResult( origin, LogisticsData::instance->campaignOver(), MPlayer != nullptr, LogisticsData::instance->isSingleMission() ) ) {
 						endMission(wasAborted ? MissionEnd::Abort : MissionEnd::Result);
 					}
-					else {
-						clearMissionDebugObjects();   // the kept mission stays alive, but the debug pointers must not outlive the play
+					else
 						s_keptForResult = true;
-					}
 
 					for (long i = 0; i < 3; i++) {
 						DebugGameObject[i] = nullptr;
