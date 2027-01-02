@@ -32,6 +32,8 @@ struct Arena {
 	float startAt = 0.0f, limit = 0.0f;
 	std::uint32_t seed = 0;
 	long outside = 0;   // hits between a clone and anything but an opposing clone
+	std::string firstOutside;
+	long homeHits = 0;   // any hit with a unit of the player's team on either end
 } s_arena;
 
 const Unit* find(std::uint64_t wid) {
@@ -48,8 +50,22 @@ void onHit(std::uint64_t attacker, std::uint64_t victim, float damage, long hitL
 	if (!armed) return;
 	const Unit* a = find(attacker);
 	const Unit* v = find(victim);
+	if (ObjectManager && Team::home) {   // the COMBAT line's a_team / t_team 0 test, taken here because the trace file is not kept by the harness
+		GameObjectPtr ao = ObjectManager->getByWatchID(static_cast<long>(attacker));
+		GameObjectPtr vo = ObjectManager->getByWatchID(static_cast<long>(victim));
+		if ((ao && ao->getTeamId() == Team::home->getId()) || (vo && vo->getTeamId() == Team::home->getId())) ++s_arena.homeHits;
+	}
 	if (!a && !v) return;
-	if (!a || !v || a->side == v->side) { ++s_arena.outside; return; }   // stock units or a friend inside the arena
+	if (!a || !v || a->side == v->side) {   // stock units or a friend inside the arena
+		++s_arena.outside;
+		if (s_arena.firstOutside.empty()) {
+			GameObjectPtr ao = ObjectManager->getByWatchID(static_cast<long>(attacker));
+			GameObjectPtr vo = ObjectManager->getByWatchID(static_cast<long>(victim));
+			s_arena.firstOutside = std::format("attackerIsClone={} victimIsClone={} attackerTeam={} victimTeam={} attackerClass={} at={:.1f}", a != nullptr, v != nullptr,
+				ao ? static_cast<int>(ao->getTeamId()) : -1, vo ? static_cast<int>(vo->getTeamId()) : -1, ao ? static_cast<int>(ao->getObjectClass()) : -1, static_cast<double>(scenarioTime - s_arena.startAt));
+		}
+		return;
+	}
 	if (!(damage > 0.0f) || hitLocation == -1) return;   // handleWeaponHit ignores these too
 	GameObjectPtr ao = ObjectManager->getByWatchID(static_cast<long>(attacker));
 	GameObjectPtr vo = ObjectManager->getByWatchID(static_cast<long>(victim));
@@ -72,8 +88,9 @@ void stepEnd() {
 	const int n = static_cast<int>(s_arena.units.size() / 2);
 	s_arena.fight.end(elapsed, start[0] > 0 ? left[0] / start[0] : 0.0f, start[1] > 0 ? left[1] / start[1] : 0.0f, alive_[0], alive_[1], n);
 	mc2::fmt::print(stderr, "{}\n", s_arena.fight.line(s_arena.seed).c_str());
+	mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] audit homeHits={:d} outside={:d}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.homeHits)), mc2::fmt::as_i32(static_cast<int>(s_arena.outside)));
 	if (s_arena.outside > 0 || s_arena.fight.hits.empty())
-		mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] invalid outside={:d} hits={:d}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.outside)), mc2::fmt::as_i32(static_cast<int>(s_arena.fight.hits.size())));
+		mc2::fmt::print(stderr, "[UNIT_AI_FIGHT v1] invalid outside={:d} hits={:d} first: {}\n", mc2::fmt::as_i32(static_cast<int>(s_arena.outside)), mc2::fmt::as_i32(static_cast<int>(s_arena.fight.hits.size())), s_arena.firstOutside.c_str());
 	std::fflush(stderr);
 }
 }
