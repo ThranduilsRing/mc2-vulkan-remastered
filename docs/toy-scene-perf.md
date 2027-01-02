@@ -106,3 +106,16 @@ mission patch change. Water remains visible in the report with its measured verd
 - Toy C++ edit (touch tools/toy_scene/main.cpp, `scripts/ninja_build.py mc2_toy_scene`): 47 s compile+link, then a 10-17 s run.
 
 - RT sun slice 1b (`toy-props-registry`, MEASURED, 2070, --forest 1000): the toy now loads stock props like a mission (`a_` textures are alpha, `SetTextureAlpha`), so the RT scene shows cutout_rows=2 / cutout_props=1002 (was 0). The toy `rt_sun_off` terrain delta did not move: -0.31 ms at 12 deg, -0.28 ms at 25 deg, identical for `--forest-radius` 1500 and 600 (logs G:/mc2-proofs/toy-props-1/toy_r1500-run.log, toy_r600-run.log). So neither cutouts nor tree density near the camera explains the game's larger delta (single noisy game runs about -0.7 / -1.4 ms; a quiet-GPU `--ab --repeat` game spread is NOT RUN, an owner game held the host). Sway stays 0 in the toy (game dead_sway 733) and is the remaining untested candidate.
+
+## The `open` scene: no game file
+
+- `mc2_toy_scene --scene open` starts with no game archive, no game texture and no mission tuning profile; it needs only the build and its compiled shaders.
+- It is the shoreline-style synthetic patch (land, a beach, water) through the same terrain, water and shadow islands as `patch`; the sphere is the shadow caster.
+- The ground colours are made in memory at start: height bands, a fixed checker and a fixed-seed noise (`generatedImage`), so two runs give the same pixels.
+- After the first frame it prints `[TOY_OPEN v1] game_files=<n> generated=<n>`. `game_files` counts every open the engine's file layer served plus any game archive the toy opened.
+- If `game_files` is above 0 the toy exits with code 4, so a public run cannot pass with a game file behind it.
+- What it cannot show: the game's look. There are no game textures, detail normals, trees, mechs or props.
+- Its pictures compare techniques with each other (a shader change, a shadow setting, a filter), never with the game.
+- Use `patch` in a game install when the question is "does this match the game".
+- Files opened by loose readers outside the engine's file layer (for example shader sources) are the build's own and are not counted.
+- Run: `mc2_toy_scene.exe --scene open --headless --frames 12 --capture out.png` from a folder that holds only the exe and its shaders.

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 #include "../../tools/toy_scene/ToySceneHost.h"
@@ -70,6 +71,24 @@ TEST_CASE("toy scenes resolve by name and every scene default camera is a bookma
     CHECK(camera.elevation == doctest::Approx(3.5f));   // a grazing low angle is a first-class view
     CHECK(toy_scene::parseCameraSpec("detail-grazing", camera));
     CHECK(camera.elevation < 10.0f);
+}
+
+TEST_CASE("toy scene open needs no game file and is the only scene that says so") {
+    const auto* open = toy_scene::findScene("open");
+    REQUIRE(open != nullptr);
+    CHECK(std::string(open->preset) == "day");
+    CHECK(std::string(open->camera) == "low");
+    for (const auto& scene : toy_scene::kScenes) CHECK(scene.noGameFiles == (std::string(scene.name) == "open"));
+}
+
+TEST_CASE("toy scene generated images repeat byte for byte and the checker has two colours") {
+    using toy_scene::ImageKind;
+    const auto a = toy_scene::generatedImage(ImageKind::Checker, 16, 77u);
+    CHECK(a == toy_scene::generatedImage(ImageKind::Checker, 16, 77u));
+    CHECK(toy_scene::generatedImage(ImageKind::Noise, 16, 5u) == toy_scene::generatedImage(ImageKind::Noise, 16, 5u));
+    std::set<unsigned> colours;
+    for (size_t i = 0; i < a.size(); i += 4) colours.insert(a[i] | a[i + 1] << 8 | a[i + 2] << 16);
+    CHECK(colours.size() == 2);
 }
 
 TEST_CASE("synthetic scene terrain is deterministic and has the shape each scene needs") {

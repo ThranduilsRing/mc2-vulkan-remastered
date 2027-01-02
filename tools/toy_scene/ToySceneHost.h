@@ -38,8 +38,9 @@ inline constexpr Bookmark kBookmarks[] = {
 
 // Scenes: the original mission-shoreline patch plus three synthetic look-iteration scenes. Each owns camera bookmarks so a check
 // ("low angle at the lamp", "grazing on the wet sand") is one name.
-enum class SceneKind { Patch, NightLamp, Shoreline, Detail };
-struct SceneInfo { const char* name; SceneKind kind; const char* preset; const char* camera; };
+enum class SceneKind { Patch, NightLamp, Shoreline, Detail, Open };
+// noGameFiles: the scene opens no archive and no loose game file, so a public run needs only this code and what it generates.
+struct SceneInfo { const char* name; SceneKind kind; const char* preset; const char* camera; bool noGameFiles = false; };
 inline constexpr SceneInfo kScenes[] = {
     {"patch", SceneKind::Patch, "day", "low"},
     {"nightlamp", SceneKind::NightLamp, "night", "lamp-low"},
@@ -48,6 +49,7 @@ inline constexpr SceneInfo kScenes[] = {
     // The mission patch with a fixed forest (main.cpp fills in the tree count and radius), seen at the two proof pitches.
     {"vegetation", SceneKind::Patch, "day", "vegetation"},
     {"vegetation-12", SceneKind::Patch, "day", "vegetation-12"},
+    {"open", SceneKind::Open, "day", "low", true},
 };
 inline const SceneInfo* findScene(std::string_view name) {
     for (const auto& scene : kScenes) if (name == scene.name) return &scene;
@@ -123,8 +125,28 @@ inline float sceneHeight(SceneKind kind, float x, float y) {
     case SceneKind::NightLamp: return nightLampHeight(x, y);
     case SceneKind::Shoreline: return shorelineHeight(x, y);
     case SceneKind::Detail: return detailHeight(x, y);
+    case SceneKind::Open: return shorelineHeight(x, y);   // land, a beach and water in one view
     default: return 0.0f;
     }
+}
+
+// Images the open scene makes in memory instead of reading the game's textures: RGBA8, side x side, a pure function of its arguments.
+enum class ImageKind { Flat, Checker, Noise };
+inline std::vector<unsigned char> generatedImage(ImageKind kind, int side, unsigned seed) {
+    std::vector<unsigned char> rgba(size_t(std::max(side, 0)) * size_t(std::max(side, 0)) * 4);
+    const unsigned char a[3] = {(unsigned char)(seed & 255u), (unsigned char)((seed >> 8) & 255u), (unsigned char)((seed >> 16) & 255u)};
+    unsigned state = seed | 1u;
+    for (size_t i = 0; i < rgba.size() / 4; ++i) {
+        const int x = int(i % size_t(side)), y = int(i / size_t(side));
+        const bool odd = ((x >> 2) + (y >> 2)) & 1;   // cells of 4 texels
+        unsigned char* px = &rgba[i * 4];
+        for (int c = 0; c < 3; ++c) {
+            state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+            px[c] = kind == ImageKind::Noise ? (unsigned char)(state & 255u) : kind == ImageKind::Checker && odd ? (unsigned char)(255 - a[c]) : a[c];
+        }
+        px[3] = 255;
+    }
+    return rgba;
 }
 
 // The lamp mech's loop: a circle of `radius` around (cx, cy) at `speed` wu/s. Heading in radians, 0 = +x, counter-clockwise.

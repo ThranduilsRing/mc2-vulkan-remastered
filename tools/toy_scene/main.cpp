@@ -88,20 +88,28 @@ extern uint32_t g_mc2RenderFrame;
 extern FastFile** fastFiles;
 extern long maxFastFiles;
 extern long turn;
+extern std::atomic<unsigned long> g_resolveOpens;   // mclib/file.cpp: opens the VFS served
 
 namespace {
 // misc.fst carries data/objects/effects.csv and compbas.csv: stock installs ship no loose copy, and a loose one would change the sim data fingerprint.
 struct StockArchives {
-    StockArchives() {
+    explicit StockArchives(bool skip) {   // skip: the open scene reads no game archive
         maxFastFiles = 4;
         fastFiles = static_cast<FastFile**>(std::calloc(maxFastFiles, sizeof(*fastFiles)));
-        if (fastFiles) {
+        if (fastFiles && !skip) {
             for (const auto* path : {"mission.fst", "tgl.fst", "textures.fst", "misc.fst"})
                 if (std::filesystem::is_regular_file(path)) FastFileInit(path);
         }
     }
     ~StockArchives() { FastFileFini(); }
 };
+
+// Every file the engine's own loader served (archive or loose, mods included) plus any game archive the toy itself opened.
+unsigned long gameFilesOpened() {
+    unsigned long count = g_resolveOpens.load(std::memory_order_relaxed);
+    for (long i = 0; fastFiles && i < maxFastFiles; ++i) count += fastFiles[i] != nullptr;
+    return count;
+}
 
 constexpr int kMaxSide = 129;   // storage bound; the live patch is gSide x gSide vertices of gStep world units
 int gW = 1280, gH = 720;   // render size (--res WxH); the cost harness runs at 1920x1080 and 3840x2160
@@ -153,12 +161,12 @@ struct PatchWater {
         build(heights);
     }
     // A synthetic scene sets the same fields by hand (mc2_01 values for the alpha bands) and shares the build.
-    void loadSynthetic(const PatchHeights& heights, float waterElevation) {
+    void loadSynthetic(const PatchHeights& heights, float waterElevation, bool readGameBands = true) {
         alphaDepth = 36.f;
         alphaShallow = 0x40000000u; alphaMiddle = 0x90000000u; alphaDeep = 0xf0000000u;
         FitIniFile fit;   // the alpha bands of the stock shoreline mission when its data is installed
         float ignored = 0;
-        if (fit.open("data/missions/mc2_01.fit") == NO_ERR && fit.seekBlock("Water") == NO_ERR &&
+        if (readGameBands && fit.open("data/missions/mc2_01.fit") == NO_ERR && fit.seekBlock("Water") == NO_ERR &&
             fit.readIdFloat("Elevation", ignored) == NO_ERR) {
             fit.readIdFloat("AlphaDepth", alphaDepth); fit.readIdULong("AlphaShallow", alphaShallow);
             fit.readIdULong("AlphaMiddle", alphaMiddle); fit.readIdULong("AlphaDeep", alphaDeep);
@@ -856,6 +864,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
     if (const auto* scene = toy_scene::findScene(o.scene)) {   // a scene supplies the preset and camera the command line left out
         if (!o.presetGiven) o.preset = scene->preset;
         if (!o.cameraGiven) o.camera = scene->camera;
+        if (scene->noGameFiles) o.mission = "toy_scene";   // no mission tuning profile: that is a game file
         if (o.scene.rfind("vegetation", 0) == 0) {   // the forest the scene is named for, unless the command line chose its own
             if (!o.forest) o.forest = 2000;
             if (!(o.forestRadius > 0.f)) o.forestRadius = 350.f;
@@ -1058,9 +1067,10 @@ int main(int argc, char** argv) {
     const double deviceMs = msSince(start);
     visualTuning_applyProfile(options.mission.c_str());   // the per-mission lighting/tuning profile a mission load applies
     context.beginFrame();
-    StockArchives archives;
-    if (!options.nodeTable.empty()) return writeNodeTable(options.nodeTable, options.nodeOnly);
     const auto* sceneInfo = toy_scene::findScene(options.scene);
+    const bool gameless = sceneInfo && sceneInfo->noGameFiles;
+    StockArchives archives(gameless);
+    if (!options.nodeTable.empty()) return writeNodeTable(options.nodeTable, options.nodeOnly);
     const auto sceneKind = sceneInfo->kind;
     const bool synthetic = sceneKind != toy_scene::SceneKind::Patch;
     static PatchHeights heights{};   // static: a 129 x 129 patch does not fit comfortably on the stack
@@ -1081,7 +1091,7 @@ int main(int argc, char** argv) {
         for (int j = 0; j < gSide; ++j) for (int i = 0; i < gSide; ++i)
             heights[j * gSide + i] = toy_scene::sceneHeight(sceneKind, i * gStep - gHalf, gHalf - j * gStep);
         stockTerrain = true;
-        if (sceneKind == toy_scene::SceneKind::Shoreline) water.loadSynthetic(heights, 0.f);
+        if (sceneKind == toy_scene::SceneKind::Shoreline || sceneKind == toy_scene::SceneKind::Open) water.loadSynthetic(heights, 0.f, !gameless);
     }
     std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
@@ -1129,7 +1139,7 @@ int main(int argc, char** argv) {
         const char* normalNames[9] = {"mat0_normal", "mat1_normal", "mat2_normal", "mat3_normal", "mat4_normal",
                                       "mat5_normal", "mat6_normal", "mat7_normal", "mat8_normal"};
         std::vector<RenderCore::KtxImage> cooked(8);
-        cookedNormals = mc2::terrain::loadCookedNormals(std::span(cooked), false, false,
+        cookedNormals = !gameless && mc2::terrain::loadCookedNormals(std::span(cooked), false, false,
             [&](int mat, bool alt) {
                 const std::string own = std::string("data/textures/") + normalNames[mat] + ".tga";
                 const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource :
@@ -1262,11 +1272,11 @@ int main(int argc, char** argv) {
     constexpr auto atlasAlbedo = "data/tgl/128/atlasrgb.ktx2";
     constexpr auto atlasNormal = "data/textures/mech_pbr/atlas_normal.ktx2";
     constexpr auto atlasOrm = "data/textures/mech_pbr/atlas_orm.ktx2";
-    if (std::filesystem::is_regular_file(atlasNormal) && std::filesystem::is_regular_file(atlasOrm)) {
+    if (!gameless && std::filesystem::is_regular_file(atlasNormal) && std::filesystem::is_regular_file(atlasOrm)) {
         std::snprintf(normal, sizeof(normal), "%s", atlasNormal);
         std::snprintf(orm, sizeof(orm), "%s", atlasOrm);
     }
-    if (std::filesystem::is_regular_file(atlasAlbedo))
+    if (!gameless && std::filesystem::is_regular_file(atlasAlbedo))
         std::snprintf(albedo, sizeof(albedo), "%s", atlasAlbedo);
     std::vector<std::string> textures;
     if (options.ui) for (const auto* root : {"data", "mods"}) {
@@ -1294,7 +1304,15 @@ int main(int argc, char** argv) {
         auto crop = loadBurninCrop(bs);
         if (!crop.empty()) { colormap = std::move(crop); colorSide = bs; burnin = true; }
     }
-    std::printf("toy_scene colormap=%s side=%d\n", burnin ?"mc2_01.burnin.jpg crop" : "synthetic", colorSide);
+    int generatedImages = 0;
+    if (gameless) {   // a checker and a fixed-seed noise ride on the height bands, so the ground shows texel and filtering effects without any game texture
+        const auto checker = toy_scene::generatedImage(toy_scene::ImageKind::Checker, colorSide, 0x6a8c4eu);
+        const auto noise = toy_scene::generatedImage(toy_scene::ImageKind::Noise, colorSide, 0x1234567u);
+        for (size_t i = 0; i < colormap.size(); ++i)
+            if ((i & 3) != 3) colormap[i] = uint8_t((colormap[i] * 6 + checker[i] + noise[i]) / 8);
+        generatedImages = 3;   // the height-band colormap, the checker and the noise
+    }
+    std::printf("toy_scene colormap=%s side=%d\n", burnin ?"mc2_01.burnin.jpg crop" : gameless ? "generated" : "synthetic", colorSide);
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
     // (without that the ground classifies as rock and renders dark). The atlas is the sRGB-authored bytes, as the mission stores them.
@@ -1912,6 +1930,7 @@ int main(int argc, char** argv) {
         if (g_mc2RenderFrame == 1) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
             std::fflush(stdout);
+            if (gameless) std::printf("[TOY_OPEN v1] game_files=%lu generated=%d\n", gameFilesOpened(), generatedImages);
             if (options.scene.rfind("vegetation", 0) == 0) {
                 std::fprintf(stderr, "[TOY_START v1] scene=%s ms=%.3f trees=%zu\n", options.scene.c_str(), msSince(start), forestShapes.size());
                 std::fflush(stderr);
@@ -1940,6 +1959,10 @@ int main(int argc, char** argv) {
     gos::host::shutdownVulkanBackend();
     graphics::destroy_window(window);
     SDL_Quit();
+    if (gameless && gameFilesOpened() > 0) {
+        std::fprintf(stderr, "toy_scene FAIL: the open scene opened %lu game file(s)\n", gameFilesOpened());
+        return 4;
+    }
     if (options.anim.recording()) return ok && int(g_mc2RenderFrame) == options.frames ? 0 : 1;
     bool wrote = toy_scene::screenshotProvesThisRun(screenshot != nullptr, screenshot && std::filesystem::exists(screenshot), captureFrameReached);
     if (options.truthFrames > 0) {   // the samples come from the scene image, not from the screenshot dump the pinned frames skip
