@@ -109,13 +109,22 @@ def package_ktx2(pkg):
     return [k for slot in ("albedo", "ao", "normal") if (k := pkg.get("materials", {}).get(slot, {}).get("ktx2"))]
 
 
+def stage_owner(folder: Path, pack: str) -> int:
+    """The process number in our marker for this pack; 0 when there is no marker or it is not surely ours."""
+    try:
+        mark = json.loads((folder / STAGE_MARKER).read_text(encoding="utf-8"))
+        return mark["pid"] if mark["pack"] == pack and type(mark["pid"]) is int and 0 < mark["pid"] < 2**31 else 0
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
 def recover_dir(out: Path):
     """A process killed between `out -> .bak` and `new -> out` leaves only the .bak: it is the last good pack, put it back.
     One killed right after the swap leaves the stage's marker in the pack: take it out."""
     bak = out.parent / f".{out.name}.bak"
     if bak.is_dir() and not out.exists():
         bak.rename(out)
-    if out.is_dir():
+    if stage_owner(out, out.name):
         (out / STAGE_MARKER).unlink(missing_ok=True)
 
 
@@ -160,12 +169,7 @@ def new_stage(out: Path):
 def remove_dead_stages(out: Path):
     """Remove the staging folders of killed runs: only those with our marker for this pack and a process that is gone."""
     for stage in out.parent.glob(f".{out.name}.new*"):
-        try:
-            mark = json.loads((stage / STAGE_MARKER).read_text(encoding="utf-8"))
-            dead = mark["pack"] == out.name and type(mark["pid"]) is int and 0 < mark["pid"] < 2**31 and not process_alive(mark["pid"])
-        except (OSError, ValueError, KeyError, TypeError):
-            continue   # not surely ours
-        if dead:
+        if (pid := stage_owner(stage, out.name)) and not process_alive(pid):
             shutil.rmtree(stage, ignore_errors=True)
 
 

@@ -619,6 +619,8 @@ def publish_mw5(pack, target, log, mech=None, defaults=""):
             validate(stage, log=log, only=names)
             state, fresh = read_state(target), file_digests(stage, names)
             keep_players_files(target, state, fresh)
+            if mech and state is None and (target / STATE).exists():
+                set_aside(target, [STATE])   # not a list of ours (or a damaged one)
             state = new_state(state, fresh, mech, defaults, (stage / "mod.json").read_bytes().decode("utf-8")) if mech else None
             if state:
                 (stage / STATE).write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
@@ -701,9 +703,14 @@ def repair_mod_json(target, state):
     try:
         if (target / "mod.json").exists():
             set_aside(target, ["mod.json"])
-        new = target.parent / f".{target.name}.mod.json.new"
-        new.write_bytes(text.encode("utf-8"))
-        os.replace(new, target / "mod.json")
+        handle, new = tempfile.mkstemp(prefix=f".{target.name}.mod.json.", dir=target.parent)   # a new name: no file there is ever truncated
+        try:
+            with os.fdopen(handle, "wb") as f:
+                f.write(text.encode("utf-8"))
+            os.replace(new, target / "mod.json")
+        except OSError:
+            os.unlink(new)
+            raise
     except OSError as exc:
         print(f"The mod.json of {target.name} could not be written anew: {exc}", flush=True)
 
