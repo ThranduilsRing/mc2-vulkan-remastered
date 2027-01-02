@@ -48,3 +48,45 @@ TEST_CASE("Agent observation: two decimals and no negative zero")
 	CHECK(s.find("\"y\":0.00") != std::string::npos);
 	CHECK(s.find("-0.00") == std::string::npos);
 }
+
+namespace {
+ObsMover mover(int part, int commander, int team, int quality)
+{
+	ObsMover m;
+	m.part = part; m.commander = commander; m.team = team; m.unitClass = 2; m.x = 10.f * part; m.y = 1.f;
+	m.contactQuality = quality;
+	return m;
+}
+}
+
+TEST_CASE("Agent observation: fair mode redacts every sensed contact and drops the unseen")
+{
+	const int qualities[] = {CONTACT_SENSOR_QUALITY_1, CONTACT_SENSOR_QUALITY_2, CONTACT_SENSOR_QUALITY_3, CONTACT_SENSOR_QUALITY_4};
+	for (int q : qualities) {
+		Observation o;
+		build(o, {mover(1, 0, 0, CONTACT_NONE), mover(2, 1, 1, q), mover(3, 1, 1, CONTACT_NONE), mover(4, 1, 1, CONTACT_VISUAL)}, 0, true);
+		REQUIRE(o.own.size() == 1);
+		REQUIRE(o.contacts.size() == 2);
+		const ObsContact& sensed = o.contacts[0];
+		CHECK(sensed.level == 1);
+		CHECK(sensed.part == -1);
+		CHECK(sensed.team == -1);
+		CHECK(sensed.unitClass == -1);
+		CHECK(o.contacts[1].level == 2);
+		CHECK(o.contacts[1].part == 4);
+		CHECK(o.contacts[1].team == 1);
+		CHECK(o.contacts[1].unitClass == 2);
+	}
+}
+
+TEST_CASE("Agent observation: full mode shows every other mover with identity")
+{
+	Observation o;
+	build(o, {mover(1, 0, 0, CONTACT_NONE), mover(2, 1, 1, CONTACT_NONE), mover(3, 1, 1, CONTACT_SENSOR_QUALITY_1)}, 0, false);
+	REQUIRE(o.contacts.size() == 2);
+	for (const ObsContact& c : o.contacts) {
+		CHECK(c.level == 2);
+		CHECK(c.part != -1);
+		CHECK(c.team == 1);
+	}
+}

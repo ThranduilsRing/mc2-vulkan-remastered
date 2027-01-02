@@ -39,7 +39,7 @@ bool MissionInterfaceManager::uiCmdProbe(UiCmdCtx& c)
 		if ((mode != " fair" && mode != " full") || !observe(cid, mode == " fair", ob)) {
 			result = "blocked"; note = "observe <commanderId> fair|full (commander must exist)";
 		} else {
-			extra = json(ob);
+			extra = json(ob) + "\n";   // every ack payload ends its own line, or the next record starts inside it
 			result = "ok";
 		}
 		return true;

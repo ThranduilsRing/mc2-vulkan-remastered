@@ -38,8 +38,20 @@ inline int contactLevel(int quality)
 // Fixed key order, two-decimal floats, lists ordered by part id.
 std::string json(const Observation& o);
 
-// `fair`: own units in full, others only as far as the commander's team senses or sees them. Otherwise every mover at level 2.
-// Returns false for a commander slot that does not exist.
+// One mover as the engine reports it, with the scanning team's contact quality (a CONTACT_* value) already read.
+struct ObsMover {
+	int part = -1, team = -1, commander = -1, unitClass = -1;
+	float x = 0, y = 0, z = 0, rotation = 0, strength = 0;
+	bool lost = false;
+	int order = 0;
+	int contactQuality = CONTACT_NONE;
+};
+
+// The rule itself, free of engine objects. `fair`: own units in full, others only as far as the team senses or sees them,
+// and a sensed contact gives place and level only (no part id, team or class). Otherwise every other mover at level 2.
+void build(Observation& out, const std::vector<ObsMover>& movers, int commander, bool fair);
+
+// Reads the battle; changes nothing in it. Returns false for a commander slot that does not exist.
 bool observe(long commanderId, bool fair, Observation& out);
 
 #endif
