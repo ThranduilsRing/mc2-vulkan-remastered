@@ -187,8 +187,11 @@ template<class File> std::optional<std::string> captureRaw(File& file, const cha
         // Classify every line that is in `body`: the block ends where the next block or the FITend terminator (close() appends it) begins.
         for (const bool eof = at >= end;;) {
             if (line > maxRawBytes) return std::nullopt;
-            if (body.size() - line < 6 && !eof) break;                     // too little of this line to classify it yet
-            if (body.compare(line, 1, "[") == 0 || body.compare(line, 6, "FITend") == 0) { body.resize(line); return body; }
+            const std::size_t avail = body.size() - line;
+            if (avail < 7 && !eof) break;                                  // too little of this line to classify it yet
+            // FITend ends the body only as a whole line: `FITend-extra` is a field of the body.
+            const bool terminator = body.compare(line, 6, "FITend") == 0 && (avail == 6 || body[line + 6] == '\r' || body[line + 6] == '\n');
+            if (body.compare(line, 1, "[") == 0 || terminator) { body.resize(line); return body; }
             const auto eol = body.find('\n', line);
             if (eol == std::string::npos) {
                 if (body.size() > maxRawBytes) return std::nullopt;         // this line alone already takes the block past the bound

@@ -151,6 +151,7 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         {"lone CR before a section", replaceOnce(build("malafter", [&](FitIniFile& f) { REQUIRE(save(f, s, "") == Save::wrote); f.writeBlock("After"); }),
                                                  "\"three\"\r\n", "\"three\"\r")},
         {"lone CR before the end", replaceOnce(good, "\"three\"\r\n", "\"three\"\r")},
+        {"line that only starts with FITend", std::string(good).insert(good.rfind("FITend"), "FITend-extra\r\nst Block0V0 = \"second\"\r\n")},
     };
     for (const auto& [why, bytes] : damaged) {
         CAPTURE(why);
@@ -161,6 +162,8 @@ TEST_CASE("Career blocks: malformed tables are refused and preserved raw") {
         });
         CHECK(state.company == "untouched");
         REQUIRE(raw);
+        const auto from = bytes.find("[Career]\r\n") + 10;
+        CHECK(bytes.compare(from, raw->size(), *raw) == 0);   // the kept body is the file's own bytes
         build("malw", [&](FitIniFile& f) { CHECK(save(f, State{}, *raw) == Save::kept_raw); });
     }
 }
