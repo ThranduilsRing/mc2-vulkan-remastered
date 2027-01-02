@@ -58,6 +58,7 @@ add_executable(mc2_tests
     test_mission_end.cpp
     test_san_fault.cpp
     test_toy_scene.cpp
+    test_building_overlay_rect.cpp
     test_terrain_deform_stamp.cpp   # MODDING-11.3: impact-crater stamp for the visual height bake
     test_career.cpp
     test_career_blocks.cpp

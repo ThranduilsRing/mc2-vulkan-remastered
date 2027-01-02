@@ -226,6 +226,15 @@ class BldgAppearanceType : public AppearanceType
 // BldgAppearance
 //
 //***********************************************************************
+#include "static_box_rect.h"
+namespace mc2 {
+// Projects the type's designer box placed at pos/rot to the screen; false (and out.behind > 0) when a corner is behind the camera.
+bool projectAppearanceBoxRect(const AppearanceType* type, const glm::vec3& pos, float rot, StaticBoxRect& out);
+// Fills the overlay members (bar, brackets, name anchor) of a static object that shows one this frame; without a usable
+// rectangle they are put back to the off-screen value so nothing is drawn from a stale one.
+void fillStaticOverlayRect(Appearance& app, const AppearanceType* type, const glm::vec3& pos, float rot, long selected);
+}
+
 class BldgAppearance : public ObjectAppearance
 {
 	public:

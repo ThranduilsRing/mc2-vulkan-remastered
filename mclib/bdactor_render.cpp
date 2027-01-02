@@ -156,12 +156,6 @@ long BldgAppearance::render (long depthFixup)
 	// the GPU path we render every actor and trust the GPU.
 	if (inView)
 	{
-		uint32_t color = SD_BLUE;
-		if ((teamId > -1) && (teamId < 8)) {
-			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE | 0xff000000, SB_RED| 0xff000000};
-			color = colorTable[clampedRelation(homeTeamRelationship)];
-		}
-
 		// The highlight (selection colour, damage flash, capture override) is set by the extract commit (commitDrawHighLight)
 		// from the tick's values; only a draw with no record sets it here.
 		if (!haveRecord) commitDrawHighLight();
@@ -408,17 +402,9 @@ long BldgAppearance::render (long depthFixup)
 			}
 		}
 
-		if ( selected & DRAW_TEXT )
-		{
-			if (objectNameId != -1)
-			{
-				char tmpString[255];
-				cLoadString(objectNameId, tmpString, 254);
+		// No own name text under the building: the hover name box at the pointer already names the targeted object
+		// (g_hoverTipNameID), and a second copy under the building would show the name twice.
 
-				drawTextHelpFrom(tmpString, color, overlay);
-			}
-		}
-		
 		if (destructFX && destructFX->IsExecuted())
 		{
 			gosFX::Effect::DrawInfo drawInfo;
@@ -596,6 +582,7 @@ bool TreeAppearance::drawRecordCurrent() const
 
 void TreeAppearance::captureDrawRecord()
 {
+	mc2::fillStaticOverlayRect(*this, appearType, position, rotation, selected);
 	drawRecord_.position = position;
 	drawRecord_.selected = selected;
 	drawRecord_.teamId = teamId;
@@ -859,17 +846,7 @@ long TreeAppearance::render (long depthFixup)
 			drawSelectBracketsFrom(color, overlay);
 		}
 
-		if ( selected & DRAW_TEXT )
-		{
-
-			if (objectNameId != -1)
-			{
-				char tmpString[255];
-				cLoadString(objectNameId, tmpString, 254);
-
-				drawTextHelpFrom(tmpString, color, overlay);
-			}
-		}
+		// No own name text: the hover name box at the pointer names the object (see the building draw).
 
 		// I don't want my selection reset each time I draw HKG
 //		selected = FALSE;

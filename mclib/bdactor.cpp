@@ -925,8 +925,9 @@ bool BldgAppearance::recalcBounds (void)
 		// substitutive twin of the per-frame screen projection. inView is now
 		// coarse-angular-only -- a strict superset of the old projected value;
 		// over-inclusion is correctness-safe (cull_gates_are_load_bearing.md).
-		// screenPos/upperLeft/lowerRight are computed lazily at pick time
-		// (objmgr.cpp findTerrainObjectByMouse, Task 4).
+		// screenPos/upperLeft/lowerRight are NOT written here: the pick test
+		// projects on its own (objmgr_pick.cpp), and the selection overlay gets
+		// them in captureDrawRecord (fillStaticOverlayRect) for a selected object only.
 		// LATENT HAZARD: the deleted block also held the per-LOD-swap texture
 		// (re)loader, dead today under the 2026-05-12 TEMP LOD-0 pin
 		// (selectLOD forced 0 / (void)useHighObjectDetail in this function).

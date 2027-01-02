@@ -629,8 +629,45 @@ void BldgAppearance::auditDrawInputs()
 	if (n % 4000 == 0) s_bldgDrawAudit.print("running");
 }
 
+bool mc2::projectAppearanceBoxRect(const AppearanceType* type, const glm::vec3& pos, float rot, StaticBoxRect& out)
+{
+	out = {};
+	if (!type || !eye)
+		return false;
+	glm::vec3 boxStart, boxEnd;
+	mc2ToRender(boxStart, type->typeUpperLeft);
+	mc2ToRender(boxEnd, type->typeLowerRight);
+	return projectStaticBoxRect(pos, rot, boxStart, boxEnd,
+		[](glm::vec3& v, float angle) { Rotate(v, angle); },
+		[](const glm::vec3& p, float& x, float& y, float& w) {
+			glm::vec3 point = p;
+			Stuff::Vector4D s;
+			eye->projectForScreenXY(point, s);
+			x = s.x; y = s.y; w = s.w;
+		}, out);
+}
+
+void mc2::fillStaticOverlayRect(Appearance& app, const AppearanceType* type, const glm::vec3& pos, float rot, long selected)
+{
+	if (!(selected & (DRAW_BARS | DRAW_BRACKETS | DRAW_TEXT)))
+		return;   // nothing is projected for the thousands of objects that show no overlay
+	StaticBoxRect box;
+	if (!projectAppearanceBoxRect(type, pos, rot, box)) {
+		app.screenPos.x = app.screenPos.y = app.screenPos.z = app.screenPos.w = -999.0f;
+		app.upperLeft = app.lowerRight = app.screenPos;
+		return;
+	}
+	glm::vec3 point = pos;
+	eye->projectForScreenXY(point, app.screenPos);
+	app.upperLeft.x = box.minX;
+	app.upperLeft.y = box.minY;
+	app.lowerRight.x = box.maxX;
+	app.lowerRight.y = box.maxY;
+}
+
 void BldgAppearance::captureDrawRecord()
 {
+	mc2::fillStaticOverlayRect(*this, appearType, position, rotation, selected);
 	// Const read: the non-const unitAnim() marks the terrain presentation dirty and clears animSettled_; at extract
 	// (simPresentationPass false) that re-queued and un-settled every extracted building every frame.
 	const auto& anim = std::as_const(*this).unitAnim();

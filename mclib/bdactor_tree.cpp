@@ -329,9 +329,8 @@ bool TreeAppearance::recalcBounds (void)
 		// substitutive twin of the per-frame screen projection. inView is now
 		// coarse-angular-only -- a strict superset of the old projected value;
 		// over-inclusion is correctness-safe (cull_gates_are_load_bearing.md).
-		// Trees are never pick targets (objmgr.cpp findObjectByMouse skips
-		// getObjectClass()==TREE), so screenPos/upperLeft/lowerRight have no
-		// pick-path consumer -- no Task-4 re-home needed for Tree.
+		// screenPos/upperLeft/lowerRight are NOT written here: the selection
+		// overlay gets them in captureDrawRecord (fillStaticOverlayRect).
 		// LATENT HAZARD: the deleted block also held the per-LOD-swap texture
 		// (re)loader, dead today under the 2026-05-12 TEMP LOD-0 pin
 		// (selectLOD forced 0 in this function).

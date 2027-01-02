@@ -222,83 +222,11 @@ static bool projectPickCandidateRect(BldgAppearance* ba,
 	const glm::vec3& position = ba->position;
 	float rotation = ba->rotation;
 
-	glm::vec3 boxCoords[8];
-	Stuff::Vector4D bcsp[8];
-
-	glm::vec3 boxStart;
-	mc2ToRender(boxStart, appearType->typeUpperLeft);
-
-	glm::vec3 boxEnd;
-	mc2ToRender(boxEnd, appearType->typeLowerRight);
-
-	glm::vec3 addCoords;
-
-	addCoords.x = boxStart.x;
-	addCoords.y = boxStart.y;
-	addCoords.z = boxEnd.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[0] = position + addCoords;
-
-	addCoords.x = boxStart.x;
-	addCoords.y = boxEnd.y;
-	addCoords.z = boxEnd.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[1] = position + addCoords;
-
-	addCoords.x = boxEnd.x;
-	addCoords.y = boxEnd.y;
-	addCoords.z = boxEnd.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[2] = position + addCoords;
-
-	addCoords.x = boxEnd.x;
-	addCoords.y = boxStart.y;
-	addCoords.z = boxEnd.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[3] = position + addCoords;
-
-	addCoords.x = boxStart.x;
-	addCoords.y = boxStart.y;
-	addCoords.z = boxStart.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[4] = position + addCoords;
-
-	addCoords.x = boxEnd.x;
-	addCoords.y = boxStart.y;
-	addCoords.z = boxStart.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[5] = position + addCoords;
-
-	addCoords.x = boxEnd.x;
-	addCoords.y = boxEnd.y;
-	addCoords.z = boxStart.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[6] = position + addCoords;
-
-	addCoords.x = boxStart.x;
-	addCoords.y = boxEnd.y;
-	addCoords.z = boxStart.z;
-	if (rotation != 0.0f)
-		Rotate(addCoords,-rotation);
-
-	boxCoords[7] = position + addCoords;
-
-	float maxX = 0.0f, maxY = 0.0f;
-	float minX = 0.0f, minY = 0.0f;
+	// The projection is shared with the selection overlay (BldgAppearance/TreeAppearance::captureDrawRecord).
+	mc2::StaticBoxRect box;
+	mc2::projectAppearanceBoxRect(appearType, position, rotation, box);
+	const int behindCount = box.behind;
+	const float minX = box.minX, minY = box.minY, maxX = box.maxX, maxY = box.maxY;
 
 	// INPUT-CURSOR-OFFSCREEN-TARGET-RECON-1 / -FIX-1: a near-plane-clipped OBB corner
 	// projects to (0,0) with w<=1e-4 (camera.h:860-862). Including it in the screen-rect
@@ -311,27 +239,6 @@ static bool projectPickCandidateRect(BldgAppearance* ba,
 	// behind the camera the object has no valid screen rect this frame -> not pickable.
 	// Killswitch MC2_PICK_BEHIND_LEGACY=1 restores the byte-identical legacy behavior.
 	static const bool s_pickBehindLegacy = false;
-	int behindCount = 0;
-
-	for (long i=0;i<8;i++)
-	{
-		eye->projectForScreenXY(boxCoords[i],bcsp[i]);
-		if (bcsp[i].w <= 1e-4f)
-			++behindCount;
-		if (!i)
-		{
-			maxX = minX = bcsp[i].x;
-			maxY = minY = bcsp[i].y;
-		}
-
-		if (i)
-		{
-			maxX = std::max(maxX, bcsp[i].x);
-			minX = std::min(minX, bcsp[i].x);
-			maxY = std::max(maxY, bcsp[i].y);
-			minY = std::min(minY, bcsp[i].y);
-		}
-	}
 
 	// Pre-delete recalcBounds wrote these as upperLeft.x=minX, upperLeft.y
 	// =minY, lowerRight.x=maxX, lowerRight.y=maxY (rev 4294937^ lines
