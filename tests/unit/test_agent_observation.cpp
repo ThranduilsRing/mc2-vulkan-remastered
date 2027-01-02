@@ -1,5 +1,6 @@
 #include "doctest.h"
 #include "agent_observation.h"
+#include <limits>
 
 TEST_CASE("Agent observation: contact level of every status")
 {
@@ -89,4 +90,20 @@ TEST_CASE("Agent observation: full mode shows every other mover with identity")
 		CHECK(c.part != -1);
 		CHECK(c.team == 1);
 	}
+}
+
+TEST_CASE("Agent observation: a non-finite float is written as a finite number")
+{
+	Observation o;
+	o.time = std::numeric_limits<double>::infinity();
+	ObsUnit u;
+	u.strength = std::numeric_limits<float>::quiet_NaN();
+	u.x = -std::numeric_limits<float>::infinity();
+	o.own.push_back(u);
+	ObsContact c; c.x = std::numeric_limits<float>::quiet_NaN();
+	o.contacts.push_back(c);
+	const std::string s = json(o);
+	CHECK(s.find("nan") == std::string::npos);
+	CHECK(s.find("inf") == std::string::npos);
+	CHECK(s.find("\"strength\":0.00") != std::string::npos);
 }

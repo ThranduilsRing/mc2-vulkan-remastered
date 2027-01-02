@@ -6,6 +6,8 @@
 namespace {
 void num(std::string& s, double v)
 {
+	// A vehicle with a zero armor maximum divides 0 by 0 in its status rating; NaN or inf is not JSON, so it reads as 0.
+	if (!std::isfinite(v)) v = 0;
 	char b[48];
 	std::snprintf(b, sizeof b, "%.2f", v);
 	// A value that rounds to zero must not carry a sign.
