@@ -74,7 +74,7 @@ void setGroupLookup(GroupLookup lookup);
 struct UnitInfo { std::uint32_t part = 0; bool mech = true, usable = false, selected = false; float x = 0, y = 0; };
 using UnitLookup = std::function<std::vector<UnitInfo>()>;
 void setUnitLookup(UnitLookup lookup);
-void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds);
+void setRoster(std::vector<sim::ObjectRef> roster, std::vector<std::uint32_t> watchIds, std::vector<std::uint32_t> slots = {});   // slots: the owner of each unit (co-op seats); empty = the lance split by count
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage);
 bool owns(sim::ObjectRef ref, std::uint32_t slot);
 void setStartUnits(std::vector<StartUnit> units);   // the movers the match started with (Mission::start), for the result box

@@ -37,6 +37,7 @@
 #include "command_replay.h"
 #include "net/runtime.h"
 #include "unit_owner.h"
+#include "unit_owner_local.h"
 #include "gate_in_the_way.h"
 #include "net/user_paths.h"
 #include "sim_tick_clock.h"
@@ -1160,17 +1161,25 @@ void Mission::start (void)
 	gateNoticeHistory() = {};
 	if (mc2::net::active()) {
         std::vector<mc2::sim::ObjectRef> roster;
-        std::vector<std::uint32_t> watchIds;
+        std::vector<std::uint32_t> watchIds, slots;
         for (auto* mover : playerUnits()) {
             if (!mover->isOnGUI()) continue;   // hidden link-up units are handed out when they join: runtime additions belong to slot 0 on both PCs
             const auto binding = std::ranges::find(orderRecipients, mover, &OrderRecipientBinding::mover);
             if (binding != orderRecipients.end() && resolveOrderRecipient(binding->ref)) {
                 roster.push_back(binding->ref);
                 watchIds.push_back(mover->getWatchID(false));
+                slots.push_back(mc2::owner::slotOf(mc2::owner::matchSeats(), static_cast<int>(mover->getCommanderId())));
             }
         }
         const auto rosterRefs = roster;
-        mc2::net::setRoster(std::move(roster), std::move(watchIds));
+        // With seats the commander of each unit says who owns it, whatever the roster order or top-up.
+        mc2::net::setRoster(std::move(roster), std::move(watchIds), mc2::net::coopSeats() ? std::move(slots) : std::vector<std::uint32_t>{});
+        if (mc2::net::coopSeats())
+            for (auto* mover : playerUnits())
+                if (!mc2::owner::mine(mc2::owner::matchSeats(), static_cast<int>(mc2::net::localSlot()), static_cast<int>(mover->getCommanderId()))) {
+                    mover->setSelected(false);
+                    missionInterface->removeMover(mover);   // the other seat's units stay on the map, not on this PC's bar
+                }
         // initMechs selected every home unit before the roster existed (and before a top-up copy): each PC selects only its own.
         for (const auto& ref : rosterRefs)
             if (auto* mover = resolveOrderRecipient(ref)) mover->setSelected(mc2::net::owns(ref, mc2::net::localSlot()) && mover->isOnGUI());
@@ -1181,7 +1190,7 @@ void Mission::start (void)
             if (!mover) continue;
             const auto cls = mover->getObjectClass();
             if (cls != BATTLEMECH && !(cls == GROUNDVEHICLE && mover->pathLocks)) continue;
-            const bool home = mover->getTeamId() == 0 && mover->getCommanderId() == 0;
+            const bool home = mover->getTeamId() == 0 && mc2::owner::isPlayer(static_cast<int>(mover->getCommanderId()));
             const auto watch = static_cast<std::uint32_t>(mover->getWatchID(false));
             if (!mover->getExists() || !mc2::net::startsInMatch(mover->startDisabled, home, mover->isOnGUI())) continue;
             const int side = mc2::net::startSide(home, home ? static_cast<int>(mc2::net::unitSlot(watch)) : 0,

@@ -12,6 +12,7 @@ Objective.cpp			: Implementation of the Objective component.
 #include"gamecam.h"   // Camera::projectModernClipGL for the overview marker overlay
 
 #include"objective.h"
+#include "unit_owner.h"
 
 #ifndef INIFILE_H
 #include"inifile.h"
@@ -888,7 +889,7 @@ objective_status_type CMoveAnyUnitToArea::Status()
 			MoverPtr pMover = ObjectManager->getMover(i);
 			assert(pMover);
 
-			if (pMover->isOnGUI() && (pMover->getCommanderId() == Commander::home->getId()))
+			if (pMover->isOnGUI() && mc2::owner::humanSide(static_cast<int>(pMover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 			{
 				float dx = pMover->getPosition().x - m_targetCenterX;
 				float dy = pMover->getPosition().y - m_targetCenterY;
@@ -937,7 +938,7 @@ objective_status_type CMoveAllUnitsToArea::Status()
 				continue;
 
 			//Seems like any allied or unlinked up unit would keep this from being true?
-			if (pMover->isOnGUI() && (pMover->getCommanderId() == Commander::home->getId()))
+			if (pMover->isOnGUI() && mc2::owner::humanSide(static_cast<int>(pMover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 			{
 				float dx = pMover->getPosition().x - m_targetCenterX;
 				float dy = pMover->getPosition().y - m_targetCenterY;
@@ -988,7 +989,7 @@ objective_status_type CMoveAllSurvivingUnitsToArea::Status()
 				continue;
 
 			//Seems like any allied or unlinked up unit would keep this from being true?
-			if (pMover->isOnGUI() && (pMover->getCommanderId() == Commander::home->getId()))
+			if (pMover->isOnGUI() && mc2::owner::humanSide(static_cast<int>(pMover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 			{
 				if (!MoverIsDeadOrDisabledOrFled(pMover)) 
 				{
@@ -1044,7 +1045,7 @@ objective_status_type CMoveAllSurvivingMechsToArea::Status()
 				continue;
 
 			//Seems like any allied or unlinked up unit would keep this from being true?
-			if (pMover->isOnGUI() && (pMover->getCommanderId() == Commander::home->getId()))
+			if (pMover->isOnGUI() && mc2::owner::humanSide(static_cast<int>(pMover->getCommanderId()), static_cast<int>(Commander::home->getId()), mc2::net::coopSeats()))
 			{
 				if (!MoverIsDeadOrDisabledOrFled(pMover)) 
 				{

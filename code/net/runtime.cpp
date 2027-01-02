@@ -148,6 +148,12 @@ std::string lastMission;
 std::unique_ptr<Lockstep> gate;
 std::vector<sim::ObjectRef> roster;
 std::vector<std::uint32_t> rosterWatchIds;
+std::vector<std::uint32_t> rosterSlots;   // co-op seats: who owns each roster unit (by its commander); empty = moverOwner by count
+// The slot that owns roster entry `index`; a unit outside the roster is a runtime addition, the host's.
+std::uint32_t rosterOwner(std::size_t index, std::size_t count) {
+    if (rosterSlots.empty()) return moverOwner(static_cast<std::uint32_t>(index), static_cast<std::uint32_t>(count), index < count);
+    return index < rosterSlots.size() ? rosterSlots[index] : 0u;
+}
 std::vector<StartUnit> startingUnits;
 std::ofstream trace;
 sim::TacticalOrderQueue* orderQueue = nullptr;
@@ -715,6 +721,7 @@ void endMission() {
     targetLookup = {};
     roster.clear();
     rosterWatchIds.clear();
+    rosterSlots.clear();
     startingUnits.clear();
     missionIdentity = lobbyIdentity = {};
     missionHandshakePending = fromLobby = false;
@@ -1326,16 +1333,17 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
 std::uint32_t rosterTarget() { return rosterTargetCount; }
 void setGroupLookup(GroupLookup lookup) { groupLookup = std::move(lookup); }
 void setUnitLookup(UnitLookup lookup) { unitLookup = std::move(lookup); }
-void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds) {
+void setRoster(std::vector<sim::ObjectRef> initial, std::vector<std::uint32_t> watchIds, std::vector<std::uint32_t> slots) {
     if (initial.size() != watchIds.size()) fail("MP roster identity mismatch");
-    roster = std::move(initial); rosterWatchIds = std::move(watchIds);
+    if (!slots.empty() && slots.size() != initial.size()) fail("MP roster owner mismatch");
+    roster = std::move(initial); rosterWatchIds = std::move(watchIds); rosterSlots = std::move(slots);
 }
 void combatEvent(std::string_view event, std::uint32_t attacker, std::uint32_t target, float damage) {
     if (!enabled || !gate || !trace) return;
     const auto found = std::ranges::find(rosterWatchIds, attacker);
     if (found == rosterWatchIds.end()) return;
     const auto index = static_cast<std::uint32_t>(found - rosterWatchIds.begin());
-    trace << "B " << nextTick() << ' ' << moverOwner(index, static_cast<std::uint32_t>(roster.size()), true)
+    trace << "B " << nextTick() << ' ' << rosterOwner(index, roster.size())
           << ' ' << event << ' ' << attacker << ' ' << target << ' ' << damage << '\n' << std::flush;
 }
 bool owns(sim::ObjectRef ref, std::uint32_t slot) {
@@ -1343,7 +1351,7 @@ bool owns(sim::ObjectRef ref, std::uint32_t slot) {
     // resolves the handle and verifies the incarnation before trusting it.
     if (ref.slot & 0x80000000u) return unitSlot(ref.generation) == slot;
     const auto found = std::ranges::find(roster, ref);
-    return moverOwner(static_cast<std::uint32_t>(found - roster.begin()), static_cast<std::uint32_t>(roster.size()), found != roster.end()) == slot;
+    return rosterOwner(static_cast<std::size_t>(found - roster.begin()), roster.size()) == slot;
 }
 void setStartUnits(std::vector<StartUnit> units) { startingUnits = std::move(units); }
 const std::vector<StartUnit>& startUnits() { return startingUnits; }
@@ -1353,7 +1361,7 @@ void startUnitRemoved(std::uint32_t watchId, bool down, int kills) {
 }
 std::uint32_t unitSlot(std::uint32_t watchId) {
     const auto found = std::ranges::find(rosterWatchIds, watchId);
-    return moverOwner(static_cast<std::uint32_t>(found - rosterWatchIds.begin()), static_cast<std::uint32_t>(rosterWatchIds.size()), found != rosterWatchIds.end());
+    return rosterOwner(static_cast<std::size_t>(found - rosterWatchIds.begin()), rosterWatchIds.size());
 }
 bool selectable(std::uint32_t watchId) {
     // Presentation-only: the other player's lance stays visible but never takes this peer's selection (the sim never reads it).

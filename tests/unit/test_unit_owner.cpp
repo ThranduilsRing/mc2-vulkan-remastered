@@ -126,3 +126,12 @@ TEST_CASE("unit owner: a co-op start is refused for a missing commander, an unpr
     CHECK(coopRefusal("mc2_01", false, 3, none) == noFreeCommander);
     for (const auto name : provenMissions) CHECK(coopRefusal(name, false, 2, 3) == nullptr);
 }
+
+TEST_CASE("unit owner: the roster owner and the mission-wide side follow the commander, not the position in a list") {
+    Seats seats; REQUIRE(pairSeats(0x03, seats));
+    for (int commander = -1; commander <= commanderCount; ++commander) CHECK(slotOf(seats, commander) == (commander == seats.commander[1] ? 1u : 0u));
+    matchSeats() = seats;
+    CHECK(humanSide(seats.commander[1], 0, true)); CHECK(humanSide(0, 0, true)); CHECK_FALSE(humanSide(1, 0, true)); CHECK_FALSE(humanSide(2, 0, true));
+    CHECK(humanSide(5, 5, false)); CHECK_FALSE(humanSide(seats.commander[1], 0, false));   // solo: the home commander only
+    matchSeats() = {};
+}

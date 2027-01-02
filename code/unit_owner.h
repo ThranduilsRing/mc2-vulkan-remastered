@@ -96,9 +96,14 @@ constexpr const char* coopRefusal(std::string_view mission, bool allowUnproven, 
     return nullptr;
 }
 
+// The roster slot of the player who commands this commander's units; the host's for anything else (a runtime addition).
+constexpr std::uint32_t slotOf(const Seats& seats, int commanderId) { return seats.seatOf(commanderId) == 1 ? 1u : 0u; }
+
 // The seats of the running mission. Written only between missions, from the deployment both PCs agreed on.
 inline Seats& matchSeats() { static Seats seats; return seats; }
 inline bool isPlayer(int commanderId) { return matchSeats().isPlayer(commanderId); }
+// Mission-wide rules (survival, area objectives) count the player's own side: every human commander with seats, else the home commander.
+inline bool humanSide(int commanderId, int homeCommander, bool seats) { return seats ? isPlayer(commanderId) : commanderId == homeCommander; }
 
 // What the state hash holds about owners: the seat table once per step, and for every mover who commands it, its team and group,
 // and the two flags that decide whether it counts as a player unit (objectives, mission end).
