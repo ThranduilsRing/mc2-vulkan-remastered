@@ -742,13 +742,13 @@ static bool takeUserFolderLocks(int argc, char** argv) {
         auto lock = mc2::platform::FolderLock::take(key);
         if (lock.status() == mc2::platform::FolderLock::Status::Busy) {
             const char* text = "MechCommander 2 is already running with this user folder. Close the other game first.";
-            std::fprintf(stderr, "%s (%s)\n", text, key.string().c_str());
+            std::fprintf(stderr, "%s\n", mc2::platform::folderBusyLine(key).c_str());
             std::fflush(stderr);
             mc2::platform::ShowFatalDialog(text, gos_UnattendedRunRequested());
             return false;
         }
         if (lock.status() == mc2::platform::FolderLock::Status::Unavailable)
-            std::printf("[USER_LOCK] %s cannot be locked (missing or not writable); starting without it\n", key.string().c_str());
+            std::printf("%s\n", mc2::platform::folderUnavailableLine(key).c_str());
         else { held.push_back(std::move(lock)); heldFolders.push_back(key); }
     }
     return true;

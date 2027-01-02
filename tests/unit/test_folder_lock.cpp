@@ -38,6 +38,13 @@ TEST_CASE("folder lock: a missing folder is unavailable, not busy") {
     CHECK(FolderLock::take(folder.path / "no" / "such").status() == FolderLock::Status::Unavailable);
 }
 
+TEST_CASE("folder lock: the busy and unavailable messages name a non-ANSI folder") {
+    const auto folder = std::filesystem::u8path("/users/\xD0\x94\xD0\xBC\xD0\xB8\xD1\x82\xD1\x80\xD0\xB8\xD0\xB9");
+    const std::string name = "\xD0\x94\xD0\xBC\xD0\xB8\xD1\x82\xD1\x80\xD0\xB8\xD0\xB9";
+    CHECK(mc2::platform::folderBusyLine(folder).find(name) != std::string::npos);
+    CHECK(mc2::platform::folderUnavailableLine(folder).find(name) != std::string::npos);
+}
+
 TEST_CASE("folder lock: a killed owner leaves nothing behind") {
     TempFolder folder;
     const auto log = (folder.path / "child.log").string();
