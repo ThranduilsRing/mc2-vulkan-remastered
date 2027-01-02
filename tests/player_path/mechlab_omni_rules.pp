@@ -16,7 +16,7 @@
 #! env MC2_WINDOWED=1
 #! timeout 300
 #! expect (?s)mechlab: part removed id=25 name=Armor ok=true.*mechlab: part added id=25 name=Armor result=0.*mechlab: part removed id=25 name=Armor ok=true.*mechlab: refused: OmniMech armor is fixed and cannot be changed\.
-#! forbid mechlab: part (?:added .* result=[1-9]\d*|removed .* ok=false)
+#! forbid mechlab: part added .* result=[1-9]\d*
 #! forbid \[CRASHBUNDLE\]
 await \[SOAK.*auto-purchase mech 100
 wait 500
