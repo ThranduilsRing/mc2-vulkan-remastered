@@ -1377,6 +1377,8 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 					updateMissionTest(true);
 					frameLen();
 					earlyResult = terminationResult;
+					// This exit returns before the end of Mission::update, so the record is taken here too (the guard keeps it single).
+					printBattleResult(scenarioTime, static_cast<int>(earlyResult));
 					return true;
 				}
 				if (!MPlayer)
