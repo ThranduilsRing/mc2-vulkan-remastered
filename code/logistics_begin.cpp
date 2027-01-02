@@ -177,6 +177,7 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 	if (refused) {
 		MC2_LOG(Core, Error, "[LOAD_ABORT] mission={} reason={}", missionToLoad, refused->reason);
 		mission->destroy();
+		loadProgress = 0.0f;   // Mission::start never ran, so nothing else takes the load-progress art off the menu
 		mc2::rules::publish(rulesBefore);
 		mc2::rules::g_published = rulesPublishedBefore;
 		LogisticsData::instance->strikes = strikesBefore;
