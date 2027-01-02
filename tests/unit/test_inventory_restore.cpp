@@ -238,6 +238,10 @@ struct FitIniFile {
     std::string current;
     int writes = 0;
     bool closeFailed = false, missionFails = false;
+    // career::captureRaw reads the block as raw bytes; no case here has an unreadable [Career] block, so the body is empty.
+    unsigned long getLength() const { return 0; }
+    unsigned long getLogicalPosition() const { return 0; }
+    long read(unsigned long, unsigned char*, long) { return 0; }
     long seekBlock(const char* name) {
         current = name;
         return blocks.contains(current) ? NO_ERR : INVALID_FILE_NAME;
