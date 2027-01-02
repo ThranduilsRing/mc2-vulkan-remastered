@@ -194,6 +194,8 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
     }
     std::string stamp;
     std::array<bool, 2> had{}, present{};
+    std::array<bool, companionCount> companionHad{}, companionWrite{}, companionPresent{};
+    std::size_t comp = 0;
     bool fitHad = false, pakHad = false, flagged = false;
     std::size_t side = 0;
     for (std::size_t at = 0; at < text.size();) {
@@ -211,6 +213,9 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
         if (line == "PAK_had=1") pakHad = true;
         if (line.starts_with("sidecar_had=") && side < 2) had[side] = line.ends_with('1');
         if (line.starts_with("sidecar_present=") && side < 2) present[side++] = line.ends_with('1');
+        if (line.starts_with("companion_had=") && comp < companionCount) companionHad[comp] = line.ends_with('1');
+        if (line.starts_with("companion_write=") && comp < companionCount) companionWrite[comp] = line.ends_with('1');
+        if (line.starts_with("companion_present=") && comp < companionCount) companionPresent[comp++] = line.ends_with('1');
     }
     const bool rollingBack = text.starts_with("rolling_back");
     const auto firstEnd = text.find('\n');
@@ -229,8 +234,11 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
         const auto exists = [&](const fs::path& p) { return fs::exists(p, ec); };
         bool staged = exists(tagged(fit, ".stage.")) || exists(tagged(pak, ".stage."));
         for (std::size_t i = 0; i < 2; ++i) staged |= exists(tagged(sidecars[i], ".stage."));
+        for (std::size_t i = 0; i < companionCount; ++i) staged |= exists(tagged(companionPath(fit, static_cast<Companion>(i)), ".stage."));
         bool complete = !rollingBack && !staged && exists(fit) && exists(pak);
         for (std::size_t i = 0; i < 2; ++i) complete &= !present[i] || exists(sidecars[i]);
+        for (std::size_t i = 0; i < companionCount; ++i)   // a written companion is there, an intended removal is gone
+            if (companionWrite[i]) complete &= companionPresent[i] == exists(companionPath(fit, static_cast<Companion>(i)));
         if (complete) state = "committed";
         else {
             if (!flagged && staged) return false;   // a journal from before the flags cannot say what existed: keep the stages and the refusal
@@ -251,9 +259,12 @@ bool healJournal(const std::filesystem::path& fit, const std::filesystem::path& 
             restore(fit, fitHad || !flagged);
             restore(pak, pakHad || !flagged);
             for (std::size_t i = 0; i < 2; ++i) restore(sidecars[i], had[i] || !present[i] || !flagged);
+            for (std::size_t i = 0; i < companionCount; ++i)   // a companion this save did not write is never touched
+                if (companionWrite[i]) restore(companionPath(fit, static_cast<Companion>(i)), companionHad[i]);
             if (!ok) return false;   // stages and backups stay for the next repair
             for (const auto& stage : {tagged(fit, ".stage."), tagged(pak, ".stage."), tagged(sidecars[0], ".stage."), tagged(sidecars[1], ".stage.")})
                 fs::remove(stage, ec);
+            for (std::size_t i = 0; i < companionCount; ++i) fs::remove(tagged(companionPath(fit, static_cast<Companion>(i)), ".stage."), ec);
         }
     }
     // The verdict goes in front of the journal's own lines: a cut before the archive rename keeps the stamp, so the next run only renames.
@@ -1010,7 +1021,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         sidecarStages[i] += ".stage." + transaction;
         sidecarBackups[i] += ".previous." + transaction;
     }
-    std::array<bool, companionCount> writeCompanion{}, hadCompanionFile{}, stagedCompanion{}, backedUpCompanion{};
+    std::array<bool, companionCount> writeCompanion{}, hadCompanionFile{}, stagedCompanion{}, oldCompanion{}, newCompanion{};
     std::array<std::filesystem::path, companionCount> companionPaths, companionStages, companionBackups;
     for (std::size_t i = 0; i < companionCount; ++i) {
         companionPaths[i] = companionPath(fit, static_cast<Companion>(i));
@@ -1055,8 +1066,9 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         std::error_code companionEc;
         hadCompanionFile[i] = std::filesystem::exists(companionPaths[i], companionEc) || std::filesystem::is_symlink(companionPaths[i], companionEc);
         if (writeCompanion[i] && hadCompanionFile[i] && !std::filesystem::is_regular_file(companionPaths[i], companionEc)) return reject("destination_not_regular");
+        if (std::filesystem::exists(companionBackups[i], companionEc)) return reject("recovery_files_present");
     }
-    if (!ownPair && ((hadSidecars[0] && !brainSidecars_[0]) || (hadSidecars[1] && !brainSidecars_[1]))) return reject("Mission name already in use");
+    if (!ownPair &&((hadSidecars[0] && !brainSidecars_[0]) || (hadSidecars[1] && !brainSidecars_[1]))) return reject("Mission name already in use");
     if (!fit.parent_path().empty()) std::filesystem::create_directories(fit.parent_path(), ec);
     if (ec) return reject("staging_directory_failed");
     if (!mapLock) {
@@ -1071,6 +1083,11 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         pending += "sidecar=" + pathText(sidecars[i]) + "\nsidecar_previous=" + pathText(sidecarBackups[i]) +
             "\nsidecar_stage=" + pathText(sidecarStages[i]) + "\nsidecar_had=" + (hadSidecars[i] ? "1\n" : "0\n") +
             "sidecar_present=" + (brainSidecars_[i] ? "1\n" : "0\n");
+    // The companions ride in the same journal as the sidecars: a cut at any point is finished or rolled back with the map's own files.
+    for (std::size_t i = 0; i < companionCount; ++i)
+        pending += "companion=" + pathText(companionPaths[i]) + "\ncompanion_previous=" + pathText(companionBackups[i]) +
+            "\ncompanion_stage=" + pathText(companionStages[i]) + "\ncompanion_had=" + (hadCompanionFile[i] ? "1\n" : "0\n") +
+            "companion_write=" + (writeCompanion[i] ? "1\n" : "0\n") + "companion_present=" + (writeCompanion[i] && !companions_[i].empty() ? "1\n" : "0\n");
     // Test hook: end the save after the Nth step as if the process died there (no rollback); 0 = off.
     int step = 0;
     const auto cutHere = [&] { return ++step == saveCutAfter; };
@@ -1078,7 +1095,6 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     bool journalCreated = false;
     auto rollback = [&] {
         bool ok = true;
-        for (std::size_t i = 0; i < companionCount; ++i) if (stagedCompanion[i]) { std::error_code error; std::filesystem::remove(companionStages[i], error); }
         // The rollback is written into the journal before any file moves: a cut half way is finished by the next repair, not judged committed.
         if (journalCreated && !replaceJournal(journal, "rolling_back\n" + pending.substr(8))) return false;
         const auto restore = [&](const auto& from, const auto& to) {
@@ -1087,10 +1103,13 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         if (newFit) restore(fit, fitStage);
         if (newPak) restore(pak, pakStage);
         for (std::size_t i = 0; i < sidecars.size(); ++i) if (newSidecars[i]) restore(sidecars[i], sidecarStages[i]);
+        for (std::size_t i = 0; i < companionCount; ++i) if (newCompanion[i]) restore(companionPaths[i], companionStages[i]);
         if (oldFit) restore(fitBackup, fit);
         if (oldPak) restore(pakBackup, pak);
         for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) restore(sidecarBackups[i], sidecars[i]);
+        for (std::size_t i = 0; i < companionCount; ++i) if (oldCompanion[i]) restore(companionBackups[i], companionPaths[i]);
         if (ok) {
+            for (std::size_t i = 0; i < companionCount; ++i) if (stagedCompanion[i]) { std::error_code error; std::filesystem::remove(companionStages[i], error); }
             ok = replaceJournal(journal, "rolled_back\n" + pending.substr(8));
             if (ok) { std::error_code error; std::filesystem::rename(journal, completedJournal, error); ok = !error; }
         }
@@ -1143,52 +1162,38 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
         newSidecars[i] = true;
     }
     if (cutHere()) return reject("cut");
+    // Each companion follows the same way: the old file is kept as .previous, the staged one takes its place (none = removed). Any failure
+    // rolls the whole save back, a cut is finished or rolled back by the journal.
+    for (std::size_t i = 0; i < companionCount; ++i) {
+        if (!writeCompanion[i]) continue;
+        if (hadCompanionFile[i]) {
+            std::filesystem::rename(companionPaths[i], companionBackups[i], ec);
+            if (ec) return reject(rollback() ? "backup_failed" : "rollback_failed");
+            oldCompanion[i] = true;
+            if (cutHere()) return reject("cut");
+        }
+        if (companions_[i].empty()) continue;
+        std::filesystem::rename(companionStages[i], companionPaths[i], ec);
+        if (ec) return reject(rollback() ? "publication_failed" : "rollback_failed");
+        newCompanion[i] = true;
+        if (cutHere()) return reject("cut");
+    }
     const std::string committed = "committed\n" + pending.substr(8);
     if (!replaceJournal(journal, committed)) return reject(rollback() ? "journal_commit_failed" : "rollback_failed");
     if (cutHere()) return reject("cut");
     // Committed is final: a journal that cannot be archived now is archived by the next save or read, never rolled back.
     std::filesystem::rename(journal, completedJournal, ec);
-    // The companions follow the committed pair: the old file is kept as .previous, then the staged one takes its place. A rename that
-    // fails leaves the old file in place; the map is saved, the baseline stays behind and the next Save writes the file again.
-    std::string notPublished;
-    for (std::size_t i = 0; i < companionCount; ++i) {
-        if (!writeCompanion[i]) continue;
-        std::error_code error;
-        const auto failed = [&] { std::filesystem::remove(companionStages[i], error); notPublished += " " + pathText(companionPaths[i].filename()); };
-        if (companions_[i].empty()) {   // an intended removal: the name is absent afterwards either way
-            if (!hadCompanionFile[i]) continue;
-            std::filesystem::rename(companionPaths[i], companionBackups[i], error);
-            if (error) failed(); else backedUpCompanion[i] = true;
-            continue;
-        }
-        // A replacement copies the old file aside and renames the stage over the name in one step: at every instant the name holds
-        // the old or the new bytes, a cut never leaves it absent.
-        if (hadCompanionFile[i]) {
-            std::filesystem::copy_file(companionPaths[i], companionBackups[i], std::filesystem::copy_options::none, error);
-            if (error) { failed(); continue; }
-            backedUpCompanion[i] = true;
-            if (cutHere()) return reject("cut");
-        }
-        std::filesystem::rename(companionStages[i], companionPaths[i], error);
-        if (error) {
-            failed();
-            if (backedUpCompanion[i]) { std::filesystem::remove(companionBackups[i], error); backedUpCompanion[i] = false; }
-            continue;
-        }
-        if (cutHere()) return reject("cut");
-    }
     // A preview leaves nothing behind; a Save removes only the previous set its own earlier Save left (copies from before stay).
     std::vector<std::filesystem::path> made{completedJournal};
     if (oldFit) made.push_back(fitBackup);
     if (oldPak) made.push_back(pakBackup);
     for (std::size_t i = 0; i < sidecars.size(); ++i) if (oldSidecars[i]) made.push_back(sidecarBackups[i]);
-    for (std::size_t i = 0; i < companionCount; ++i) if (backedUpCompanion[i]) made.push_back(companionBackups[i]);
+    for (std::size_t i = 0; i < companionCount; ++i) if (oldCompanion[i]) made.push_back(companionBackups[i]);
     if (!preview && mission != mission_) { ownLeftovers_.clear(); made.resize(1); }   // the map this Save As replaced keeps its previous files
     for (const auto& older : preview ? made : ownLeftovers_) std::filesystem::remove(older, ec);
     if (!preview) ownLeftovers_ = std::move(made);
     // Own name with unchanged text leaves a companion untouched, also one this document never read; another name replaces that
     // map's file with this text (none = no file). A failure leaves mission_ on the old map, so the next Save decides again.
-    if (!notPublished.empty()) return reject("companion_not_published:" + notPublished);
     // The saved baseline moves with the name, only once every file is out: a failed Save As leaves the still-active map dirty.
     savedFit_ = output;
     savedPlacements_ = placements_;

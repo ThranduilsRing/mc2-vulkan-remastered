@@ -761,14 +761,35 @@ TEST_CASE("document/companion publication failure restores the complete destinat
         REQUIRE(history.setCompanion(Companion::biome, {}));
     }
 #ifdef _WIN32
-    {   // a rename that fails after the commit: the map is saved, the old file stays, the next Save writes it again
+    {   // a companion that cannot be moved after the map files were published: the whole save is rolled back
         std::ifstream hold(dir / "m.weather.json");
-        const auto saved = doc->save(dir / "m", {});
-        REQUIRE_FALSE(saved);
-        CHECK(saved.error().reason.find("m.weather.json") != std::string::npos);
-        CHECK(text(dir / "m.fit") != before);
+        REQUIRE_FALSE(doc->save(dir / "m", {}));
+        CHECK(text(dir / "m.fit") == before);
         CHECK(text(dir / "m.weather.json") == "{\"a\":1}");
         CHECK(countNamed(dir, ".stage.") == 0);
+        CHECK(countNamed(dir, ".transaction.active") == 0);
+    }
+    {   // a new Save As cut right after the journal commit, and one cut between the two companion moves: reopening finishes or
+        // rolls back, and a create-only retry on a rolled-back name works
+        REQUIRE(history.setCompanion(Companion::biome, "{\"set\":1}"));
+        for (int cut = 1; cut <= 20; ++cut) {
+            CAPTURE(cut);
+            const auto target = dir / ("r" + std::to_string(cut));
+            MissionDocument::saveCutAfter = cut;
+            const auto cutSave = doc->save(target, {}, true);
+            MissionDocument::saveCutAfter = 0;
+            if (cutSave) { REQUIRE(fs::exists(target.string() + ".weather.json")); break; }
+            auto reopened = MissionDocument::read(target.string() + ".fit", target.string() + ".pak", {});
+            if (reopened) {
+                CHECK(reopened->companion(Companion::weather) == "{\"a\":2}");
+                CHECK(reopened->companion(Companion::biome) == "{\"set\":1}");
+            } else {
+                CHECK(reopened.error().reason != "recovery_required");
+                CHECK(doc->save(target, {}, true));
+            }
+            CHECK(countNamed(dir, "r" + std::to_string(cut) + ".weather.json.stage.") == 0);
+        }
+        REQUIRE(history.setCompanion(Companion::biome, {}));
     }
     REQUIRE(doc->save(dir / "m", {}));
     CHECK(text(dir / "m.weather.json") == "{\"a\":2}");
@@ -899,17 +920,13 @@ TEST_CASE("document/a save cut off at any step is finished or rolled back, never
             auto reopened = MissionDocument::read(dir / "m.fit", dir / "m.pak", {});
             if (reopened) {
                 const bool isOld = hadOld && reopened->fitBytes() == oldDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), oldDoc->pakBytes()) &&
-                    (!sidecar || reopened->brainSidecars()[0] == oldDoc->brainSidecars()[0]);
+                    (!sidecar || reopened->brainSidecars()[0] == oldDoc->brainSidecars()[0]) && reopened->companion(Companion::weather) == oldDoc->companion(Companion::weather);
                 const bool isNew = reopened->fitBytes() == newDoc->fitBytes() && std::ranges::equal(reopened->pakBytes(), newDoc->pakBytes()) &&
-                    (!sidecar || reopened->brainSidecars()[0] == newDoc->brainSidecars()[0]);
+                    (!sidecar || reopened->brainSidecars()[0] == newDoc->brainSidecars()[0]) && reopened->companion(Companion::weather) == newDoc->companion(Companion::weather);
                 CHECK((isOld || isNew));
             } else CHECK((!hadOld && reopened.error().reason != "recovery_required"));   // a new map may be absent, never refused
-            if (hadOld) {   // a companion name is never absent in between: old or new bytes
-                std::ifstream in(dir / "m.weather.json", std::ios::binary);
-                const std::string weather(std::istreambuf_iterator<char>{in}, {});
-                CHECK((in.is_open() && (weather == "{\"old\":1}" || weather == "{\"new\":2}")));
-            }
-            CHECK(newDoc->save(dir / "m", {}));
+            CHECK(countNamed(dir, ".stage.") == 0);
+            CHECK(newDoc->save(dir / "m", {}, !hadOld && !reopened));   // a map that rolled back to nothing takes a create-only retry
             fs::remove_all(dir);
       }
         }
