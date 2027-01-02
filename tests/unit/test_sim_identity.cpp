@@ -14,7 +14,10 @@
 
 #include "doctest.h"
 #include "../../mclib/sim_identity.h"
+#include "../../code/sim_identity_detail.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <string>
 #include <cmath>
@@ -366,4 +369,166 @@ TEST_CASE("sim_identity: empty and one-element span digests are defined and dist
     CHECK(digestAbl(noAbl) == oldDigestAbl(nullptr, 0));
     CHECK(digestAbl(oneAbl) == oldDigestAbl(oneAbl.data(), 1));
     CHECK(digestAbl(noAbl) != digestAbl(oneAbl));
+}
+
+// --- field rows of one step (code/sim_identity_detail.cpp) -------------------------------------------------------
+
+namespace {
+
+using mc2::simid_detail::Inputs;
+
+std::vector<std::string> detailRows(const Inputs& in) {
+    std::FILE* f = std::tmpfile();
+    REQUIRE(f != nullptr);
+    mc2::simid_detail::emit(in, f);
+    std::rewind(f);
+    std::string text;
+    char buf[4096];
+    while (const auto n = std::fread(buf, 1, sizeof(buf), f)) text.append(buf, n);
+    std::fclose(f);
+    std::vector<std::string> lines;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = text.find('\n', at);
+        lines.push_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    return lines;
+}
+
+// Rows of `changed` that differ from `base`; the record counts are equal, so the rows pair up by position.
+std::vector<std::string> changedRows(const Inputs& base, const Inputs& changed) {
+    const auto a = detailRows(base), b = detailRows(changed);
+    REQUIRE(a.size() == b.size());
+    std::vector<std::string> diff;
+    // The unit is the record's own id, so a changed id would otherwise move every row of the record; its field row says it.
+    const auto withoutUnit = [](std::string row) {
+        const auto from = row.find(" unit="), to = row.find(" field=");
+        if (from != std::string::npos && to != std::string::npos) row.erase(from, to - from);
+        return row;
+    };
+    for (size_t i = 0; i < a.size(); ++i) if (withoutUnit(a[i]) != withoutUnit(b[i])) diff.push_back(b[i]);
+    return diff;
+}
+
+bool names(const std::vector<std::string>& rows, const char* field) {
+    return rows.size() == 1 && rows[0].find(std::string(" field=") + field + " ") != std::string::npos;
+}
+
+}
+
+TEST_CASE("sim_identity detail: every folded field of a mover, an object and an ABL record moves exactly its own row") {
+    std::vector<MoverRecord> movers{mk(7, 1.0f, 2.0f, 3.0f)};
+    std::vector<ObjectRecord> objects(1);
+    objects[0].id = 5; objects[0].damage = 1.0f; objects[0].rot = 2.0f;
+    std::vector<AblRecord> abl(1);
+    abl[0].id = 9; abl[0].statics = 0x1122334455667788ULL;
+    Inputs base;
+    base.turn = 200; base.movers = movers; base.objects = objects; base.abl = abl;
+
+    struct M { const char* field; void (*apply)(MoverRecord&); };
+    const M moverCases[] = {
+        {"id", [](MoverRecord& r) { r.id += 1; }}, {"team", [](MoverRecord& r) { r.team += 1; }},
+        {"px", [](MoverRecord& r) { r.px += 1.0f; }}, {"py", [](MoverRecord& r) { r.py += 1.0f; }},
+        {"pz", [](MoverRecord& r) { r.pz += 1.0f; }}, {"rot", [](MoverRecord& r) { r.rot += 1.0f; }},
+        {"hp", [](MoverRecord& r) { r.hp += 0.5f; }}, {"gesture", [](MoverRecord& r) { r.gesture += 1; }},
+        {"animFrame", [](MoverRecord& r) { r.animFrame += 1; }}, {"status", [](MoverRecord& r) { r.status += 1; }},
+        {"target", [](MoverRecord& r) { r.target += 1; }}, {"brainState", [](MoverRecord& r) { r.brainState += 1; }},
+        {"moveState", [](MoverRecord& r) { r.moveState += 1; }}, {"pathStep", [](MoverRecord& r) { r.pathStep += 1; }},
+        {"pathSteps", [](MoverRecord& r) { r.pathSteps += 1; }},
+    };
+    CHECK(std::size(moverCases) == std::size(kMoverStrictFields));
+    const uint64_t moverDigest = world(movers, DIGEST_STRICT);
+    for (const auto& c : moverCases) {
+        auto changedMovers = movers;
+        c.apply(changedMovers[0]);
+        Inputs in = base; in.movers = changedMovers;
+        CHECK(world(changedMovers, DIGEST_STRICT) != moverDigest);
+        CHECK_MESSAGE(names(changedRows(base, in), c.field), c.field);
+    }
+
+    struct O { const char* field; void (*apply)(ObjectRecord&); };
+    const O objectCases[] = {
+        {"id", [](ObjectRecord& r) { r.id += 1; }}, {"kind", [](ObjectRecord& r) { r.kind += 1; }},
+        {"team", [](ObjectRecord& r) { r.team += 1; }}, {"commander", [](ObjectRecord& r) { r.commander += 1; }},
+        {"status", [](ObjectRecord& r) { r.status += 1; }}, {"damage", [](ObjectRecord& r) { r.damage += 10.0f; }},
+        {"rot", [](ObjectRecord& r) { r.rot += 10.0f; }}, {"target", [](ObjectRecord& r) { r.target += 1; }},
+    };
+    CHECK(std::size(objectCases) == std::size(kObjectFields));
+    const uint64_t objectDigest = digestObjects(objects);
+    for (const auto& c : objectCases) {
+        auto changed = objects;
+        c.apply(changed[0]);
+        Inputs in = base; in.objects = changed;
+        CHECK(digestObjects(changed) != objectDigest);
+        CHECK_MESSAGE(names(changedRows(base, in), c.field), c.field);
+    }
+
+    struct A { const char* field; void (*apply)(AblRecord&); };
+    const A ablCases[] = {
+        {"id", [](AblRecord& r) { r.id += 1; }}, {"handle", [](AblRecord& r) { r.handle += 1; }},
+        {"state", [](AblRecord& r) { r.state += 1; }}, {"prevState", [](AblRecord& r) { r.prevState += 1; }},
+        {"initCalled", [](AblRecord& r) { r.initCalled += 1; }}, {"statics_digest", [](AblRecord& r) { r.statics += 1; }},
+    };
+    CHECK(std::size(ablCases) == std::size(kAblFields) + 1);   // the statics digest is the one folded value with no table row
+    const uint64_t ablDigest = digestAbl(abl);
+    for (const auto& c : ablCases) {
+        auto changed = abl;
+        c.apply(changed[0]);
+        Inputs in = base; in.abl = changed;
+        CHECK(digestAbl(changed) != ablDigest);
+        CHECK_MESSAGE(names(changedRows(base, in), c.field), c.field);
+    }
+}
+
+TEST_CASE("sim_identity detail: bits are the folded bits, not rounded text") {
+    std::vector<MoverRecord> a{mk(1, 1.0f, 2.0f, 3.0f)}, b = a, c = a;
+    b[0].px = std::nextafter(1.0f, 2.0f);
+    Inputs ia, ib, ic;
+    ia.movers = a; ib.movers = b;
+    CHECK(changedRows(ia, ib).size() == 1);   // one ulp, invisible at four decimals
+
+    a[0].px = 0.0f; c[0].px = -0.0f;
+    ia.movers = a; ic.movers = c;
+    CHECK(changedRows(ia, ic).empty());       // the strict digest folds both zeros alike, so the rows do
+
+    std::vector<ObjectRecord> o(1);
+    o[0].damage = 1.0f;
+    Inputs io; io.objects = o;
+    char want[32];
+    std::snprintf(want, sizeof(want), "bits=%08x", static_cast<unsigned>(quantize(1.0f, kPosQuantum)));
+    bool found = false;
+    for (const auto& r : detailRows(io)) found |= r.find("field=damage ") != std::string::npos && r.find(want) != std::string::npos;
+    CHECK(found);   // objects fold the quantized value
+}
+
+TEST_CASE("sim_identity detail: rows come in the digest's walk order, and every part prints even when empty") {
+    std::vector<MoverRecord> a;
+    for (int32_t i = 0; i < 300; ++i) a.push_back(mk(1000 + i * 7, float(i), 0.0f, 0.0f));
+    std::vector<MoverRecord> b = a;
+    uint32_t s = 12345;
+    for (size_t i = b.size() - 1; i > 0; --i) { s = s * 1664525u + 1013904223u; std::swap(b[i], b[(s >> 8) % (i + 1)]); }
+    digestWorld(a, DIGEST_STRICT);   // sorts in place: the order the emitter is handed
+    digestWorld(b, DIGEST_STRICT);
+    Inputs ia, ib;
+    ia.movers = a; ib.movers = b;
+    const auto rowsA = detailRows(ia);
+    CHECK(rowsA == detailRows(ib));
+    int32_t last = -1;
+    size_t ids = 0;
+    for (const auto& r : rowsA) {
+        const auto at = r.find(" unit=");
+        if (r.find("part=movers") == std::string::npos || r.find("field=id ") == std::string::npos || r.find("unit=header") != std::string::npos) continue;
+        const int32_t id = std::atoi(r.c_str() + at + 6);
+        CHECK(id > last);
+        last = id;
+        ++ids;
+    }
+    CHECK(ids == a.size());
+
+    const auto empty = detailRows(Inputs{});
+    for (const char* part : {"part=movers", "part=objects", "part=abl", "part=anim", "part=rng"}) {
+        bool seen = false;
+        for (const auto& r : empty) seen |= r.find(part) != std::string::npos;
+        CHECK_MESSAGE(seen, part);
+    }
 }

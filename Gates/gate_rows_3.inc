@@ -45,6 +45,7 @@ G("MC2_SIM_FAULT_INJECT", Int, 0, "code", "", "Test-only crash-bundle fault inje
 // history: docs/gate-history.md#MC2_SIM_IDENTITY
 // history: docs/gate-history.md#MC2_SIM_IDENTITY_TRACE
 G("MC2_SIM_IDENTITY_TRACE", Bool, false, "code", "", "SIM-IDENTITY-HASH-1: emit one `[SIMID v1] simframe=N t=T n=C graded=.. visual=.. strict=..` line per SIM frame to stdout.", passthrough | registry(Trace, "MC2_SIM_IDENTITY_TRACE", -1, false) | verified),
+G("MC2_SIM_IDENTITY_DETAIL_TICK", Int, 0, "code", "", "Sim step (the number the replay writes in its H rows) at which the game prints one `[SIMID part]` row per value the five compared hashes folded, and at no other step; 0 = off.", passthrough | verified),
 // history: docs/gate-history.md#MC2_SIM_IDENTITY_TRACE_DETAIL
 G("MC2_SIM_IDENTITY_TRACE_DETAIL", Bool, false, "code", "", "SIM-IDENTITY-HASH-1: with MC2_SIM_IDENTITY_TRACE on, additionally emit one `[SIMID v1 mover]` line per mover per sim frame.", passthrough | registry(Trace, "MC2_SIM_IDENTITY_TRACE_DETAIL", -1, false) | verified),
 L(Lead0Kill, "MC2_SIM_OVERLAP", Bool, true, "code", "", "G7b: run the banked sim tick on a worker during snapshot drawing; 0 = serial loop (permanent serial harness mode: the determinism reference).", passthrough | verified),

@@ -119,12 +119,16 @@ inline uint64_t fnvI32(uint64_t h, int32_t v) {
 // Raw IEEE bits, for the STRICT digest. Normalizes the two zeroes (-0.0f and
 // +0.0f compare equal but have different bit patterns) so a sign-of-zero flip
 // -- which no renderer can display -- never reports as strict divergence.
-inline uint64_t fnvF32Bits(uint64_t h, float f) {
+inline uint32_t strictF32Bits(float f) {
     if (f == 0.0f) f = 0.0f;  // collapse -0.0 -> +0.0
     if (f != f) f = std::bit_cast<float>(uint32_t{0x7FC00000u});  // 0/0 has the sign set on x64, clear on arm64
     uint32_t bits = 0;
     std::memcpy(&bits, &f, sizeof(bits));
-    return fnvI32(h, static_cast<int32_t>(bits));
+    return bits;
+}
+
+inline uint64_t fnvF32Bits(uint64_t h, float f) {
+    return fnvI32(h, static_cast<int32_t>(strictF32Bits(f)));
 }
 
 // --- quantization ----------------------------------------------------------
@@ -251,32 +255,52 @@ inline uint64_t digestMoverVisual(const MoverRecord& r) {
     return foldMoverVisual(kFnvOffset, r);
 }
 
+// --- field tables ----------------------------------------------------------
+// One row per value a digest folds, in fold order: the name a detail row prints and how to read the
+// bits that were folded. The digests below walk these same tables, so a folded value without a row
+// cannot exist and the detail output cannot drift from the hash.
+template <class Rec> struct FieldRow {
+    const char* name;
+    uint32_t (*bits)(const Rec&);
+};
+#define MC2_SIMID_I32(T, m) FieldRow<T>{#m, [](const T& r) { return static_cast<uint32_t>(r.m); }}
+#define MC2_SIMID_F32(T, m) FieldRow<T>{#m, [](const T& r) { return strictF32Bits(r.m); }}
+#define MC2_SIMID_QUANT(T, m, q) FieldRow<T>{#m, [](const T& r) { return static_cast<uint32_t>(quantize(r.m, q)); }}
+
+inline constexpr FieldRow<MoverRecord> kMoverStrictFields[] = {
+    MC2_SIMID_I32(MoverRecord, id), MC2_SIMID_I32(MoverRecord, team),
+    MC2_SIMID_F32(MoverRecord, px), MC2_SIMID_F32(MoverRecord, py), MC2_SIMID_F32(MoverRecord, pz),
+    MC2_SIMID_F32(MoverRecord, rot), MC2_SIMID_F32(MoverRecord, hp),
+    MC2_SIMID_I32(MoverRecord, gesture), MC2_SIMID_I32(MoverRecord, animFrame), MC2_SIMID_I32(MoverRecord, status),
+    MC2_SIMID_I32(MoverRecord, target), MC2_SIMID_I32(MoverRecord, brainState), MC2_SIMID_I32(MoverRecord, moveState),
+    MC2_SIMID_I32(MoverRecord, pathStep), MC2_SIMID_I32(MoverRecord, pathSteps),
+};
+// Every MoverRecord member is a 4-byte value the strict digest folds: a member added without a row breaks this.
+static_assert(sizeof(MoverRecord) == sizeof(kMoverStrictFields) / sizeof(kMoverStrictFields[0]) * 4,
+              "MoverRecord has a member with no strict field row");
+
 // Per-mover STRICT digest: raw float bits, nothing quantized.
 inline uint64_t digestMoverStrict(const MoverRecord& r) {
     uint64_t h = kFnvOffset;
-    h = fnvI32(h, r.id);
-    h = fnvI32(h, r.team);
-    h = fnvF32Bits(h, r.px);
-    h = fnvF32Bits(h, r.py);
-    h = fnvF32Bits(h, r.pz);
-    h = fnvF32Bits(h, r.rot);
-    h = fnvF32Bits(h, r.hp);
-    h = fnvI32(h, r.gesture);
-    h = fnvI32(h, r.animFrame);
-    h = fnvI32(h, r.status);
-    return foldMoverIntent(h, r);
+    for (const auto& f : kMoverStrictFields) h = fnvI32(h, static_cast<int32_t>(f.bits(r)));
+    return h;
 }
 
 // Header folded into every world digest: schema + quanta + population count.
 // Folding the quanta means a digest can never compare equal across a quantum
 // change; folding the count means a vanished mover changes the digest even if
 // every survivor is identical.
+// The header values in fold order, as f(name, bits).
+template <class F> inline void headerFields(size_t n, F&& f) {
+    f("schema", kSchemaVersion);
+    f("count", static_cast<uint32_t>(n));
+    f("pos_quantum", static_cast<uint32_t>(quantize(kPosQuantum,  1.0f / 1048576.0f)));
+    f("ang_quantum", static_cast<uint32_t>(quantize(kAngQuantum,  1.0f / 1048576.0f)));
+    f("frac_quantum", static_cast<uint32_t>(quantize(kFracQuantum, 1.0f / 1048576.0f)));
+}
+
 inline uint64_t foldHeader(uint64_t h, size_t n) {
-    h = fnvI32(h, static_cast<int32_t>(kSchemaVersion));
-    h = fnvI32(h, static_cast<int32_t>(n));
-    h = fnvI32(h, quantize(kPosQuantum,  1.0f / 1048576.0f));
-    h = fnvI32(h, quantize(kAngQuantum,  1.0f / 1048576.0f));
-    h = fnvI32(h, quantize(kFracQuantum, 1.0f / 1048576.0f));
+    headerFields(n, [&](const char*, uint32_t bits) { h = fnvI32(h, static_cast<int32_t>(bits)); });
     return h;
 }
 
@@ -337,20 +361,21 @@ inline void sortObjects(std::span<ObjectRecord> recs) {
     sortTotal(recs, compareObjects);
 }
 
+inline constexpr FieldRow<ObjectRecord> kObjectFields[] = {
+    MC2_SIMID_I32(ObjectRecord, id), MC2_SIMID_I32(ObjectRecord, kind), MC2_SIMID_I32(ObjectRecord, team),
+    MC2_SIMID_I32(ObjectRecord, commander), MC2_SIMID_I32(ObjectRecord, status),
+    MC2_SIMID_QUANT(ObjectRecord, damage, kPosQuantum), MC2_SIMID_QUANT(ObjectRecord, rot, kAngQuantum),
+    MC2_SIMID_I32(ObjectRecord, target),
+};
+static_assert(sizeof(ObjectRecord) == sizeof(kObjectFields) / sizeof(kObjectFields[0]) * 4,
+              "ObjectRecord has a member with no field row");
+
 // Graded (quantized) digest over buildings and turrets. SORTS `recs` in place.
 inline uint64_t digestObjects(std::span<ObjectRecord> recs) {
     sortObjects(recs);
     uint64_t h = foldHeader(kFnvOffset, recs.size());
-    for (const auto & r : recs) {
-        h = fnvI32(h, r.id);
-        h = fnvI32(h, r.kind);
-        h = fnvI32(h, r.team);
-        h = fnvI32(h, r.commander);
-        h = fnvI32(h, r.status);
-        h = fnvI32(h, quantize(r.damage, kPosQuantum));
-        h = fnvI32(h, quantize(r.rot, kAngQuantum));
-        h = fnvI32(h, r.target);
-    }
+    for (const auto & r : recs)
+        for (const auto& f : kObjectFields) h = fnvI32(h, static_cast<int32_t>(f.bits(r)));
     return h;
 }
 
@@ -366,19 +391,28 @@ struct AblRecord {
     uint64_t statics    = 0;   // FNV over the instance's static variable bytes
 };
 
+inline constexpr FieldRow<AblRecord> kAblFields[] = {
+    MC2_SIMID_I32(AblRecord, id), MC2_SIMID_I32(AblRecord, handle), MC2_SIMID_I32(AblRecord, state),
+    MC2_SIMID_I32(AblRecord, prevState), MC2_SIMID_I32(AblRecord, initCalled),
+};
+// `statics` is itself a digest (eight bytes folded after the rows); the rows above cover the rest. Its 4 bytes of
+// alignment padding are in the size.
+static_assert(sizeof(AblRecord) == sizeof(kAblFields) / sizeof(kAblFields[0]) * 4 + 4 + sizeof(uint64_t),
+              "AblRecord has a member with no field row");
+
 inline uint64_t digestAbl(std::span<const AblRecord> recs) {
     uint64_t h = foldHeader(kFnvOffset, recs.size());
     for (const auto & r : recs) {
-        h = fnvI32(h, r.id);
-        h = fnvI32(h, r.handle);
-        h = fnvI32(h, r.state);
-        h = fnvI32(h, r.prevState);
-        h = fnvI32(h, r.initCalled);
+        for (const auto& f : kAblFields) h = fnvI32(h, static_cast<int32_t>(f.bits(r)));
         for (int b = 0; b < 8; ++b)
             h = fnvByte(h, static_cast<uint8_t>((r.statics >> (b * 8)) & 0xFFu));
     }
     return h;
 }
+
+#undef MC2_SIMID_I32
+#undef MC2_SIMID_F32
+#undef MC2_SIMID_QUANT
 
 // FNV-1a over raw bytes, for the static-variable digest.
 inline uint64_t fnvBytes(uint64_t h, const void* bytes, size_t n) {

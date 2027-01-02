@@ -340,6 +340,7 @@ add_executable(mc2_tests
     test_text_parser_ub.cpp # 775: FIT/CSV/component-row parsers: shift past type width, signed index, null array, unsigned decimal, truncated row
     test_save_pointer_pins.cpp  # SAVE-PTR-PIN-1: Gate closestObject and QueuedTacOrder marker are written as null (source pins)
     test_sim_identity.cpp   # SIM-IDENTITY-HASH-1: world-hash order/quantum kernel
+    ${MC2_WORKTREE_ROOT}/code/sim_identity_detail.cpp
     test_anim_binding_cache.cpp
     test_msl_node_walk.cpp  # MSL-NODE-WALK-1: keyed node rebuild equals a full rebuild bit for bit (header-only, mclib/msl_node_walk.h)
     test_vulkan_contract.cpp  # VULKAN-CONTRACT-COVERAGE-1: descriptor-class coverage/consistency (offline)

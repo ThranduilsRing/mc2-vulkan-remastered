@@ -61,6 +61,8 @@
 #include "../mclib/sim_trace.h"
 #include "../mclib/appearance_rng.h"
 #include "Gates/gate.h"
+#include "Gates/own/MC2_SIM_IDENTITY_DETAIL_TICK.h"
+#include "sim_identity_detail.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -80,6 +82,12 @@ bool simIdentityEnabled() {
 bool simIdentityTrace() {
 	static const bool on = mc2::gate::get<"MC2_SIM_IDENTITY_TRACE">();
 	return on;
+}
+
+// The step whose field rows are printed (same number the replay writes in its H rows); 0 = none.
+long simIdentityDetailTick() {
+	static const long tick = static_cast<long>(mc2::gate::get<"MC2_SIM_IDENTITY_DETAIL_TICK">());
+	return tick;
 }
 
 bool simIdentityTraceDetail() {
@@ -324,7 +332,7 @@ extern "C" int mc2SimIdentityWriteJson(char* buf, int cap,
 // One line per SIM frame into the run log. Opt-in (MC2_SIM_IDENTITY_TRACE).
 // Called from the fixed-step sim advance; see code/mission.cpp.
 extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) {
-	if ((!simIdentityEnabled() || !simIdentityTrace()) && !mc2::replay::active() && !mc2::net::active()) return;
+	if ((!simIdentityEnabled() || !simIdentityTrace()) && !mc2::replay::active() && !mc2::net::active() && simIdentityDetailTick() <= 0) return;
     if (!ObjectManager)
 		return;
 
@@ -361,7 +369,10 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
     // SIMID-NORMAL-COVERAGE (docs/known_issues.md): the combat (heat), VTOL, animation-pose and RNG-STATE hashes below
     // reach only the replay/net streams. The normal [SIMID v1] line sees combat state only once it moves position, damage, target or
     // gesture, and RNG state only through draw counts; adding them to the line changes every pinned chain, so it waits for a re-pin.
-    if (mc2::replay::active() || mc2::net::active()) {
+    const bool detail = simIdentityDetailTick() > 0 && static_cast<long>(turn) == simIdentityDetailTick();
+    const bool compared = mc2::replay::active() || mc2::net::active();
+    if (compared || detail) {
+        std::vector<mc2::simid_detail::AnimMarks> animMarks;
         mc2::save::Archive animation;
         mc2::save::Archive objects;
         auto sceneryHash = mc2_sim_identity::digestObjects(objs);
@@ -376,12 +387,18 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
             std::int32_t id = mover->getPartId();
             const auto begin = animation.bytes().size();
             animation(i, id, a);
+            const auto stateEnd = animation.bytes().size();
             auto& pose = *mover->getAppearance()->simPose;
             animation(pose.root.x, pose.root.y, pose.root.z, pose.heading);
+            const auto rootEnd = animation.bytes().size();
             for (auto& node : pose.nodes) animation(node.x, node.y, node.z);
+            const auto nodesEnd = animation.bytes().size();
             for (auto& node : pose.shapeNodes) animation(node.x, node.y, node.z);
+            const auto shapeEnd = animation.bytes().size();
             animation(pose.hitLeft.x, pose.hitLeft.y, pose.hitLeft.z, pose.hitRight.x, pose.hitRight.y, pose.hitRight.z);
+            const auto hitsEnd = animation.bytes().size();
             animation(pose.cockpit.x, pose.cockpit.y, pose.cockpit.z);
+            if (detail) animMarks.push_back({i, id, {begin, stateEnd, rootEnd, nodesEnd, shapeEnd, hitsEnd, animation.bytes().size()}});
             if (mc2::net::active() && turn == 1 && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
                 std::fprintf(stderr, "[MP_ANIM_INIT] object=%d part=%d state=", i, id);
                 for (auto offset = begin; offset < animation.bytes().size(); ++offset)
@@ -395,10 +412,32 @@ extern "C" void mc2SimIdentityTraceFrame(double scenarioTimeNow, long simFrame) 
         for (auto byte : objects.bytes()) objectHash = (objectHash ^ byte) * 1099511628211ull;
         const std::uint64_t rngHash = (static_cast<std::uint64_t>(mc2_anim_rng::state()) << 32) ^
             mc2_anim_rng::drawCount() ^ (static_cast<std::uint64_t>(SimRandomDraws()) * 1099511628211ull) ^ mc2GetSimRngState();
-        mc2::replay::hashes(static_cast<std::uint64_t>(turn), {strict,
-            objectHash, mc2_sim_identity::digestAbl(abl), animHash, rngHash});
-        mc2::net::stateHashes(static_cast<std::uint64_t>(turn), {strict,
-            objectHash, mc2_sim_identity::digestAbl(abl), animHash, rngHash});
+        // Before the comparison below can stop the run on a mismatch.
+        if (detail) {
+            mc2::simid_detail::Inputs in;
+            in.turn = static_cast<std::uint64_t>(turn);
+            in.movers = recs;
+            in.objects = objs;
+            in.abl = abl;
+            in.sceneryHash = sceneryHash; in.combatHash = combatHash; in.vtolHash = vtolHash; in.objectHash = objectHash;
+            in.anim = animMarks;
+            in.animBytes = animation.bytes();
+            in.animHash = animHash;
+            in.animRngState = mc2_anim_rng::state();
+            in.animRngDraws = mc2_anim_rng::drawCount();
+            in.simRandomDraws = static_cast<std::uint64_t>(SimRandomDraws());
+            in.simRngState = mc2GetSimRngState();
+            in.rngHash = rngHash;
+            fflush(stdout);
+            mc2::simid_detail::emit(in, stdout);
+            fflush(stdout);
+        }
+        if (compared) {
+            mc2::replay::hashes(static_cast<std::uint64_t>(turn), {strict,
+                objectHash, mc2_sim_identity::digestAbl(abl), animHash, rngHash});
+            mc2::net::stateHashes(static_cast<std::uint64_t>(turn), {strict,
+                objectHash, mc2_sim_identity::digestAbl(abl), animHash, rngHash});
+        }
     }
 
 	// Fixed-arity, fixed-width: two runs' logs diff cleanly and the first
