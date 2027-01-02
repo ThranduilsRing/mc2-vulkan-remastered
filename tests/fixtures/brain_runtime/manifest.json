@@ -1105,6 +1105,15 @@
       "strict": true,
       "partial": true,
       "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): two UnitBrainSpecials, each unit runs the one it is bound to."
+    },
+    {
+      "name": "skipped-call",
+      "file": "mc2_01_skipped_call_specials.fit",
+      "mission": "mc2_01",
+      "format": "brace-block",
+      "gates_required": [],
+      "partial": true,
+      "notes": "read by the called-Special test (test_brain_dispatch_rows.cpp): one Special called from a running and from a skipped line gives its order once."
     }
   ]
 }

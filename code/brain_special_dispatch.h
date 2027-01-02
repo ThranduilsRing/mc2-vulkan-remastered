@@ -374,6 +374,8 @@ void handleVarSet(mc2::czstring key, mc2::czstring value, uint8_t scope, VarStor
 // TechScript bridge (order 1986): unit variables that start with this are the engine's once-only markers of the DO lines
 // that ran. A script write to one is refused in handleVarSet, the only script writer of unit variables.
 inline constexpr char kBridgeMarkerPrefix[] = "__bridge.";
+// The unit variable that binds a unit to its own Special (bindUnitToSpecial); a script write to it is refused too.
+inline constexpr char kSpecialBindingVar[] = "__special";
 
 // Handles "Var.Get" when DISPATCH_VAR=1.
 void handleVarGet(mc2::czstring key, uint8_t scope, VarStore* store, int wid);

@@ -162,9 +162,10 @@ void handleVarSet(mc2::czstring key, mc2::czstring value, uint8_t scope, VarStor
         std::fflush(stderr);
         return;
     }
-    if (std::strncmp(key, kBridgeMarkerPrefix, sizeof(kBridgeMarkerPrefix) - 1) == 0) {
-        std::fprintf(stderr, "[BRAIN_DISPATCH_VAR_SET_RESERVED] key=%s wid=%d (the engine keeps its own marks under %s; write refused)\n",
-                     key, wid, kBridgeMarkerPrefix);
+    if (std::strncmp(key, kBridgeMarkerPrefix, sizeof(kBridgeMarkerPrefix) - 1) == 0 ||
+        std::strcmp(key, kSpecialBindingVar) == 0) {
+        std::fprintf(stderr, "[BRAIN_DISPATCH_VAR_SET_RESERVED] key=%s wid=%d (the engine keeps its own marks under %s and the unit's Special under %s; write refused)\n",
+                     key, wid, kBridgeMarkerPrefix, kSpecialBindingVar);
         std::fflush(stderr);
         return;
     }

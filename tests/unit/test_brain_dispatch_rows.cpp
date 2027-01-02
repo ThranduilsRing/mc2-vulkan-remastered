@@ -643,6 +643,37 @@ TEST_CASE("called Specials give their orders through the caller's marks") {
         CHECK(brainrows::orders.empty());
     }
 
+    SUBCASE("a Special called from a skipped and a running line gives its order once") {
+        Loaded l("mc2_01_skipped_call_specials.fit");
+        REQUIRE(l.body.loaded);
+        Pilot pilot;
+        CHECK(stepBody(pilot, l, 0));
+        CHECK(stepBody(pilot, l, 1000));
+        CHECK(stepBody(pilot, l, 2000));
+        REQUIRE(brainrows::orders.size() == 1);
+        CHECK(brainrows::orders[0].code == TACTICAL_ORDER_GUARD);
+    }
+
+    SUBCASE("a script write to the unit's Special binding is refused") {
+        const std::string path = runnerFixture("mc2_01_unit_bound_specials.fit");
+        techScriptMarkStrict(path);
+        captureStderr([&] { cacheMissionSpecialBodyFromPath(path.c_str()); });
+        Pilot pilot;
+        REQUIRE(bindUnitToSpecial(&pilot.runtime, "ub.guard"));
+        const VarEntry* bound = pilot.runtime.varStore.find(kSpecialBindingVar, VarScope::Unit);
+        REQUIRE(bound);
+        const std::string before = bound->value;
+        captureStderr([&] { handleVarSet(kSpecialBindingVar, "0", static_cast<uint8_t>(VarScope::Unit), &pilot.runtime.varStore, 1); });
+        bound = pilot.runtime.varStore.find(kSpecialBindingVar, VarScope::Unit);
+        REQUIRE(bound);
+        CHECK(before == bound->value);
+        const BrainSpecialBody held = pilot.runtime.specialBody;
+        applyCachedSpecialBodyToRuntime(&pilot.runtime);
+        CHECK(pilot.runtime.specialBody.loaded == held.loaded);
+        CHECK(pilot.runtime.specialBody.lines == held.lines);
+        resetMissionSpecialCache();
+    }
+
     SUBCASE("units bound to two Specials run their own and nothing else") {
         const std::string path = runnerFixture("mc2_01_unit_bound_specials.fit");
         techScriptMarkStrict(path);

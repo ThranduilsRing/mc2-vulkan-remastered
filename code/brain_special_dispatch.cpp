@@ -1583,26 +1583,53 @@ struct ApplyRun {
     bool               waiting = false;       // a WAIT of the root or of a called body has not opened: the run is not finished
     int                bridgeCalls = 0;
     std::vector<std::string> visited;
+    std::vector<size_t> skipped;              // Specials named by a Call line that was skipped or cleared, and those they call
+    std::vector<size_t> ran;                  // Specials a Call line ran in this run
 };
 // How a body ended: to its end, at its STOP (the caller goes on), or a Unit.SetState that ends the run of this step.
 enum class BodyEnd { Done, Stopped, EndRun };
 
 BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIndex, int depth, mc2::czstring callerKey);
 
-// Takes back the marks of the lines [from, to) of a body whose marks start at `base`; a Call line takes those of its callee back too.
-void clearLineMarks(ApplyRun& run, const BrainSpecialBody& body, unsigned base, size_t from, size_t to, int depth) {
+// The Special `at` and, through its Call lines, every Special it reaches are to be taken back when no Call line of this run ran them: their
+// marks belong to the Special, so a skipped Call line cannot clear them while another one runs the same Special. Each Special is walked once.
+void collectSkipped(ApplyRun& run, size_t at) {
+    for (const size_t known : run.skipped)
+        if (known == at) return;
+    run.skipped.push_back(at);
+    const BrainSpecialBody& body = (*run.index)[at].body;
+    for (size_t i = 0; body.lines && i < body.lines->size(); ++i) {
+        char callKey[128];
+        if (!parseCallVerbKey((*body.lines)[i].name.c_str(), callKey)) continue;
+        if (const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey))
+            collectSkipped(run, static_cast<size_t>(target - run.index->data()));
+    }
+}
+
+// Takes back the marks of the lines [from, to) of a body whose marks start at `base`; a Call line among them takes its callee's back at
+// the end of the run, unless the run ran that callee.
+void clearLineMarks(ApplyRun& run, const BrainSpecialBody& body, unsigned base, size_t from, size_t to, int) {
     if (!run.flowRt) return;
     const size_t end = std::min(to, body.lines ? body.lines->size() : size_t{0});
     for (size_t i = from; i < end; ++i) {
         flowClearMark(run.flowRt, base + static_cast<unsigned>(i));
         char callKey[128];
-        if (run.index && depth < kCallChainMaxDepth && parseCallVerbKey((*body.lines)[i].name.c_str(), callKey)) {
-            const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey);
-            if (!target) continue;
-            const unsigned calleeBase = (static_cast<unsigned>(target - run.index->data()) + 1u) * 256u;
-            if (calleeBase > 0xFF00u) continue;
-            clearLineMarks(run, target->body, calleeBase, 0, std::min<size_t>(256, target->body.lines ? target->body.lines->size() : 0), depth + 1);
-        }
+        if (run.index && parseCallVerbKey((*body.lines)[i].name.c_str(), callKey))
+            if (const SpecialIndexEntry* target = specialIndexFind(*run.index, callKey))
+                collectSkipped(run, static_cast<size_t>(target - run.index->data()));
+    }
+}
+
+// The end of a run: the callees that a skipped Call line named and no Call line ran give their orders again when they are reached.
+void clearSkippedCallees(ApplyRun& run) {
+    if (!run.flowRt || !run.index) return;
+    for (const size_t at : run.skipped) {
+        bool ran = false;
+        for (const size_t r : run.ran) ran = ran || r == at;
+        if (ran || at >= 255) continue;
+        const BrainSpecialBody& body = (*run.index)[at].body;
+        const size_t count = std::min<size_t>(256, body.lines ? body.lines->size() : 0);
+        for (size_t i = 0; i < count; ++i) flowClearMark(run.flowRt, (static_cast<unsigned>(at) + 1u) * 256u + static_cast<unsigned>(i));
     }
 }
 
@@ -1656,6 +1683,7 @@ bool runCall(ApplyRun& run, const BrainSpecialBody& body, size_t vi, mc2::czstri
         return false;
     }
     run.visited.push_back(std::string(callKey));
+    run.ran.push_back(calleeIndex);
     end = applyBodyLines(run, target->body, static_cast<int>(calleeIndex), depth + 1, target->key.c_str());
     run.visited.pop_back();
     return true;
@@ -1870,7 +1898,7 @@ BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIn
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT_UNTIL skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
                     std::fflush(stderr);
-                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body; this WAIT_UNTIL does not wait"); }
+                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body and the Specials it calls; this WAIT_UNTIL does not wait"); }
                     continue;
                 }
                 if (ws->satisfied) continue;   // latched open — sequence proceeds
@@ -1912,7 +1940,7 @@ BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIn
                     std::fprintf(stderr, "[BRAIN_FLOW_WAIT_OVERFLOW] idx=%d cap=%d wid=%d (WAIT skipped)\n",
                                  verbIdx, MechBrainRuntime::kBrainWaitCap, wid);
                     std::fflush(stderr);
-                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body; this WAIT does not wait"); }
+                    { FlowEval ev = evaluator(vi); flowReport(ev, "more than 16 WAIT / WAIT_UNTIL lines in one body and the Specials it calls; this WAIT does not wait"); }
                     continue;
                 }
                 if (ws->satisfied) continue;   // latched open
@@ -2089,6 +2117,7 @@ bool executeSpecialBody_Apply(const BrainSpecialBody& body, MechWarrior* warrior
     const char* rootKey = callerKey && callerKey[0] != '\0' ? callerKey : rootKeyOf(body, index);
     if (rootKey[0] != '\0') run.visited.push_back(std::string(rootKey));
     const BodyEnd end = applyBodyLines(run, body, -1, 0, callerKey);
+    clearSkippedCallees(run);
     // A STOP of the root or the end of its lines finishes the run unless a WAIT of the root or of a called body is still closed.
     if (finished) *finished = end == BodyEnd::EndRun || !run.waiting;
     return run.appliedEffect;
@@ -3724,7 +3753,7 @@ bool bindUnitToSpecial(MechBrainRuntime* rt, std::string_view key) {
     if (!ok)
         techScriptMessage("specials", 0, "bind: the Special \"" + std::string(key) + "\" is not there, is refused or is not a UnitBrainSpecial; the unit runs nothing");
     const std::string at = ok ? std::to_string(e - g_missionSpecialIndex.data()) : std::string("-1");
-    if (!rt->varStore.set("__special", at.c_str(), VarScope::Unit)) {
+    if (!rt->varStore.set(kSpecialBindingVar, at.c_str(), VarScope::Unit)) {
         techScriptMessage("specials", 0, "bind: the unit's variable store is full; the unit is not bound");
         return false;
     }
@@ -3736,14 +3765,14 @@ bool bindUnitToSpecial(MechBrainRuntime* rt, std::string_view key) {
             std::strcpy(rt->varStore.entries[i].value, "0");
     rt->specialBody = BrainSpecialBody{};
     rt->specialBody.loaded = !ok;   // a refused binding is an empty body that is loaded: the unit runs nothing
-    applyUnitBinding(rt, *rt->varStore.find("__special", VarScope::Unit));
+    applyUnitBinding(rt, *rt->varStore.find(kSpecialBindingVar, VarScope::Unit));
     return ok;
 }
 
 bool applyCachedSpecialBodyToRuntime(MechBrainRuntime* rt) {
     if (!rt) return false;
     if (!g_missionSpecialCached) return false;
-    if (const VarEntry* bound = rt->varStore.find("__special", VarScope::Unit)) return applyUnitBinding(rt, *bound);   // also when a body is loaded
+    if (const VarEntry* bound = rt->varStore.find(kSpecialBindingVar, VarScope::Unit)) return applyUnitBinding(rt, *bound);   // also when a body is loaded
     if (rt->specialBody.loaded) return false;  // already parsed its own copy at load
     rt->specialBody  = g_missionSpecialBody;
     rt->specialIndex = g_missionSpecialIndex;

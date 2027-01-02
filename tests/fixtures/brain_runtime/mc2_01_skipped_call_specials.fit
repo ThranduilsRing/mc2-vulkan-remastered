@@ -1,0 +1,24 @@
+FITini
+; One Special called from a line that runs and from a line that is skipped gives its order once: the marks belong to the called body.
+
+TechSpecial {
+    key  = "sk.main"
+    type = "MissionSpecial"
+    Body {
+        DO Var.Set [a] 1
+        IF Var [a] == 1
+        DO TechSpecial.Call "sk.upd"
+        ELSE
+        DO TechSpecial.Call "sk.upd"
+        ENDIF
+        STOP
+    }
+}
+
+TechSpecial {
+    key  = "sk.upd"
+    type = "MissionSpecial"
+    Body {
+        DO OPORD.CoreGuard
+    }
+}
