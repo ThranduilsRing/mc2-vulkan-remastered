@@ -1590,6 +1590,18 @@ enum class BodyEnd { Done, Stopped, EndRun };
 
 BodyEnd applyBodyLines(ApplyRun& run, const BrainSpecialBody& body, int calleeIndex, int depth, mc2::czstring callerKey);
 
+// A Call line that the run ran, skipped or cleared is decided. One it did not reach (a STOP, a state word, a closed WAIT, a deferred
+// read or a cap came first) keeps its callee's marks, as a plain line that was not reached keeps its own.
+bool callDecided(const ApplyRun& run, const BrainSpecialBody& body, size_t line) {
+    for (const auto& d : run.decided)
+        if (d.first == body.lines.get() && d.second == line) return true;
+    return false;
+}
+
+void decideCall(ApplyRun& run, const BrainSpecialBody& body, size_t line) {
+    if (!callDecided(run, body, line)) run.decided.emplace_back(body.lines.get(), line);
+}
+
 // The Special `at` and, through its Call lines, every Special it reaches are to be taken back when no Call line of this run ran them: their
 // marks belong to the Special, so a skipped Call line cannot clear them while another one runs the same Special. Each Special is walked once.
 void collectSkipped(ApplyRun& run, size_t at) {
@@ -1619,18 +1631,6 @@ void clearLineMarks(ApplyRun& run, const BrainSpecialBody& body, unsigned base, 
                 collectSkipped(run, static_cast<size_t>(target - run.index->data()));
         }
     }
-}
-
-// A Call line that the run ran, skipped or cleared is decided. One it did not reach (a STOP, a state word, a closed WAIT, a deferred
-// read or a cap came first) keeps its callee's marks, as a plain line that was not reached keeps its own.
-bool callDecided(const ApplyRun& run, const BrainSpecialBody& body, size_t line) {
-    for (const auto& d : run.decided)
-        if (d.first == body.lines.get() && d.second == line) return true;
-    return false;
-}
-
-void decideCall(ApplyRun& run, const BrainSpecialBody& body, size_t line) {
-    if (!callDecided(run, body, line)) run.decided.emplace_back(body.lines.get(), line);
 }
 
 void keepUndecidedCallees(ApplyRun& run, const BrainSpecialBody& body, bool all) {
