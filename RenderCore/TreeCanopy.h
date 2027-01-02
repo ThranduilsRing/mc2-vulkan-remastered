@@ -207,6 +207,7 @@ inline unsigned woodStep(const Fit& fit, const float* m, const float* clip, floa
 // The coarse lists depend only on the models, so they are kept in a side file of the game's cache folder. The key covers every model of
 // the set, the step count and the error table; a file that is cut, foreign or holds an index outside its kind's vertices is not used.
 using WoodLists = std::array<std::vector<uint32_t>, woodSteps>;
+static_assert(std::endian::native == std::endian::little, "the side file holds the lists as they lie in memory");
 inline uint64_t woodCacheKey(std::span<const uint64_t> models) {
     std::array<float, woodSteps+1> table{};
     table[0] = float(woodSteps);
@@ -221,7 +222,9 @@ inline std::vector<uint8_t> woodCachePack(uint64_t key, std::span<const WoodList
     for (const auto& kind : kinds)
         for (const auto& list : kind) {
             put(list.size(), 4);
-            for (uint32_t index : list) put(index, 4);
+            const size_t at = bytes.size();
+            bytes.resize(at+4*list.size());
+            if (!list.empty()) std::memcpy(bytes.data()+at, list.data(), 4*list.size());
         }
     put(content::fastHash(bytes), 8);
     return bytes;
@@ -242,11 +245,9 @@ inline bool woodCacheRead(std::span<const uint8_t> bytes, uint64_t key, std::spa
             at += 4;
             if (count%3 || count > (end-at)/4) return false;
             list.resize(count);
-            for (auto& index : list) {
-                index = uint32_t(get(at,4));
-                at += 4;
-                if (index >= vertexCounts[j]) return false;
-            }
+            if (count) std::memcpy(list.data(), bytes.data()+at, 4*count);
+            at += 4*count;
+            if (count && *std::max_element(list.begin(), list.end()) >= vertexCounts[j]) return false;
         }
     if (at != end) return false;
     out = std::move(made);
