@@ -12,6 +12,9 @@
 #include <memory>
 #include <unordered_map>
 
+int  gos_terrain_indirect_getCementAtlasGridSide();
+bool gos_terrain_indirect_isTransitionMaskReady();
+
 namespace gos_terrain_indirect {
 
 uint64_t HardSurfaceVersion();
