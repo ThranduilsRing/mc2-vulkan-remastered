@@ -493,6 +493,16 @@ TEST_CASE("command replay battle recorder keeps the newest files and leaves othe
         out << text;
     }
     std::filesystem::last_write_time(foreign, now - std::chrono::hours(100));
+    {
+        std::ifstream in(directory / "battles.own", std::ios::binary);
+        std::string list((std::istreambuf_iterator<char>(in)), {});
+        CAPTURE(list);
+        std::ifstream first(directory / "battle-1.mc2replay", std::ios::binary);
+        std::string line;
+        std::getline(first, line);
+        CAPTURE(line);
+        CHECK(list.find("battle-1.mc2replay ") == 0);
+    }
     mc2::gate::ScopedOverride<"MC2_REPLAY_KEEP"> keep{"2"};
     mc2::replay::begin("unit", 123);
     CHECK(mc2::replay::active());
