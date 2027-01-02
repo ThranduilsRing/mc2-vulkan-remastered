@@ -64,6 +64,20 @@
 #include "../GameOS/gameos/crash_content.h"
 #include "vfs.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "write_fault.h"
+
+namespace {
+// The one place File hands bytes to the descriptor: a write the test seam refuses fails like a full disk (nothing written, ENOSPC).
+std::int64_t looseWrite(int fd, const void* buffer, std::size_t size)
+{
+	if (mc2::write_fault::take(size))
+	{
+		errno = ENOSPC;
+		return -1;
+	}
+	return mc2::platform::WriteLooseDescriptor(fd, buffer, size);
+}
+}
 
 //-----------------
 // Static Variables
@@ -1305,7 +1319,7 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 			}
 			else
 			{
-				result = mc2::platform::WriteLooseDescriptor(handle,buffer,bytes);
+				result = looseWrite(handle,buffer,bytes);
 				if (result != static_cast<unsigned long>(bytes))
 					{ lastError = errno; m_writeFailed = true; }
 				else
@@ -1342,7 +1356,7 @@ long File::writeByte (byte value)
 				result = sizeof( byte );				
 			}
 			else
-				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
+				result = looseWrite(handle,(&value),sizeof(value));
 			if (result == sizeof(value))
 			{
 				logicalPosition += sizeof(value);
@@ -1383,7 +1397,7 @@ long File::writeWord (short value)
 				result = sizeof( value );				
 			}
 			else
-				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
+				result = looseWrite(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1434,7 +1448,7 @@ long File::writeLong (long value)
 				result = sizeof( value );				
 			}
 			else
-				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
+				result = looseWrite(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1475,7 +1489,7 @@ auto File::writeInt(int value) -> long
 				result = sizeof( value );				
 			}
 			else
-				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
+				result = looseWrite(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1518,7 +1532,7 @@ long File::writeFloat (float value)
 				result = sizeof( value );				
 			}
 			else
-				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(float));
+				result = looseWrite(handle,(&value),sizeof(float));
 
 			if (result == sizeof(float))
 			{
@@ -1623,7 +1637,7 @@ long File::write(MemoryPtr buffer, size_t bytes)
 			}
 			else
 			{
-				result = mc2::platform::WriteLooseDescriptor(handle,buffer,static_cast<unsigned int>(bytes));
+				result = looseWrite(handle,buffer,static_cast<unsigned int>(bytes));
 				if (result != static_cast<long>(bytes))
 				{
 					lastError = errno;

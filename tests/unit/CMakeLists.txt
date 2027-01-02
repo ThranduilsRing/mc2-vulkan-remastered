@@ -415,6 +415,7 @@ add_executable(mc2_tests
     test_save_staged.cpp    # staged save: failed create/write/close/replace keeps the previous file; File write latch (offline)
     test_autosave_slots.cpp  # OPT-10: rotating autosave slots, staged-write failure keeps older slots, trigger decisions (offline)
     ${MC2_WORKTREE_ROOT}/code/autosave.cpp
+    test_write_fault.cpp  # write-fault seam: latch trips at 0 bytes / mid packet / seek table; staged saves keep the old file (offline)
     test_durable_replace.cpp  # save replace: flush scratch before the move, bounded retry on sharing violation (offline)
     test_menu_save_staged.cpp  # campaign menu save seam: a close-time failure must not replace the previous save (offline)
     ${MC2_WORKTREE_ROOT}/mclib/ablfile.cpp
