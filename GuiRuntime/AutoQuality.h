@@ -29,6 +29,7 @@ struct Pick {
     int terrainLadder = -1;
     int reflectionQuality = -1;
     bool rayTraced = true;   // ray-traced sun and tree shadows as applyPick leaves them (off for the Steam Deck tier)
+    int frameRateLimit = -1; // RenderOptions::frameRateLimit selection; -1 leaves the setting alone
 };
 
 // Apple GPUs (every Mac): the M1 Air held 24 fps on mc2_01 and 16 on mc2_10 at full scale, with the terrain fragment pass 75% of the GPU frame.
@@ -55,7 +56,7 @@ inline bool isIntelHd630(const DeviceInfo& d) { return d.vendorId == 0x8086 && d
 // Integrated and unified-memory GPUs with enough memory therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening).
 // Under 2.9 GiB High does not fit (a mission takes about 2 GiB) and the game would end at mission load: those start on Low. The automatic choice
 // keeps dividing shared memory by four for the other integrated cards; the renderer's residency budget now allows half of a unified heap.
-inline Pick pickPreset(const DeviceInfo& d) {
+inline Pick pickTier(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
     const unsigned long long mib = (d.unifiedMemory ? d.vramBytes / 4 : d.vramBytes) / kMiB;
@@ -68,9 +69,18 @@ inline Pick pickPreset(const DeviceInfo& d) {
     return {Tier::UltraAutoTextures, gp::Preset::Ultra, true, "discrete, 3 to 6 GiB"};
 }
 
+// Chips that share memory and power budget with the processor draw frames the display never shows: they start on "match the display" (selection 6).
+// Desktop cards, software and unknown devices keep the player's value.
+inline Pick pickPreset(const DeviceInfo& d) {
+    Pick p = pickTier(d);
+    if (d.known && d.type != 4 && (d.apple || isSteamDeck(d) || (d.vendorId == 0x8086 && d.type == 1))) p.frameRateLimit = 6;
+    return p;
+}
+
 inline void applyTierCuts(const Pick& p, RenderOptions& r) {
     if (p.renderScale > 0.f) { r.renderScale = p.renderScale; gp::reconcileUpscaler(r); }
     if (p.reflectionQuality >= 0) r.reflectionQuality = p.reflectionQuality;
+    if (p.frameRateLimit >= 0) r.frameRateLimit = p.frameRateLimit;
     if (p.terrainLadder >= 0) {
         r.terrainLadder = p.terrainLadder;
         r.grass = (p.terrainLadder & 2) != 0;   // the automatic cut shows Grass off

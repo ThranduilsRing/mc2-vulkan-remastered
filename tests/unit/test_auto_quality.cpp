@@ -339,3 +339,30 @@ TEST_CASE("The fog pass is never drawn on a Steam Deck, and is on another card w
     mo::g_appliedShadowQuality = savedShadow; mo::g_appliedBaseQuality = savedBase;
     mo::setDevice(before);
 }
+
+TEST_CASE("auto quality/chips that share the processor's power start on match-the-display, other devices keep the limit") {
+    const auto limitAfter = [](const mo::DeviceInfo& d, int put) {
+        mo::RenderOptions r; gp::Toggles t;
+        r.frameRateLimit = put;
+        aq::applyPick(aq::pickPreset(d), r, t);
+        return r.frameRateLimit;
+    };
+    auto deck = dev("AMD Custom GPU 0405", 1, 8192, true, true);
+    deck.vendorId = 0x1002;
+    for (const unsigned id : {0x163Fu, 0x1435u}) { deck.deviceId = id; CHECK(limitAfter(deck, 0) == 6); }
+    auto intel = dev("Intel(R) HD Graphics 630", 1, 16321, false, true);
+    intel.vendorId = 0x8086; intel.deviceId = 0x591B;
+    CHECK(limitAfter(intel, 0) == 6);
+    intel.deviceId = 0x9A49;
+    for (const unsigned long long mib : {1024ull, 16321ull}) { intel.vramBytes = mib * aq::kMiB; CHECK(limitAfter(intel, 0) == 6); }
+    CHECK(limitAfter(dev("Apple M1", 1, 16384, false, true, true), 0) == 6);
+    auto other = dev("AMD Radeon Graphics", 1, 16384, false, true);
+    other.vendorId = 0x1002; other.deviceId = 0x1234;
+    for (const int put : {0, 2}) {
+        CHECK(limitAfter(other, put) == put);
+        CHECK(limitAfter(dev("d8", 2, 8192, true), put) == put);
+        CHECK(limitAfter(dev("d4", 2, 4096, true), put) == put);
+        CHECK(limitAfter(dev("sw", 4, 100, true), put) == put);
+        CHECK(limitAfter(mo::DeviceInfo{}, put) == put);
+    }
+}
