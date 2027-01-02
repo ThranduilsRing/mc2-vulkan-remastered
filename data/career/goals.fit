@@ -1,0 +1,176 @@
+FITini
+
+// The twelve pilot goals, one block each; a modder adds a block. A pilot has at most one goal.
+// Count: mechkills (25 and the lead) | kills | missions | pay | standing (0..100, see standingPercent) | against (contracts against the first power fought) |
+//        class (0 light .. 3 assault) | streak_nodeath | salvage | wins_hard (won at contract level Min or above) | medals (at rank Min or above) |
+//        funds (the company's C-bills, the best it held) | together (contracts flown beside the partner)
+// WarnAt: percent of Target from which the pilot gives notice; the settlement that reaches Target after a notice ends the goal.
+// End: stay | leave | ask | retire.  Effect: aim | learn | salvage | heal | lance | none.
+
+[Goal1]
+st Id = "best"
+st Title = "The best there is"
+st Count = "mechkills"
+l Target = 25
+l WarnAt = 96
+l Min = 0
+st Effect = "aim"
+st End = "stay"
+st Choices = "heaviest"
+st Dislikes = "best"
+st Line0 = "Count them. Then count the others'."
+st LineEnd = "Second place is a kind of losing."
+
+[Goal2]
+st Id = "debt"
+st Title = "Clearing the debt"
+st Count = "pay"
+l Target = 300000
+l WarnAt = 80
+l Min = 0
+st Effect = "none"
+st End = "leave"
+st Choices = "bonus, partner, onemore"
+st Dislikes = ""
+st Line0 = "Every contract is one more brick off my back."
+st LineEnd = "That was the last of it. We should talk."
+
+[Goal3]
+st Id = "home"
+st Title = "Going home"
+st Count = "standing"
+l Target = 40
+l WarnAt = 50
+l Min = 0
+st Effect = "none"
+st End = "ask"
+st Choices = "letgo, refuse"
+st Dislikes = ""
+st Line0 = "I can see home from the jump point. Not yet."
+st LineEnd = ""
+
+[Goal4]
+st Id = "avenge"
+st Title = "A name to avenge"
+st Count = "against"
+l Target = 8
+l WarnAt = 87
+l Min = 0
+st Effect = "none"
+st End = "stay"
+st Choices = ""
+st Dislikes = ""
+st Line0 = "They know what they did. I keep the count."
+st LineEnd = ""
+
+[Goal5]
+st Id = "heavy"
+st Title = "Heavy metal"
+st Count = "class"
+l Target = 3
+l WarnAt = 66
+l Min = 0
+st Effect = "learn"
+st End = "ask"
+st Choices = "keep"
+st Dislikes = ""
+st Line0 = "Give me something the ground feels."
+st LineEnd = ""
+
+[Goal6]
+st Id = "alive"
+st Title = "Keep them alive"
+st Count = "streak_nodeath"
+l Target = 10
+l WarnAt = 90
+l Min = 0
+st Effect = "heal"
+st End = "stay"
+st Choices = ""
+st Dislikes = ""
+st Line0 = "Nobody gets left in a cockpit."
+st LineEnd = ""
+
+[Goal7]
+st Id = "lasttour"
+st Title = "Last tour"
+st Count = "missions"
+l Target = 20
+l WarnAt = 85
+l Min = 0
+st Effect = "none"
+st End = "retire"
+st Choices = "trainer, onemore"
+st Dislikes = ""
+st Line0 = "Three more. Then somebody else gets the early mornings."
+st LineEnd = ""
+
+[Goal8]
+st Id = "collector"
+st Title = "The collector"
+st Count = "salvage"
+l Target = 10
+l WarnAt = 90
+l Min = 0
+st Effect = "salvage"
+st End = "stay"
+st Choices = ""
+st Dislikes = ""
+st Line0 = "Leave that one standing. I want it."
+st LineEnd = ""
+
+[Goal9]
+st Id = "fair"
+st Title = "A fair fight"
+st Count = "wins_hard"
+l Target = 6
+l WarnAt = 83
+l Min = 4
+st Effect = "none"
+st End = "stay"
+st Choices = ""
+st Dislikes = ""
+st Line0 = "That was not a fight. That was a tidy-up."
+st LineEnd = ""
+
+[Goal10]
+st Id = "ribbon"
+st Title = "Rank and ribbon"
+st Count = "medals"
+l Target = 3
+l WarnAt = 66
+l Min = 4
+st Effect = "lance"
+st End = "ask"
+st Choices = "lead"
+st Dislikes = ""
+st Line0 = "I have earned the right to be listened to."
+st LineEnd = ""
+
+[Goal11]
+st Id = "rich"
+st Title = "Rich quick"
+st Count = "funds"
+l Target = 1000000
+l WarnAt = 90
+l Min = 0
+st Effect = "none"
+st End = "ask"
+st Choices = "raise, refuse"
+st Dislikes = ""
+st Line0 = "I did not come out here to be comfortable."
+st LineEnd = ""
+
+[Goal12]
+st Id = "pair"
+st Title = "Two of a kind"
+st Count = "together"
+l Target = 8
+l WarnAt = 87
+l Min = 0
+st Effect = "aim"
+st End = "ask"
+st Choices = "keep, release"
+st Dislikes = ""
+st Line0 = "Where she goes, I go. You knew that when you hired us."
+st LineEnd = ""
