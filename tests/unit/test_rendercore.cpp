@@ -787,4 +787,25 @@ TEST_CASE("truth samples of a sloped edge give at least 16 coverage steps") {
     CHECK(steps.size() >= 16u);
 }
 
+TEST_CASE("truth packed scene colour preserves channel encodings") {
+    auto dec = [](uint32_t r, uint32_t g, uint32_t b, float out[3]) { truth::unpackR11G11B10(r | (g << 11) | (b << 22), out); };
+    float o[3];
+    dec(0, 0, 0, o);                                   // isolated zero
+    CHECK((o[0] == 0.0f && o[1] == 0.0f && o[2] == 0.0f));
+    dec(15u << 6, 16u << 6, 17u << 5, o);              // finite normals: 1, 2, 4
+    CHECK(o[0] == 1.0f); CHECK(o[1] == 2.0f); CHECK(o[2] == 4.0f);
+    dec(1, 1, 0, o);                                   // R/G subnormal: one mantissa step is 2^-20
+    CHECK(o[0] == std::ldexp(1.0f, -20)); CHECK(o[1] == std::ldexp(1.0f, -20));
+    dec(0, 0, 1, o);                                   // B subnormal: 2^-19
+    CHECK(o[2] == std::ldexp(1.0f, -19));
+    dec(63, 0, 31, o);                                 // the largest subnormals stay below the smallest normal 2^-14
+    CHECK(o[0] == 63.0f * std::ldexp(1.0f, -20)); CHECK(o[2] == 31.0f * std::ldexp(1.0f, -19));
+    dec(0, 15u << 6, 17u << 5, o);                     // R zero with the higher channels set
+    CHECK(o[0] == 0.0f); CHECK(o[1] == 1.0f); CHECK(o[2] == 4.0f);
+    dec(31u << 6, 31u << 6, 31u << 5, o);              // infinity
+    CHECK((std::isinf(o[0]) && std::isinf(o[1]) && std::isinf(o[2])));
+    dec((31u << 6) | 1u, (31u << 6) | 3u, (31u << 5) | 1u, o);   // NaN
+    CHECK((std::isnan(o[0]) && std::isnan(o[1]) && std::isnan(o[2])));
+}
+
 } // TEST_SUITE("RenderCore")

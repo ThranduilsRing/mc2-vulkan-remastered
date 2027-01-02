@@ -9,6 +9,7 @@
 #include "vulkan_shared_scene_depth.h"
 #include <vk_mem_alloc.h>
 #include <glm/gtc/packing.hpp>
+#include "RenderCore/truth_accumulate.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -131,7 +132,8 @@ bool readImages(const Images& images, int x, int y, int w, int h, uint32_t chann
             glm::vec4 color;
             if (packedColor) {
                 uint32_t packed; std::memcpy(&packed, data+offsets[0]+4*p, 4);
-                color = glm::vec4(glm::unpackF2x11_1x10(packed), 1.0f);
+                float f[3]; RenderCore::truth::unpackR11G11B10(packed, f);
+                color = glm::vec4(f[0], f[1], f[2], 1.0f);
             } else {
                 uint64_t packed; std::memcpy(&packed, data+offsets[0]+8*p, 8);
                 color = glm::unpackHalf4x16(packed);

@@ -1,8 +1,10 @@
 #pragma once
 // Truth picture: N sub-pixel offsets of one pixel and the running mean of the frames drawn with them. No Vulkan.
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace RenderCore::truth {
@@ -22,6 +24,24 @@ inline void offset(uint32_t k, uint32_t n, float out[2]) {
     const float sign = (k & 1u) ? -1.0f : 1.0f;
     out[0] = sign * (radical(k / 2u + 1u, 2) - 0.5f);
     out[1] = sign * (radical(k / 2u + 1u, 3) - 0.5f);
+}
+
+// One unsigned small float: 5 exponent bits (bias 15) over `mantBits` mantissa bits. Exponent 0 is a subnormal (mant * 2^-14 / 2^mantBits, zero included),
+// exponent 31 is infinity (mantissa 0) or NaN. glm::unpackF2x11_1x10 gets the subnormals, the non-finite values and zero wrong, so the scene readbacks
+// (truth readback and vk_scene_readback) decode with this.
+inline float unpackUFloat(uint32_t bits, int mantBits) {
+    const uint32_t mant = bits & ((1u << mantBits) - 1u);
+    const uint32_t exp = bits >> mantBits;
+    if (exp == 0) return std::ldexp(static_cast<float>(mant), -14 - mantBits);
+    if (exp == 31) return mant ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+    return std::ldexp(static_cast<float>(mant | (1u << mantBits)), static_cast<int>(exp) - 15 - mantBits);
+}
+
+// VK_FORMAT_B10G11R11_UFLOAT_PACK32: R in bits 0-10, G in 11-21 (each 6 mantissa bits), B in 22-31 (5 mantissa bits).
+inline void unpackR11G11B10(uint32_t word, float out[3]) {
+    out[0] = unpackUFloat(word & 0x7FFu, 6);
+    out[1] = unpackUFloat((word >> 11) & 0x7FFu, 6);
+    out[2] = unpackUFloat(word >> 22, 5);
 }
 
 // Sum of float RGB frames; mean() divides once at the end.

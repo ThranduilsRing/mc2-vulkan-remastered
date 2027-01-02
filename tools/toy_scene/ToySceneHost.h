@@ -3,8 +3,11 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace toy_scene {
 // Orbit camera in MC2 world space (x east, y north, z elevation), the space the game's terrain, props and mechs live in.
@@ -178,5 +181,25 @@ inline bool allFinite(const float* values, int count) {
 // (a stale file from an earlier run, or a run that ended before --capture-at, must not pass).
 inline bool screenshotProvesThisRun(bool requested, bool fileExists, bool captureFrameReached) {
     return !requested || (fileExists && captureFrameReached);
+}
+
+// Puts `bytes` at `path` only when every byte was written and the file closed cleanly: they go to path + ".tmp" first and replace `path` by rename, so an
+// earlier file at `path` survives a failed write. `failAfter` (test seam) stops the write after that many bytes as a full disk would.
+inline bool replaceFile(const std::string& path, const std::vector<unsigned char>& bytes, size_t failAfter = static_cast<size_t>(-1)) {
+    const std::string tmp = path + ".tmp";
+    bool ok = false;
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (out) {
+            const size_t n = std::min(bytes.size(), failAfter);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(n));
+            out.close();
+            ok = !out.fail() && n == bytes.size();
+        }
+    }
+    std::error_code ec;
+    if (ok) std::filesystem::rename(tmp, path, ec);
+    if (!ok || ec) { std::filesystem::remove(tmp, ec); return false; }
+    return true;
 }
 } // namespace toy_scene

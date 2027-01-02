@@ -1,6 +1,11 @@
 #include "doctest.h"
 #include <limits>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
 #include "../../tools/toy_scene/ToySceneHost.h"
 
 TEST_CASE("toy scene orbit stays orthonormal at low and overhead angles") {
@@ -109,6 +114,25 @@ TEST_CASE("toy scene rejects non-finite coordinates before they index the height
     float parsed[3];
     REQUIRE(std::sscanf("nan,0,0", "%f,%f,%f", &parsed[0], &parsed[1], &parsed[2]) == 3);   // the sscanf validation alone accepts it
     CHECK_FALSE(toy_scene::allFinite(parsed, 3));
+}
+
+TEST_CASE("truth capture preserves files on output failure") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "mc2_truth_replace_test";
+    fs::create_directories(dir);
+    const std::string png = (dir / "a.png").string(), ppm = (dir / "a.png.ppm").string();
+    auto slurp = [](const std::string& p) { std::ifstream in(p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(in), {}); };
+    { std::ofstream(png, std::ios::binary) << "old png"; std::ofstream(ppm, std::ios::binary) << "old ppm"; }
+    const std::vector<unsigned char> fresh = {'n', 'e', 'w', ' ', 'p', 'n', 'g'};
+    CHECK_FALSE(toy_scene::replaceFile(png, fresh, 3));             // the write stops part way
+    CHECK(slurp(png) == "old png");                                 // the existing picture is untouched
+    CHECK(slurp(ppm) == "old ppm");                                 // the PPM sibling is never a target
+    CHECK_FALSE(fs::exists(png + ".tmp"));                          // and no partial file is left behind
+    CHECK(toy_scene::replaceFile(png, fresh));
+    CHECK(slurp(png) == "new png");
+    CHECK(slurp(ppm) == "old ppm");
+    CHECK_FALSE(toy_scene::replaceFile((dir / "no_such_dir" / "b.png").string(), fresh));   // a refused open reports failure
+    fs::remove_all(dir);
 }
 
 TEST_CASE("toy scene screenshot proves only the run that reached its capture frame") {

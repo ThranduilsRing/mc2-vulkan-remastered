@@ -664,26 +664,22 @@ bool writePng16(const std::string& png, uint32_t width, uint32_t height, const s
     uLongf packedSize = compressBound(uLong(scan.size()));
     std::vector<unsigned char> packed(packedSize);
     if (compress2(packed.data(), &packedSize, scan.data(), uLong(scan.size()), 6) != Z_OK) return false;
-    std::ofstream out(png, std::ios::binary);
-    if (!out) return false;
+    std::vector<unsigned char> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     const auto put32 = [](std::vector<unsigned char>& v, uint32_t x) { for (int s = 24; s >= 0; s -= 8) v.push_back(uint8_t(x >> s)); };
     const auto chunk = [&](const char* type, const std::vector<unsigned char>& data) {
-        std::vector<unsigned char> body(type, type + 4), head, tail;
+        std::vector<unsigned char> body(type, type + 4);
         body.insert(body.end(), data.begin(), data.end());
-        put32(head, uint32_t(data.size()));
-        put32(tail, uint32_t(crc32(0, body.data(), uInt(body.size()))));
-        out.write(reinterpret_cast<const char*>(head.data()), 4);
-        out.write(reinterpret_cast<const char*>(body.data()), std::streamsize(body.size()));
-        out.write(reinterpret_cast<const char*>(tail.data()), 4);
+        put32(out, uint32_t(data.size()));
+        out.insert(out.end(), body.begin(), body.end());
+        put32(out, uint32_t(crc32(0, body.data(), uInt(body.size()))));
     };
-    out.write("\x89PNG\r\n\x1a\n", 8);
     std::vector<unsigned char> header;
     put32(header, width); put32(header, height);
     header.insert(header.end(), {16, 2, 0, 0, 0});
     chunk("IHDR", header);
     chunk("IDAT", std::vector<unsigned char>(packed.begin(), packed.begin() + packedSize));
     chunk("IEND", {});
-    return bool(out);
+    return toy_scene::replaceFile(png, out);   // an earlier picture at this path survives a failed write
 }
 
 double msSince(std::chrono::steady_clock::time_point start) {
@@ -878,10 +874,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
     if (!o.capture.empty()) {
         o.headless = true;
         o.ui = false;
-        o.screenshot = o.capture + ".ppm";
+        o.truthFrames = o.sequence > 0 ? 0 : mc2::gate::get<"MC2_TRUTH_FRAMES">();
+        if (o.truthFrames == 0) o.screenshot = o.capture + ".ppm";   // a truth capture reads the scene image: it never creates, replaces or deletes a PPM
         if (!o.frames) o.frames = o.captureAt + 2;
         o.frames = std::max(o.frames, o.captureAt + 1 + (o.sequence > 0 ? o.sequence + 1 : 0));
-        o.truthFrames = o.sequence > 0 ? 0 : mc2::gate::get<"MC2_TRUTH_FRAMES">();
         if (o.truthFrames > 0) {   // the scene clock stands still for the whole gather, and the run lasts until the last sample is read
             if (o.time < 0.f) o.time = 0.f;
             o.frames = std::max(o.frames, o.captureAt + o.truthFrames + 1);
@@ -1898,7 +1894,7 @@ int main(int argc, char** argv) {
         post->endScene();
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
-        if (!present.presentFrame(gW, gH, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
+        if (!present.presentFrame(gW, gH, screenshot != nullptr || RenderCore::truth::pin().load().on)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
         if (options.anim.recording() && !toy_anim::capture(sample - 1, options.screenshot, writePngFromPpm)) {
             ok = false;
             break;

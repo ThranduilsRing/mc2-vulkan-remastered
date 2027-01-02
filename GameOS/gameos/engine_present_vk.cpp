@@ -3333,14 +3333,20 @@ void EnginePresentVk::verifyReadbackContent() {
                     if (const void* bytesIn = ctx.readbacks().wait(ctx, tok, s.captureFrame, 5000000000ull)) {
                         const size_t n = static_cast<size_t>(tw) * th;
                         std::vector<float> rgb(n * 3);
+                        bool finite = true;
                         for (size_t i = 0; i < n; ++i) {
                             glm::vec3 c;
-                            if (packed) { uint32_t word; std::memcpy(&word, static_cast<const unsigned char*>(bytesIn) + i * 4, 4); c = glm::unpackF2x11_1x10(word); }
+                            if (packed) { uint32_t word; std::memcpy(&word, static_cast<const unsigned char*>(bytesIn) + i * 4, 4); float f[3]; RenderCore::truth::unpackR11G11B10(word, f); c = glm::vec3(f[0], f[1], f[2]); }
                             else { uint64_t word; std::memcpy(&word, static_cast<const unsigned char*>(bytesIn) + i * 8, 8); c = glm::vec3(glm::unpackHalf4x16(word)); }
                             rgb[i * 3] = c.r; rgb[i * 3 + 1] = c.g; rgb[i * 3 + 2] = c.b;
+                            finite = finite && std::isfinite(c.r) && std::isfinite(c.g) && std::isfinite(c.b);
                         }
                         if (ts.w == 0) { ts.w = tw; ts.h = th; }
-                        if (ts.w == tw && ts.h == th) { ts.mean.add(rgb.data(), rgb.size()); taken = true; }
+                        if (finite && ts.w == tw && ts.h == th) { ts.mean.add(rgb.data(), rgb.size()); taken = true; }   // an inf or NaN would poison the mean: refused
+                    } else if (!ctx.isComplete(ctx.readbacks().ticketOf(tok))) {
+                        // The copy is still pending past the deadline: it owns the command pool, the buffer and the scene image. Nothing may reuse any of
+                        // them (the next sample resets the pool, a resize destroys the image) until the queue is idle.
+                        ctx.waitIdle("truth_readback_timeout");
                     }
                 }
             }
