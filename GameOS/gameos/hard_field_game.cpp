@@ -258,9 +258,11 @@ const mc2hard::Field& HardField() {
     const auto info = [&](int pl, int tx, int ty) -> mc2hard::TileInfo { return g_ctx.info[pl][static_cast<size_t>(ty) * side + tx]; };
 
     size_t rebuilt = 0;
+    double classifyMs = 0;
     if (fullNeeded) {
         for (uint32_t t = 0; t < tiles; ++t) classify(t);
-        g_hardField = mc2hard::build(side, level, info);
+        classifyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        g_hardField =mc2hard::build(side, level, info);
     } else {
         std::vector<uint32_t> affected;
         for (const uint32_t t : g_pending) {
@@ -307,7 +309,7 @@ const mc2hard::Field& HardField() {
         tiles, slabTiles, roadTiles, g_hardField.liveBlocks(),
         g_hardField.records.size() * sizeof(uint32_t) + g_hardField.blocks.size(), g_hardField.peakScratchBytes, ms, rebuilt, hex);
     if (fullNeeded)
-        mc2::fmt::print_out("HARD_FIELD: road_art={} decal={} sidecar={} no_image={} art_or_decal_kind0={}\n", roadArt, decal, sidecar, noImage, kindEmpty);
+        mc2::fmt::print_out("HARD_FIELD: road_art={} decal={} sidecar={} no_image={} art_or_decal_kind0={} classify_ms={:.2f}\n", roadArt, decal, sidecar, noImage, kindEmpty, classifyMs);
     return g_hardField;
 }
 
