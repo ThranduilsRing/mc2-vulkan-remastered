@@ -102,6 +102,11 @@ Options of `mc2.exe`, found with `rg -n "\"--[a-z-]+\"" code GameOS`. Each parse
 | `--host [endpoint]`, `--join [endpoint]`, `--mp-roster <n>`, `--mp-user-dir <dir>` | Network play | `code/net/runtime.cpp:586-595` |
 | `--objective-logistics`, `--identity-commanders` | Test fixtures of a mission start | `code/mechcmd2.cpp:1116`, `:1125` |
 
+### Address checker run (no window)
+Build: `cmake -S . -B build64-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMC2_ASAN=ON`, then `ninja -C build64-asan mc2`, under the MSVC environment; the tree copies `clang_rt.asan_dynamic-x86_64.dll` next to `mc2.exe`, and the deploy step ships it. On this PC with a warm compile cache: 14.7 min for configure and build [MEASURED].
+Options: `ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:halt_on_error=0:print_stacktrace=1:symbolize=1:log_path='<dir>/asan'` (quote the path: its drive colon ends an option), plus `MC2_DEV=1 MC2_LOG=1 MC2_SMOKE_MODE=1 MC2_SMOKE_FIXED_TIMESTEP=1`.
+Start: `mc2.exe --headless --mission mc2_01 --ticks 3600`. The run took 123 s against 17 s for a normal build, mean 13.5 ms per frame against 1.3 ms, about 10 times slower [MEASURED, one run each].
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
