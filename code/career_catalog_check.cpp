@@ -3,6 +3,7 @@
 //   mc2_career_check --install <game folder> --out <folder> [--lightest-owned-tons <tons>]
 #include "career_catalog_check.h"
 #include "career_content.h"
+#include "../mclib/cident.h"
 #include "../mclib/fastfile.h"
 #include "../mclib/file.h"
 #include "../mclib/inifile.h"
