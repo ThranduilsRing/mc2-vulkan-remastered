@@ -1,5 +1,6 @@
 #include "vtol_simulation.h"
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "net/match_ui.h"
 // MissionInterfaceManager: air strikes, reinforcements, VTOL calls, salvage, repair, pause API, nav markers and sensor strikes.
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
@@ -223,6 +224,7 @@ bool MissionInterfaceManager::requestPlayerSupport(int command, glm::vec3 positi
         } else if (!canAddVehicle(position)) return false;
     }
     position.z = land->getTerrainElevation(position);
+    mc2::replay::unrecorded("support");
     logistics->decrementResourcePoints(cost);
     const auto salvageWID = salvage ? salvage->getWatchID() : 0;
     auto deliver = [this, strike, vehicle, position, salvageWID]() mutable {

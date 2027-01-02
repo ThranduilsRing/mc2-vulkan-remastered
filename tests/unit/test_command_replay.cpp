@@ -250,3 +250,123 @@ TEST_CASE("command replay version 4 skips unknown metadata rows and refuses unkn
     CHECK(mc2::replay::complete());
     CHECK_FALSE(mc2::replay::endedTruncated());
 }
+
+namespace {
+// A file recorded with marks: checkpoints 6..9, "support" three times (twice at 7, once at 9).
+void recordMarked(ReplayEnvironment& fixture) {
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    mc2::replay::hashes(6, valuesAt(6));
+    mc2::replay::hashes(7, valuesAt(7));
+    mc2::replay::unrecorded("support");
+    mc2::replay::unrecorded("support");
+    mc2::replay::hashes(8, valuesAt(8));
+    mc2::replay::hashes(9, valuesAt(9));
+    mc2::replay::unrecorded("support");
+}
+void playMarked(ReplayEnvironment& fixture, std::uint64_t changedAt) {
+    fixture.playing();
+    mc2::replay::begin("unit", 123);
+    for (std::uint64_t tick = 6; tick <= 9 && !mc2::replay::complete() && !mc2::replay::failed(); ++tick) {
+        auto values = valuesAt(tick);
+        if (tick == changedAt) ++values[1];
+        mc2::replay::hashes(tick, values);
+    }
+}
+}
+
+TEST_CASE("command replay writes one row per unrecorded word and counts the calls") {
+    ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    mc2::replay::unrecorded("support");   // no session: nothing
+    CHECK(mc2::replay::unrecordedSummary() == "none");
+    recordMarked(fixture);
+    CHECK(mc2::replay::unrecordedSummary() == "support:3");
+    mc2::replay::end();
+    const auto text = readAll(fixture.path);
+    const auto row = text.find("U 7 support\n");
+    REQUIRE(row != std::string::npos);
+    CHECK(text.find("U ", row + 1) == std::string::npos);
+    CHECK(row > text.find("H 7 "));
+}
+
+TEST_CASE("command replay is exact up to the first unrecorded action") {
+    ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    recordMarked(fixture);
+    mc2::replay::end();
+    playMarked(fixture, 6);
+    CHECK(mc2::replay::failed());
+    CHECK_FALSE(mc2::replay::inexact());
+    playMarked(fixture, 8);
+    CHECK_FALSE(mc2::replay::failed());
+    CHECK(mc2::replay::inexact());
+    CHECK(mc2::replay::complete());
+    playMarked(fixture, 0);
+    CHECK_FALSE(mc2::replay::failed());
+    CHECK_FALSE(mc2::replay::inexact());
+    CHECK(mc2::replay::complete());
+}
+
+TEST_CASE("command replay playback is not marked") {
+    ReplayEnvironment fixture;
+    mc2::gate::ScopedOverride<"MC2_COMMAND_REPLAY_TICKS"> openEnd{"0"};
+    recordMarked(fixture);
+    mc2::replay::end();
+    const auto before = readAll(fixture.path);
+    fixture.playing();
+    mc2::replay::begin("unit", 123);
+    mc2::replay::unrecorded("debug");
+    CHECK(mc2::replay::unrecordedSummary() == "none");
+    for (std::uint64_t tick = 6; tick <= 9; ++tick) mc2::replay::hashes(tick, valuesAt(tick));
+    CHECK(mc2::replay::complete());
+    CHECK_FALSE(mc2::replay::failed());
+    CHECK(readAll(fixture.path) == before);
+}
+
+TEST_CASE("every action the recording cannot repeat holds its call") {
+    struct Site { const char* file; const char* definition; const char* word; };
+    const Site sites[] = {
+        {"missiongui_orders.cpp", "int MissionInterfaceManager::bigAirStrike()", "airstrike"},
+        {"missiongui_orders.cpp", "int MissionInterfaceManager::smlAirStrike()", "airstrike"},
+        {"missiongui_orders.cpp", "int MissionInterfaceManager::snsAirStrike()", "airstrike"},
+        {"missiongui_orders.cpp", "bool MissionInterfaceManager::makePatrolPath()", "patrol"},
+        {"missiongui_orders.cpp", "void MissionInterfaceManager::makeForceGroup(", "group"},
+        {"missiongui_support.cpp", "bool MissionInterfaceManager::requestPlayerSupport(", "support"},
+        {"controlgui_vehicle.cpp", "void ControlGui::handleVehicleClick(", "vehicle"},
+        {"controlgui_vehicle.cpp", "void ControlGui::setVehicleCommand(", "vehicle"},
+        {"missiongui_debugkeys.cpp", "void MissionInterfaceManager::doGuardTower()", "tower"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::rotateObjectLeft", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::rotateObjectRight", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::cullPathAreas", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::zeroHPrime", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::calcValidAreaTable", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::teleport", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::brainDead", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::goalPlan", "debug"},
+        {"missiongui_debugkeys.cpp", "int MissionInterfaceManager::enemyGoalPlan", "debug"},
+        {"missiongui_debugkeys.cpp", "void damageObject (", "debug"},
+        {"ablmc2_camera.cpp", "void execGetCameraPosition", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraGoalPosition", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraRotation", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraGoalRotation", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraZoom", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraGoalZoom", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraVelocity", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraGoalVelocity", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execGetCameraLookObject", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execAnimationCallout", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execInCallout", "scriptcamera"},
+        {"ablmc2_camera.cpp", "void execIsPlayingVoiceOver", "scriptcamera"},
+        {"ablmc2_objects.cpp", "void execGetCurrentMusicId", "scriptcamera"},
+    };
+    for (const auto& site : sites) {
+        INFO(site.file << ": " << site.definition);
+        const auto text = readAll(std::filesystem::path(MC2_REPO_ROOT) / "code" / site.file);
+        const auto start = text.find(site.definition);
+        REQUIRE(start != std::string::npos);
+        const auto end = text.find("\n}", start);
+        REQUIRE(end != std::string::npos);
+        CHECK(text.substr(start, end - start).find(std::string("unrecorded(\"") + site.word + "\")") != std::string::npos);
+    }
+}

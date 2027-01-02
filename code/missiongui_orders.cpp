@@ -5,6 +5,7 @@
 #include "jump_target.h"
 #include "campaign_hud.h"
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "match_keys.h"
 #include "render_view.h"
 #include "mc2fmt.h"
@@ -718,6 +719,7 @@ int MissionInterfaceManager::eject()
 int MissionInterfaceManager::bigAirStrike()
 {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("airstrike");
 	glm::vec3 v = makeAirStrikeTarget( wPos );
 
 	IfaceCallStrike (ARTILLERY_LARGE,&v,nullptr);
@@ -727,6 +729,7 @@ int MissionInterfaceManager::bigAirStrike()
 int MissionInterfaceManager::smlAirStrike()
 {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("airstrike");
 	glm::vec3 v = makeAirStrikeTarget( wPos );
 
 	IfaceCallStrike (ARTILLERY_SMALL,&v,nullptr);
@@ -736,6 +739,7 @@ int MissionInterfaceManager::smlAirStrike()
 int MissionInterfaceManager::snsAirStrike()
 {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("airstrike");
 	glm::vec3 v = makeAirStrikeTarget( wPos );
 
 	IfaceCallStrike (ARTILLERY_SENSOR,&v,nullptr);
@@ -1506,6 +1510,7 @@ bool MissionInterfaceManager::makePatrolPath()
 				userInput->setMouseCursor( mState_LINK );
 				if ( commandClicked )
 				{
+					mc2::replay::unrecorded("patrol");
 					pMover->getPilot()->setTacOrderQueueLooping( true );
 				}
 
@@ -1520,6 +1525,7 @@ bool MissionInterfaceManager::makePatrolPath()
 					userInput->setMouseCursor( mState_LINK );
 					if ( commandClicked )
 					{
+						mc2::replay::unrecorded("patrol");
 						doMove(wPos);
 						pMover->getPilot()->setTacOrderQueueLooping( true );
 					}
@@ -1608,6 +1614,7 @@ void MissionInterfaceManager::makeForceGroup( int forceGroup )
 {
 	if (mc2::net::active()) return;
 	Team* pTeam = Team::home;
+	bool changed = false;
 
 	for (int i=0;i<pTeam->getRosterSize();i++)
 	{
@@ -1615,7 +1622,10 @@ void MissionInterfaceManager::makeForceGroup( int forceGroup )
 		if (pMover && (commanderIsHome(pMover->getCommander())))
 		{
 			if ( pMover->isInUnitGroup( forceGroup ) )
+			{
+				changed = true;
 				pMover->removeFromUnitGroup( forceGroup );
+			}
 		}
 	}					
 
@@ -1625,7 +1635,12 @@ void MissionInterfaceManager::makeForceGroup( int forceGroup )
 		if (pMover && (commanderIsHome(pMover->getCommander())))
 		{
 			if (pMover->isSelected() )
+			{
+				changed = true;
 				pMover->addToUnitGroup( forceGroup );
+			}
 		}
-	}					
+	}
+	// Marked after the change: the function has no early exit to mark before, and a press that changed nothing marks nothing.
+	if (changed) mc2::replay::unrecorded("group");					
 }

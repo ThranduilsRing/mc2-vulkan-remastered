@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include "missiongui_shared_internal.h"
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "match_keys.h"
 #include "mc2fmt.h"
 #include "wasd_layout.h"
@@ -92,6 +93,7 @@ int MissionInterfaceManager::pageGameObjectWindow3() {
 
 int MissionInterfaceManager::rotateObjectLeft () {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -106,6 +108,7 @@ int MissionInterfaceManager::rotateObjectLeft () {
 
 int MissionInterfaceManager::rotateObjectRight () {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -179,6 +182,7 @@ int MissionInterfaceManager::showMovers() {
 
 int MissionInterfaceManager::cullPathAreas () {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -192,6 +196,7 @@ int MissionInterfaceManager::cullPathAreas () {
 
 int MissionInterfaceManager::zeroHPrime() {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) {
@@ -203,6 +208,7 @@ int MissionInterfaceManager::zeroHPrime() {
 
 int MissionInterfaceManager::calcValidAreaTable() {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	static double lastTime = 0.0;
 	if ((lastTime + 0.5) < gos_GetElapsedTime()) {
@@ -214,6 +220,7 @@ int MissionInterfaceManager::calcValidAreaTable() {
 
 int MissionInterfaceManager::teleport() {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 	
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -260,6 +267,7 @@ int MissionInterfaceManager::globalMapLog () {
 
 int MissionInterfaceManager::brainDead () {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -274,6 +282,7 @@ int MissionInterfaceManager::brainDead () {
 
 int MissionInterfaceManager::goalPlan() {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 	
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -300,6 +309,7 @@ int MissionInterfaceManager::goalPlan() {
 
 int MissionInterfaceManager::enemyGoalPlan() {
 	if (mc2::net::active()) return 0;
+	mc2::replay::unrecorded("debug");
 	
 	#ifndef FINAL
 	static double lastTime = 0.0;
@@ -338,6 +348,7 @@ int MissionInterfaceManager::showVictim () {
 
 void damageObject (GameObjectPtr victim, float damage) {
 	if (mc2::net::active()) return;
+	mc2::replay::unrecorded("debug");
 
 	WeaponShotInfo shot;
 	switch (victim->getObjectClass()) {
@@ -713,6 +724,7 @@ void MissionInterfaceManager::drawHotKey( const char* keyString, const char* des
 void MissionInterfaceManager::doGuardTower()
 {
 	if (mc2::net::active()) return;
+	mc2::replay::unrecorded("tower");
 
 	for (long i = 0; i < Team::home->getRosterSize(); i++)
 	{

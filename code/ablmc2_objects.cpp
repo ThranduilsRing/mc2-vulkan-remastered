@@ -2,6 +2,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "../mclib/script_music.h"
 #include "ablmc2_internal.h"
 #include "abl_script_events.h"
@@ -746,6 +747,7 @@ void execGetSensorsActive (void)
 
 void execGetCurrentMusicId (void) 
 {
+	if (!mc2::net::active()) mc2::replay::unrecorded("scriptcamera");
 	const long id = mc2::net::active() ? matchScriptMusic.currentId(scenarioTime) : soundSystem->getCurrentMusicId();
 	if (mc2::gate::get<"MC2_SIM_IDENTITY_TRACE_DETAIL">()) mc2::fmt::print_err("[LOADMUSIC] t={:.4f} turn={} id={} combat={} sensor={}\n", scenarioTime, turn, id, MechWarrior::anyPlayerInCombat(), SensorSystemManager::enemyInLOS);
 	ABLi_pushInteger(id);

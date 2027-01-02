@@ -2,6 +2,7 @@
 // Declared in ablmc2_internal.h; registered, in order, by initABL in ablmc2.cpp.
 #include "ablmc2_internal.h"
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "net/script_view.h"
 #include "Gates/match_settings.h"
 #include "../mclib/script_music.h"
@@ -271,8 +272,10 @@ void execGetCameraPosition (void) {
 	glm::vec3 result(0.0,0.0,0.0);
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.position.value;
-	} else if (eye)
-		result = eye->getPosition();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getPosition();
+	}
 
 	camPos[0] = result.x;
 	camPos[1] = result.y;
@@ -343,8 +346,10 @@ void execGetCameraGoalPosition (void) {
 
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.position.goal;
-	} else if (eye)
-		result = eye->getGoalPosition();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getGoalPosition();
+	}
 
 	camPos[0] = result.x;
 	camPos[1] = result.y;
@@ -366,8 +371,10 @@ void execGetCameraRotation (void) {
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.rotation.value;
 		result.z = 0;
-	} else if (eye)
-		result = eye->getRotation();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getRotation();
+	}
 
 	camRot[0] = result.x;
 	camRot[1] = result.y;
@@ -439,8 +446,10 @@ void execGetCameraGoalRotation (void) {
 
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.rotation.goal;
-	} else if (eye)
-		result = eye->getGoalRotation();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getGoalRotation();
+	}
 
 	camRot[0] = result.x;
 	camRot[1] = result.y;
@@ -459,8 +468,10 @@ void execGetCameraZoom (void) {
    
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.zoom.value;
-	} else if (eye)
-		result = eye->getFieldOfView();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getFieldOfView();
+	}
    
 	ABLi_pushReal(result);	
 }
@@ -489,8 +500,10 @@ void execGetCameraGoalZoom (void) {
 	float result = 0.0;
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.zoom.goal;
-	} else if (eye)
-		result = eye->getFieldOfViewGoal();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getFieldOfViewGoal();
+	}
 
 	ABLi_pushReal(result);	
 }
@@ -548,8 +561,10 @@ void execGetCameraVelocity (void) {
 
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.velocity.value;
-	} else if (eye)
-		result = eye->getVelocity();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getVelocity();
+	}
 
 	camVel[0] = result.x;
 	camVel[1] = result.y;
@@ -599,8 +614,10 @@ void execGetCameraGoalVelocity (void) {
 
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.velocity.goal;
-	} else if (eye)
-		result = eye->getGoalVelocity();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getGoalVelocity();
+	}
 
 	camVel[0] = result.x;
 	camVel[1] = result.y;
@@ -632,8 +649,10 @@ void execGetCameraLookObject (void) {
 	long result = 0;
 	if (mc2::net::active()) {
 		result = mc2::net::scriptCamera.target;
-	} else if (eye)
-		result = eye->getCameraTargetId();
+	} else {
+		mc2::replay::unrecorded("scriptcamera");
+		if (eye) result = eye->getCameraTargetId();
+	}
 
 	ABLi_pushInteger(result);
 }
@@ -667,6 +686,7 @@ void execAnimationCallout (void)
 		ABLi_pushBoolean(started);
 		return;
 	}
+	mc2::replay::unrecorded("scriptcamera");
 	bool result = mission->missionInterface->startAnimation(buttonId,isButton,isPressed,timeToScroll,numFlashes);
 	
 	ABLi_pushBoolean(result);
@@ -785,13 +805,13 @@ void execInCallout (void)
 
 	if (mc2::net::active())
 		ABLi_pushBoolean(mc2::net::scriptCallout.running);
-	else if (mission && mission->missionInterface)
-	{
-		ABLi_pushBoolean(mission->missionInterface->isInCalloutAnimation());
-	}
 	else
 	{
-		ABLi_pushBoolean(true);
+		mc2::replay::unrecorded("scriptcamera");
+		if (mission && mission->missionInterface)
+			ABLi_pushBoolean(mission->missionInterface->isInCalloutAnimation());
+		else
+			ABLi_pushBoolean(true);
 	}
 }
 
@@ -807,7 +827,10 @@ void execIsPlayingVoiceOver(void)
 		ABLi_pushBoolean(playing);
 	}
 	else
+	{
+		mc2::replay::unrecorded("scriptcamera");
 		ABLi_pushBoolean(soundSystem->scriptVoiceBusy());
+	}
 }
 
 void execStopVoiceOver(void)

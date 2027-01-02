@@ -7,6 +7,7 @@
 // Declared in the class headers; shared names in controlgui_internal.h.
 #include "controlgui_internal.h"
 #include "net/runtime.h"
+#include "command_replay.h"
 #include "mc2fmt.h"
 #include "controlgui_vehicle_cache.h"
 #include "pilot_pick.h"
@@ -405,6 +406,7 @@ void ControlGui::handleVehicleClick( int ID )
 			{
 				auto& strikes = LogisticsData::instance->strikes;
 				int cost = strikes.on ? 0 : vehicleCosts[i];
+				mc2::replay::unrecorded("vehicle");
 				if ( strikes.on )
 					--strikes.left[i];
 				LogisticsData::instance->decrementResourcePoints( cost );
@@ -465,6 +467,7 @@ void ControlGui::handleVehicleClick( int ID )
 				const int cost = static_cast<int>( refund.points );
 				if ( refund.strikeButton >= 0 )
 					++LogisticsData::instance->strikes.left[refund.strikeButton];
+				mc2::replay::unrecorded("vehicle");
 				LogisticsData::instance->addResourcePoints( cost );
 
 				if ( MPlayer )
@@ -736,6 +739,8 @@ void ControlGui::setVehicleCommand( bool bSet )
 				Mover* pMover = static_cast<Mover*>(pTeam->getMover( i ));
 				if ( pMover && pMover->isSelected() && pMover->isGuardTower() && commanderIsHome(pMover->getCommander()) )
 				{
+					if ( pMover->suppressionFire != bSet )
+						mc2::replay::unrecorded("vehicle");
 					pMover->suppressionFire = bSet;
 
 					if (!bSet && MPlayer && !MPlayer->isServer())
@@ -910,6 +915,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 			handleVehicleClick( STOP_VEHICLE );
 		else
 		{
+			mc2::replay::unrecorded("vehicle");
 			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
 			mc2::callin::select( page2Selected, i );
 				mc2::charge( paid, static_cast<long>( supportPage2[i].cost ), -1 );

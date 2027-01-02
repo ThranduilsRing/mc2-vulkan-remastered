@@ -2,6 +2,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "appearance_rng.h"
+#include <algorithm>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -35,6 +36,12 @@ struct Session {
     std::size_t bytes = 0;
     bool truncated = false;
     std::vector<std::pair<std::string, std::string>> meta;
+    // The step the order queue was last seen in: unrecorded() has no queue of its own.
+    std::uint64_t lastStep = 0;
+    std::vector<std::pair<std::string, std::size_t>> unrecordedCounts;
+    struct Mark { std::uint64_t step; std::string what; };
+    std::optional<Mark> firstMark;
+    bool inexact = false;
 };
 Session session;
 // A battle has no known length, so a version 4 file and its parse are bounded.
@@ -50,14 +57,23 @@ void put(const std::string& text, bool flush, bool footer = false) {
     session.bytes += text.size();
     if (!session.record) failRecording("write failed");
 }
+}
+std::string unrecordedSummary() {
+    std::string text;
+    for (const auto& [what, count] : session.unrecordedCounts)
+        text += (text.empty() ? "" : ",") + what + ':' + std::to_string(count);
+    return text.empty() ? "none" : text;
+}
+namespace {
 void finishRecording() {
     put("E " + std::to_string(session.recordedCommands) + ' ' + std::to_string(session.recordedHashes) + '\n', true, true);
     const bool ok = !session.failed;
     session.record.close();
     if (!ok) return;
     session.complete = true;
-    std::fprintf(stderr, "[REPLAY_RECORDED v1] tick=%llu commands=%zu checkpoints=%zu\n",
-        static_cast<unsigned long long>(session.lastTick), session.recordedCommands, session.recordedHashes);
+    std::fprintf(stderr, "[REPLAY_RECORDED v1] tick=%llu commands=%zu checkpoints=%zu unrecorded=%s\n",
+        static_cast<unsigned long long>(session.lastTick), session.recordedCommands, session.recordedHashes,
+        unrecordedSummary().c_str());
     std::fflush(stderr);
 }
 void reportClock(std::uint64_t expected, std::uint64_t actual) {
@@ -188,6 +204,11 @@ void begin(std::string_view mission, std::uint32_t seed) {
             session.checkpoints.push_back(checkpoint);
             commandsAtCheckpoint = session.commands.size();
             pilotSinceCheckpoint.clear();
+        } else if (kind == 'U' && v4) {
+            Session::Mark mark;
+            row >> mark.step >> mark.what;
+            if (!row) throw std::runtime_error("truncated replay unrecorded row");
+            if (!session.firstMark) session.firstMark = std::move(mark);
         } else if (kind == 'E') {
             std::size_t commands = 0, checkpoints = 0;
             row >> commands >> checkpoints;
@@ -211,6 +232,7 @@ bool active() { return !session.complete && (session.playback || session.record.
 bool playing() { return session.playback && !session.complete; }
 bool complete() { return session.complete; }
 bool failed() { return session.failed; }
+bool inexact() { return session.inexact; }
 void failRecording(std::string_view reason) {
     if (!session.record.is_open() || session.failed) return;
     session.failed = true;
@@ -227,6 +249,7 @@ std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue
                 return install(queue, command, validator);
         return std::unexpected(sim::OrderError::Permission);
     }
+    session.lastStep = queue.executingTick().value_or(queue.completedTick());
     const auto result = queue.submitNext(envelope, validator);
     if (result && session.record.is_open()) {
         envelope.applyTick = result->applyTick;
@@ -245,7 +268,17 @@ std::optional<std::string> pilotPlayback(std::uint64_t tick) {
     const auto& [recordedTick, payload] = *row;
     return payload;
 }
+void unrecorded(std::string_view what) {
+    if (!session.record.is_open() || session.failed || session.complete) return;
+    auto found = std::ranges::find(session.unrecordedCounts, what, &std::pair<std::string, std::size_t>::first);
+    if (found != session.unrecordedCounts.end()) { ++found->second; return; }
+    session.unrecordedCounts.emplace_back(std::string(what), 1);
+    // A version 3 file has no row kind for it; the end line still counts it.
+    if (session.version >= 4)
+        put("U " + std::to_string(session.lastStep) + ' ' + std::string(what) + '\n', false);
+}
 void pump(sim::TacticalOrderQueue& queue, const sim::OrderAdmissionValidator& validator) {
+    session.lastStep = queue.executingTick().value_or(queue.completedTick());
     if (!playing()) return;
     for (auto& command : session.commands) {
         if (command.receipt || command.admitted > queue.completedTick()) continue;
@@ -255,6 +288,7 @@ void pump(sim::TacticalOrderQueue& queue, const sim::OrderAdmissionValidator& va
 void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
     if (session.failed) return;
     session.lastTick = tick;
+    session.lastStep = tick;
     if (session.record.is_open()) {
         std::ostringstream row;
         row << "H " << std::dec << tick << std::hex;
@@ -274,6 +308,15 @@ void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
         return;
     }
     for (std::size_t i = 0; i < values.size(); ++i) if (values[i] != expected.values[i]) {
+        if (session.firstMark && tick > session.firstMark->step) {
+            // An action the file cannot repeat came first: the difference proves nothing about the code.
+            session.inexact = true;
+            session.complete = true;
+            std::fprintf(stderr, "[REPLAY_INEXACT v1] tick=%llu after=%s at=%llu\n", static_cast<unsigned long long>(tick),
+                session.firstMark->what.c_str(), static_cast<unsigned long long>(session.firstMark->step));
+            std::fflush(stderr);
+            return;
+        }
         session.failed = true;
         std::fprintf(stderr, "[REPLAY_DIVERGED v1] tick=%llu subsystem=%s expected=%016llx actual=%016llx\n",
             static_cast<unsigned long long>(tick), names[i], static_cast<unsigned long long>(expected.values[i]),
@@ -283,9 +326,10 @@ void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values) {
     }
     if (++session.nextHash == session.checkpoints.size()) {
         session.complete = true;
-        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu end=%s\n",
+        const auto exactUntil = session.firstMark ? std::to_string(session.firstMark->step) : std::string("end");
+        std::fprintf(stderr, "[REPLAY_COMPLETE v1] tick=%llu commands=%zu checkpoints=%zu end=%s exact_until=%s\n",
             static_cast<unsigned long long>(tick), session.commands.size(), session.checkpoints.size(),
-            session.truncated ? "truncated" : "footer");
+            session.truncated ? "truncated" : "footer", exactUntil.c_str());
         std::fflush(stderr);
     }
 }

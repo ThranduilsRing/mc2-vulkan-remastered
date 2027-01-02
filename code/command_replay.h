@@ -18,6 +18,13 @@ bool playing();
 bool complete();
 bool failed();
 void failRecording(std::string_view reason);
+// A playback that differs after the first unrecorded action is inexact, not diverged.
+bool inexact();
+// An action the recording cannot repeat (one word, see the callers): while recording, the first call of each word writes
+// "U <step> <what>" and every call is counted; while playing or idle nothing happens.
+void unrecorded(std::string_view what);
+// "word:count,..." of the calls so far, "none" when there was none (the end line of a recording).
+std::string unrecordedSummary();
 std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue&,
     sim::OrderEnvelope, const sim::OrderAdmissionValidator&);
 void pump(sim::TacticalOrderQueue&, const sim::OrderAdmissionValidator&);
