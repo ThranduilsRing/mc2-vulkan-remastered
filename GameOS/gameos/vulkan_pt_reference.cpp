@@ -61,7 +61,7 @@ struct Push {
 static_assert(sizeof(Push) == 32);
 
 constexpr uint32_t kMinEdge = 64, kStartEdge = 128;
-constexpr double kGrowBelowMs = 8.0, kShrinkAboveMs = 16.0, kStopMs = 20.0, kHardMs = 50.0;
+constexpr double kGrowBelowMs = 3.0, kShrinkAboveMs = 8.0, kStopMs = 20.0, kHardMs = 50.0;
 constexpr double kLiveFrameMs = 16.0, kShotFrameMs = 40.0;   // submits per frame stop once this much wall time is spent
 constexpr bool kFlipY = false;                               // row 0 is the bottom row like the scene image, so the clip y needs no flip
 constexpr uint32_t kRgba16F = 97;                            // VK_FORMAT_R16G16B16A16_SFLOAT
@@ -74,7 +74,8 @@ struct Shot {
     std::string path;
 };
 
-struct State {
+// An island slot of the engine context: the buffers, pipeline and set go before the device does (a function-local static would outlive it).
+struct State : IslandState {
     bool paused = false, failed = false, registered = false, unsupportedLogged = false;
     Shot shot;
 
@@ -82,6 +83,7 @@ struct State {
     rt::RayQuerySet set;
     OwnedPipeline pipeline;
     OwnedBuffer params, sum, display, counters, readback;
+    OwnedSampler sampler;
     uint32_t w = 0, h = 0;
     uint64_t sceneGen = 0;
     bool setWritten = false;
@@ -97,9 +99,14 @@ struct State {
     uint32_t submits = 0;
     std::chrono::steady_clock::time_point lastLog{};
 };
+State* existing() {
+    auto* ctx = engineVulkanContextIfValid();
+    return ctx ? static_cast<State*>(ctx->islandSlot(IslandSlot::PathTracer).get()) : nullptr;
+}
 State& st() {
-    static State s;
-    return s;
+    auto& slot = getOrCreateEngineVulkanContext().islandSlot(IslandSlot::PathTracer);
+    if (!slot) slot = std::make_unique<State>();
+    return static_cast<State&>(*slot);
 }
 
 bool enabled() {
@@ -384,10 +391,15 @@ void release(State& s) {
 }  // namespace
 
 void setPaused(bool paused) {
-    if (enabled() || st().shot.pending) st().paused = paused;
+    State* s = enabled() ? &st() : existing();
+    if (s && (enabled() || s->shot.pending)) s->paused = paused;
 }
 
 bool requestShot(uint32_t samples, const std::string& path, std::string& why) {
+    if (!engineVulkanContextValid() || !getOrCreateEngineVulkanContext().rt().rayQuery) {
+        why = "this device has no ray query";
+        return false;
+    }
     State& s = st();
     if (s.shot.pending) {
         why = "a shot is already running";
@@ -395,10 +407,6 @@ bool requestShot(uint32_t samples, const std::string& path, std::string& why) {
     }
     if (s.failed) {
         why = "the path tracer stopped earlier in this run";
-        return false;
-    }
-    if (!engineVulkanContextValid() || !getOrCreateEngineVulkanContext().rt().rayQuery) {
-        why = "this device has no ray query";
         return false;
     }
     s.shot.pending = true;
@@ -409,7 +417,9 @@ bool requestShot(uint32_t samples, const std::string& path, std::string& why) {
 }
 
 bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint32_t height, uint32_t vkFormat) {
-    State& s = st();
+    State* sp = enabled() ? &st() : existing();
+    if (!sp) return false;
+    State& s = *sp;
     const bool shotting = s.shot.pending;
     if (!enabled() && !shotting) {
         if (s.registered) release(s);
@@ -471,18 +481,15 @@ bool recordDisplay(VkCommandBuffer_T* cb, VkImage_T* image, uint32_t width, uint
             s.set.writeTlas(dev, 0, reinterpret_cast<VkAccelerationStructureKHR>(ps.tlas));
             s.set.writeBuffer(dev, 1, ps.materials);
             s.set.writeBuffer(dev, 2, ps.uvIndex);
-            VkSampler sampler = VK_NULL_HANDLE;
-            static OwnedSampler owned;
-            if (!owned) {
+            if (!s.sampler) {
                 VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
                 sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
                 sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
                 sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                 sci.maxLod = VK_LOD_CLAMP_NONE;
-                mc2vk::create(owned, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); });
+                mc2vk::create(s.sampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); });
             }
-            sampler = owned.get();
-            for (uint32_t i = 0; i < 8; ++i) s.set.writeImage(dev, 3 + i, sampler, reinterpret_cast<VkImageView>(views[i]));
+            for (uint32_t i = 0; i < 8; ++i) s.set.writeImage(dev, 3 + i, s.sampler.get(), reinterpret_cast<VkImageView>(views[i]));
             s.set.writeBuffer(dev, 11, s.params.get());
             s.set.writeBuffer(dev, 12, s.sum.get());
             s.set.writeBuffer(dev, 13, s.display.get());

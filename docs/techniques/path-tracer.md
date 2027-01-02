@@ -50,8 +50,8 @@ that the reference does not bind, so they are absent (neither seen nor casting s
 ## Tiles and the 20 ms rule
 
 This PC lost the device on long submits. Every PT submit (including the resolve and the readback copy) is one blocking one-shot holding `batch` tiles of
-`tile` x `tile` pixels, timed on the wall clock around the submit. Start: one 128x128 tile; the batch doubles while a submit stays under 8 ms and halves above
-16 ms; tiles drop to 64x64 when one 128 tile is over 16 ms. A submit reaching 20 ms at 64x64 with a batch of 1, or any submit reaching 50 ms, stops the picture
+`tile` x `tile` pixels, timed on the wall clock around the submit. Start: one 128x128 tile; the batch doubles while a submit stays under 3 ms and halves above
+8 ms (tiles differ in cost by several times, so a doubled batch can cost more than twice); tiles drop to 64x64 when one 128 tile is over 8 ms. A submit reaching 20 ms at 64x64 with a batch of 1, or any submit reaching 50 ms, stops the picture
 with a log line. No dispatch is larger than one tile. Scene-build submits (`rt_scene blas/tlas`) are other code and are logged by it, not here.
 Log line: `[PT v1] tile= batch= ms_max= samples= rays= camera= bounce= sun= normal= gather_ms= submits=`; `normal` are the differential rays of the terrain
 and mover normals. Vulkan gives no per-submit deadline guarantee; `ms_max` is the observed maximum.
