@@ -19,12 +19,13 @@ deploy; these runs used the same preset on mc2_03, patch and vegetation, not on 
 Canary: every run logged `id=canary_fired text="VUID-VkBufferCreateInfo-size-00912"` and `layer_enabled` (preset, layer 1.4.350, settings and dup_limit as
 tabled). Canary events are not in any count below. `validation_errors=0` at device creation in all nine runs.
 
-Runs: toy `mc2_toy_scene --scene patch|vegetation --frames 600 --headless` (cwd the lane install; 1280x720 toy window, not 1920x1080; VSync not switched off,
-present mode FIFO_LATEST_READY) and `scripts/run_smoke.py --mission mc2_03 --duration 30` (854x480 smoke window; run_smoke caps a run at 30 s, not 90 s;
-load 28-31 s, so about 268 (best-practices) to 1546 (sync) frames). Nine starts, all with the canary line. r3: three preset arms of mc2_03 were needed because
-each preset changes what the layer reports and gpu-assisted changes the shaders; they cannot share a start. Raw logs: E:/mc2-live/proofs/2543-validation-census (scratch copies deleted after
-this census; the counts below are the copy). The AMD-checks teardown witness line was not present in the logs; the AMD ids
-`BestPractices-AMD-ClearAttachment-ClearImage-color` (604 / 606 in the toy, 443 in mc2_03) fired, which is what the witness looks for.
+Runs: sync and best-practices arms: toy `mc2_toy_scene --scene patch|vegetation --frames 600 --headless --res 1920x1080` and `scripts/run_smoke.py
+--mission mc2_03 --duration 30` with MC2_WIDTH=1920 MC2_HEIGHT=1080, both with MC2_OPTIONS_OVERRIDE=vsync=0 (logs show extent=1920x1080,
+present_mode=IMMEDIATE). run_smoke caps a run at 30 s, not 90 s; the game loads 28-37 s, so about 1482 (sync) and 262 (best-practices) frames. The
+gpu-assisted arms are extra to the order and were run first, before the 1080p/VSync-off setting was found: toy 1280x720 and mc2_03 854x480, present mode
+FIFO_LATEST_READY (the message ids do not depend on it; counts of the per-frame ids do). Nine starts in the tables, six more at 1080p; every one has the
+canary line. Raw logs: E:/mc2-live/proofs/2543-validation-census (the 1080p logs are the `-1080p` files). The AMD-checks teardown witness line was not in
+the logs; the AMD id `BestPractices-AMD-ClearAttachment-ClearImage-color` (604 in the toy, 456 in mc2_03) fired, which is what the witness looks for.
 
 ## Errors
 
@@ -45,7 +46,7 @@ Zero errors with `sync` on patch, vegetation and mc2_03, and zero with best-prac
 | id | sev | patch | veg | mc2_03 | first object / pass | meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | Loader_Message | warning | 6 | 6 | 6 | instance | third-party GalaxyOverlayVkLayer name breaks loader naming policy (not ours) |
-| WARNING-Shader-OutputNotConsumed | warning | 39 | 40 | 46 | vkCreateGraphicsPipelines | a vertex attribute at location 3 is not read by the vertex shader (pipeline creation, once per pipeline) |
+| WARNING-Shader-OutputNotConsumed | warning | 40 | 40 | 46 | vkCreateGraphicsPipelines | a vertex attribute at location 3 is not read by the vertex shader (pipeline creation, once per pipeline) |
 | Undefined-Value-ShaderOutputNotConsumed-DynamicRendering | warning | 0 | 0 | >=200 (per frame) | VKIsl.Water.Reflection | the water-reflection fragment shader writes `GBuffer1` (location 1) but the rendering info has no attachment for it |
 
 ### gpu-assisted (patch / vegetation / mc2_03)
@@ -66,28 +67,27 @@ Zero errors with `sync` on patch, vegetation and mc2_03, and zero with best-prac
 | --- | --- | --- | --- | --- | --- |
 | Loader_Message | 6 | 6 | 6 | instance | as above |
 | VALIDATION-SETTINGS | 2 | 2 | 2 | vkCreateInstance | the engine's VK_LAYER_ENABLES (AMD set) is the deprecated way; mixing with the new settings lets the old win |
-| BestPractices-vkBindBufferMemory-small-dedicated-allocation | 7 | 7 | 55 | vkBindBufferMemory | small buffers got their own memory block |
-| BestPractices-vkBindImageMemory-small-dedicated-allocation | 1 | 1 | 4 | vkBindImageMemory | the same for images |
-| BestPractices-AMD-CreatePipelinesLayout-KeepLayoutSmall | 85 | 88 | 105 | vkCreatePipelineLayout | pipeline layouts larger than AMD's preferred root size (creation time) |
-| WARNING-Shader-OutputNotConsumed | 40 | 40 | 45 | vkCreateGraphicsPipelines | as above |
+| BestPractices-vkBindBufferMemory-small-dedicated-allocation | 7 | 7 | 61 | vkBindBufferMemory | small buffers got their own memory block |
+| BestPractices-vkBindImageMemory-small-dedicated-allocation | 0 | 0 | 3 | vkBindImageMemory | the same for images |
+| BestPractices-AMD-CreatePipelinesLayout-KeepLayoutSmall | 100 | 101 | 106 | vkCreatePipelineLayout | pipeline layouts larger than AMD's preferred root size (creation time) |
+| WARNING-Shader-OutputNotConsumed | 40 | 40 | 46 | vkCreateGraphicsPipelines | as above |
 | BestPractices-SyncObjects-HighNumberOfFences | 2 | 2 | 2 | vkCreateFence | four fences, layer prefers three |
 | BestPractices-AMD-vkImage-DontUseStorageRenderTargets | 3 | 3 | 5 | vkCreateImage | render targets that also carry STORAGE usage |
 | BestPractices-AMD-vkImage-DontUseMutableRenderTargets | 2 | 2 | 2 | vkCreateImage | render targets with MUTABLE_FORMAT |
 | BestPractices-AMD-LocalWorkgroup-Multiple64 | 2 | 2 | 2 | vkCreateComputePipelines | a 1x1x1 compute workgroup |
-| BestPractices-SpirvDeprecated_WorkgroupSize | 0 | 0 | 8 | vkCreateComputePipelines | old WorkgroupSize built-in |
-| BestPractices-AMD-ClearAttachment-ClearImage-color | 604 | 604 | 443 | vkCmdClearColorImage | clears through vkCmdClearColorImage (per frame) |
+| BestPractices-SpirvDeprecated_WorkgroupSize | 4 | 4 | 8 | vkCreateComputePipelines | old WorkgroupSize built-in |
+| BestPractices-AMD-ClearAttachment-ClearImage-color | 604 | 604 | 456 | vkCmdClearColorImage | clears through vkCmdClearColorImage (per frame) |
 | BestPractices-AMD-ClearAttachment-ClearImage-depth-stencil | 2 | 2 | 2 | vkCmdClearDepthStencilImage | the same for depth |
-| BestPractices-AMD-UpdateDescriptors-AvoidCopyingDescriptors | 1807 | 1807 | 1465 | vkUpdateDescriptorSets | descriptor copies (per frame) |
-| BestPractices-Pipeline-SortAndBind | 600 (water.pipe, VKIsl.Water) | 600 | 925 (present.compositeLean) | vkCmdBindPipeline | a pipeline bound twice in a frame (per frame) |
-| BestPractices-PushConstants | 528 | 529 | 58 | VKIsl.Terrain.DepthPrepass | pipeline range is 16 bytes, 8 are pushed (per frame) |
+| BestPractices-AMD-UpdateDescriptors-AvoidCopyingDescriptors | 1807 | 1807 | 1437 | vkUpdateDescriptorSets | descriptor copies (per frame) |
+| BestPractices-Pipeline-SortAndBind | 600 (water.pipe, VKIsl.Water) | 600 | 866 (present.compositeLean) | vkCmdBindPipeline | a pipeline bound twice in a frame (per frame) |
+| BestPractices-PushConstants | 528 | 528 | 54 | VKIsl.Terrain.DepthPrepass | pipeline range is 16 bytes, 8 are pushed (per frame) |
 | BestPractices-PipelineBarrier-readToReadBarrier | 2 | 2 | 62 | vkCmdPipelineBarrier | read-to-read barrier |
 | BestPractices-ImageMemoryBarrier-TransitionUndefinedToReadOnly | 2 | 2 | 2 | water.wavePackets | UNDEFINED to read-only layout transition |
-| BestPractices-ImageBarrierAccessLayout | 0 | 0 | 1099 (per frame) | shared.scene.normal | MEMORY_READ/WRITE access mask on a colour-attachment layout |
+| BestPractices-ImageBarrierAccessLayout | 0 | 0 | 1072 (per frame) | shared.scene.normal | MEMORY_READ/WRITE access mask on a colour-attachment layout |
 | BestPractices-AMD-vkImage-AvoidGeneral | 0 | 0 | 2 | shadow.bake.tileLevels, VKIsl.Shadow.BakeDirty | GENERAL layout on an image without STORAGE usage |
-| BestPractices-Error-Result | 0 | 0 | 1 | vkAllocateMemory | returned VK_ERROR_OUT_OF_DEVICE_MEMORY (the smoke run had 268 frames at 9 fps under this preset) |
-| Undefined-Value-ShaderOutputNotConsumed-DynamicRendering | 0 | 0 | 423 (per frame) | VKIsl.Water.Reflection | as above |
+| BestPractices-Error-Result | 0 | 0 | 36 | vkAllocateMemory | returned VK_ERROR_OUT_OF_DEVICE_MEMORY (mc2_03 only; the run had 262 frames at 9 fps under this preset) |
+| Undefined-Value-ShaderOutputNotConsumed-DynamicRendering | 0 | 0 | 634 (per frame) | VKIsl.Water.Reflection | as above |
 
-(One mc2_03 KeepLayoutSmall line was torn by the exe's own fingerprint line on stderr; it is counted in the 105.)
 
 ## The three lists
 
@@ -95,8 +95,8 @@ Real faults (fix through a follow-up order; none is one line with no picture eff
 - Undefined-Value-ShaderOutputNotConsumed-DynamicRendering: the water-reflection pass (`VKIsl.Water.Reflection`) draws a fragment shader that writes GBuffer1
   into a rendering with no matching colour attachment; `sync` shows it per frame on mc2_03, so the merge gate's tier1 row sees it as a warning. Fix: the
   pipeline's colour-attachment formats or the shader output; a picture effect is possible. 1-2 h.
-- BestPractices-Error-Result (vkAllocateMemory returned VK_ERROR_OUT_OF_DEVICE_MEMORY once in mc2_03 under best-practices, which raises memory use): whether
-  that allocation is handled needs a read of the caller. 1 h.
+- BestPractices-Error-Result (vkAllocateMemory returned VK_ERROR_OUT_OF_DEVICE_MEMORY 36 times in mc2_03 at 1080p under best-practices, once at 854x480; the preset raises memory use): whether
+  those allocations are handled needs a read of the callers. 1-2 h.
 
 Accepted by reason:
 - Loader_Message: third-party overlay layer on this machine.
