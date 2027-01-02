@@ -1173,7 +1173,8 @@ void MainMenu::update()
 		const char* bootCamp = bootCampText.c_str();
 		// The intro movie plays first unless it was skipped (MC2_MENU_CANARY_SKIP_INTRO, which MissionBegin honours by dropping it):
 		// a --via-menu run must pay it like a player; the headless harnesses all set the skip.
-		if ( !s_bootToBayFired && bootCamp[0] && LogisticsData::instance && !introMovie )
+		// A career hook set: the menu start of the harness reaches it instead of this jump.
+		if ( !s_bootToBayFired && bootCamp[0] && mc2::gate::str<"MC2_BOOT_CAREER">().empty() && LogisticsData::instance && !introMovie )
 		{
 			s_bootToBayFired = true;
 			if ( !LogisticsData::instance->startNewCampaign( bootCamp ) )
@@ -1206,7 +1207,7 @@ void MainMenu::update()
 		const std::string bootCareer = mc2::gate::str<"MC2_BOOT_CAREER">();   // "" when unset or empty
 		const bool atDebrief = s_bootCareerFired && !s_bootCareerStopped && LogisticsData::instance &&
 			LogisticsData::instance->career.phase == mc2::career::Phase::debrief;
-		if ( ( !s_bootCareerFired || atDebrief ) && !bootCareer.empty() && LogisticsData::instance && !introMovie )
+		if ( ( !s_bootCareerFired || atDebrief ) && !bootCareer.empty() && !MPlayer && !mc2::net::active() && LogisticsData::instance && !introMovie )
 		{
 			auto& data = *LogisticsData::instance;
 			std::string why;
