@@ -81,7 +81,7 @@ mclib/stuff/scalar.hpp | return static_cast<Scalar>(exp(v)); | draw only: the va
 mclib/stuff/scalar.hpp | return static_cast<Scalar>(sin(v)); | draw only: the value reaches no compared state and no order
 mclib/assimp_importer.cpp | const float c = cosf(r); | developer switch: MC2_GLTF_YAW_DEG is off for players
 mclib/assimp_importer.cpp | const float s = sinf(r); | developer switch: MC2_GLTF_YAW_DEG is off for players
-mclib/pose_carry.h | return v * (2.0f * std::atan2(len, q.w) / len); | draw only: the carry blends what is drawn, it is not in the rules
-mclib/pose_carry.h | const float k = std::sin(half) / a; | draw only: the carry blends what is drawn, it is not in the rules
-mclib/pose_carry.h | return glm::quat(std::cos(half), v.x * k, v.y * k, v.z * k); | draw only: the carry blends what is drawn, it is not in the rules
+mclib/pose_carry.h | return v * (2.0f * std::atan2(len, q.w) / len); | draw only: the value reaches no compared state and no order
+mclib/pose_carry.h | const float k = std::sin(half) / a; | draw only: the value reaches no compared state and no order
+mclib/pose_carry.h | return glm::quat(std::cos(half), v.x * k, v.y * k, v.z * k); | draw only: the value reaches no compared state and no order
 mclib/assimp_importer.cpp | miss.degrees = 2.0 * std::atan2(std::sqrt(static_cast<double>(d.x * d.x + d.y *  | draw only: the value reaches no compared state and no order
