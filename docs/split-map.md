@@ -295,12 +295,15 @@ Split commit: `e8aaccaa1`.
 
 | Piece | What it holds |
 |---|---|
-| `mission.cpp` | keeps the mission globals, render, difficulty setup, start/destroy and the objective timers |
+| `mission.cpp` | keeps the mission globals, speed and script values, render, difficulty setup, start/destroy |
 | `mission_init.cpp` | Mission: Mission::init, the mission load sequence. |
 | `mission_init_load.cpp` | Mission: the second half of the Mission::init load sequence -- warriors and brains, movers and parts, terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp. |
 | `mission_init_parts.cpp` | Mission Part initialization shared by the engine and offline fixtures. |
 | `mission_movers.cpp` | Mission: createPartObject, addMover, removeMover, tradeMover, drop zones and gate queries. |
+| `mission_objectives.cpp` | Mission: the objective timers, status, success and failure checks, objective type and position. |
+| `mission_orders.cpp` | Mission: order entry and authored routes, the order fixtures and the order simulation tick. |
 | `mission_parts_archive.cpp` | Part archives stage validated records before publishing mission state. |
+| `mission_scope_rows.cpp` | The game state that belongs to one mission, signed in for the end-of-mission check (GameOS/include/mc2_mission_scope.h). |
 | `mission_systems.cpp` | (no description comment) |
 | `mission_update.cpp` | (no description comment) |
 | `mission_update_audit.cpp` | Mission: the runtime-bridge mover.state emitter and the mover-registry coherence audit that Mission::update calls once per frame. Declared in mission_internal.h. |

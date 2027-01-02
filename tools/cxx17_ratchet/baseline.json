@@ -1976,8 +1976,7 @@
   "code/missile_model_core.h": {},
   "code/missile_presentation.h": {},
   "code/mission.cpp": {
-   "LG03": 9,
-   "LG05": 3
+   "LG03": 9
   },
   "code/mission.h": {},
   "code/mission2.cpp": {},
@@ -1996,6 +1995,10 @@
   "code/mission_load_frame.h": {},
   "code/mission_movers.cpp": {
    "LG05": 1
+  },
+  "code/mission_objectives.cpp": {},
+  "code/mission_orders.cpp": {
+   "LG05": 3
   },
   "code/mission_parts_archive.cpp": {},
   "code/mission_shot.h": {},

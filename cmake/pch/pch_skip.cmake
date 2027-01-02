@@ -38,7 +38,7 @@ set(MC2_PCH_SKIP_mc2
     "code/gvehicl_control.cpp" "code/gvehicl_update.cpp" "code/logisticsdialog.cpp"
     "code/logisticsmechdisplay.cpp" "code/mech_type.cpp" "code/mech_update.cpp"
     "code/mechbayscreen_mechs.cpp" "code/mechlabscreen.cpp" "code/mechlopedia.cpp"
-    "code/mission.cpp" "code/missionbegin.cpp" "code/missionbriefingscreen.cpp"
+    "code/mission.cpp" "code/mission_objectives.cpp" "code/mission_orders.cpp" "code/missionbegin.cpp" "code/missionbriefingscreen.cpp"
     "code/missiongui.cpp" "code/missiongui_cursor.cpp" "code/missiongui_orders.cpp"
     "code/missiongui_uicmd.cpp" "code/missiongui_uicmd_fixture.cpp" "code/missiongui_uicmd_probe.cpp"
     "code/missiongui_uicmd_verbs.cpp" "code/missiongui_update.cpp" "code/missionselectionscreen.cpp"
