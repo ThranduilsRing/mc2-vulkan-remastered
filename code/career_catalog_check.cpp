@@ -29,9 +29,9 @@ using namespace mc2::career::check;
 
 namespace {
 
-std::optional<std::string> readGame(const std::string& path) {
+std::optional<std::string> readGame(const char* path) {
     File file;
-    if (file.open(path.c_str()) != NO_ERR) return std::nullopt;
+    if (file.open(path) != NO_ERR) return std::nullopt;
     std::string text(static_cast<std::size_t>(file.fileSize()), '\0');
     const long got = text.empty() ? 0 : file.read(reinterpret_cast<MemoryPtr>(text.data()), static_cast<long>(text.size()));
     if (got < 0) return std::nullopt;
@@ -46,7 +46,7 @@ std::optional<std::string> readScript(std::string_view name) {
     const std::string file(brain ? name.substr(brains.size()) : name);
     FullPathFileName path;
     path.init(brain ? warriorPath : missionPath, file.c_str(), "");
-    return readGame(path.fullName);
+    return readGame(static_cast<const char*>(path));
 }
 
 // The object packets of the base game: the class and the tonnage of a part's object number. A number past the packets is a chassis the
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         Source s;
         s.mission = campaignStem(path);
         s.hasPak = paks.contains(s.mission);
-        s.text = readGame(path);
+        s.text = readGame(path.c_str());
         if (!s.text) s.readError = "cannot be opened";
         sources.push_back(std::move(s));
     }
