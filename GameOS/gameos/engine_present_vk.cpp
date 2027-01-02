@@ -3291,7 +3291,6 @@ void EnginePresentVk::verifyReadbackContent() {
         const uint32_t tw = scene ? scene->w : 0, th = scene ? scene->h : 0;
         const VkDeviceSize bytes = static_cast<VkDeviceSize>(tw) * th * (packed ? 4u : 8u);
         if (s.readbackToken) drainReadbackBeforeImageDestroy();   // a normal readback still in flight owns the command buffer
-        const auto began = std::chrono::steady_clock::now();
         VkBuffer dst = VK_NULL_HANDLE;
         mc2vk::ReadbackToken tok{};
         if (scene && bytes && pin.frame == s.captureFrame && (scene->format == VK_FORMAT_R16G16B16A16_SFLOAT || packed))
@@ -3326,7 +3325,10 @@ void EnginePresentVk::verifyReadbackContent() {
                 VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
                 si.commandBufferCount = 1; si.pCommandBuffers = &s.readbackCbuf;
                 uint64_t value = 0;
-                if (ctx.submit(si, VK_NULL_HANDLE, &value) == VK_SUCCESS) {
+                const auto submitBegan = std::chrono::steady_clock::now();
+                const VkResult submitted = ctx.submit(si, VK_NULL_HANDLE, &value);
+                ts.longestSubmitMs = std::max(ts.longestSubmitMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - submitBegan).count());
+                if (submitted == VK_SUCCESS) {
                     ctx.readbacks().seal(tok, mc2vk::GpuTicket{value, 0});
                     if (const void* bytesIn = ctx.readbacks().wait(ctx, tok, s.captureFrame, 5000000000ull)) {
                         const size_t n = static_cast<size_t>(tw) * th;
@@ -3345,7 +3347,6 @@ void EnginePresentVk::verifyReadbackContent() {
             ctx.readbacks().release(ctx, tok);
         }
         if (!taken) ++ts.refused;
-        ts.longestSubmitMs = std::max(ts.longestSubmitMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
         return;
     }
     auto skipProof =[&](std::string_view reason) {

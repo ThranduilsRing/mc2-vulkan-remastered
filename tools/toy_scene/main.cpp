@@ -652,9 +652,9 @@ bool writePngFromPpm(const std::string& ppm, const std::string& png) {
 bool writePng16(const std::string& png, uint32_t width, uint32_t height, const std::vector<float>& linear) {
     std::vector<unsigned char> scan;
     scan.reserve(size_t(height) * (size_t(width) * 6 + 1));
-    for (uint32_t y = 0; y < height; ++y) {
+    for (uint32_t y = 0; y < height; ++y) {   // the scene image is bottom-up; the composite flips it on the way out
         scan.push_back(0);
-        for (size_t i = size_t(y) * width * 3, e = i + size_t(width) * 3; i < e; ++i) {
+        for (size_t i = size_t(height - 1 - y) * width * 3, e = i + size_t(width) * 3; i < e; ++i) {
             const float c = std::clamp(linear[i], 0.f, 1.f);
             const float s = c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f;
             const uint16_t v = uint16_t(std::lround(std::clamp(s, 0.f, 1.f) * 65535.f));
